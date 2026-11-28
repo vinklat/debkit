@@ -33,14 +33,15 @@ Checks (SETUP.md quality gates; AGENTS.md contract writing rules):
   ``uv.lock`` registry is ``https://pypi.org/simple``;
 - every link into the txstore repository names the tag of the txstore version ``uv.lock`` resolves,
   so a linked contract describes the storage debkit runs on;
-- every ``make <target>`` cited in inline code names a ``## ``-documented ``Makefile`` target, and
-  ``SETUP.md`` cites every such target.
+- inline code starting with ``make `` is exactly ``make <target>``, naming a ``Makefile`` target
+  with ``## `` help, and ``SETUP.md`` cites every such target;
+- the ``Makefile`` ``DEBIAN_IMAGE`` equals the ``container`` of the CI ``debian-testing`` job.
 
 Code facts are read from the source tree with ``ast``, never imported, so the checker runs with
 only the standard library, as in CI.
 
 Usage:
-    uv run python scripts/check_docs.py
+    make docs-check
 """
 
 from __future__ import annotations
@@ -93,11 +94,14 @@ EXTERNAL_RE = re.compile(r"^(?:[a-z][a-z0-9+.-]*:)")
 TABLE_SEP_RE = re.compile(r"^\|[\s:|-]+\|?\s*$")
 CELL_SPLIT_RE = re.compile(r"(?<!\\)\|")
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
+# A ``Makefile`` target name; the ``help`` target's grep uses the same pattern.
+MAKE_NAME = r"[a-z][a-z0-9_-]*"
 # A self-documented ``Makefile`` target: ``name: [prerequisites] ## help``.
-MAKE_TARGET_RE = re.compile(r"^([a-z][a-z-]*):.*## ", re.MULTILINE)
-# A ``make`` command inside inline code, at its start or after ``&&``, ``||`` or ``;``; group 1
-# holds its arguments: targets, ``-flags`` and ``var=value``.
-MAKE_CITE_RE = re.compile(r"(?:^|&&|\|\||;)\s*make\b([^&|;]*)")
+MAKE_TARGET_RE = re.compile(rf"^({MAKE_NAME}):.*## ", re.MULTILINE)
+# The one ``make`` citation form, matched against a whole inline code span.
+MAKE_CITE_RE = re.compile(rf"make ({MAKE_NAME})")
+MAKE_DEBIAN_IMAGE_RE = re.compile(r"^DEBIAN_IMAGE := (\S+)$", re.MULTILINE)
+CI_CONTAINER_RE = re.compile(r"^\s+container:\s*(\S+)\s*$", re.MULTILINE)
 README_VERSION_RE = re.compile(r"Current version: \*\*([^*]+)\*\*")
 # A released ``CHANGELOG.md`` section: ``## <version> - <YYYY-MM-DD>``.
 CHANGELOG_VERSION_RE = re.compile(r"^## (\S+) - \d{4}-\d{2}-\d{2}\s*$", re.MULTILINE)
@@ -760,16 +764,6 @@ def check_package_sources() -> list[str]:
     return errors
 
 
-def _make_targets(code: str) -> list[str]:
-    """Targets the ``make`` commands in ``code`` name; flags and ``var=value`` are skipped."""
-    return [
-        arg
-        for match in MAKE_CITE_RE.finditer(code)
-        for arg in match.group(1).split()
-        if "=" not in arg and not arg.startswith("-")
-    ]
-
-
 def check_make_targets(docs: dict[str, str]) -> list[str]:
     """Cited ``make`` targets exist; ``SETUP.md`` cites every documented ``Makefile`` target."""
     makefile = REPO_ROOT / "Makefile"
@@ -781,16 +775,38 @@ def check_make_targets(docs: dict[str, str]) -> list[str]:
     for name, text in docs.items():
         for lineno, line in _prose_lines(text):
             for span in INLINE_CODE_RE.findall(line):
-                for target in _make_targets(span[1:-1]):
-                    if target not in defined:
-                        errors.append(f"{name}:{lineno}: make {target} is not a Makefile target")
-                    elif name == "SETUP.md":
-                        cited_in_setup.add(target)
+                if not span.startswith("`make "):
+                    continue
+                cite = MAKE_CITE_RE.fullmatch(span[1:-1])
+                if cite is None:
+                    errors.append(f"{name}:{lineno}: {span} is not a `make <target>` citation")
+                elif cite.group(1) not in defined:
+                    errors.append(
+                        f"{name}:{lineno}: make {cite.group(1)} is not a Makefile target "
+                        "with ## help"
+                    )
+                elif name == "SETUP.md":
+                    cited_in_setup.add(cite.group(1))
     errors += [
         f"Makefile: target {target} is not documented in SETUP.md"
         for target in sorted(defined - cited_in_setup)
     ]
     return errors
+
+
+def check_debian_image() -> list[str]:
+    """``make debian-test`` runs the image of the CI ``debian-testing`` job."""
+    makefile = REPO_ROOT / "Makefile"
+    ci = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+    if not makefile.is_file() or not ci.is_file():
+        return []  # A missing Makefile is reported by check_make_targets; the sdist has no .github.
+    ours = MAKE_DEBIAN_IMAGE_RE.findall(makefile.read_text())
+    theirs = CI_CONTAINER_RE.findall(ci.read_text())
+    if len(ours) != 1 or len(theirs) != 1:
+        return ["Makefile: expected one DEBIAN_IMAGE and one ci.yml container"]
+    if ours != theirs:
+        return [f"Makefile: DEBIAN_IMAGE {ours[0]} differs from the ci.yml container {theirs[0]}"]
+    return []
 
 
 def main() -> int:
@@ -823,6 +839,7 @@ def main() -> int:
         *check_package_sources(),
         *check_txstore_links(all_docs),
         *check_make_targets(all_docs),
+        *check_debian_image(),
     ]
     for error in errors:
         print(error)

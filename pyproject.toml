@@ -146,6 +146,7 @@ include = [
     "/*.md",
     "LICENSE",
     "Makefile",
+    ".mdformat.toml",
     "pyproject.toml",
     "uv.lock",
 ]

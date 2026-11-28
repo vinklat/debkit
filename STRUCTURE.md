@@ -44,6 +44,7 @@ Owns: directories, module ownership, internal import directions, and the txstore
 | `docs/development/` | Non-canonical contributor explanations and diagrams. |
 | `docs/development/diagrams/` | PlantUML sources (`*.puml`) and their committed SVG renders → [SETUP.md](SETUP.md#diagrams). |
 | `Makefile` | Developer commands and quality gates → [SETUP.md](SETUP.md#quality-gates). |
+| `.mdformat.toml` | Markdown formatter options → [SETUP.md](SETUP.md#quality-gates). |
 | `.github/` | `workflows/ci.yml` → [SETUP.md](SETUP.md#quality-gates); `debian-test.sh` → [SETUP.md](SETUP.md#dependency-policy); `workflows/release.yml` and `build-constraints.txt` → [SETUP.md](SETUP.md#release). |
 | `pyproject.toml`, `uv.lock` | Package metadata, dependencies, tool configuration, version → [SETUP.md](SETUP.md#release). |
 | `*.md` at the root | Canonical contracts → [AGENTS.md](AGENTS.md#canonical-sources). |

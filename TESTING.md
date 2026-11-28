@@ -33,7 +33,7 @@ not copied here.
 | Exception classes | Every class debkit defines is raised in `src/` and named by a `pytest.raises` outside `tests/test_cli_main.py`, enforced by `check_docs.py`; txstore classes are exempt, since txstore owns their raising. |
 | Exit groups | Every exit group is asserted by message in `tests/test_cli_main.py`. |
 | Public methods | Every validator and public method has at least one success and one failure case. |
-| Coverage | `make test` → [SETUP.md](SETUP.md#test) measures `debkit` and fails below the branch-coverage `fail_under` in `pyproject.toml`. |
+| Coverage | `make test` measures `debkit` and fails below the branch-coverage `fail_under` in `pyproject.toml`. |
 | Scripts | `scripts/` is outside the coverage source; the Contract docs and Diagrams rows hold its tests. |
 | Contract docs | `tests/test_check_docs.py` runs `scripts/check_docs.py` against the repository. |
 | Diagrams | `tests/test_render_diagrams.py` runs `scripts/render_diagrams.py --check` against the repository → [SETUP.md](SETUP.md#diagrams). |

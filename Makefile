@@ -1,27 +1,28 @@
 # Developer commands and quality gates → SETUP.md#quality-gates.
 
 RUN := uv run --locked
-MDFORMAT := $(RUN) mdformat --compact-tables --number --wrap 100
-# The debian-testing job's container in .github/workflows/ci.yml → SETUP.md#dependency-policy.
+# The debian-testing job's container in .github/workflows/ci.yml; check_docs.py reports a mismatch.
 DEBIAN_IMAGE := debian:forky
 
-.PHONY: help install fmt lint test docs-check diagrams diagrams-check lock-check \
-	build static check debian-test
+.PHONY: help install fmt lint test docs-check diagrams diagrams-check build static check \
+	debian-test
 
+# The target name pattern equals MAKE_NAME in scripts/check_docs.py.
 help: ## List targets
-	@grep -E '^[a-z][a-z-]*:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
+	@grep -E '^[a-z][a-z0-9_-]*:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
 
 install: ## Sync the virtualenv from uv.lock
 	uv sync --locked
 
+# Lint fixes first: they can leave code the formatter changes. mdformat reads .mdformat.toml.
 fmt: ## Format Python and Markdown (root and docs/), auto-fix lint
-	$(RUN) ruff format .
 	$(RUN) ruff check --fix .
-	$(MDFORMAT) *.md docs
+	$(RUN) ruff format .
+	$(RUN) mdformat *.md docs
 
 lint: ## Format check (Python, Markdown), lint, strict type check
 	$(RUN) ruff format --check .
-	$(MDFORMAT) --check *.md docs
+	$(RUN) mdformat --check *.md docs
 	$(RUN) ruff check .
 	$(RUN) mypy
 
@@ -37,13 +38,10 @@ diagrams: ## Render stale PlantUML diagrams (needs Docker)
 diagrams-check: ## Check diagram SVGs are fresh (offline)
 	$(RUN) python scripts/render_diagrams.py --check
 
-lock-check: ## Check uv.lock matches pyproject.toml
-	uv lock --check
-
 build: ## Build the sdist and wheel into dist/
 	uv build
 
-static: lint docs-check diagrams-check lock-check build ## Every gate except tests
+static: lint docs-check diagrams-check build ## Every gate except tests
 
 check: static test ## Every quality gate
 

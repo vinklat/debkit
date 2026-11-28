@@ -430,47 +430,91 @@ def test_txstore_links_need_a_locked_txstore(repo: Path) -> None:
 
 # Makefile targets
 
-_MAKEFILE = "help: ## List\n\t@true\n\nlint: ## Lint\n\t@true\n\nstatic: lint ## Gates\n\nhidden:\n"
+# ``hidden`` exists but has no ``## `` help, so it is not a documented target.
+_MAKEFILE = (
+    "help: ## List\n\t@true\n"
+    "lint: ## Lint\n\t@true\n"
+    "py313-test: ## Tests on 3.13\n\t@true\n"
+    "static: lint ## Gates\n"
+    "hidden:\n"
+)
+_SETUP = "`make help` `make lint` `make py313-test` `make static`\n"
 
 
-def test_make_targets_cited_exist_and_setup_cites_all(repo: Path) -> None:
+def test_make_targets_accept_cited_targets(repo: Path) -> None:
     _write(repo, "Makefile", _MAKEFILE)
-    docs = {
-        "SETUP.md": "| `make help` | x |\n| `make lint static` | x |\n",
-        "A.md": "Run `make lint` or call `make_storage()`; `make restore dir=x confirm=yes`.\n",
-    }
-    assert check_docs.check_make_targets(docs) == ["A.md:1: make restore is not a Makefile target"]
+    docs = {"SETUP.md": _SETUP, "A.md": "Run `make lint`, not `make`; call `make_storage()`.\n"}
+    assert check_docs.check_make_targets(docs) == []
 
 
 @pytest.mark.parametrize(
-    ("cite", "bad"),
+    ("cite", "error"),
     [
-        ("`make lint2`", "lint2"),
-        ("`make test_x`", "test_x"),
-        ("`make lint && make foo`", "foo"),
-        ("`make -j4 nope VAR=1`", "nope"),
+        ("`make lint2`", "make lint2 is not a Makefile target with ## help"),
+        ("`make test_x`", "make test_x is not a Makefile target with ## help"),
+        ("`make hidden`", "make hidden is not a Makefile target with ## help"),
+        ("`make lint && make foo`", "`make lint && make foo` is not a `make <target>` citation"),
+        ("`make -C d lint`", "`make -C d lint` is not a `make <target>` citation"),
+        ("`make lint # x`", "`make lint # x` is not a `make <target>` citation"),
+        ("`make lint.`", "`make lint.` is not a `make <target>` citation"),
     ],
 )
-def test_make_targets_report_mistyped_citation(repo: Path, cite: str, bad: str) -> None:
+def test_make_targets_report_mistyped_citation(repo: Path, cite: str, error: str) -> None:
     _write(repo, "Makefile", _MAKEFILE)
-    docs = {"SETUP.md": "`make help lint static`\n", "A.md": f"{cite}\n"}
-    assert check_docs.check_make_targets(docs) == [f"A.md:1: make {bad} is not a Makefile target"]
+    docs = {"SETUP.md": _SETUP, "A.md": f"{cite}\n"}
+    assert check_docs.check_make_targets(docs) == [f"A.md:1: {error}"]
 
 
 def test_make_targets_ignore_fenced_citation(repo: Path) -> None:
     _write(repo, "Makefile", _MAKEFILE)
-    docs = {"SETUP.md": "`make help lint static`\n", "A.md": "```\nmake restore\n```\n"}
+    docs = {"SETUP.md": _SETUP, "A.md": "```\nmake restore\n```\n"}
     assert check_docs.check_make_targets(docs) == []
 
 
-def test_make_targets_report_undocumented_and_hidden_targets(repo: Path) -> None:
+def test_make_targets_report_target_setup_does_not_cite(repo: Path) -> None:
+    """A fenced citation in ``SETUP.md`` or a citation in another document does not count."""
     _write(repo, "Makefile", _MAKEFILE)
-    docs = {"SETUP.md": "`make help lint`\n\n```\nmake static\n```\n", "A.md": "`make hidden`\n"}
+    docs = {
+        "SETUP.md": "`make help` `make lint`\n\n```\nmake static\n```\n",
+        "A.md": "`make py313-test` `make static`\n",
+    }
     assert check_docs.check_make_targets(docs) == [
-        "A.md:1: make hidden is not a Makefile target",
+        "Makefile: target py313-test is not documented in SETUP.md",
         "Makefile: target static is not documented in SETUP.md",
     ]
 
 
 def test_make_targets_require_makefile(repo: Path) -> None:
     assert check_docs.check_make_targets({}) == ["Makefile: not found"]
+
+
+def _ci(image: str) -> str:
+    return f"jobs:\n  debian-testing:\n    container: {image}\n    steps: []\n"
+
+
+def test_debian_image_matches_ci_container(repo: Path) -> None:
+    _write(repo, "Makefile", "DEBIAN_IMAGE := debian:forky\n")
+    _write(repo, ".github/workflows/ci.yml", _ci("debian:forky"))
+    assert check_docs.check_debian_image() == []
+
+
+def test_debian_image_reports_drift_from_ci_container(repo: Path) -> None:
+    _write(repo, "Makefile", "DEBIAN_IMAGE := debian:forky\n")
+    _write(repo, ".github/workflows/ci.yml", _ci("debian:duke"))
+    assert check_docs.check_debian_image() == [
+        "Makefile: DEBIAN_IMAGE debian:forky differs from the ci.yml container debian:duke"
+    ]
+
+
+def test_debian_image_needs_one_image_on_each_side(repo: Path) -> None:
+    _write(repo, "Makefile", "RUN := uv run\n")
+    _write(repo, ".github/workflows/ci.yml", _ci("debian:forky"))
+    assert check_docs.check_debian_image() == [
+        "Makefile: expected one DEBIAN_IMAGE and one ci.yml container"
+    ]
+
+
+def test_debian_image_skips_tree_without_ci(repo: Path) -> None:
+    """The source distribution ships the ``Makefile`` but no ``.github``."""
+    _write(repo, "Makefile", "DEBIAN_IMAGE := debian:forky\n")
+    assert check_docs.check_debian_image() == []
