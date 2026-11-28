@@ -1,28 +1,33 @@
 # Developer commands and quality gates → SETUP.md#quality-gates.
 
 RUN := uv run --locked
-# The debian-testing job's container in .github/workflows/ci.yml; check_docs.py reports a mismatch.
-DEBIAN_IMAGE := debian:forky
+# Markdown that fmt and lint format.
+MD_PATHS := *.md docs
+# Read from the debian-testing job in .github/workflows/ci.yml, its one owner; empty without it.
+DEBIAN_IMAGE = $(shell sed -n '/^  debian-testing:/,/^  [a-z]/s/^ *container: *//p' \
+	.github/workflows/ci.yml 2>/dev/null)
 
+# check_docs.py reports a documented target missing here, or a name here without a target.
 .PHONY: help install fmt lint test docs-check diagrams diagrams-check build static check \
 	debian-test
 
-# The target name pattern equals MAKE_NAME in scripts/check_docs.py.
+# The target pattern, which skips `name:=` assignments, equals MAKE_TARGET_RE in check_docs.py.
 help: ## List targets
-	@grep -E '^[a-z][a-z0-9_-]*:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
+	@grep -E '^[a-z][a-z0-9_-]*:+([^:=].*)?## ' $(MAKEFILE_LIST) \
+		| awk -F':+([^:=].*)?## ' '{printf "  %-15s %s\n", $$1, $$2}'
 
 install: ## Sync the virtualenv from uv.lock
 	uv sync --locked
 
 # Lint fixes first: they can leave code the formatter changes. mdformat reads .mdformat.toml.
-fmt: ## Format Python and Markdown (root and docs/), auto-fix lint
+fmt: ## Format Python and Markdown, auto-fix lint
 	$(RUN) ruff check --fix .
 	$(RUN) ruff format .
-	$(RUN) mdformat *.md docs
+	$(RUN) mdformat $(MD_PATHS)
 
 lint: ## Format check (Python, Markdown), lint, strict type check
 	$(RUN) ruff format --check .
-	$(RUN) mdformat --check *.md docs
+	$(RUN) mdformat --check $(MD_PATHS)
 	$(RUN) ruff check .
 	$(RUN) mypy
 
@@ -48,6 +53,7 @@ check: static test ## Every quality gate
 # Copies the files git tracks or would track, uncommitted edits included. COPYFILE_DISABLE keeps
 # macOS tar from adding AppleDouble ._* files; GNU tar ignores it.
 debian-test: ## The CI debian-testing job in a throwaway container (needs Docker)
+	$(if $(DEBIAN_IMAGE),,$(error no debian-testing container in .github/workflows/ci.yml))
 	git ls-files -z --cached --others --exclude-standard | COPYFILE_DISABLE=1 tar -c --null -T - \
 		| docker run --rm -i $(DEBIAN_IMAGE) \
 			sh -c 'mkdir /src && cd /src && tar -x && sh .github/debian-test.sh'

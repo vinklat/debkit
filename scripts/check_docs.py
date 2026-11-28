@@ -60,14 +60,15 @@ EXTERNAL_RE = re.compile(r"^(?:[a-z][a-z0-9+.-]*:)")
 TABLE_SEP_RE = re.compile(r"^\|[\s:|-]+\|?\s*$")
 CELL_SPLIT_RE = re.compile(r"(?<!\\)\|")
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
-# A ``Makefile`` target name; the ``help`` target's grep uses the same pattern.
+# A ``Makefile`` target name.
 MAKE_NAME = r"[a-z][a-z0-9_-]*"
-# A self-documented ``Makefile`` target: ``name: [prerequisites] ## help``.
-MAKE_TARGET_RE = re.compile(rf"^({MAKE_NAME}):.*## ", re.MULTILINE)
+# A self-documented ``Makefile`` target, ``name: [prerequisites] ## help``, not a ``name:=``
+# assignment; the ``help`` target's grep uses the same pattern.
+MAKE_TARGET_RE = re.compile(rf"^({MAKE_NAME}):+(?:[^:=].*)?## ", re.MULTILINE)
+# A ``.PHONY:`` rule with its backslash-continued lines.
+MAKE_PHONY_RE = re.compile(r"^\.PHONY:((?:.*\\\n)*.*)$", re.MULTILINE)
 # The one ``make`` citation form, matched against a whole inline code span.
 MAKE_CITE_RE = re.compile(rf"make ({MAKE_NAME})")
-MAKE_DEBIAN_IMAGE_RE = re.compile(r"^DEBIAN_IMAGE := (\S+)$", re.MULTILINE)
-CI_CONTAINER_RE = re.compile(r"^\s+container:\s*(\S+)\s*$", re.MULTILINE)
 README_VERSION_RE = re.compile(r"Current version: \*\*([^*]+)\*\*")
 # A released ``CHANGELOG.md`` section: ``## <version> - <YYYY-MM-DD>``.
 CHANGELOG_VERSION_RE = re.compile(r"^## (\S+) - \d{4}-\d{2}-\d{2}\s*$", re.MULTILINE)
@@ -242,7 +243,10 @@ def check_fences(docs: dict[str, str]) -> list[str]:
 
 
 def check_anchors(docs: dict[str, str]) -> list[str]:
-    """Every link target exists and every ``.md`` ``#anchor`` resolves to a heading."""
+    """Every link target exists and every ``.md`` ``#anchor`` resolves to a heading.
+
+    External links, ``]()``, and links inside fenced blocks are ignored.
+    """
     anchors = {name: _anchors(text) for name, text in docs.items()}
     errors: list[str] = []
     for name, text in docs.items():
@@ -315,7 +319,7 @@ def parse_cli_flags(sources: list[Path]) -> dict[str, set[str | None]]:
 
 
 def check_config(docs: dict[str, str], flags: dict[str, set[str | None]]) -> list[str]:
-    """``CONFIG.md`` flag and variable-only rows equal the option registrations."""
+    """``CONFIG.md`` flag and variable-only rows equal the option registrations, both directions."""
     errors: list[str] = []
     documented: dict[str, tuple[int, str | None]] = {}
     for _, header, rows in _tables(docs["CONFIG.md"]):
@@ -411,7 +415,10 @@ def _first_table(text: str, first_header: str) -> Table | None:
 
 
 def check_exceptions(docs: dict[str, str], defined: set[str]) -> list[str]:
-    """The ``EXCEPTIONS.md`` table lists every class; documents name only known classes."""
+    """The ``EXCEPTIONS.md`` table lists every class; documents name only known classes.
+
+    Known classes are those defined in the source plus ``EXTERNAL_EXCEPTIONS``.
+    """
     errors: list[str] = []
     known = defined | set(EXTERNAL_EXCEPTIONS)
     rows: dict[str, int] = {}
@@ -576,7 +583,8 @@ def _pytest_raises_names(tests: list[Path]) -> set[str]:
 def check_exception_tests(bases: dict[str, tuple[str, ...]]) -> list[str]:
     """Every exception class defined in the source is raised there and proven by a test.
 
-    txstore classes are exempt: txstore owns their raising conditions → EXCEPTIONS.md.
+    A ``pytest.raises`` in ``STUB_RAISE_TESTS`` does not count. txstore classes are exempt: txstore
+    owns their raising conditions → EXCEPTIONS.md.
     """
     raised = _raised_names(_sources())
     tests = sorted(
@@ -611,7 +619,7 @@ def check_line_length(docs: dict[str, str]) -> list[str]:
 
 
 def check_todos(docs: dict[str, str]) -> list[str]:
-    """Root contracts carry no TODO-style markers outside inline code."""
+    """Root contracts outside ``TODO_EXEMPT`` carry no ``TODO_RE`` marker outside inline code."""
     return [
         f"{name}:{lineno}: TODO marker in a contract"
         for name, text in docs.items()
@@ -713,7 +721,11 @@ def check_txstore_links(docs: dict[str, str]) -> list[str]:
 
 
 def check_package_sources() -> list[str]:
-    """Dependencies resolve from public PyPI only."""
+    """Dependencies resolve from public PyPI only.
+
+    ``pyproject.toml`` declares no ``[[tool.uv.index]]`` or ``[[tool.poetry.source]]``, and every
+    ``uv.lock`` registry is ``PYPI_REGISTRY``.
+    """
     errors: list[str] = []
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
     tool = pyproject.get("tool", {})
@@ -730,12 +742,29 @@ def check_package_sources() -> list[str]:
     return errors
 
 
-def check_make_targets(docs: dict[str, str]) -> list[str]:
-    """Cited ``make`` targets exist; ``SETUP.md`` cites every documented ``Makefile`` target."""
-    makefile = REPO_ROOT / "Makefile"
-    if not makefile.is_file():
-        return ["Makefile: not found"]
-    defined = set(MAKE_TARGET_RE.findall(makefile.read_text()))
+class Makefile(NamedTuple):
+    """Facts of the ``Makefile``: targets with ``## `` help, and the ``.PHONY`` names."""
+
+    targets: frozenset[str]
+    phony: frozenset[str]
+
+
+def parse_makefile() -> Makefile:
+    """Read the ``Makefile`` once; a missing one stops the run."""
+    path = REPO_ROOT / "Makefile"
+    if not path.is_file():
+        raise SystemExit(f"check_docs: Makefile not found in {REPO_ROOT}")
+    text = path.read_text()
+    phony = (
+        name for rule in MAKE_PHONY_RE.findall(text) for name in rule.replace("\\", " ").split()
+    )
+    return Makefile(frozenset(MAKE_TARGET_RE.findall(text)), frozenset(phony))
+
+
+def check_make_targets(docs: dict[str, str], makefile: Makefile) -> list[str]:
+    """Every inline ``make …`` span is ``make <target>`` naming a ``Makefile`` target with ``## ``
+    help; ``SETUP.md`` prose cites every such target. Fenced blocks are ignored.
+    """
     errors: list[str] = []
     cited_in_setup: set[str] = set()
     for name, text in docs.items():
@@ -746,7 +775,7 @@ def check_make_targets(docs: dict[str, str]) -> list[str]:
                 cite = MAKE_CITE_RE.fullmatch(span[1:-1])
                 if cite is None:
                     errors.append(f"{name}:{lineno}: {span} is not a `make <target>` citation")
-                elif cite.group(1) not in defined:
+                elif cite.group(1) not in makefile.targets:
                     errors.append(
                         f"{name}:{lineno}: make {cite.group(1)} is not a Makefile target "
                         "with ## help"
@@ -755,24 +784,20 @@ def check_make_targets(docs: dict[str, str]) -> list[str]:
                     cited_in_setup.add(cite.group(1))
     errors += [
         f"Makefile: target {target} is not documented in SETUP.md"
-        for target in sorted(defined - cited_in_setup)
+        for target in sorted(makefile.targets - cited_in_setup)
     ]
     return errors
 
 
-def check_debian_image() -> list[str]:
-    """``make debian-test`` runs the image of the CI ``debian-testing`` job."""
-    makefile = REPO_ROOT / "Makefile"
-    ci = REPO_ROOT / ".github" / "workflows" / "ci.yml"
-    if not makefile.is_file() or not ci.is_file():
-        return []  # A missing Makefile is reported by check_make_targets; the sdist has no .github.
-    ours = MAKE_DEBIAN_IMAGE_RE.findall(makefile.read_text())
-    theirs = CI_CONTAINER_RE.findall(ci.read_text())
-    if len(ours) != 1 or len(theirs) != 1:
-        return ["Makefile: expected one DEBIAN_IMAGE and one ci.yml container"]
-    if ours != theirs:
-        return [f"Makefile: DEBIAN_IMAGE {ours[0]} differs from the ci.yml container {theirs[0]}"]
-    return []
+def check_make_phony(makefile: Makefile) -> list[str]:
+    """``.PHONY`` names exactly the ``Makefile`` targets with ``## `` help."""
+    return [
+        f"Makefile: target {target} is not in .PHONY"
+        for target in sorted(makefile.targets - makefile.phony)
+    ] + [
+        f"Makefile: .PHONY names {name}, which is not a target with ## help"
+        for name in sorted(makefile.phony - makefile.targets)
+    ]
 
 
 def main() -> int:
@@ -784,6 +809,7 @@ def main() -> int:
     all_docs = {**docs, **_docs_markdown()}
     sources = _sources()
     bases = parse_exception_bases(sources)
+    makefile = parse_makefile()
     errors = [
         *check_fences(all_docs),
         *check_anchors(all_docs),
@@ -804,8 +830,8 @@ def main() -> int:
         *check_changelog(docs),
         *check_package_sources(),
         *check_txstore_links(all_docs),
-        *check_make_targets(all_docs),
-        *check_debian_image(),
+        *check_make_targets(all_docs, makefile),
+        *check_make_phony(makefile),
     ]
     for error in errors:
         print(error)

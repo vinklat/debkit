@@ -6,6 +6,7 @@ import importlib.util
 import sys
 import types
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -430,9 +431,12 @@ def test_txstore_links_need_a_locked_txstore(repo: Path) -> None:
 
 # Makefile targets
 
-# ``hidden`` exists but has no ``## `` help, so it is not a documented target.
+# ``hidden`` exists but has no ``## `` help, so it is not a documented target; the recipe line and
+# the assignment carry ``## `` but define no target.
 _MAKEFILE = (
-    "help: ## List\n\t@true\n"
+    "md_paths:= *.md ## Markdown\n"
+    ".PHONY: help lint \\\n\tpy313-test static\n"
+    "help: ## List\n\t@echo x ## y\n"
     "lint: ## Lint\n\t@true\n"
     "py313-test: ## Tests on 3.13\n\t@true\n"
     "static: lint ## Gates\n"
@@ -441,10 +445,32 @@ _MAKEFILE = (
 _SETUP = "`make help` `make lint` `make py313-test` `make static`\n"
 
 
+def _makefile(repo: Path, text: str = _MAKEFILE) -> Any:
+    _write(repo, "Makefile", text)
+    return check_docs.parse_makefile()
+
+
+def test_parse_makefile_reads_documented_targets_and_phony(repo: Path) -> None:
+    makefile = _makefile(repo)
+    assert makefile == check_docs.Makefile(
+        targets=frozenset({"help", "lint", "py313-test", "static"}),
+        phony=frozenset({"help", "lint", "py313-test", "static"}),
+    )
+
+
+@pytest.mark.parametrize("line", ["foo:= x ## y", "foo::= x ## y", "\tfoo: ## recipe"])
+def test_parse_makefile_skips_non_target(repo: Path, line: str) -> None:
+    assert _makefile(repo, f"{line}\n").targets == frozenset()
+
+
+def test_parse_makefile_requires_makefile(repo: Path) -> None:
+    with pytest.raises(SystemExit, match="Makefile not found"):
+        check_docs.parse_makefile()
+
+
 def test_make_targets_accept_cited_targets(repo: Path) -> None:
-    _write(repo, "Makefile", _MAKEFILE)
     docs = {"SETUP.md": _SETUP, "A.md": "Run `make lint`, not `make`; call `make_storage()`.\n"}
-    assert check_docs.check_make_targets(docs) == []
+    assert check_docs.check_make_targets(docs, _makefile(repo)) == []
 
 
 @pytest.mark.parametrize(
@@ -460,61 +486,43 @@ def test_make_targets_accept_cited_targets(repo: Path) -> None:
     ],
 )
 def test_make_targets_report_mistyped_citation(repo: Path, cite: str, error: str) -> None:
-    _write(repo, "Makefile", _MAKEFILE)
     docs = {"SETUP.md": _SETUP, "A.md": f"{cite}\n"}
-    assert check_docs.check_make_targets(docs) == [f"A.md:1: {error}"]
+    assert check_docs.check_make_targets(docs, _makefile(repo)) == [f"A.md:1: {error}"]
 
 
 def test_make_targets_ignore_fenced_citation(repo: Path) -> None:
-    _write(repo, "Makefile", _MAKEFILE)
     docs = {"SETUP.md": _SETUP, "A.md": "```\nmake restore\n```\n"}
-    assert check_docs.check_make_targets(docs) == []
+    assert check_docs.check_make_targets(docs, _makefile(repo)) == []
 
 
-def test_make_targets_report_target_setup_does_not_cite(repo: Path) -> None:
-    """A fenced citation in ``SETUP.md`` or a citation in another document does not count."""
-    _write(repo, "Makefile", _MAKEFILE)
-    docs = {
-        "SETUP.md": "`make help` `make lint`\n\n```\nmake static\n```\n",
-        "A.md": "`make py313-test` `make static`\n",
-    }
-    assert check_docs.check_make_targets(docs) == [
-        "Makefile: target py313-test is not documented in SETUP.md",
-        "Makefile: target static is not documented in SETUP.md",
+def test_make_targets_ignore_fenced_setup_citation(repo: Path) -> None:
+    docs = {"SETUP.md": "`make help` `make lint` `make py313-test`\n\n```\nmake static\n```\n"}
+    assert check_docs.check_make_targets(docs, _makefile(repo)) == [
+        "Makefile: target static is not documented in SETUP.md"
     ]
 
 
-def test_make_targets_require_makefile(repo: Path) -> None:
-    assert check_docs.check_make_targets({}) == ["Makefile: not found"]
-
-
-def _ci(image: str) -> str:
-    return f"jobs:\n  debian-testing:\n    container: {image}\n    steps: []\n"
-
-
-def test_debian_image_matches_ci_container(repo: Path) -> None:
-    _write(repo, "Makefile", "DEBIAN_IMAGE := debian:forky\n")
-    _write(repo, ".github/workflows/ci.yml", _ci("debian:forky"))
-    assert check_docs.check_debian_image() == []
-
-
-def test_debian_image_reports_drift_from_ci_container(repo: Path) -> None:
-    _write(repo, "Makefile", "DEBIAN_IMAGE := debian:forky\n")
-    _write(repo, ".github/workflows/ci.yml", _ci("debian:duke"))
-    assert check_docs.check_debian_image() == [
-        "Makefile: DEBIAN_IMAGE debian:forky differs from the ci.yml container debian:duke"
+def test_make_targets_ignore_other_document_citation(repo: Path) -> None:
+    docs = {"SETUP.md": "`make help` `make lint` `make static`\n", "A.md": "`make py313-test`\n"}
+    assert check_docs.check_make_targets(docs, _makefile(repo)) == [
+        "Makefile: target py313-test is not documented in SETUP.md"
     ]
 
 
-def test_debian_image_needs_one_image_on_each_side(repo: Path) -> None:
-    _write(repo, "Makefile", "RUN := uv run\n")
-    _write(repo, ".github/workflows/ci.yml", _ci("debian:forky"))
-    assert check_docs.check_debian_image() == [
-        "Makefile: expected one DEBIAN_IMAGE and one ci.yml container"
-    ]
+def test_make_phony_accepts_documented_targets(repo: Path) -> None:
+    assert check_docs.check_make_phony(_makefile(repo)) == []
 
 
-def test_debian_image_skips_tree_without_ci(repo: Path) -> None:
-    """The source distribution ships the ``Makefile`` but no ``.github``."""
-    _write(repo, "Makefile", "DEBIAN_IMAGE := debian:forky\n")
-    assert check_docs.check_debian_image() == []
+@pytest.mark.parametrize(
+    ("phony", "error"),
+    [
+        ("help lint static", "Makefile: target py313-test is not in .PHONY"),
+        (
+            "help lint py313-test static hidden",
+            "Makefile: .PHONY names hidden, which is not a target with ## help",
+        ),
+    ],
+)
+def test_make_phony_reports_mismatch(repo: Path, phony: str, error: str) -> None:
+    text = _MAKEFILE.replace(".PHONY: help lint \\\n\tpy313-test static", f".PHONY: {phony}")
+    assert check_docs.check_make_phony(_makefile(repo, text)) == [error]
