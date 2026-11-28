@@ -1,41 +1,7 @@
 #!/usr/bin/env python3
 """Fail when root contract documents drift from code or from each other.
 
-Checks (SETUP.md quality gates; AGENTS.md contract writing rules):
-
-- every ``[text](target)`` in root ``*.md`` and ``docs/**/*.md`` resolves relative to the linking
-  document: a ``.md`` target must exist and its ``#anchor`` must be a heading slug; any other
-  relative file target must exist. External links, ``]()``, and fenced code blocks are ignored;
-- ``CONFIG.md`` flag rows equal the ``add_env_argument`` / ``add_argument`` registrations, flag
-  and ``DEBKIT_*`` variable alike, and its variable-only rows equal the ``add_env_variable``
-  registrations, in both directions;
-- the ``EXCEPTIONS.md`` exception table equals the ``class *Exception`` definitions in the source
-  plus the txstore classes ``cli.py`` groups, and every backticked ``*Exception`` name in any
-  document is one of them;
-- the ``EXCEPTIONS.md`` exit-group table equals the ``except`` handlers of ``cli.py`` and their
-  ``err_exit`` messages, and every ``Class (Group)`` notation names the group ``cli.py`` exits
-  through, following base classes;
-- every exception class defined in the source resolves to a ``cli.py`` exit group, is raised
-  somewhere in the source, and is named by a ``pytest.raises`` outside ``tests/test_cli_main.py``,
-  whose stubbed exceptions prove only the message mapping (TESTING.md required coverage);
-- no document leaves a code fence open, which would hide every later line from every check above;
-- no document opens a ``plantuml`` or ``puml`` fence, which GitHub does not render, and every
-  ``docs/**/diagrams/*.svg`` is embedded as a Markdown image in a document (SETUP.md diagrams);
-- prose lines stay within 100 columns (table rows, fenced blocks, lines carrying a URL, and
-  single-token lines are exempt);
-- every table row has as many cells as its header;
-- root contracts carry no ``TODO``/``FIXME``/``XXX`` outside inline code (``ROADMAP.md`` exempt);
-- every ``ROOT.md#anchor`` cited in ``src/`` or ``tests/`` names a root document and a heading;
-- every ``docs/<dir>/`` holding pages has a ``README.md`` that links each sibling page;
-- the ``README.md`` "Current version" line equals ``[project].version``, and ``CHANGELOG.md`` has
-  a dated section for that version;
-- packages resolve from public PyPI only: ``pyproject.toml`` declares no custom index and every
-  ``uv.lock`` registry is ``https://pypi.org/simple``;
-- every link into the txstore repository names the tag of the txstore version ``uv.lock`` resolves,
-  so a linked contract describes the storage debkit runs on;
-- inline code starting with ``make `` is exactly ``make <target>``, naming a ``Makefile`` target
-  with ``## `` help, and ``SETUP.md`` cites every such target;
-- the ``Makefile`` ``DEBIAN_IMAGE`` equals the ``container`` of the CI ``debian-testing`` job.
+Checks → SETUP.md#quality-gates; each ``check_*`` function's docstring states its exact rule.
 
 Code facts are read from the source tree with ``ast``, never imported, so the checker runs with
 only the standard library, as in CI.

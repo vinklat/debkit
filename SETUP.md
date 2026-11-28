@@ -46,7 +46,8 @@ Run `make check` before submitting.
 
 | Item | Rule |
 | -- | -- |
-| Commands | The `Makefile` holds each gate's command line; `make help` lists the targets. The release build → [release](#release) and the `debian-testing` job → [dependency policy](#dependency-policy) run outside it. |
+| Commands | The `Makefile` holds each gate's command line; `make help` lists the targets. |
+| Outside make | The release build → [release](#release) and the `debian-testing` job → [dependency policy](#dependency-policy) run outside the `Makefile`. |
 | Lock | Targets run tools through `uv run --locked`, which fails on a stale `uv.lock`; after editing `pyproject.toml`, run `uv lock`. |
 | Markdown format | `.mdformat.toml` holds the mdformat options, so a direct or editor run formats as `make fmt` does. |
 | Formatting | `make fmt` formats Python, the root `*.md`, and `docs/`, and applies lint fixes; it is not a gate. |
@@ -62,16 +63,17 @@ Run `make check` before submitting.
 | `make static` | The gates its `Makefile` prerequisites name: every gate but the tests |
 | `make check` | `make static`, then `make test` → [test](#test) |
 
-`check_docs.py` verifies links and anchors in root contracts and `docs/`, contract anchors cited in
-code, `CONFIG.md` flag and variable parity with the option registrations, `EXCEPTIONS.md` parity
-with the exception classes and the `cli.py` exit groups, an exit group, a raise, and a test for
-every exception class, every `Exception (group)` notation, 100-column prose, table rows with as many
-cells as their header, no `TODO` markers in contracts, the `docs/*/README.md` indexes, the README
-version, a dated `CHANGELOG.md` section for the `pyproject.toml` version, PyPI-only package sources,
-txstore links pinned to the tag of the txstore version `uv.lock` resolves, the [diagram](#diagrams)
-fence and embed rules, the [Debian image](#dependency-policy) parity, and `make` citations: an
-inline code span that starts with `make` and a space holds one target name and nothing else, the
-target has `## ` help in the `Makefile`, and this file cites every such target.
+`check_docs.py` verifies closed code fences and links and anchors in root contracts and `docs/`,
+contract anchors cited in code, `CONFIG.md` flag and variable parity with the option registrations,
+`EXCEPTIONS.md` parity with the exception classes and the `cli.py` exit groups, an exit group, a
+raise, and a test for every exception class, every `Exception (group)` notation, 100-column prose,
+table rows with as many cells as their header, no `TODO` markers in contracts, the
+`docs/*/README.md` indexes, the README version, a dated `CHANGELOG.md` section for the
+`pyproject.toml` version, PyPI-only package sources, txstore links pinned to the tag of the txstore
+version `uv.lock` resolves, the [diagram](#diagrams) fence and embed rules, the
+[Debian image](#dependency-policy) parity, and `make` citations: an inline code span that starts
+with `make` and a space holds one target name and nothing else, the target has `## ` help in the
+`Makefile`, and this file cites every such target.
 
 ## Diagrams
 
@@ -104,7 +106,8 @@ debkit's dependencies stay installable from Debian testing, as txstore's do.
 | Tests | Run offline from the source distribution, with `pytest` and `moto` as the only test-only packages and no dependence on `addopts` or a coverage plugin. |
 | Source distribution | Holds `src`, `tests`, `docs`, `scripts`, the root documents, `LICENSE`, `Makefile`, `.mdformat.toml`, and `uv.lock`, so a distribution build and its tests need no git checkout. |
 | CI | The `debian-testing` job runs `.github/debian-test.sh` without `make`: the suite on Debian's packaged dependencies, pip installing debkit with no index and txstore from PyPI, hash-checked against `uv.lock` → [ROADMAP.md](ROADMAP.md#known-deviations); triggers → [quality gates](#quality-gates). |
-| Local Debian run | `make debian-test` runs `.github/debian-test.sh` in a throwaway container on the files git tracks or would track, uncommitted edits included; needs git and Docker. |
+| Local Debian run | `make debian-test` runs `.github/debian-test.sh` in a throwaway container on the files git tracks or would track, uncommitted edits included. |
+| Local Debian prerequisites | `make debian-test` needs git and Docker. |
 | Debian image | The `Makefile` `DEBIAN_IMAGE` equals the `debian-testing` job's `container`; `check_docs.py` reports a mismatch. |
 
 A floor raise names the Debian testing version that satisfies it in the change description.
