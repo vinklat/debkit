@@ -51,7 +51,7 @@ Run `make check` before submitting.
 | Lock | Targets run tools through `uv run --locked`, which fails on a stale `uv.lock`; after editing `pyproject.toml`, run `uv lock`. |
 | Markdown format | `.mdformat.toml` holds the mdformat options, so a direct or editor run formats as `make fmt` does. |
 | Formatting | `make fmt` formats Python and Markdown and applies lint fixes; it is not a gate. |
-| Markdown scope | The `Makefile` `MD_PATHS` names the Markdown that `make fmt` and `make lint` format: the root `*.md` and `docs/`. |
+| Markdown scope | The `Makefile` `MD_PATHS` names the Markdown that `make fmt` and `make lint` format. |
 | CI jobs | `.github/workflows/ci.yml` runs `make install`, then each job runs the target it is named after: `make static` or `make test`; its `debian-testing` job → [dependency policy](#dependency-policy). |
 | CI triggers | Pushes to `main`, pull requests, and weekly; release → [release](#release). |
 
@@ -85,7 +85,7 @@ Run `make check` before submitting.
 | Make citation form | An inline code span that starts with `make` and a space holds one target name and nothing else. |
 | Make citation target | A cited target has `## ` help in the `Makefile`. |
 | Make target coverage | This file cites every `Makefile` target with `## ` help. |
-| Make phony | `.PHONY` names exactly the `Makefile` targets with `## ` help. |
+| Make phony | `.PHONY` names every `Makefile` target with `## ` help. |
 
 ## Diagrams
 

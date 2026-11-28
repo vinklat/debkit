@@ -749,67 +749,76 @@ class Makefile(NamedTuple):
     phony: frozenset[str]
 
 
-def parse_makefile() -> Makefile:
-    """Read the ``Makefile`` once; a missing one stops the run."""
-    path = REPO_ROOT / "Makefile"
-    if not path.is_file():
-        raise SystemExit(f"check_docs: Makefile not found in {REPO_ROOT}")
-    text = path.read_text()
+def parse_makefile(text: str) -> Makefile:
+    """Targets with ``## `` help and ``.PHONY`` names of a ``Makefile``'s text."""
     phony = (
         name for rule in MAKE_PHONY_RE.findall(text) for name in rule.replace("\\", " ").split()
     )
     return Makefile(frozenset(MAKE_TARGET_RE.findall(text)), frozenset(phony))
 
 
-def check_make_targets(docs: dict[str, str], makefile: Makefile) -> list[str]:
-    """Every inline ``make …`` span is ``make <target>`` naming a ``Makefile`` target with ``## ``
-    help; ``SETUP.md`` prose cites every such target. Fenced blocks are ignored.
+def _make_citations(text: str) -> list[tuple[int, str]]:
+    """``(lineno, span)`` of each inline code span in prose that starts with ``make ``."""
+    return [
+        (lineno, span)
+        for lineno, line in _prose_lines(text)
+        for span in INLINE_CODE_RE.findall(line)
+        if span.startswith("`make ")
+    ]
+
+
+def check_make_citations(docs: dict[str, str], makefile: Makefile) -> list[str]:
+    """Every inline ``make …`` span outside fenced blocks is ``make <target>`` naming a
+    ``Makefile`` target with ``## `` help.
     """
     errors: list[str] = []
-    cited_in_setup: set[str] = set()
     for name, text in docs.items():
-        for lineno, line in _prose_lines(text):
-            for span in INLINE_CODE_RE.findall(line):
-                if not span.startswith("`make "):
-                    continue
-                cite = MAKE_CITE_RE.fullmatch(span[1:-1])
-                if cite is None:
-                    errors.append(f"{name}:{lineno}: {span} is not a `make <target>` citation")
-                elif cite.group(1) not in makefile.targets:
-                    errors.append(
-                        f"{name}:{lineno}: make {cite.group(1)} is not a Makefile target "
-                        "with ## help"
-                    )
-                elif name == "SETUP.md":
-                    cited_in_setup.add(cite.group(1))
-    errors += [
-        f"Makefile: target {target} is not documented in SETUP.md"
-        for target in sorted(makefile.targets - cited_in_setup)
-    ]
+        for lineno, span in _make_citations(text):
+            cite = MAKE_CITE_RE.fullmatch(span[1:-1])
+            if cite is None:
+                errors.append(f"{name}:{lineno}: {span} is not a `make <target>` citation")
+            elif cite.group(1) not in makefile.targets:
+                errors.append(
+                    f"{name}:{lineno}: make {cite.group(1)} is not a Makefile target with ## help"
+                )
     return errors
 
 
+def check_make_coverage(setup: str, makefile: Makefile) -> list[str]:
+    """``SETUP.md`` prose cites every ``Makefile`` target with ``## `` help as ``make <target>``;
+    a malformed citation does not count.
+    """
+    cited = {
+        cite.group(1)
+        for _, span in _make_citations(setup)
+        if (cite := MAKE_CITE_RE.fullmatch(span[1:-1]))
+    }
+    return [
+        f"Makefile: target {target} is not documented in SETUP.md"
+        for target in sorted(makefile.targets - cited)
+    ]
+
+
 def check_make_phony(makefile: Makefile) -> list[str]:
-    """``.PHONY`` names exactly the ``Makefile`` targets with ``## `` help."""
+    """Every ``Makefile`` target with ``## `` help is in ``.PHONY``; other names may be too."""
     return [
         f"Makefile: target {target} is not in .PHONY"
         for target in sorted(makefile.targets - makefile.phony)
-    ] + [
-        f"Makefile: .PHONY names {name}, which is not a target with ## help"
-        for name in sorted(makefile.phony - makefile.targets)
     ]
 
 
 def main() -> int:
     """Run every check; print failures; exit 1 on any failure."""
     docs = _root_markdown()
-    for required in ("CONFIG.md", "EXCEPTIONS.md"):
+    for required in ("CONFIG.md", "EXCEPTIONS.md", "SETUP.md"):
         if required not in docs:
             raise SystemExit(f"check_docs: {required} not found in {REPO_ROOT}")
+    if not (REPO_ROOT / "Makefile").is_file():
+        raise SystemExit(f"check_docs: Makefile not found in {REPO_ROOT}")
     all_docs = {**docs, **_docs_markdown()}
     sources = _sources()
     bases = parse_exception_bases(sources)
-    makefile = parse_makefile()
+    makefile = parse_makefile((REPO_ROOT / "Makefile").read_text())
     errors = [
         *check_fences(all_docs),
         *check_anchors(all_docs),
@@ -830,7 +839,8 @@ def main() -> int:
         *check_changelog(docs),
         *check_package_sources(),
         *check_txstore_links(all_docs),
-        *check_make_targets(all_docs, makefile),
+        *check_make_citations(all_docs, makefile),
+        *check_make_coverage(docs["SETUP.md"], makefile),
         *check_make_phony(makefile),
     ]
     for error in errors:

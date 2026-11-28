@@ -6,7 +6,6 @@ import importlib.util
 import sys
 import types
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -433,7 +432,7 @@ def test_txstore_links_need_a_locked_txstore(repo: Path) -> None:
 
 # ``hidden`` exists but has no ``## `` help, so it is not a documented target; the recipe line and
 # the assignment carry ``## `` but define no target.
-_MAKEFILE = (
+_MAKEFILE = check_docs.parse_makefile(
     "md_paths:= *.md ## Markdown\n"
     ".PHONY: help lint \\\n\tpy313-test static\n"
     "help: ## List\n\t@echo x ## y\n"
@@ -445,32 +444,34 @@ _MAKEFILE = (
 _SETUP = "`make help` `make lint` `make py313-test` `make static`\n"
 
 
-def _makefile(repo: Path, text: str = _MAKEFILE) -> Any:
-    _write(repo, "Makefile", text)
-    return check_docs.parse_makefile()
-
-
-def test_parse_makefile_reads_documented_targets_and_phony(repo: Path) -> None:
-    makefile = _makefile(repo)
-    assert makefile == check_docs.Makefile(
-        targets=frozenset({"help", "lint", "py313-test", "static"}),
-        phony=frozenset({"help", "lint", "py313-test", "static"}),
+def test_parse_makefile_reads_documented_targets_and_phony() -> None:
+    assert (
+        check_docs.Makefile(
+            targets=frozenset({"help", "lint", "py313-test", "static"}),
+            phony=frozenset({"help", "lint", "py313-test", "static"}),
+        )
+        == _MAKEFILE
     )
 
 
+@pytest.mark.parametrize("line", ["foo:: ## h", "foo: a b ## h", "foo:## h"])
+def test_parse_makefile_reads_target_forms(line: str) -> None:
+    assert check_docs.parse_makefile(f"{line}\n").targets == frozenset({"foo"})
+
+
 @pytest.mark.parametrize("line", ["foo:= x ## y", "foo::= x ## y", "\tfoo: ## recipe"])
-def test_parse_makefile_skips_non_target(repo: Path, line: str) -> None:
-    assert _makefile(repo, f"{line}\n").targets == frozenset()
+def test_parse_makefile_skips_non_target(line: str) -> None:
+    assert check_docs.parse_makefile(f"{line}\n").targets == frozenset()
 
 
-def test_parse_makefile_requires_makefile(repo: Path) -> None:
-    with pytest.raises(SystemExit, match="Makefile not found"):
-        check_docs.parse_makefile()
+def test_parse_makefile_joins_phony_rules() -> None:
+    text = ".PHONY: a\n.PHONY: b \\\n\tc\n"
+    assert check_docs.parse_makefile(text).phony == frozenset({"a", "b", "c"})
 
 
-def test_make_targets_accept_cited_targets(repo: Path) -> None:
-    docs = {"SETUP.md": _SETUP, "A.md": "Run `make lint`, not `make`; call `make_storage()`.\n"}
-    assert check_docs.check_make_targets(docs, _makefile(repo)) == []
+def test_make_citations_accept_cited_targets() -> None:
+    docs = {"A.md": "Run `make lint`, not `make`; call `make_storage()`.\n"}
+    assert check_docs.check_make_citations(docs, _MAKEFILE) == []
 
 
 @pytest.mark.parametrize(
@@ -485,44 +486,56 @@ def test_make_targets_accept_cited_targets(repo: Path) -> None:
         ("`make lint.`", "`make lint.` is not a `make <target>` citation"),
     ],
 )
-def test_make_targets_report_mistyped_citation(repo: Path, cite: str, error: str) -> None:
-    docs = {"SETUP.md": _SETUP, "A.md": f"{cite}\n"}
-    assert check_docs.check_make_targets(docs, _makefile(repo)) == [f"A.md:1: {error}"]
+def test_make_citations_report_mistyped_citation(cite: str, error: str) -> None:
+    assert check_docs.check_make_citations({"A.md": f"{cite}\n"}, _MAKEFILE) == [f"A.md:1: {error}"]
 
 
-def test_make_targets_ignore_fenced_citation(repo: Path) -> None:
-    docs = {"SETUP.md": _SETUP, "A.md": "```\nmake restore\n```\n"}
-    assert check_docs.check_make_targets(docs, _makefile(repo)) == []
+def test_make_citations_report_mistyped_setup_citation() -> None:
+    docs = {"SETUP.md": _SETUP + "`make lint2`\n"}
+    assert check_docs.check_make_citations(docs, _MAKEFILE) == [
+        "SETUP.md:2: make lint2 is not a Makefile target with ## help"
+    ]
 
 
-def test_make_targets_ignore_fenced_setup_citation(repo: Path) -> None:
-    docs = {"SETUP.md": "`make help` `make lint` `make py313-test`\n\n```\nmake static\n```\n"}
-    assert check_docs.check_make_targets(docs, _makefile(repo)) == [
+def test_make_citations_ignore_fenced_citation() -> None:
+    docs = {"A.md": "```\nmake restore\n```\n"}
+    assert check_docs.check_make_citations(docs, _MAKEFILE) == []
+
+
+def test_make_coverage_accepts_every_target_cited() -> None:
+    assert check_docs.check_make_coverage(_SETUP, _MAKEFILE) == []
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        "`make help` `make lint` `make py313-test`\n\n```\nmake static\n```\n",
+        "`make help` `make lint` `make py313-test` `make static.`\n",
+    ],
+    ids=["fenced", "malformed"],
+)
+def test_make_coverage_reports_uncited_target(setup: str) -> None:
+    assert check_docs.check_make_coverage(setup, _MAKEFILE) == [
         "Makefile: target static is not documented in SETUP.md"
     ]
 
 
-def test_make_targets_ignore_other_document_citation(repo: Path) -> None:
-    docs = {"SETUP.md": "`make help` `make lint` `make static`\n", "A.md": "`make py313-test`\n"}
-    assert check_docs.check_make_targets(docs, _makefile(repo)) == [
-        "Makefile: target py313-test is not documented in SETUP.md"
-    ]
+def test_make_phony_accepts_documented_targets() -> None:
+    assert check_docs.check_make_phony(_MAKEFILE) == []
 
 
-def test_make_phony_accepts_documented_targets(repo: Path) -> None:
-    assert check_docs.check_make_phony(_makefile(repo)) == []
+def test_make_phony_accepts_private_helper() -> None:
+    makefile = check_docs.parse_makefile(".PHONY: lint _venv\nlint: ## Lint\n_venv:\n")
+    assert check_docs.check_make_phony(makefile) == []
 
 
-@pytest.mark.parametrize(
-    ("phony", "error"),
-    [
-        ("help lint static", "Makefile: target py313-test is not in .PHONY"),
-        (
-            "help lint py313-test static hidden",
-            "Makefile: .PHONY names hidden, which is not a target with ## help",
-        ),
-    ],
-)
-def test_make_phony_reports_mismatch(repo: Path, phony: str, error: str) -> None:
-    text = _MAKEFILE.replace(".PHONY: help lint \\\n\tpy313-test static", f".PHONY: {phony}")
-    assert check_docs.check_make_phony(_makefile(repo, text)) == [error]
+def test_make_phony_reports_documented_target_missing() -> None:
+    makefile = check_docs.parse_makefile(".PHONY: help\nhelp: ## List\nbuild: ## Build\n")
+    assert check_docs.check_make_phony(makefile) == ["Makefile: target build is not in .PHONY"]
+
+
+def test_main_requires_makefile(repo: Path) -> None:
+    for name in ("CONFIG.md", "EXCEPTIONS.md", "SETUP.md"):
+        _write(repo, name, "# x\n")
+    with pytest.raises(SystemExit, match="Makefile not found"):
+        check_docs.main()
