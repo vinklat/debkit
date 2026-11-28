@@ -76,9 +76,8 @@ in [examples.md](../guides/examples.md#mirror-a-repository).
 its skips, transaction wiring, and `--verify-existing`; `tests/test_release.py` covers each
 freshness rule; `tests/test_repo_sync.py` covers list building and transfer, including the
 recorded-`Size` cap and its refusal without retry; `tests/test_action_sync.py` refuses a payload and
-an index past their recorded `Size` on a real tree; `tests/test_repo.py` covers
-`max_recorded_size` →
-[TESTING.md](../../TESTING.md#required-coverage).
+an index past their recorded `Size` on a real tree; `tests/test_repo.py` covers `max_recorded_size`
+→ [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 

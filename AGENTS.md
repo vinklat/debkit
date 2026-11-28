@@ -49,7 +49,7 @@ Read only the relevant sections; locate code from [STRUCTURE.md](STRUCTURE.md#la
 | Tests | `TESTING.md` | Contract for the behavior under test |
 | Contract / doc edit | Writing rules below → owning contract | `scripts/check_docs.py`, `SETUP.md` quality gates |
 | Release | `SETUP.md` release | `.github/workflows/release.yml`, `CHANGELOG.md`, `ROADMAP.md` releases |
-| Quality gate / CI change | `SETUP.md` quality gates | `.github/workflows/ci.yml` |
+| Quality gate / CI change | `SETUP.md` quality gates, `Makefile` | `.github/workflows/ci.yml` |
 | Developer explanation / diagram | `docs/development/` | Owning root contract, `SETUP.md` diagrams |
 | User how-to / future behavior | `docs/guides/` / `ROADMAP.md` | Owning root contract before implementing |
 
@@ -63,8 +63,8 @@ Read only the relevant sections; locate code from [STRUCTURE.md](STRUCTURE.md#la
    [STRUCTURE.md](STRUCTURE.md#maintenance); a storage need txstore's public names do not meet is a
    txstore change, never a private import.
 3. Add the narrowest test that falsifies the change per [TESTING.md](TESTING.md#maintenance).
-4. Run the [SETUP.md quality gates](SETUP.md#quality-gates); contract and `docs/` edits also run
-   `uv run python scripts/check_docs.py`. CI runs the gates again.
+4. Contract and `docs/` edits run `make fmt` first. Run `make check`, the
+   [SETUP.md quality gates](SETUP.md#quality-gates); CI runs the gates again.
 
 ## Contract writing rules
 
@@ -80,4 +80,4 @@ Read only the relevant sections; locate code from [STRUCTURE.md](STRUCTURE.md#la
 - No TODOs or "current exception" notes in contracts; record them in
   [ROADMAP.md known deviations](ROADMAP.md#known-deviations) and link.
 - Wrap prose at 100 columns; table rows are exempt. Prefer `→` shortcuts to sentences.
-- After any contract or `docs/` edit run `uv run python scripts/check_docs.py`.
+- After any contract or `docs/` edit → [agent workflow](#agent-workflow) step 4.
