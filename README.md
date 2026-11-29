@@ -99,7 +99,7 @@ Domain owners and agent navigation → [AGENTS.md](AGENTS.md#canonical-sources).
 ## Technology
 
 Python and [txstore](https://github.com/vinklat/txstore); runtime dependencies →
-[STRUCTURE.md](STRUCTURE.md#dependencies); contributor toolchain (uv, GNU make) →
+[STRUCTURE.md](STRUCTURE.md#dependencies); contributor toolchain →
 [SETUP.md](SETUP.md#prerequisites-and-install); Ruff and mypy →
 [STYLE.md](STYLE.md#python-baseline).
 
