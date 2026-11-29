@@ -48,7 +48,7 @@ Run `make check` before submitting.
 | -- | -- |
 | Commands | The `Makefile` holds each gate's command line. |
 | Target list | `make help` lists the targets with what each does. |
-| Lock | Targets run tools through `uv run --locked`, which fails on a stale `uv.lock`. |
+| Lock | `make install` and the targets that run tools through `uv run --locked` fail on a stale `uv.lock`; `make build` does not read it. |
 | Lock refresh | After editing `pyproject.toml`, run `uv lock`. |
 | Markdown format | `.mdformat.toml` holds the mdformat options, so a direct or editor run formats as `make fmt` does. |
 | Markdown scope | The `Makefile` `MD_PATHS` names the Markdown that `make fmt` and `make lint` format. |
@@ -74,15 +74,15 @@ Run `make check` before submitting.
 | -- | -- |
 | Fences | Every code fence in root contracts and `docs/` closes. |
 | Links | Links and anchors in root contracts and `docs/` resolve. |
-| Code anchors | Contract anchors cited in code resolve. |
+| Code anchors | Contract anchors cited in `src/debkit` and `tests` Python files resolve. |
 | Config | `CONFIG.md` flags and variables equal the option registrations. |
 | Exceptions | `EXCEPTIONS.md` equals the exception classes and the `cli.py` exit groups. |
 | Exception names | Every backticked `*Exception` name in a document is a source class or a txstore class `cli.py` groups. |
-| Exception coverage | Every exception class has an exit group, a raise, and a test. |
+| Exception coverage | Every exception class has an exit group; raise and test → [TESTING.md](TESTING.md#harness-and-gates). |
 | Group notation | Every `Exception (group)` notation names the group `cli.py` exits through. |
-| Line length | Prose stays within 100 columns. |
+| Line length | Prose width → [AGENTS.md](AGENTS.md#contract-writing-rules). |
 | Table cells | Every table row has as many cells as its header. |
-| Work markers | Contracts carry no `TODO` markers. |
+| Work markers | The `TODO` rule → [AGENTS.md](AGENTS.md#contract-writing-rules). |
 | Docs indexes | Each `docs/*/README.md` links every page beside it. |
 | Version | The README version equals the `pyproject.toml` version. |
 | Changelog | `CHANGELOG.md` has a dated section for the `pyproject.toml` version. |
@@ -122,6 +122,7 @@ debkit's dependencies stay installable from Debian testing, as txstore's do.
 | Typing | Stub and typing-only packages are imported only under `TYPE_CHECKING` and stay in the `dev` group. |
 | Tests | Run offline from the source distribution, with `pytest` and `moto` as the only test-only packages and no dependence on `addopts` or a coverage plugin. |
 | Source distribution | Holds `src`, `tests`, `docs`, `scripts`, the root documents, `LICENSE`, `Makefile`, `.mdformat.toml`, and `uv.lock`, so a distribution build and its tests need no git checkout. |
+| Source distribution exclusions | The build drops every `.gitignore` match, tracked or not, so tests generate key material at run time instead of committing it as fixtures. |
 | Debian run | `make debian-test` runs `.github/debian-test.sh` in a throwaway Debian testing container: the suite on Debian's packaged dependencies. |
 | Debian run files | The container gets the files git tracks or would track, uncommitted edits included. |
 | Debian run prerequisites | `make debian-test` needs git and Docker. |
