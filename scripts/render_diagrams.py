@@ -15,9 +15,9 @@ detects a stale render offline, with only the standard library.
 - an ``.svg`` in a ``diagrams/`` directory without its ``.puml``.
 
 Usage:
-    uv run python scripts/render_diagrams.py            # render stale diagrams (needs Docker)
-    uv run python scripts/render_diagrams.py --force    # render every diagram
-    uv run python scripts/render_diagrams.py --check    # fail on stale diagrams
+    uv run --locked python scripts/render_diagrams.py           # render stale diagrams (Docker)
+    uv run --locked python scripts/render_diagrams.py --force   # render every diagram (Docker)
+    uv run --locked python scripts/render_diagrams.py --check   # fail on stale diagrams (offline)
 """
 
 from __future__ import annotations

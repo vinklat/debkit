@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import sys
 import types
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -352,7 +354,7 @@ def test_tables_rows_match_header_width() -> None:
 
 
 def test_todos_only_in_roadmap() -> None:
-    docs = {"A.md": "TODO fix\n`TODO` in code\n", "ROADMAP.md": "TODO allowed\n"}
+    docs = {"A.md": "TODO fix\n`TODO` and ``TODO`` in code\n", "ROADMAP.md": "TODO allowed\n"}
     assert check_docs.check_todos(docs) == ["A.md:1: TODO marker in a contract"]
 
 
@@ -426,3 +428,127 @@ def test_txstore_links_need_a_locked_txstore(repo: Path) -> None:
     assert check_docs.check_txstore_links({}) == [
         "uv.lock: no txstore package to pin the txstore links to"
     ]
+
+
+# Makefile targets
+
+# ``hidden`` exists but has no ``## `` help, so it is not a documented target; the recipe line
+# carries ``## `` but defines no target.
+_MAKEFILE_TEXT = (
+    "MD_PATHS := *.md ## Markdown\n"
+    "help: ## List\n\t@echo x ## y\n"
+    "lint: ## Lint\n\t@true\n"
+    "py313-test: ## Tests on 3.13\n\t@true\n"
+    "static: lint ## Gates\n"
+    "hidden:\n"
+)
+_TARGETS = frozenset({"help", "lint", "py313-test", "static"})
+
+
+def test_parse_makefile_reads_documented_targets() -> None:
+    assert check_docs.parse_makefile(_MAKEFILE_TEXT) == _TARGETS
+
+
+@pytest.mark.parametrize("line", ["foo:: ## h", "foo: a b ## h", "foo:## h"])
+def test_parse_makefile_reads_target_forms(line: str) -> None:
+    assert check_docs.parse_makefile(f"{line}\n") == frozenset({"foo"})
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["FOO := x ## y", "\tfoo: ## recipe", "foo:\n\t@echo x ## y", "foo:\n## note"],
+)
+def test_parse_makefile_skips_non_target(line: str) -> None:
+    assert check_docs.parse_makefile(f"{line}\n") == frozenset()
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Run `make lint`.", "Run `make`.", "Call `make_storage()`."],
+    ids=["cited", "bare", "identifier"],
+)
+def test_make_citations_accept_target_or_non_citation(text: str) -> None:
+    assert check_docs.check_make_citations({"A.md": f"{text}\n"}, _TARGETS) == []
+
+
+@pytest.mark.parametrize(
+    ("cite", "error"),
+    [
+        ("`make lint2`", "make lint2 is not a Makefile target with ## help"),
+        ("`make test_x`", "make test_x is not a Makefile target with ## help"),
+        ("`make hidden`", "make hidden is not a Makefile target with ## help"),
+        ("`make lint && make foo`", "`make lint && make foo` is not a `make <target>` citation"),
+        ("`make -C d lint`", "`make -C d lint` is not a `make <target>` citation"),
+        ("`make lint # x`", "`make lint # x` is not a `make <target>` citation"),
+        ("`make lint.`", "`make lint.` is not a `make <target>` citation"),
+        ("``make lint2``", "make lint2 is not a Makefile target with ## help"),
+        ("``a`b`` `make lint2`", "make lint2 is not a Makefile target with ## help"),
+        ("| x | `make lint` `make lint2` |", "make lint2 is not a Makefile target with ## help"),
+    ],
+    ids=[
+        "unknown",
+        "underscore",
+        "no-help",
+        "chained",
+        "option",
+        "comment",
+        "punctuation",
+        "double-backtick",
+        "after-backtick-span",
+        "table-second-span",
+    ],
+)
+def test_make_citations_report_mistyped_citation(cite: str, error: str) -> None:
+    docs = {"A.md": f"`make lint`\n{cite}\n"}
+    assert check_docs.check_make_citations(docs, _TARGETS) == [f"A.md:2: {error}"]
+
+
+def test_make_citations_ignore_fenced_citation() -> None:
+    docs = {"A.md": "```\nmake restore\n```\n"}
+    assert check_docs.check_make_citations(docs, _TARGETS) == []
+
+
+# main
+
+_REQUIRED = ("CONFIG.md", "EXCEPTIONS.md", "Makefile")
+
+
+@pytest.mark.parametrize("missing", _REQUIRED)
+def test_main_requires_file(repo: Path, missing: str) -> None:
+    for name in _REQUIRED:
+        if name != missing:
+            _write(repo, name, "# x\n")
+    with pytest.raises(SystemExit, match=f"{missing} not found"):
+        check_docs.main()
+
+
+def _recorder(name: str, calls: dict[str, tuple[object, ...]]) -> Callable[..., list[str]]:
+    def check(*args: object) -> list[str]:
+        calls[name] = args
+        return [name]
+
+    return check
+
+
+def test_main_fails_with_every_check_output(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in ("CONFIG.md", "EXCEPTIONS.md"):
+        _write(repo, name, "# x\n")
+    _write(repo, "Makefile", "lint: ## Lint\n")
+    _write(repo, "docs/guides/g.md", "# g\n")
+    # On this tree the parsers fail (no sources, no cli.py); their output only feeds stubbed checks.
+    for parser in ("parse_cli_flags", "parse_exception_bases", "parse_cli_handlers"):
+        monkeypatch.setattr(check_docs, parser, lambda *_: {})
+    calls: dict[str, tuple[object, ...]] = {}
+    functions = inspect.getmembers(check_docs, inspect.isfunction)
+    names = [name for name, _ in functions if name.startswith("check_")]
+    for name in names:
+        monkeypatch.setattr(check_docs, name, _recorder(name, calls))
+
+    assert check_docs.main() == 1
+    assert set(names) <= set(capsys.readouterr().out.splitlines())
+    docs, targets = calls["check_make_citations"]
+    assert isinstance(docs, dict)
+    assert "docs/guides/g.md" in docs
+    assert targets == {"lint"}

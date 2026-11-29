@@ -1,44 +1,13 @@
 #!/usr/bin/env python3
-"""Fail when root contract documents drift from code or from each other.
+"""Fail when root contracts or ``docs/`` pages drift from code, the Makefile, or each other.
 
-Checks (SETUP.md quality gates; AGENTS.md contract writing rules):
-
-- every ``[text](target)`` in root ``*.md`` and ``docs/**/*.md`` resolves relative to the linking
-  document: a ``.md`` target must exist and its ``#anchor`` must be a heading slug; any other
-  relative file target must exist. External links, ``]()``, and fenced code blocks are ignored;
-- ``CONFIG.md`` flag rows equal the ``add_env_argument`` / ``add_argument`` registrations, flag
-  and ``DEBKIT_*`` variable alike, and its variable-only rows equal the ``add_env_variable``
-  registrations, in both directions;
-- the ``EXCEPTIONS.md`` exception table equals the ``class *Exception`` definitions in the source
-  plus the txstore classes ``cli.py`` groups, and every backticked ``*Exception`` name in any
-  document is one of them;
-- the ``EXCEPTIONS.md`` exit-group table equals the ``except`` handlers of ``cli.py`` and their
-  ``err_exit`` messages, and every ``Class (Group)`` notation names the group ``cli.py`` exits
-  through, following base classes;
-- every exception class defined in the source resolves to a ``cli.py`` exit group, is raised
-  somewhere in the source, and is named by a ``pytest.raises`` outside ``tests/test_cli_main.py``,
-  whose stubbed exceptions prove only the message mapping (TESTING.md required coverage);
-- no document leaves a code fence open, which would hide every later line from every check above;
-- no document opens a ``plantuml`` or ``puml`` fence, which GitHub does not render, and every
-  ``docs/**/diagrams/*.svg`` is embedded as a Markdown image in a document (SETUP.md diagrams);
-- prose lines stay within 100 columns (table rows, fenced blocks, lines carrying a URL, and
-  single-token lines are exempt);
-- every table row has as many cells as its header;
-- root contracts carry no ``TODO``/``FIXME``/``XXX`` outside inline code (``ROADMAP.md`` exempt);
-- every ``ROOT.md#anchor`` cited in ``src/`` or ``tests/`` names a root document and a heading;
-- every ``docs/<dir>/`` holding pages has a ``README.md`` that links each sibling page;
-- the ``README.md`` "Current version" line equals ``[project].version``, and ``CHANGELOG.md`` has
-  a dated section for that version;
-- packages resolve from public PyPI only: ``pyproject.toml`` declares no custom index and every
-  ``uv.lock`` registry is ``https://pypi.org/simple``;
-- every link into the txstore repository names the tag of the txstore version ``uv.lock`` resolves,
-  so a linked contract describes the storage debkit runs on.
+Checks → SETUP.md#quality-gates; each ``check_*`` function's docstring states its exact rule.
 
 Code facts are read from the source tree with ``ast``, never imported, so the checker runs with
 only the standard library, as in CI.
 
 Usage:
-    uv run python scripts/check_docs.py
+    uv run --locked python scripts/check_docs.py
 """
 
 from __future__ import annotations
@@ -90,11 +59,18 @@ CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(?:(?!\n\s*\n).)+?(?<!`)\1(?!`)", re.
 EXTERNAL_RE = re.compile(r"^(?:[a-z][a-z0-9+.-]*:)")
 TABLE_SEP_RE = re.compile(r"^\|[\s:|-]+\|?\s*$")
 CELL_SPLIT_RE = re.compile(r"(?<!\\)\|")
-INLINE_CODE_RE = re.compile(r"`[^`]*`")
+# A ``Makefile`` target name.
+MAKE_NAME = r"[a-z][a-z0-9_-]*"
+# A self-documented ``Makefile`` target, ``name: [prerequisites] ## help`` on one line; the
+# ``help`` target's grep matches the same lines.
+MAKE_TARGET_RE = re.compile(rf"^({MAKE_NAME}):.*## ", re.MULTILINE)
+# The one ``make`` citation form, matched against a code span's whole content.
+MAKE_CITE_RE = re.compile(rf"make ({MAKE_NAME})")
 README_VERSION_RE = re.compile(r"Current version: \*\*([^*]+)\*\*")
 # A released ``CHANGELOG.md`` section: ``## <version> - <YYYY-MM-DD>``.
 CHANGELOG_VERSION_RE = re.compile(r"^## (\S+) - \d{4}-\d{2}-\d{2}\s*$", re.MULTILINE)
 TXSTORE_LINK_RE = re.compile(r"https://github\.com/vinklat/txstore/(?:blob|tree)/([^/\s)#]+)")
+# A work marker left in prose.
 TODO_RE = re.compile(r"\b(?:TODO|FIXME|XXX)\b")
 URL_RE = re.compile(r"https?://")
 CODE_REF_RE = re.compile(r"\b([A-Z][A-Z]+\.md)#([a-z0-9-]+)")
@@ -265,7 +241,10 @@ def check_fences(docs: dict[str, str]) -> list[str]:
 
 
 def check_anchors(docs: dict[str, str]) -> list[str]:
-    """Every link target exists and every ``.md`` ``#anchor`` resolves to a heading."""
+    """Every link target exists and every ``.md`` ``#anchor`` resolves to a heading.
+
+    External links, ``]()``, and links inside fenced blocks are ignored.
+    """
     anchors = {name: _anchors(text) for name, text in docs.items()}
     errors: list[str] = []
     for name, text in docs.items():
@@ -338,7 +317,7 @@ def parse_cli_flags(sources: list[Path]) -> dict[str, set[str | None]]:
 
 
 def check_config(docs: dict[str, str], flags: dict[str, set[str | None]]) -> list[str]:
-    """``CONFIG.md`` flag and variable-only rows equal the option registrations."""
+    """``CONFIG.md`` flag and variable-only rows equal the option registrations, both directions."""
     errors: list[str] = []
     documented: dict[str, tuple[int, str | None]] = {}
     for _, header, rows in _tables(docs["CONFIG.md"]):
@@ -434,7 +413,10 @@ def _first_table(text: str, first_header: str) -> Table | None:
 
 
 def check_exceptions(docs: dict[str, str], defined: set[str]) -> list[str]:
-    """The ``EXCEPTIONS.md`` table lists every class; documents name only known classes."""
+    """The ``EXCEPTIONS.md`` table lists every class; documents name only known classes.
+
+    Known classes are those defined in the source plus ``EXTERNAL_EXCEPTIONS``.
+    """
     errors: list[str] = []
     known = defined | set(EXTERNAL_EXCEPTIONS)
     rows: dict[str, int] = {}
@@ -599,7 +581,8 @@ def _pytest_raises_names(tests: list[Path]) -> set[str]:
 def check_exception_tests(bases: dict[str, tuple[str, ...]]) -> list[str]:
     """Every exception class defined in the source is raised there and proven by a test.
 
-    txstore classes are exempt: txstore owns their raising conditions → EXCEPTIONS.md.
+    A ``pytest.raises`` in ``STUB_RAISE_TESTS`` does not count. txstore classes are exempt: txstore
+    owns their raising conditions → EXCEPTIONS.md.
     """
     raised = _raised_names(_sources())
     tests = sorted(
@@ -634,13 +617,16 @@ def check_line_length(docs: dict[str, str]) -> list[str]:
 
 
 def check_todos(docs: dict[str, str]) -> list[str]:
-    """Root contracts carry no TODO-style markers outside inline code."""
+    """Root contracts carry no work marker (``TODO_RE``) outside code spans.
+
+    Documents in ``TODO_EXEMPT`` are exempt.
+    """
     return [
         f"{name}:{lineno}: TODO marker in a contract"
         for name, text in docs.items()
         if name not in TODO_EXEMPT
         for lineno, line in _prose_lines(text)
-        if TODO_RE.search(INLINE_CODE_RE.sub("", line))
+        if TODO_RE.search(CODE_SPAN_RE.sub("", line))
     ]
 
 
@@ -711,7 +697,10 @@ def check_changelog(docs: dict[str, str]) -> list[str]:
 
 
 def check_txstore_links(docs: dict[str, str]) -> list[str]:
-    """Every link into the txstore repository names the tag of the locked txstore version."""
+    """Every link into the txstore repository names the tag of the locked txstore version.
+
+    A linked contract then describes the storage debkit runs on.
+    """
     lock = REPO_ROOT / "uv.lock"
     if not lock.is_file():
         return []
@@ -736,7 +725,11 @@ def check_txstore_links(docs: dict[str, str]) -> list[str]:
 
 
 def check_package_sources() -> list[str]:
-    """Dependencies resolve from public PyPI only."""
+    """Dependencies resolve from public PyPI only.
+
+    ``pyproject.toml`` declares no ``[[tool.uv.index]]`` or ``[[tool.poetry.source]]``, and every
+    ``uv.lock`` registry is ``PYPI_REGISTRY``.
+    """
     errors: list[str] = []
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
     tool = pyproject.get("tool", {})
@@ -753,15 +746,53 @@ def check_package_sources() -> list[str]:
     return errors
 
 
+def parse_makefile(text: str) -> frozenset[str]:
+    """Targets with ``## `` help in a ``Makefile``'s text."""
+    return frozenset(MAKE_TARGET_RE.findall(text))
+
+
+def _make_citations(text: str) -> list[tuple[int, str, str | None]]:
+    """``(lineno, span, target)`` of each prose code span whose content starts with ``make ``.
+
+    ``target`` is ``None`` when the content is not exactly ``make <target>``. Spans are read line
+    by line: one wrapped across lines is missed, but ``make lint`` fails on it first, since
+    mdformat keeps a code span on one line.
+    """
+    citations: list[tuple[int, str, str | None]] = []
+    for lineno, line in _prose_lines(text):
+        for match in CODE_SPAN_RE.finditer(line):
+            fence = len(match.group(1))
+            content = match.group(0)[fence:-fence].strip()
+            if content.startswith("make "):
+                cite = MAKE_CITE_RE.fullmatch(content)
+                citations.append((lineno, match.group(0), cite.group(1) if cite else None))
+    return citations
+
+
+def check_make_citations(docs: dict[str, str], targets: frozenset[str]) -> list[str]:
+    """Every prose ``make …`` span is ``make <target>`` naming a target with ``## `` help."""
+    errors: list[str] = []
+    for name, text in docs.items():
+        for lineno, span, target in _make_citations(text):
+            if target is None:
+                errors.append(f"{name}:{lineno}: {span} is not a `make <target>` citation")
+            elif target not in targets:
+                errors.append(
+                    f"{name}:{lineno}: make {target} is not a Makefile target with ## help"
+                )
+    return errors
+
+
 def main() -> int:
     """Run every check; print failures; exit 1 on any failure."""
-    docs = _root_markdown()
-    for required in ("CONFIG.md", "EXCEPTIONS.md"):
-        if required not in docs:
+    for required in ("CONFIG.md", "EXCEPTIONS.md", "Makefile"):
+        if not (REPO_ROOT / required).is_file():
             raise SystemExit(f"check_docs: {required} not found in {REPO_ROOT}")
+    docs = _root_markdown()
     all_docs = {**docs, **_docs_markdown()}
     sources = _sources()
     bases = parse_exception_bases(sources)
+    make_targets = parse_makefile((REPO_ROOT / "Makefile").read_text())
     errors = [
         *check_fences(all_docs),
         *check_anchors(all_docs),
@@ -782,6 +813,7 @@ def main() -> int:
         *check_changelog(docs),
         *check_package_sources(),
         *check_txstore_links(all_docs),
+        *check_make_citations(all_docs, make_targets),
     ]
     for error in errors:
         print(error)

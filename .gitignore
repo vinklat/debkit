@@ -10,6 +10,13 @@ htmlcov/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+# Secrets and key material: kept out of commits, the sdist, and untracked files in make debian-test.
 .env
+.env.*
+*.pem
+*.key
+*.asc
+*.gpg
+*.p12
 # Default GnuPG home of a local debkit run → CONFIG.md
 .gnupg/
