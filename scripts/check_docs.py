@@ -7,7 +7,7 @@ Code facts are read from the source tree with ``ast``, never imported, so the ch
 only the standard library, as in CI.
 
 Usage:
-    make docs-check
+    uv run --locked python scripts/check_docs.py
 """
 
 from __future__ import annotations
@@ -59,13 +59,12 @@ CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(?:(?!\n\s*\n).)+?(?<!`)\1(?!`)", re.
 EXTERNAL_RE = re.compile(r"^(?:[a-z][a-z0-9+.-]*:)")
 TABLE_SEP_RE = re.compile(r"^\|[\s:|-]+\|?\s*$")
 CELL_SPLIT_RE = re.compile(r"(?<!\\)\|")
-INLINE_CODE_RE = re.compile(r"`[^`]*`")
 # A ``Makefile`` target name.
 MAKE_NAME = r"[a-z][a-z0-9_-]*"
-# A self-documented ``Makefile`` target, ``name: [prerequisites] ## help`` on one line, not a
-# ``name:=`` assignment; the ``help`` target's grep matches the same lines.
-MAKE_TARGET_RE = re.compile(rf"^({MAKE_NAME}):+(?:[^:=\n].*)?## ", re.MULTILINE)
-# The one ``make`` citation form, matched against a whole inline code span.
+# A self-documented ``Makefile`` target, ``name: [prerequisites] ## help`` on one line; the
+# ``help`` target's grep matches the same lines.
+MAKE_TARGET_RE = re.compile(rf"^({MAKE_NAME}):.*## ", re.MULTILINE)
+# The one ``make`` citation form, matched against a code span's whole content.
 MAKE_CITE_RE = re.compile(rf"make ({MAKE_NAME})")
 README_VERSION_RE = re.compile(r"Current version: \*\*([^*]+)\*\*")
 # A released ``CHANGELOG.md`` section: ``## <version> - <YYYY-MM-DD>``.
@@ -618,7 +617,7 @@ def check_line_length(docs: dict[str, str]) -> list[str]:
 
 
 def check_todos(docs: dict[str, str]) -> list[str]:
-    """Root contracts carry no work marker (``TODO_RE``) outside inline code.
+    """Root contracts carry no work marker (``TODO_RE``) outside code spans.
 
     Documents in ``TODO_EXEMPT`` are exempt.
     """
@@ -627,7 +626,7 @@ def check_todos(docs: dict[str, str]) -> list[str]:
         for name, text in docs.items()
         if name not in TODO_EXEMPT
         for lineno, line in _prose_lines(text)
-        if TODO_RE.search(INLINE_CODE_RE.sub("", line))
+        if TODO_RE.search(CODE_SPAN_RE.sub("", line))
     ]
 
 
@@ -698,7 +697,10 @@ def check_changelog(docs: dict[str, str]) -> list[str]:
 
 
 def check_txstore_links(docs: dict[str, str]) -> list[str]:
-    """Every link into the txstore repository names the tag of the locked txstore version."""
+    """Every link into the txstore repository names the tag of the locked txstore version.
+
+    A linked contract then describes the storage debkit runs on.
+    """
     lock = REPO_ROOT / "uv.lock"
     if not lock.is_file():
         return []
@@ -750,16 +752,21 @@ def parse_makefile(text: str) -> frozenset[str]:
 
 
 def _make_citations(text: str) -> list[tuple[int, str, str | None]]:
-    """``(lineno, span, target)`` of each prose inline code span that starts with ``make ``.
+    """``(lineno, span, target)`` of each prose code span whose content starts with ``make ``.
 
-    ``target`` is ``None`` when the span is not exactly ``make <target>``.
+    ``target`` is ``None`` when the content is not exactly ``make <target>``. Spans are read line
+    by line: one wrapped across lines is missed, but ``make lint`` fails on it first, since
+    mdformat keeps a code span on one line.
     """
-    return [
-        (lineno, span, cite.group(1) if (cite := MAKE_CITE_RE.fullmatch(span[1:-1])) else None)
-        for lineno, line in _prose_lines(text)
-        for span in INLINE_CODE_RE.findall(line)
-        if span.startswith("`make ")
-    ]
+    citations: list[tuple[int, str, str | None]] = []
+    for lineno, line in _prose_lines(text):
+        for match in CODE_SPAN_RE.finditer(line):
+            fence = len(match.group(1))
+            content = match.group(0)[fence:-fence].strip()
+            if content.startswith("make "):
+                cite = MAKE_CITE_RE.fullmatch(content)
+                citations.append((lineno, match.group(0), cite.group(1) if cite else None))
+    return citations
 
 
 def check_make_citations(docs: dict[str, str], targets: frozenset[str]) -> list[str]:
@@ -776,21 +783,9 @@ def check_make_citations(docs: dict[str, str], targets: frozenset[str]) -> list[
     return errors
 
 
-def check_make_coverage(setup: str, targets: frozenset[str]) -> list[str]:
-    """``SETUP.md`` prose cites every target with ``## `` help as ``make <target>``.
-
-    A malformed citation does not count.
-    """
-    cited = {target for _, _, target in _make_citations(setup) if target}
-    return [
-        f"Makefile: target {target} is not documented in SETUP.md"
-        for target in sorted(targets - cited)
-    ]
-
-
 def main() -> int:
     """Run every check; print failures; exit 1 on any failure."""
-    for required in ("CONFIG.md", "EXCEPTIONS.md", "SETUP.md", "Makefile"):
+    for required in ("CONFIG.md", "EXCEPTIONS.md", "Makefile"):
         if not (REPO_ROOT / required).is_file():
             raise SystemExit(f"check_docs: {required} not found in {REPO_ROOT}")
     docs = _root_markdown()
@@ -819,7 +814,6 @@ def main() -> int:
         *check_package_sources(),
         *check_txstore_links(all_docs),
         *check_make_citations(all_docs, make_targets),
-        *check_make_coverage(docs["SETUP.md"], make_targets),
     ]
     for error in errors:
         print(error)

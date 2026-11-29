@@ -63,8 +63,7 @@ Read only the relevant sections; locate code from [STRUCTURE.md](STRUCTURE.md#la
    [STRUCTURE.md](STRUCTURE.md#maintenance); a storage need txstore's public names do not meet is a
    txstore change, never a private import.
 3. Add the narrowest test that falsifies the change per [TESTING.md](TESTING.md#maintenance).
-4. After a contract or `docs/` edit, run `make fmt`. Run `make check` →
-   [SETUP.md](SETUP.md#quality-gates); CI runs the gates again.
+4. Run `make fmt`, then `make check` → [SETUP.md](SETUP.md#quality-gates); CI runs the gates again.
 
 ## Contract writing rules
 

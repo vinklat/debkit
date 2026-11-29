@@ -3,21 +3,16 @@
 RUN := uv run --locked
 # Markdown that fmt and lint format.
 MD_PATHS := *.md docs
-# The debian-testing container image → SETUP.md#dependency-policy. Quotes, a trailing comment and
-# shell syntax stop the capture, so they never reach docker; empty without it. Recursive, so the
-# sed runs only for debian-test.
-DEBIAN_IMAGE = $(shell sed -n \
-	'/^  debian-testing:/,/^  [a-z]/s/^    container: *"\{0,1\}\([A-Za-z0-9][A-Za-z0-9._/:@-]*\).*/\1/p' \
-	.github/workflows/ci.yml 2>/dev/null)
+# Debian testing until forky releases; then the next testing suite → SETUP.md#dependency-policy.
+DEBIAN_IMAGE := debian:forky
 
 .DEFAULT_GOAL := help
 
 .PHONY: help install fmt lint test docs-check diagrams diagrams-check build static check \
 	debian-test
 
-# The grep skips `name:=` assignments; tests/test_check_docs.py holds it equal to MAKE_TARGET_RE.
 help: ## List targets
-	@grep -E '^[a-z][a-z0-9_-]*:+([^:=].*)?## ' $(MAKEFILE_LIST) \
+	@grep -E '^[a-z][a-z0-9_-]*:.*## ' $(MAKEFILE_LIST) \
 		| awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
 
 install: ## Sync the virtualenv from uv.lock
@@ -35,7 +30,7 @@ lint: ## Format check (Python, Markdown), lint, strict type check
 	$(RUN) ruff check .
 	$(RUN) mypy
 
-test: ## Tests with the coverage gate; missing binaries skip outside CI
+test: ## Tests with the coverage gate
 	$(RUN) pytest --cov
 
 docs-check: ## Contract and docs parity
@@ -56,10 +51,8 @@ static: lint docs-check diagrams-check build ## Every gate except tests
 check: static test ## Every quality gate
 
 # → SETUP.md#dependency-policy. COPYFILE_DISABLE keeps macOS tar from adding AppleDouble ._* files;
-# GNU tar ignores it.
-debian-test: ## The CI debian-testing job, locally (needs Docker)
-	$(if $(filter 1,$(words $(DEBIAN_IMAGE))),,\
-		$(error expected one debian-testing container in .github/workflows/ci.yml))
+# GNU tar ignores it. -e CI passes CI through when set, so CI-only test rules hold → TESTING.md.
+debian-test: ## The suite on Debian's packaged dependencies (needs Docker)
 	git ls-files -z --cached --others --exclude-standard | COPYFILE_DISABLE=1 tar -c --null -T - \
-		| docker run --rm -i $(DEBIAN_IMAGE) \
+		| docker run --rm -i -e CI $(DEBIAN_IMAGE) \
 			sh -c 'mkdir /src && cd /src && tar -x && sh .github/debian-test.sh'

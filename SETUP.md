@@ -44,21 +44,24 @@ Real-gpg tests need the `gpg` binary on `PATH`; skip and CI behavior →
 
 Run `make check` before submitting.
 
-| Item | Rule |
+| Tooling | Rule |
 | -- | -- |
 | Commands | The `Makefile` holds each gate's command line. |
 | Target list | `make help` lists the targets with what each does. |
 | Lock | Targets run tools through `uv run --locked`, which fails on a stale `uv.lock`. |
 | Lock refresh | After editing `pyproject.toml`, run `uv lock`. |
 | Markdown format | `.mdformat.toml` holds the mdformat options, so a direct or editor run formats as `make fmt` does. |
-| Formatting | `make fmt` is not a gate. |
 | Markdown scope | The `Makefile` `MD_PATHS` names the Markdown that `make fmt` and `make lint` format. |
-| CI jobs | The `static` and `test` jobs in `.github/workflows/ci.yml` run `make install`, then the target they are named after: `make static` or `make test`. |
-| CI Debian job | The `debian-testing` job → [dependency policy](#dependency-policy). |
-| CI triggers | Pushes to `main`, pull requests, and weekly; release → [release](#release). |
 
-| Gate | Rule |
+| CI | Rule |
 | -- | -- |
+| Jobs | The `static` and `test` jobs in `.github/workflows/ci.yml` run `make install`, then the target they are named after: `make static` or `make test`. |
+| Debian job | The `debian-testing` job → [dependency policy](#dependency-policy). |
+| Triggers | Pushes to `main`, pull requests, and weekly; release → [release](#release). |
+
+| Target | Rule |
+| -- | -- |
+| `make fmt` | Not a gate. |
 | `make lint` | Python format check, lint, and strict type check → [STYLE.md](STYLE.md#python-baseline) |
 | `make lint` Markdown | `mdformat --check` fails on Markdown under `MD_PATHS` that `make fmt` would change. |
 | `make docs-check` | Its checks are in the next table. |
@@ -86,9 +89,8 @@ Run `make check` before submitting.
 | Package sources | Packages resolve from public PyPI only. |
 | txstore links | txstore links name the tag of the txstore version `uv.lock` resolves. |
 | Diagrams | The fence and embed rules → [diagrams](#diagrams). |
-| Make citation form | An inline code span that starts with `make` and a space holds one target name and nothing else. |
+| Make citation form | A code span whose content starts with `make` and a space holds one target name and nothing else. |
 | Make citation target | A cited target has `## ` help in the `Makefile`. |
-| Make target coverage | This file cites every `Makefile` target with `## ` help. |
 
 ## Diagrams
 
@@ -102,9 +104,9 @@ GitHub does not render PlantUML, so diagrams are committed as SVG next to their 
 | Fences | No document opens a `plantuml` or `puml` fence; `check_docs.py` reports one outside another fenced block. |
 | Render | `make diagrams` renders each stale source through the pinned `plantuml/plantuml` Docker image with no network. |
 | Force | `render_diagrams.py --force` renders every source, stale or not. |
-| Docker | Rendering needs Docker; `--check` does not. |
+| Docker | Rendering needs Docker; `make diagrams-check` does not. |
 | Stamp | Line 1 of each SVG carries the PlantUML version and a SHA-256 of the image, the PlantUML arguments, and the source. |
-| Check | `make diagrams-check` (`render_diagrams.py --check`) reports, offline, a `.puml` under `docs/` outside a `diagrams/` directory, a URL in a source, a missing or stale SVG, and an SVG without its source. |
+| Check | `make diagrams-check` reports, offline, a `.puml` under `docs/` outside a `diagrams/` directory, a URL in a source, a missing or stale SVG, and an SVG without its source. |
 | Upgrade | Changing `IMAGE` or `RENDER_ARGS` in the script marks every SVG stale; re-render and commit them together. |
 | Diff | `.gitattributes` marks rendered SVGs `linguist-generated`, so GitHub collapses their diffs. |
 
@@ -120,11 +122,12 @@ debkit's dependencies stay installable from Debian testing, as txstore's do.
 | Typing | Stub and typing-only packages are imported only under `TYPE_CHECKING` and stay in the `dev` group. |
 | Tests | Run offline from the source distribution, with `pytest` and `moto` as the only test-only packages and no dependence on `addopts` or a coverage plugin. |
 | Source distribution | Holds `src`, `tests`, `docs`, `scripts`, the root documents, `LICENSE`, `Makefile`, `.mdformat.toml`, and `uv.lock`, so a distribution build and its tests need no git checkout. |
-| CI | The `debian-testing` job runs `.github/debian-test.sh`: the suite on Debian's packaged dependencies; triggers → [quality gates](#quality-gates). |
-| CI install | The `debian-testing` job pip installs debkit with no index and txstore from PyPI, hash-checked against `uv.lock` → [ROADMAP.md](ROADMAP.md#known-deviations). |
-| Local Debian run | `make debian-test` runs `.github/debian-test.sh` in a throwaway container on the files git tracks or would track, uncommitted edits included. |
-| Local Debian prerequisites | `make debian-test` needs git and Docker. |
-| Debian image | `make debian-test` reads its image from the `debian-testing` job's `container`, the image's one owner. |
+| Debian run | `make debian-test` runs `.github/debian-test.sh` in a throwaway Debian testing container: the suite on Debian's packaged dependencies. |
+| Debian run files | The container gets the files git tracks or would track, uncommitted edits included. |
+| Debian run prerequisites | `make debian-test` needs git and Docker. |
+| Debian image | The `Makefile` `DEBIAN_IMAGE` names the Debian testing image. |
+| Debian install | `.github/debian-test.sh` pip installs debkit with no index and txstore from PyPI, hash-checked against `uv.lock` → [ROADMAP.md](ROADMAP.md#known-deviations). |
+| CI | The `debian-testing` job runs `make debian-test`; triggers → [quality gates](#quality-gates). |
 
 A floor raise names the Debian testing version that satisfies it in the change description.
 
