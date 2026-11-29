@@ -46,17 +46,21 @@ Run `make check` before submitting.
 
 | Item | Rule |
 | -- | -- |
-| Commands | The `Makefile` holds each gate's command line; `make help` lists the targets with what each does. |
-| Lock | Targets run tools through `uv run --locked`, which fails on a stale `uv.lock`; after editing `pyproject.toml`, run `uv lock`. |
+| Commands | The `Makefile` holds each gate's command line. |
+| Target list | `make help` lists the targets with what each does. |
+| Lock | Targets run tools through `uv run --locked`, which fails on a stale `uv.lock`. |
+| Lock refresh | After editing `pyproject.toml`, run `uv lock`. |
 | Markdown format | `.mdformat.toml` holds the mdformat options, so a direct or editor run formats as `make fmt` does. |
 | Formatting | `make fmt` is not a gate. |
 | Markdown scope | The `Makefile` `MD_PATHS` names the Markdown that `make fmt` and `make lint` format. |
-| CI jobs | `.github/workflows/ci.yml` runs `make install`, then each job runs the target it is named after: `make static` or `make test`; its `debian-testing` job → [dependency policy](#dependency-policy). |
+| CI jobs | The `static` and `test` jobs in `.github/workflows/ci.yml` run `make install`, then the target they are named after: `make static` or `make test`. |
+| CI Debian job | The `debian-testing` job → [dependency policy](#dependency-policy). |
 | CI triggers | Pushes to `main`, pull requests, and weekly; release → [release](#release). |
 
 | Gate | Rule |
 | -- | -- |
-| `make lint` | → [STYLE.md](STYLE.md#python-baseline) |
+| `make lint` | Python format check, lint, and strict type check → [STYLE.md](STYLE.md#python-baseline) |
+| `make lint` Markdown | `mdformat --check` fails on Markdown under `MD_PATHS` that `make fmt` would change. |
 | `make docs-check` | Its checks are in the next table. |
 | `make diagrams-check` | → [diagrams](#diagrams) |
 | `make build` | The release build → [release](#release) |
@@ -70,6 +74,7 @@ Run `make check` before submitting.
 | Code anchors | Contract anchors cited in code resolve. |
 | Config | `CONFIG.md` flags and variables equal the option registrations. |
 | Exceptions | `EXCEPTIONS.md` equals the exception classes and the `cli.py` exit groups. |
+| Exception names | Every backticked `*Exception` name in a document is a source class or a txstore class `cli.py` groups. |
 | Exception coverage | Every exception class has an exit group, a raise, and a test. |
 | Group notation | Every `Exception (group)` notation names the group `cli.py` exits through. |
 | Line length | Prose stays within 100 columns. |

@@ -3,9 +3,9 @@
 RUN := uv run --locked
 # Markdown that fmt and lint format.
 MD_PATHS := *.md docs
-# The image reference that opens the debian-testing job's container in .github/workflows/ci.yml,
-# its one owner; quotes, a trailing comment and shell syntax stop the capture, so they never reach
-# docker; empty without it. Recursive, so the sed runs only for debian-test.
+# The debian-testing container image → SETUP.md#dependency-policy. Quotes, a trailing comment and
+# shell syntax stop the capture, so they never reach docker; empty without it. Recursive, so the
+# sed runs only for debian-test.
 DEBIAN_IMAGE = $(shell sed -n \
 	'/^  debian-testing:/,/^  [a-z]/s/^    container: *"\{0,1\}\([A-Za-z0-9][A-Za-z0-9._/:@-]*\).*/\1/p' \
 	.github/workflows/ci.yml 2>/dev/null)
@@ -47,17 +47,17 @@ diagrams: ## Render stale PlantUML diagrams (needs Docker)
 diagrams-check: ## Check diagram SVGs are fresh (offline)
 	$(RUN) python scripts/render_diagrams.py --check
 
-# The release runs this target: the gate builds with the hatchling the release publishes with.
-build: ## Build the sdist and wheel into dist/ with the hash-pinned hatchling
+# → SETUP.md#release
+build: ## Build the sdist and wheel into dist/
 	uv build --build-constraints .github/build-constraints.txt --require-hashes
 
 static: lint docs-check diagrams-check build ## Every gate except tests
 
 check: static test ## Every quality gate
 
-# Copies the files git tracks or would track, uncommitted edits included. COPYFILE_DISABLE keeps
-# macOS tar from adding AppleDouble ._* files; GNU tar ignores it.
-debian-test: ## The CI debian-testing job in a throwaway container (needs Docker)
+# → SETUP.md#dependency-policy. COPYFILE_DISABLE keeps macOS tar from adding AppleDouble ._* files;
+# GNU tar ignores it.
+debian-test: ## The CI debian-testing job, locally (needs Docker)
 	$(if $(filter 1,$(words $(DEBIAN_IMAGE))),,\
 		$(error expected one debian-testing container in .github/workflows/ci.yml))
 	git ls-files -z --cached --others --exclude-standard | COPYFILE_DISABLE=1 tar -c --null -T - \
