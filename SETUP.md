@@ -48,7 +48,8 @@ Run `make check` before submitting.
 | -- | -- |
 | Commands | The `Makefile` holds each gate's command line. |
 | Target list | `make help` lists the targets with what each does. |
-| Lock | `make install` and the targets that run tools through `uv run --locked` fail on a stale `uv.lock`; `make build` does not read it. |
+| Lock | `make install` and the targets that run tools through `uv run --locked` fail on a stale `uv.lock`. |
+| Build lock | `make build` does not read `uv.lock`. |
 | Lock refresh | After editing `pyproject.toml`, run `uv lock`. |
 | Markdown format | `.mdformat.toml` holds the mdformat options, so a direct or editor run formats as `make fmt` does. |
 | Markdown scope | The `Makefile` `MD_PATHS` names the Markdown that `make fmt` formats and `make lint` checks. |
@@ -148,7 +149,8 @@ A floor raise names the Debian testing version that satisfies it in the change d
 | Trigger | Pushing a tag `vX.Y.Z`, with or without a suffix (e.g. `v0.2.0rc1`). |
 | Gates | `ci.yml` runs in full before the build. |
 | Tag checks | The tagged commit is on `main`, and the tag without its `v` equals the `pyproject.toml` version, or the release stops. |
-| Build | `make build` in `release.yml`, without the uv cache, by the uv version pinned in `setup-uv`; that pin is the same in `ci.yml` and `release.yml`. |
+| Build | `make build` in `release.yml`, without the uv cache, by the uv version pinned in `setup-uv`. |
+| uv pin | The `setup-uv` uv version is the same in `ci.yml` and `release.yml`. |
 | Build backend | hatchling only from the hash-pinned `.github/build-constraints.txt`; its header holds the refresh command. |
 | Build backend floor | `[build-system]` keeps a floor, so a Debian build uses Debian's hatchling. |
 | PyPI description | `README.md`, with its relative links rewritten to the tag on GitHub; the repo copy is unchanged. |

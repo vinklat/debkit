@@ -89,6 +89,7 @@ not copied here.
 | Environment | Only `_env` reads `os.environ` → [CONFIG.md](CONFIG.md#resolution). |
 | txstore boundary | Every txstore import is the façade and names a member of `txstore.__all__`. |
 | Import directions | Each leaf imports only its row, `repo` and `action` never import upward, no import is deferred, and only `cli` calls `sys.exit`. |
+| Source distribution | The sdist `include` in `pyproject.toml` lists the build-constraints file `make build` reads → [SETUP.md](SETUP.md#dependency-policy). |
 
 ## File layout
 
