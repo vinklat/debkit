@@ -52,7 +52,9 @@ check: static test ## Every local gate; CI also runs debian-test
 
 # → SETUP.md#dependency-policy. COPYFILE_DISABLE keeps macOS tar from adding AppleDouble ._* files;
 # GNU tar ignores it. -e CI passes CI through when set, so CI-only test rules hold → TESTING.md.
-debian-test: ## The suite on Debian's packaged dependencies (needs git, Docker)
+# pipefail fails the run when tar cannot read a listed file; make 3.81 has no .SHELLFLAGS.
+debian-test: SHELL := /bin/bash -o pipefail
+debian-test: ## The suite on Debian's packaged dependencies (needs git, bash, Docker)
 	git ls-files -z --cached --others --exclude-standard | COPYFILE_DISABLE=1 tar -c --null -T - \
 		| docker run --rm -i -e CI $(DEBIAN_IMAGE) \
 			sh -c 'mkdir /src && cd /src && tar -x && sh .github/debian-test.sh'

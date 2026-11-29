@@ -125,7 +125,8 @@ debkit's dependencies stay installable from Debian testing, as txstore's do.
 | Source distribution exclusions | The build drops every `.gitignore` match, tracked or not, so tests generate key material at run time instead of committing it as fixtures. |
 | Debian run | `make debian-test` runs `.github/debian-test.sh` in a throwaway Debian testing container: the suite on Debian's packaged dependencies. |
 | Debian run files | The container gets the files git tracks or would track, uncommitted edits included. |
-| Debian run prerequisites | `make debian-test` needs git and Docker. |
+| Debian run transfer | A listed file tar cannot read, such as a tracked file deleted but not staged, fails the run. |
+| Debian run prerequisites | `make debian-test` needs git, bash, and Docker. |
 | Debian image | The `Makefile` `DEBIAN_IMAGE` names the Debian testing image. |
 | Debian install | `.github/debian-test.sh` pip installs debkit with no index and txstore from PyPI, hash-checked against `uv.lock` → [ROADMAP.md](ROADMAP.md#known-deviations). |
 | CI | The `debian-testing` job runs `make debian-test`; triggers → [quality gates](#quality-gates). |
