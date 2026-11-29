@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import importlib.metadata
+import re
 import sys
 import tomllib
 from collections.abc import Iterator
@@ -116,6 +117,17 @@ def test_declared_dependencies_match_runtime_imports() -> None:
     project = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     declared = {dep.split(">")[0].split("<")[0].split("=")[0] for dep in project["dependencies"]}
     assert declared == _DECLARED
+
+
+# Source distribution
+
+
+def test_sdist_ships_the_build_constraints_make_build_reads() -> None:
+    makefile = (_ROOT / "Makefile").read_text(encoding="utf-8")
+    match = re.search(r"--build-constraints (\S+)", makefile)
+    assert match is not None
+    pyproject = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert match[1] in pyproject["tool"]["hatch"]["build"]["targets"]["sdist"]["include"]
 
 
 def test_only_env_module_reads_the_environment() -> None:

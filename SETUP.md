@@ -121,7 +121,7 @@ debkit's dependencies stay installable from Debian testing, as txstore's do.
 | Python | Every Python version Debian testing ships is supported and in CI. |
 | Typing | Stub and typing-only packages are imported only under `TYPE_CHECKING` and stay in the `dev` group. |
 | Tests | Run offline from the source distribution, with `pytest` and `moto` as the only test-only packages and no dependence on `addopts` or a coverage plugin. |
-| Source distribution | Holds `src`, `tests`, `docs`, `scripts`, the root documents, `LICENSE`, `Makefile`, `.mdformat.toml`, and `uv.lock`, so a distribution build and its tests need no git checkout. |
+| Source distribution | Holds `src`, `tests`, `docs`, `scripts`, the root documents, `LICENSE`, `Makefile`, `.mdformat.toml`, `.github/build-constraints.txt`, and `uv.lock`, so a distribution build and its tests need no git checkout. |
 | Source distribution exclusions | The build drops every `.gitignore` match, tracked or not, so tests generate key material at run time instead of committing it as fixtures. |
 | Debian run | `make debian-test` runs `.github/debian-test.sh` in a throwaway Debian testing container: the suite on Debian's packaged dependencies. |
 | Debian run files | The container gets the files git tracks or would track, uncommitted edits included. |

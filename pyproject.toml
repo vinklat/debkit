@@ -147,6 +147,7 @@ include = [
     "LICENSE",
     "Makefile",
     ".mdformat.toml",
+    ".github/build-constraints.txt",
     "pyproject.toml",
     "uv.lock",
 ]
