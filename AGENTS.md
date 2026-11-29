@@ -44,7 +44,7 @@ Read only the relevant sections; locate code from [STRUCTURE.md](STRUCTURE.md#la
 | Action / subcommand | `STYLE.md` layers + `CONFIG.md` | `EXCEPTIONS.md`, `STORAGE.md`, `TESTING.md` |
 | GPG / checksum / freshness | `CRYPTO.md` | `EXCEPTIONS.md` Distrustful group, `VALIDATION.md` |
 | Import boundary | `STRUCTURE.md` dependencies | `tests/test_package.py`, `STYLE.md` layers |
-| Dependency change | `SETUP.md` dependency policy | `STRUCTURE.md` dependencies, `tests/test_package.py`, `.github/debian-test.sh` |
+| Dependency change | `SETUP.md` dependency policy | `STRUCTURE.md` dependencies, `tests/test_package.py`, `.github/debian-test.sh`, `Makefile` `DEBIAN_IMAGE` |
 | Bug fix | Owning contract + `EXCEPTIONS.md` | `TESTING.md` |
 | Tests | `TESTING.md` | Contract for the behavior under test |
 | Contract / doc edit | Writing rules below → owning contract | `scripts/check_docs.py`, `SETUP.md` quality gates |
@@ -79,4 +79,3 @@ Read only the relevant sections; locate code from [STRUCTURE.md](STRUCTURE.md#la
 - No TODOs or "current exception" notes in contracts; record them in
   [ROADMAP.md known deviations](ROADMAP.md#known-deviations) and link.
 - Wrap prose at 100 columns; table rows are exempt. Prefer `→` shortcuts to sentences.
-- After any contract or `docs/` edit → [agent workflow](#agent-workflow) step 4.

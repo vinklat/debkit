@@ -10,7 +10,7 @@ htmlcov/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-# Secrets and key material: kept out of commits, the sdist, and the make debian-test container.
+# Secrets and key material: kept out of commits, the sdist, and untracked files in make debian-test.
 .env
 .env.*
 *.pem

@@ -11,7 +11,7 @@ Owns: install, run, test, quality gates, diagrams, dependency policy, and releas
   [VALIDATION.md](VALIDATION.md#object-sizes).
 - Users: `pip install debkit` (or `pipx install debkit`).
 - Contributors: [uv](https://docs.astral.sh/uv/) and GNU make; dependencies resolve from public PyPI
-  only. Every command runs from the repository root.
+  only. Run every command from the repository root.
 
 ```bash
 make install
@@ -51,20 +51,20 @@ Run `make check` before submitting.
 | Lock | `make install` and the targets that run tools through `uv run --locked` fail on a stale `uv.lock`; `make build` does not read it. |
 | Lock refresh | After editing `pyproject.toml`, run `uv lock`. |
 | Markdown format | `.mdformat.toml` holds the mdformat options, so a direct or editor run formats as `make fmt` does. |
-| Markdown scope | The `Makefile` `MD_PATHS` names the Markdown that `make fmt` and `make lint` format. |
+| Markdown scope | The `Makefile` `MD_PATHS` names the Markdown that `make fmt` formats and `make lint` checks. |
 
 | CI | Rule |
 | -- | -- |
 | Jobs | The `static` and `test` jobs in `.github/workflows/ci.yml` run `make install`, then the target they are named after: `make static` or `make test`. |
 | Debian job | The `debian-testing` job → [dependency policy](#dependency-policy). |
-| Triggers | Pushes to `main`, pull requests, and weekly; release → [release](#release). |
+| Triggers | Pushes to `main`, pull requests, weekly, and manual dispatch; release → [release](#release). |
 
 | Target | Rule |
 | -- | -- |
 | `make fmt` | Not a gate. |
 | `make lint` | Python format check, lint, and strict type check → [STYLE.md](STYLE.md#python-baseline) |
-| `make lint` Markdown | `mdformat --check` fails on Markdown under `MD_PATHS` that `make fmt` would change. |
-| `make docs-check` | Its checks are in the next table. |
+| `make lint` Markdown | `mdformat --check` fails on Markdown that `make fmt` would change. |
+| `make docs-check` | `check_docs.py` checks → next table |
 | `make diagrams-check` | → [diagrams](#diagrams) |
 | `make build` | The release build → [release](#release) |
 | `make static` | The gates above, without the tests |
@@ -103,11 +103,11 @@ GitHub does not render PlantUML, so diagrams are committed as SVG next to their 
 | Embed | A document embeds each rendered `.svg` as an inline Markdown image with a bare relative path and an optional title; reference-style images and `<path>` destinations do not count. `check_docs.py` reports an SVG that no document displays that way. |
 | Fences | No document opens a `plantuml` or `puml` fence; `check_docs.py` reports one outside another fenced block. |
 | Render | `make diagrams` renders each stale source through the pinned `plantuml/plantuml` Docker image with no network. |
-| Force | `render_diagrams.py --force` renders every source, stale or not. |
+| Force | `uv run --locked python scripts/render_diagrams.py --force` renders every source, stale or not. |
 | Docker | Rendering needs Docker; `make diagrams-check` does not. |
 | Stamp | Line 1 of each SVG carries the PlantUML version and a SHA-256 of the image, the PlantUML arguments, and the source. |
 | Check | `make diagrams-check` reports, offline, a `.puml` under `docs/` outside a `diagrams/` directory, a URL in a source, a missing or stale SVG, and an SVG without its source. |
-| Upgrade | Changing `IMAGE` or `RENDER_ARGS` in the script marks every SVG stale; re-render and commit them together. |
+| Upgrade | Changing `IMAGE` or `RENDER_ARGS` in `scripts/render_diagrams.py` marks every SVG stale; re-render and commit them together. |
 | Diff | `.gitattributes` marks rendered SVGs `linguist-generated`, so GitHub collapses their diffs. |
 
 ## Dependency policy
@@ -147,7 +147,7 @@ A floor raise names the Debian testing version that satisfies it in the change d
 | Trigger | Pushing a tag `vX.Y.Z`, with or without a suffix (e.g. `v0.2.0rc1`). |
 | Gates | `ci.yml` runs in full before the build. |
 | Tag checks | The tagged commit is on `main`, and the tag without its `v` equals the `pyproject.toml` version, or the release stops. |
-| Build | `make build`, without the uv cache, by the uv version pinned in `setup-uv`, the same in `ci.yml` and `release.yml`. |
+| Build | `make build` in `release.yml`, without the uv cache, by the uv version pinned in `setup-uv`; that pin is the same in `ci.yml` and `release.yml`. |
 | Build backend | hatchling only from the hash-pinned `.github/build-constraints.txt`; its header holds the refresh command. |
 | Build backend floor | `[build-system]` keeps a floor, so a Debian build uses Debian's hatchling. |
 | PyPI description | `README.md`, with its relative links rewritten to the tag on GitHub; the repo copy is unchanged. |

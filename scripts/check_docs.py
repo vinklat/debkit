@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when root contract documents drift from code or from each other.
+"""Fail when root contracts or ``docs/`` pages drift from code, the Makefile, or each other.
 
 Checks → SETUP.md#quality-gates; each ``check_*`` function's docstring states its exact rule.
 

@@ -100,8 +100,8 @@ Domain owners and agent navigation → [AGENTS.md](AGENTS.md#canonical-sources).
 
 Python and [txstore](https://github.com/vinklat/txstore); runtime dependencies →
 [STRUCTURE.md](STRUCTURE.md#dependencies); contributor toolchain →
-[SETUP.md](SETUP.md#prerequisites-and-install); Ruff and mypy →
-[STYLE.md](STYLE.md#python-baseline).
+[SETUP.md](SETUP.md#prerequisites-and-install); tests and quality gates →
+[SETUP.md](SETUP.md#quality-gates); Ruff and mypy → [STYLE.md](STYLE.md#python-baseline).
 
 ## License
 

@@ -9,7 +9,7 @@ style conflicts. Routing → [AGENTS.md](AGENTS.md#canonical-sources).
   where Ruff is silent, strict type hints, and Google-style docstrings for public symbols. Docstring
   `Args:`, `Attributes:`, `Returns:`, and `Yields:` entries do not repeat the annotated types.
 - Ruff owns formatting, lint, and import order at line length 100: standard library, third-party
-  (`txstore` among them), then `debkit`. Commands → [SETUP.md](SETUP.md#quality-gates).
+  (`txstore` among them), then `debkit`. Gates → [SETUP.md](SETUP.md#quality-gates).
 - Every module starts with `from __future__ import annotations` (Ruff `I002`); annotations use the
   PEP 604 and PEP 585 forms, e.g. `str | None` and `list[str]` (Ruff `UP`).
 - mypy runs in strict mode with `warn_unreachable` over `src/debkit`, `tests`, and `scripts`;

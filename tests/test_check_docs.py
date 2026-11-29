@@ -537,7 +537,7 @@ def test_main_fails_with_every_check_output(
         _write(repo, name, "# x\n")
     _write(repo, "Makefile", "lint: ## Lint\n")
     _write(repo, "docs/guides/g.md", "# g\n")
-    # On this tree the parsers find nothing and exit; their output only feeds stubbed checks.
+    # On this tree the parsers fail (no sources, no cli.py); their output only feeds stubbed checks.
     for parser in ("parse_cli_flags", "parse_exception_bases", "parse_cli_handlers"):
         monkeypatch.setattr(check_docs, parser, lambda *_: {})
     calls: dict[str, tuple[object, ...]] = {}

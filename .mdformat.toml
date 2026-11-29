@@ -1,4 +1,4 @@
-# Read by make fmt, make lint, and editors; 100 columns → AGENTS.md#contract-writing-rules.
+# mdformat options → SETUP.md#quality-gates; 100 columns → AGENTS.md#contract-writing-rules.
 wrap = 100
 number = true
 
