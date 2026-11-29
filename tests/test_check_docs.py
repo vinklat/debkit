@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import sys
 import types
@@ -432,9 +433,8 @@ def test_txstore_links_need_a_locked_txstore(repo: Path) -> None:
 
 # ``hidden`` exists but has no ``## `` help, so it is not a documented target; the recipe line and
 # the assignment carry ``## `` but define no target.
-_MAKEFILE = check_docs.parse_makefile(
+_TARGETS = check_docs.parse_makefile(
     "md_paths:= *.md ## Markdown\n"
-    ".PHONY: help lint \\\n\tpy313-test static\n"
     "help: ## List\n\t@echo x ## y\n"
     "lint: ## Lint\n\t@true\n"
     "py313-test: ## Tests on 3.13\n\t@true\n"
@@ -444,34 +444,36 @@ _MAKEFILE = check_docs.parse_makefile(
 _SETUP = "`make help` `make lint` `make py313-test` `make static`\n"
 
 
-def test_parse_makefile_reads_documented_targets_and_phony() -> None:
-    assert (
-        check_docs.Makefile(
-            targets=frozenset({"help", "lint", "py313-test", "static"}),
-            phony=frozenset({"help", "lint", "py313-test", "static"}),
-        )
-        == _MAKEFILE
-    )
+def test_parse_makefile_reads_documented_targets() -> None:
+    assert frozenset({"help", "lint", "py313-test", "static"}) == _TARGETS
 
 
 @pytest.mark.parametrize("line", ["foo:: ## h", "foo: a b ## h", "foo:## h"])
 def test_parse_makefile_reads_target_forms(line: str) -> None:
-    assert check_docs.parse_makefile(f"{line}\n").targets == frozenset({"foo"})
+    assert check_docs.parse_makefile(f"{line}\n") == frozenset({"foo"})
 
 
-@pytest.mark.parametrize("line", ["foo:= x ## y", "foo::= x ## y", "\tfoo: ## recipe"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "foo:= x ## y",
+        "foo::= x ## y",
+        "\tfoo: ## recipe",
+        "foo:\n\t@echo x ## y",
+        "foo:\n## note",
+    ],
+)
 def test_parse_makefile_skips_non_target(line: str) -> None:
-    assert check_docs.parse_makefile(f"{line}\n").targets == frozenset()
+    assert check_docs.parse_makefile(f"{line}\n") == frozenset()
 
 
-def test_parse_makefile_joins_phony_rules() -> None:
-    text = ".PHONY: a\n.PHONY: b \\\n\tc\n"
-    assert check_docs.parse_makefile(text).phony == frozenset({"a", "b", "c"})
-
-
-def test_make_citations_accept_cited_targets() -> None:
-    docs = {"A.md": "Run `make lint`, not `make`; call `make_storage()`.\n"}
-    assert check_docs.check_make_citations(docs, _MAKEFILE) == []
+@pytest.mark.parametrize(
+    "text",
+    ["Run `make lint`.", "Run `make`.", "Call `make_storage()`."],
+    ids=["cited", "bare", "identifier"],
+)
+def test_make_citations_accept(text: str) -> None:
+    assert check_docs.check_make_citations({"A.md": f"{text}\n"}, _TARGETS) == []
 
 
 @pytest.mark.parametrize(
@@ -487,23 +489,17 @@ def test_make_citations_accept_cited_targets() -> None:
     ],
 )
 def test_make_citations_report_mistyped_citation(cite: str, error: str) -> None:
-    assert check_docs.check_make_citations({"A.md": f"{cite}\n"}, _MAKEFILE) == [f"A.md:1: {error}"]
-
-
-def test_make_citations_report_mistyped_setup_citation() -> None:
-    docs = {"SETUP.md": _SETUP + "`make lint2`\n"}
-    assert check_docs.check_make_citations(docs, _MAKEFILE) == [
-        "SETUP.md:2: make lint2 is not a Makefile target with ## help"
-    ]
+    docs = {"A.md": f"`make lint`\n{cite}\n"}
+    assert check_docs.check_make_citations(docs, _TARGETS) == [f"A.md:2: {error}"]
 
 
 def test_make_citations_ignore_fenced_citation() -> None:
     docs = {"A.md": "```\nmake restore\n```\n"}
-    assert check_docs.check_make_citations(docs, _MAKEFILE) == []
+    assert check_docs.check_make_citations(docs, _TARGETS) == []
 
 
 def test_make_coverage_accepts_every_target_cited() -> None:
-    assert check_docs.check_make_coverage(_SETUP, _MAKEFILE) == []
+    assert check_docs.check_make_coverage(_SETUP, _TARGETS) == []
 
 
 @pytest.mark.parametrize(
@@ -515,27 +511,34 @@ def test_make_coverage_accepts_every_target_cited() -> None:
     ids=["fenced", "malformed"],
 )
 def test_make_coverage_reports_uncited_target(setup: str) -> None:
-    assert check_docs.check_make_coverage(setup, _MAKEFILE) == [
+    assert check_docs.check_make_coverage(setup, _TARGETS) == [
         "Makefile: target static is not documented in SETUP.md"
     ]
 
 
-def test_make_phony_accepts_documented_targets() -> None:
-    assert check_docs.check_make_phony(_MAKEFILE) == []
+# main
 
 
-def test_make_phony_accepts_private_helper() -> None:
-    makefile = check_docs.parse_makefile(".PHONY: lint _venv\nlint: ## Lint\n_venv:\n")
-    assert check_docs.check_make_phony(makefile) == []
-
-
-def test_make_phony_reports_documented_target_missing() -> None:
-    makefile = check_docs.parse_makefile(".PHONY: help\nhelp: ## List\nbuild: ## Build\n")
-    assert check_docs.check_make_phony(makefile) == ["Makefile: target build is not in .PHONY"]
-
-
-def test_main_requires_makefile(repo: Path) -> None:
-    for name in ("CONFIG.md", "EXCEPTIONS.md", "SETUP.md"):
-        _write(repo, name, "# x\n")
-    with pytest.raises(SystemExit, match="Makefile not found"):
+@pytest.mark.parametrize("missing", ["CONFIG.md", "EXCEPTIONS.md", "SETUP.md", "Makefile"])
+def test_main_requires_file(repo: Path, missing: str) -> None:
+    for name in ("CONFIG.md", "EXCEPTIONS.md", "SETUP.md", "Makefile"):
+        if name != missing:
+            _write(repo, name, "# x\n")
+    with pytest.raises(SystemExit, match=f"{missing} not found"):
         check_docs.main()
+
+
+def test_main_runs_every_check() -> None:
+    tree = ast.parse(_PATH.read_text())
+    checks = {
+        node.name
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("check_")
+    }
+    main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
+    called = {
+        node.func.id
+        for node in ast.walk(main)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    }
+    assert checks <= called

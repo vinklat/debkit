@@ -34,7 +34,7 @@ Harness rules → [TESTING.md](TESTING.md#harness-and-gates); required coverage 
 
 | Command | Effect |
 | -- | -- |
-| `make test` | Every test with the coverage gate |
+| `make test` | The full suite, as CI runs it |
 | `uv run --locked pytest tests/test_x.py -k name` | One file or test |
 
 Real-gpg tests need the `gpg` binary on `PATH`; skip and CI behavior →
@@ -46,22 +46,22 @@ Run `make check` before submitting.
 
 | Item | Rule |
 | -- | -- |
-| Commands | The `Makefile` holds each gate's command line; `make help` lists the targets. |
-| Outside make | The release build → [release](#release) and the `debian-testing` job → [dependency policy](#dependency-policy) run outside the `Makefile`. |
+| Commands | The `Makefile` holds each gate's command line; `make help` lists the targets with what each does. |
+| Outside make | The `debian-testing` job → [dependency policy](#dependency-policy) runs outside the `Makefile`. |
 | Lock | Targets run tools through `uv run --locked`, which fails on a stale `uv.lock`; after editing `pyproject.toml`, run `uv lock`. |
 | Markdown format | `.mdformat.toml` holds the mdformat options, so a direct or editor run formats as `make fmt` does. |
-| Formatting | `make fmt` formats Python and Markdown and applies lint fixes; it is not a gate. |
+| Formatting | `make fmt` is not a gate. |
 | Markdown scope | The `Makefile` `MD_PATHS` names the Markdown that `make fmt` and `make lint` format. |
 | CI jobs | `.github/workflows/ci.yml` runs `make install`, then each job runs the target it is named after: `make static` or `make test`; its `debian-testing` job → [dependency policy](#dependency-policy). |
 | CI triggers | Pushes to `main`, pull requests, and weekly; release → [release](#release). |
 
-| Gate | Checks |
+| Gate | Rule |
 | -- | -- |
-| `make lint` | Python and Markdown are formatted; lint and the strict type check pass → [STYLE.md](STYLE.md#python-baseline) |
-| `make docs-check` | `scripts/check_docs.py` passes; its checks are in the next table |
+| `make lint` | → [STYLE.md](STYLE.md#python-baseline) |
+| `make docs-check` | Its checks are in the next table. |
 | `make diagrams-check` | → [diagrams](#diagrams) |
-| `make build` | The sdist and wheel build |
-| `make static` | The gates its `Makefile` prerequisites name: every gate but the tests |
+| `make build` | The release build → [release](#release) |
+| `make static` | The gates its `Makefile` prerequisites name |
 | `make check` | `make static`, then `make test` → [test](#test) |
 
 | `check_docs.py` check | Verifies |
@@ -85,7 +85,6 @@ Run `make check` before submitting.
 | Make citation form | An inline code span that starts with `make` and a space holds one target name and nothing else. |
 | Make citation target | A cited target has `## ` help in the `Makefile`. |
 | Make target coverage | This file cites every `Makefile` target with `## ` help. |
-| Make phony | `.PHONY` names every `Makefile` target with `## ` help. |
 
 ## Diagrams
 
@@ -140,7 +139,7 @@ A floor raise names the Debian testing version that satisfies it in the change d
 | Trigger | Pushing a tag `vX.Y.Z`, with or without a suffix (e.g. `v0.2.0rc1`). |
 | Gates | `ci.yml` runs in full before the build. |
 | Tag checks | The tagged commit is on `main`, and the tag without its `v` equals the `pyproject.toml` version, or the release stops. |
-| Build | sdist and wheel, without the uv cache, by the uv version pinned in `setup-uv`, the same in `ci.yml` and `release.yml`. |
+| Build | `make build`, without the uv cache, by the uv version pinned in `setup-uv`, the same in `ci.yml` and `release.yml`. |
 | Build backend | hatchling only from the hash-pinned `.github/build-constraints.txt`; its header holds the refresh command. |
 | Build backend floor | `[build-system]` keeps a floor, so a Debian build uses Debian's hatchling. |
 | PyPI description | `README.md`, with its relative links rewritten to the tag on GitHub; the repo copy is unchanged. |

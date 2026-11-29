@@ -11,5 +11,8 @@ htmlcov/
 .mypy_cache/
 .ruff_cache/
 .env
+.env.*
+*.pem
+*.key
 # Default GnuPG home of a local debkit run → CONFIG.md
 .gnupg/

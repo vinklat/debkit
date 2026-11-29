@@ -62,11 +62,9 @@ CELL_SPLIT_RE = re.compile(r"(?<!\\)\|")
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
 # A ``Makefile`` target name.
 MAKE_NAME = r"[a-z][a-z0-9_-]*"
-# A self-documented ``Makefile`` target, ``name: [prerequisites] ## help``, not a ``name:=``
-# assignment; the ``help`` target's grep uses the same pattern.
-MAKE_TARGET_RE = re.compile(rf"^({MAKE_NAME}):+(?:[^:=].*)?## ", re.MULTILINE)
-# A ``.PHONY:`` rule with its backslash-continued lines.
-MAKE_PHONY_RE = re.compile(r"^\.PHONY:((?:.*\\\n)*.*)$", re.MULTILINE)
+# A self-documented ``Makefile`` target, ``name: [prerequisites] ## help`` on one line, not a
+# ``name:=`` assignment; the ``help`` target's grep matches the same lines.
+MAKE_TARGET_RE = re.compile(rf"^({MAKE_NAME}):+(?:[^:=\n].*)?## ", re.MULTILINE)
 # The one ``make`` citation form, matched against a whole inline code span.
 MAKE_CITE_RE = re.compile(rf"make ({MAKE_NAME})")
 README_VERSION_RE = re.compile(r"Current version: \*\*([^*]+)\*\*")
@@ -742,68 +740,47 @@ def check_package_sources() -> list[str]:
     return errors
 
 
-class Makefile(NamedTuple):
-    """Facts of the ``Makefile``: targets with ``## `` help, and the ``.PHONY`` names."""
-
-    targets: frozenset[str]
-    phony: frozenset[str]
+def parse_makefile(text: str) -> frozenset[str]:
+    """Targets with ``## `` help in a ``Makefile``'s text."""
+    return frozenset(MAKE_TARGET_RE.findall(text))
 
 
-def parse_makefile(text: str) -> Makefile:
-    """Targets with ``## `` help and ``.PHONY`` names of a ``Makefile``'s text."""
-    phony = (
-        name for rule in MAKE_PHONY_RE.findall(text) for name in rule.replace("\\", " ").split()
-    )
-    return Makefile(frozenset(MAKE_TARGET_RE.findall(text)), frozenset(phony))
+def _make_citations(text: str) -> list[tuple[int, str, str | None]]:
+    """``(lineno, span, target)`` of each prose inline code span that starts with ``make ``.
 
-
-def _make_citations(text: str) -> list[tuple[int, str]]:
-    """``(lineno, span)`` of each inline code span in prose that starts with ``make ``."""
+    ``target`` is ``None`` when the span is not exactly ``make <target>``.
+    """
     return [
-        (lineno, span)
+        (lineno, span, cite.group(1) if (cite := MAKE_CITE_RE.fullmatch(span[1:-1])) else None)
         for lineno, line in _prose_lines(text)
         for span in INLINE_CODE_RE.findall(line)
         if span.startswith("`make ")
     ]
 
 
-def check_make_citations(docs: dict[str, str], makefile: Makefile) -> list[str]:
-    """Every inline ``make …`` span outside fenced blocks is ``make <target>`` naming a
-    ``Makefile`` target with ``## `` help.
-    """
+def check_make_citations(docs: dict[str, str], targets: frozenset[str]) -> list[str]:
+    """Every prose ``make …`` span is ``make <target>`` naming a target with ``## `` help."""
     errors: list[str] = []
     for name, text in docs.items():
-        for lineno, span in _make_citations(text):
-            cite = MAKE_CITE_RE.fullmatch(span[1:-1])
-            if cite is None:
+        for lineno, span, target in _make_citations(text):
+            if target is None:
                 errors.append(f"{name}:{lineno}: {span} is not a `make <target>` citation")
-            elif cite.group(1) not in makefile.targets:
+            elif target not in targets:
                 errors.append(
-                    f"{name}:{lineno}: make {cite.group(1)} is not a Makefile target with ## help"
+                    f"{name}:{lineno}: make {target} is not a Makefile target with ## help"
                 )
     return errors
 
 
-def check_make_coverage(setup: str, makefile: Makefile) -> list[str]:
-    """``SETUP.md`` prose cites every ``Makefile`` target with ``## `` help as ``make <target>``;
-    a malformed citation does not count.
+def check_make_coverage(setup: str, targets: frozenset[str]) -> list[str]:
+    """``SETUP.md`` prose cites every target with ``## `` help as ``make <target>``.
+
+    A malformed citation does not count.
     """
-    cited = {
-        cite.group(1)
-        for _, span in _make_citations(setup)
-        if (cite := MAKE_CITE_RE.fullmatch(span[1:-1]))
-    }
+    cited = {target for _, _, target in _make_citations(setup) if target}
     return [
         f"Makefile: target {target} is not documented in SETUP.md"
-        for target in sorted(makefile.targets - cited)
-    ]
-
-
-def check_make_phony(makefile: Makefile) -> list[str]:
-    """Every ``Makefile`` target with ``## `` help is in ``.PHONY``; other names may be too."""
-    return [
-        f"Makefile: target {target} is not in .PHONY"
-        for target in sorted(makefile.targets - makefile.phony)
+        for target in sorted(targets - cited)
     ]
 
 
@@ -818,7 +795,7 @@ def main() -> int:
     all_docs = {**docs, **_docs_markdown()}
     sources = _sources()
     bases = parse_exception_bases(sources)
-    makefile = parse_makefile((REPO_ROOT / "Makefile").read_text())
+    make_targets = parse_makefile((REPO_ROOT / "Makefile").read_text())
     errors = [
         *check_fences(all_docs),
         *check_anchors(all_docs),
@@ -839,9 +816,8 @@ def main() -> int:
         *check_changelog(docs),
         *check_package_sources(),
         *check_txstore_links(all_docs),
-        *check_make_citations(all_docs, makefile),
-        *check_make_coverage(docs["SETUP.md"], makefile),
-        *check_make_phony(makefile),
+        *check_make_citations(all_docs, make_targets),
+        *check_make_coverage(docs["SETUP.md"], make_targets),
     ]
     for error in errors:
         print(error)

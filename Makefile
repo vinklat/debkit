@@ -3,19 +3,19 @@
 RUN := uv run --locked
 # Markdown that fmt and lint format.
 MD_PATHS := *.md docs
-# The first token of the debian-testing job's container in .github/workflows/ci.yml, its one
-# owner, so a trailing comment or quotes do not reach docker; empty without it.
-DEBIAN_IMAGE = $(subst ",,$(shell sed -n \
-	'/^  debian-testing:/,/^  [a-z]/s/^    container: *\([^ {][^ ]*\).*/\1/p' \
-	.github/workflows/ci.yml 2>/dev/null))
+# The image reference that opens the debian-testing job's container in .github/workflows/ci.yml,
+# its one owner; quotes, a trailing comment and shell syntax stop the capture, so they never reach
+# docker; empty without it. Recursive, so the sed runs only for debian-test.
+DEBIAN_IMAGE = $(shell sed -n \
+	'/^  debian-testing:/,/^  [a-z]/s/^    container: *"\{0,1\}\([A-Za-z0-9][A-Za-z0-9._/:@-]*\).*/\1/p' \
+	.github/workflows/ci.yml 2>/dev/null)
 
 .DEFAULT_GOAL := help
 
-# check_docs.py reports a documented target missing here.
 .PHONY: help install fmt lint test docs-check diagrams diagrams-check build static check \
 	debian-test
 
-# The grep pattern, which skips `name:=` assignments, equals MAKE_TARGET_RE in check_docs.py.
+# The grep, which skips `name:=` assignments, matches the lines MAKE_TARGET_RE in check_docs.py does.
 help: ## List targets
 	@grep -E '^[a-z][a-z0-9_-]*:+([^:=].*)?## ' $(MAKEFILE_LIST) \
 		| awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
@@ -47,8 +47,9 @@ diagrams: ## Render stale PlantUML diagrams (needs Docker)
 diagrams-check: ## Check diagram SVGs are fresh (offline)
 	$(RUN) python scripts/render_diagrams.py --check
 
-build: ## Build the sdist and wheel into dist/
-	uv build
+# The release runs this target: the gate builds with the hatchling the release publishes with.
+build: ## Build the sdist and wheel into dist/ with the hash-pinned hatchling
+	uv build --build-constraints .github/build-constraints.txt --require-hashes
 
 static: lint docs-check diagrams-check build ## Every gate except tests
 
