@@ -15,7 +15,7 @@ DEBIAN_IMAGE = $(shell sed -n \
 .PHONY: help install fmt lint test docs-check diagrams diagrams-check build static check \
 	debian-test
 
-# The grep, which skips `name:=` assignments, matches the lines MAKE_TARGET_RE in check_docs.py does.
+# The grep skips `name:=` assignments; tests/test_check_docs.py holds it equal to MAKE_TARGET_RE.
 help: ## List targets
 	@grep -E '^[a-z][a-z0-9_-]*:+([^:=].*)?## ' $(MAKEFILE_LIST) \
 		| awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'

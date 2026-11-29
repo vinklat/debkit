@@ -47,7 +47,6 @@ Run `make check` before submitting.
 | Item | Rule |
 | -- | -- |
 | Commands | The `Makefile` holds each gate's command line; `make help` lists the targets with what each does. |
-| Outside make | The `debian-testing` job → [dependency policy](#dependency-policy) runs outside the `Makefile`. |
 | Lock | Targets run tools through `uv run --locked`, which fails on a stale `uv.lock`; after editing `pyproject.toml`, run `uv lock`. |
 | Markdown format | `.mdformat.toml` holds the mdformat options, so a direct or editor run formats as `make fmt` does. |
 | Formatting | `make fmt` is not a gate. |
@@ -61,7 +60,7 @@ Run `make check` before submitting.
 | `make docs-check` | Its checks are in the next table. |
 | `make diagrams-check` | → [diagrams](#diagrams) |
 | `make build` | The release build → [release](#release) |
-| `make static` | The gates its `Makefile` prerequisites name |
+| `make static` | The gates above, without the tests |
 | `make check` | `make static`, then `make test` → [test](#test) |
 
 | `check_docs.py` check | Verifies |

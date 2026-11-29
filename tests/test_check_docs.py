@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import ast
 import importlib.util
+import inspect
+import re
 import sys
 import types
 from pathlib import Path
@@ -433,7 +434,7 @@ def test_txstore_links_need_a_locked_txstore(repo: Path) -> None:
 
 # ``hidden`` exists but has no ``## `` help, so it is not a documented target; the recipe line and
 # the assignment carry ``## `` but define no target.
-_TARGETS = check_docs.parse_makefile(
+_MAKEFILE_TEXT = (
     "md_paths:= *.md ## Markdown\n"
     "help: ## List\n\t@echo x ## y\n"
     "lint: ## Lint\n\t@true\n"
@@ -441,6 +442,7 @@ _TARGETS = check_docs.parse_makefile(
     "static: lint ## Gates\n"
     "hidden:\n"
 )
+_TARGETS = check_docs.parse_makefile(_MAKEFILE_TEXT)
 _SETUP = "`make help` `make lint` `make py313-test` `make static`\n"
 
 
@@ -469,10 +471,25 @@ def test_parse_makefile_skips_non_target(line: str) -> None:
 
 @pytest.mark.parametrize(
     "text",
+    [_MAKEFILE_TEXT, "foo:: ## h\nfoo:\n\t@echo x ## y\nbar:\n## note\n", "Makefile"],
+    ids=["fixture", "edge", "repository"],
+)
+def test_help_grep_matches_parse_makefile(text: str) -> None:
+    makefile = (_REPO / "Makefile").read_text()
+    if text == "Makefile":
+        text = makefile
+    grep = re.search(r"grep -E '([^']*)' \$\(MAKEFILE_LIST\)", makefile)
+    assert grep is not None
+    listed = {line.split(":", 1)[0] for line in text.splitlines() if re.search(grep.group(1), line)}
+    assert listed == check_docs.parse_makefile(text)
+
+
+@pytest.mark.parametrize(
+    "text",
     ["Run `make lint`.", "Run `make`.", "Call `make_storage()`."],
     ids=["cited", "bare", "identifier"],
 )
-def test_make_citations_accept(text: str) -> None:
+def test_make_citations_accept_target_or_non_citation(text: str) -> None:
     assert check_docs.check_make_citations({"A.md": f"{text}\n"}, _TARGETS) == []
 
 
@@ -528,17 +545,12 @@ def test_main_requires_file(repo: Path, missing: str) -> None:
         check_docs.main()
 
 
-def test_main_runs_every_check() -> None:
-    tree = ast.parse(_PATH.read_text())
-    checks = {
-        node.name
-        for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name.startswith("check_")
-    }
-    main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
-    called = {
-        node.func.id
-        for node in ast.walk(main)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-    }
-    assert checks <= called
+def test_main_fails_with_every_check_output(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    functions = inspect.getmembers(check_docs, inspect.isfunction)
+    names = [name for name, _ in functions if name.startswith("check_")]
+    for name in names:
+        monkeypatch.setattr(check_docs, name, lambda *_, name=name, **__: [name])
+    assert check_docs.main() == 1
+    assert set(names) <= set(capsys.readouterr().out.splitlines())

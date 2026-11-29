@@ -71,6 +71,7 @@ README_VERSION_RE = re.compile(r"Current version: \*\*([^*]+)\*\*")
 # A released ``CHANGELOG.md`` section: ``## <version> - <YYYY-MM-DD>``.
 CHANGELOG_VERSION_RE = re.compile(r"^## (\S+) - \d{4}-\d{2}-\d{2}\s*$", re.MULTILINE)
 TXSTORE_LINK_RE = re.compile(r"https://github\.com/vinklat/txstore/(?:blob|tree)/([^/\s)#]+)")
+# A work marker left in prose.
 TODO_RE = re.compile(r"\b(?:TODO|FIXME|XXX)\b")
 URL_RE = re.compile(r"https?://")
 CODE_REF_RE = re.compile(r"\b([A-Z][A-Z]+\.md)#([a-z0-9-]+)")
@@ -617,7 +618,10 @@ def check_line_length(docs: dict[str, str]) -> list[str]:
 
 
 def check_todos(docs: dict[str, str]) -> list[str]:
-    """Root contracts outside ``TODO_EXEMPT`` carry no ``TODO_RE`` marker outside inline code."""
+    """Root contracts carry no work marker (``TODO_RE``) outside inline code.
+
+    Documents in ``TODO_EXEMPT`` are exempt.
+    """
     return [
         f"{name}:{lineno}: TODO marker in a contract"
         for name, text in docs.items()
@@ -786,12 +790,10 @@ def check_make_coverage(setup: str, targets: frozenset[str]) -> list[str]:
 
 def main() -> int:
     """Run every check; print failures; exit 1 on any failure."""
-    docs = _root_markdown()
-    for required in ("CONFIG.md", "EXCEPTIONS.md", "SETUP.md"):
-        if required not in docs:
+    for required in ("CONFIG.md", "EXCEPTIONS.md", "SETUP.md", "Makefile"):
+        if not (REPO_ROOT / required).is_file():
             raise SystemExit(f"check_docs: {required} not found in {REPO_ROOT}")
-    if not (REPO_ROOT / "Makefile").is_file():
-        raise SystemExit(f"check_docs: Makefile not found in {REPO_ROOT}")
+    docs = _root_markdown()
     all_docs = {**docs, **_docs_markdown()}
     sources = _sources()
     bases = parse_exception_bases(sources)
