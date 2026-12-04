@@ -182,10 +182,8 @@ Implemented by `Component.load()` in `repo/component.py`, called through `Repo.l
 | Rule | Constraint | Failure |
 | -- | -- | -- |
 | Unlisted index file | A per-arch `Release`, `Packages*`, or `Sources*` file the root Release digest block does not list is absent, as apt reads it: never probed or read, even with `--skip-verify`. | — |
-| Orphan per-arch Release | An unlisted per-arch `Release` in storage is outside the index set → [Index selection](#index-selection), so it is an orphan → [CONFIG.md](CONFIG.md#check). | — |
-| Replaced per-arch Release | An `insert` that starts the arch's index writes a fresh per-arch `Release` over an unlisted one and lists it. | — |
-| Kept per-arch Release | Otherwise `insert` and `remove` leave an unlisted per-arch `Release` untouched. | — |
-| Missing index | An arch with no `Packages*` file, or `Sources*` for `source`, present in storage under the unlisted-file row is skipped, so `insert` starts a binary arch's index; only the strict `sync` source refuses it. | Strict → `ComponentException` (Read) |
+| Unlisted per-arch Release | Beside a listed index, `insert` and `remove` leave an unlisted per-arch `Release` untouched; it is outside the index set → [Index selection](#index-selection), so `check` reports it as an orphan and `check --fix` deletes it → [CONFIG.md](CONFIG.md#check). | — |
+| Missing index | An arch whose root Release lists no `Packages*` file present in storage, or no `Sources*` file for `source`, is skipped; `insert` starts a binary arch's index with a fresh per-arch `Release`, written over any unlisted one and listed. Only the strict `sync` source refuses it. | Strict → `ComponentException` (Read) |
 | Unreadable index | An index that exists but does not decode, passes the size cap, or holds a bad `Sources` stanza, or a per-arch Release storage fails to read, stops `insert`, `remove`, and `check --fix`, which would replace that index or delete what it lists. | → `ComponentException` (Read) |
 | Index storage failure | Storage fails while reading an index that exists: a backend failure, not an unreadable index, so every mode stops, the skipping ones included. | → `StorageException` (Generic) |
 | Skipped unreadable index | `list`, `dump`, `stats`, `check` without `--fix`, and the `sync` target, which plans from the source, skip an unreadable index with a warning. | Logged |
