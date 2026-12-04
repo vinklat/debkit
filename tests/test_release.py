@@ -166,7 +166,7 @@ def test_load_checksum_mismatch_raises() -> None:
     storage.get.return_value = b"Origin: x\nSHA256:\n deadbeef 1 nested\n"
 
     root_release = RootRelease(storage, _params(verify_digests=True))
-    root_release.digests["x/Release"] = {"SHA256": "ffffff", "Size": "1"}
+    root_release.digests["main/binary-amd64/Release"] = {"SHA256": "ffffff", "Size": "1"}
 
     sub = Release(storage, _params(verify_digests=True))
     with pytest.raises(ChecksumException):
@@ -590,6 +590,13 @@ def test_find_file_flat_real_dist_reads_the_root_release_setup_wrote() -> None:
     assert r.filename == "bookworm/Release"
 
 
+def _listing_root(r: Release, key: str) -> RootRelease:
+    """A root Release listing `key`, so `load_component` reads the per-arch Release there."""
+    root = RootRelease(r.storage, r.params)
+    root.digests[key] = {}
+    return root
+
+
 def test_find_file_source_arch_reads_the_source_release() -> None:
     """A source component Release lives under `source/`, like its `Sources` index."""
     storage = MagicMock()
@@ -597,7 +604,7 @@ def test_find_file_source_arch_reads_the_source_release() -> None:
     storage.get.side_effect = capped_get(lambda path: b"Origin: x\n")
 
     r = Release(storage, _params())
-    r.load_component("main", "source", RootRelease(r.storage, r.params))
+    r.load_component("main", "source", _listing_root(r, "main/source/Release"))
 
     assert r.filename == "dists/bookworm/main/source/Release"
 
@@ -609,7 +616,7 @@ def test_find_file_flat_component_release_path_carries_no_leading_slash() -> Non
     storage.get.side_effect = capped_get(lambda path: b"Origin: x\n")
 
     r = Release(storage, _flat_params())
-    r.load_component("main", "amd64", RootRelease(r.storage, r.params))
+    r.load_component("main", "amd64", _listing_root(r, "binary-amd64/Release"))
 
     assert r.filename == "bookworm/binary-amd64/Release"
     assert not r.filename.startswith("/")
@@ -629,7 +636,9 @@ def test_find_file_reads_the_component_release_setup_wrote(
 
     storage.exists.side_effect = lambda path: path == writer.filename
     reader = Release(storage, params_fn())
-    reader.load_component("main", arch, RootRelease(reader.storage, reader.params))
+    assert writer.filename is not None
+    root = _listing_root(reader, reader.params.release_key(writer.filename))
+    reader.load_component("main", arch, root)
 
     assert reader.filename == writer.filename
 
@@ -674,6 +683,27 @@ def test_load_component_release_verifies_against_its_flat_release_key() -> None:
 
     sub = Release(storage, params)
     assert sub.load_component("main", "amd64", root_release=root_digests) is True
+
+
+@pytest.mark.parametrize("verify_digests", [True, False])
+def test_load_component_skips_a_release_the_root_release_does_not_list(
+    verify_digests: bool,
+) -> None:
+    """An unlisted per-arch Release is absent, as apt reads it, so a soft 404 is never read."""
+    storage = MagicMock()
+    storage.exists.return_value = True
+    storage.get.side_effect = capped_get(lambda path: b"<html>Not found</html>\n")
+    params = _params(verify_digests=verify_digests)
+    root_release = RootRelease(storage, params)
+    root_release.digests["main/binary-amd64/Packages.gz"] = {"SHA256": "ffffff", "Size": "1"}
+
+    sub = Release(storage, params)
+
+    assert sub.load_component("main", "amd64", root_release=root_release) is False
+    assert sub.filename is None
+    assert sub.fields == {}
+    storage.exists.assert_not_called()
+    storage.get.assert_not_called()
 
 
 # ---------- Root Release files
@@ -1056,10 +1086,11 @@ def test_load_component_refuses_a_file_past_the_cap_no_root_release_sizes(
     monkeypatch.setattr(release_module, "MAX_RELEASE_BYTES", 4)
     storage = MagicMock()
     storage.get.side_effect = capped_get(lambda path: b"Origin: x\n")
-    root = RootRelease(storage, _params())
+    r = Release(storage, _params())
+    root = _listing_root(r, "main/binary-amd64/Release")
 
     with pytest.raises(ReleaseReadException, match="larger than"):
-        Release(storage, _params()).load_component("main", "amd64", root_release=root)
+        r.load_component("main", "amd64", root_release=root)
 
 
 def test_load_component_caps_a_release_whose_recorded_size_is_past_the_cap(

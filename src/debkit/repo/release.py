@@ -365,17 +365,24 @@ class Release(HexDigests):
                 the root Release records, or holds an unreadable line.
 
         Returns:
-            True if the Release file was loaded, False when storage lacks it.
+            True if the Release file was loaded, False when the root Release does not list it
+            or storage lacks it.
         """
         self._require_coordinates(comp, arch)
         filename = self._component_release_path(comp, arch)
+        key = self.params.release_key(filename)
+        # an unlisted per-arch Release is absent, never probed: a soft 404 would read as one
+        # -> [VALIDATION.md](VALIDATION.md#repository-index-paths)
+        if key not in root_release.digests:
+            logger.debug("%s not in Release...", filename)
+            self.filename = None
+            return False
         if not self.storage.exists(filename):
             self.filename = None
             return False
         self.filename = filename
         self.found_indices_files = [filename]
 
-        key = self.params.release_key(filename)
         checked = self.params.verify_digests
         recorded = root_release.recorded_size(key) if checked else None
         # a recorded size tightens the cap, never lifts it

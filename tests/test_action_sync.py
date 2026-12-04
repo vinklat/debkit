@@ -790,6 +790,19 @@ def test_sync_copies_only_the_indices_a_real_tree_changed(tmp_path: Path) -> Non
     assert not (tmp_path / "tgt" / _PREFIX / absent).exists()
 
 
+def test_sync_ignores_a_per_arch_release_the_source_does_not_list(tmp_path: Path) -> None:
+    """A soft 404 at an unlisted per-arch Release path is neither read nor mirrored."""
+    src = tmp_path / "src"
+    write_dist(src, packages={"foo": "3"}, detached_signature=True)
+    per_arch = f"{_PREFIX}/main/binary-amd64/Release"
+    (src / per_arch).write_bytes(b"<html>Not found</html>\n")
+
+    _fs_action(StorageFS(str(src)), tmp_path / "tgt").sync()
+
+    assert (tmp_path / "tgt" / payload_path("foo", "3")).read_bytes() == b"deb 3"
+    assert not (tmp_path / "tgt" / per_arch).exists()
+
+
 def test_sync_with_an_unchanged_source_transfers_nothing(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

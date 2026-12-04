@@ -5,6 +5,10 @@ release steps → [SETUP.md](SETUP.md#release).
 
 ## Unreleased
 
+| Change | Migration |
+| -- | -- |
+| Unlisted per-arch Release | A per-arch `Release` the root Release does not list is skipped as absent instead of failing the load as `ChecksumException` (Distrustful), so a server answering it with a soft 404 still syncs → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
+
 ## 0.1.1 - 2026-11-22
 
 Size-capped storage reads on txstore 0.1.3. Release →
