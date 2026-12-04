@@ -128,8 +128,8 @@ filtered by selection rules and by what the source actually publishes.
   raising, so one malformed or hostile record cannot stop a mirror →
   [VALIDATION.md](../../VALIDATION.md#filename-safety).
 - Only a file the root Release lists loads, so a per-arch `Release` it does not list never joins the
-  index set: a sync does not mirror it, and a check reads one the target holds as an orphan →
-  [VALIDATION.md](../../VALIDATION.md#index-loading).
+  index set: a sync neither mirrors it nor keeps one an earlier sync left on the target, and a check
+  reads one the target holds as an orphan → [VALIDATION.md](../../VALIDATION.md#index-loading).
 
 ## Testing notes
 
@@ -145,8 +145,8 @@ behavior in `build_sync_lists`, and the transfer skip in `sync`; `tests/test_arg
 covers the transfer cap and its refusal without retry; `tests/test_action_sync.py` refuses a loaded
 index past its recorded `Size` at the source load, before any copy; `tests/test_release.py` covers
 the `load_component` skip of an unlisted per-arch `Release`, and `tests/test_action_sync.py` covers
-the sync that does not mirror one and the check that reads one as an orphan →
-[TESTING.md](../../TESTING.md#required-coverage).
+the sync that neither mirrors one nor keeps one the target holds, and the check that reads one as an
+orphan → [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 
