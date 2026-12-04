@@ -6,6 +6,7 @@ is applied in memory by `RepoRW.remove_pkg`, and the payload deletes and index r
 one transaction. Rules are owned by [STYLE.md](../../STYLE.md#layers) (action layer),
 [CONFIG.md](../../CONFIG.md#remove) (flags),
 [VALIDATION.md](../../VALIDATION.md#package-pattern-matching) (pattern rules),
+[VALIDATION.md](../../VALIDATION.md#index-loading) (which index files load),
 [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics) (no-match semantics), and
 [STORAGE.md](../../STORAGE.md#transactions) (transaction behavior). The user-facing walkthrough is
 in [examples.md](../guides/examples.md#remove-packages).
@@ -38,6 +39,9 @@ in [examples.md](../guides/examples.md#remove-packages).
   payloads another dist claims and deletes only what `SharedRoot.deletable()` allows; that lists the
   whole root and loads every other dist, as a sync does →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
+- A per-arch `Release` the root Release does not list is never read, so one that does not parse does
+  not stop a removal, which leaves it untouched →
+  [VALIDATION.md](../../VALIDATION.md#index-loading).
 - No match is an orchestration failure, not a write failure →
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics).
 - A non-transactional target skips begin, commit, and discard →
@@ -47,8 +51,9 @@ in [examples.md](../guides/examples.md#remove-packages).
 ## Testing notes
 
 `tests/test_argtypes.py` covers pattern parsing, length, and compilation; `tests/test_action_pkg.py`
-covers the no-match `ActionException`, the transaction wiring, and a peer's removal committed while
-the run waited for the lock; `tests/test_packages.py` covers `Packages.remove()` and its
+covers the no-match `ActionException`, the transaction wiring, a peer's removal committed while the
+run waited for the lock, and a removal that leaves an unlisted per-arch `Release` untouched, with
+and without digest verification; `tests/test_packages.py` covers `Packages.remove()` and its
 filename-safety check; `tests/test_repo_rw.py` removes an `all` payload from a real `StorageFS` and
 keeps a payload another dist lists → [TESTING.md](../../TESTING.md#required-coverage).
 
@@ -56,6 +61,7 @@ keeps a payload another dist lists → [TESTING.md](../../TESTING.md#required-co
 
 - [STYLE.md](../../STYLE.md#layers), [CONFIG.md](../../CONFIG.md#remove),
   [VALIDATION.md](../../VALIDATION.md#package-pattern-matching),
+  [VALIDATION.md](../../VALIDATION.md#index-loading),
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics),
   [STORAGE.md](../../STORAGE.md#transactions).
 - Sibling pages: [action_pkg_insert.md](action_pkg_insert.md), [action_sync.md](action_sync.md),

@@ -7,6 +7,7 @@ together. Rules are owned by [STYLE.md](../../STYLE.md#layers) (action layer),
 [CONFIG.md](../../CONFIG.md#insert) (flags),
 [VALIDATION.md](../../VALIDATION.md#debian-source-strings) (deb source and file rules),
 [VALIDATION.md](../../VALIDATION.md#filename-safety) (upload names),
+[VALIDATION.md](../../VALIDATION.md#index-loading) (which index files load),
 [CRYPTO.md](../../CRYPTO.md#verification-failures) (`.changes` and payload digests),
 [VALIDATION.md](../../VALIDATION.md#object-sizes) (payload size caps),
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) (exit groups), and
@@ -56,6 +57,9 @@ in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
 - `transfer_from` is the only path that writes package content; index files (`Packages`, `Release`,
   and its signatures) are emitted by `target.save()` only when the diff is non-empty →
   [CRYPTO.md](../../CRYPTO.md#gpg).
+- A per-arch `Release` the root Release does not list is absent to the load, so a verified insert is
+  not stopped by it: an insert that starts the arch's index replaces and lists it, any other insert
+  leaves it untouched → [VALIDATION.md](../../VALIDATION.md#index-loading).
 - Any in-loop failure (corrupt `.deb`, transport error, digest mismatch) discards every staged
   footmark and leaves the live repository untouched → [STORAGE.md](../../STORAGE.md#transactions).
 - A non-transactional target skips begin, commit, and discard entirely →
@@ -73,15 +77,17 @@ wiring (begin/commit on success, discard on failure, no-op on a non-transactiona
 bytes under a held pool key on a real `StorageFS` and keeps a peer's insert committed while the run
 waited for the lock; `tests/test_action_pkg.py` also refuses a `.deb` past the `Size` its checked
 `.changes` lists, takes one at that size, and leaves an unchecked `.changes` or a bare `.deb`
-uncapped; `tests/test_debfile.py` covers the capped whole-file read of a backend that cannot seek;
-`tests/test_repo_rw.py` covers `transfer_from` forwarding the cap →
-[TESTING.md](../../TESTING.md#required-coverage).
+uncapped; `tests/test_action_pkg.py` leaves an unlisted per-arch `Release` untouched and replaces
+one when the insert starts the arch's index; `tests/test_debfile.py` covers the capped whole-file
+read of a backend that cannot seek; `tests/test_repo_rw.py` covers `transfer_from` forwarding the
+cap → [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 
 - [STYLE.md](../../STYLE.md#layers), [CONFIG.md](../../CONFIG.md#insert),
   [VALIDATION.md](../../VALIDATION.md#debian-source-strings),
   [VALIDATION.md](../../VALIDATION.md#filename-safety),
+  [VALIDATION.md](../../VALIDATION.md#index-loading),
   [CRYPTO.md](../../CRYPTO.md#verification-failures),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),
   [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STORAGE.md](../../STORAGE.md#transactions).
