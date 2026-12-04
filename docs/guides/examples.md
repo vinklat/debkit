@@ -255,11 +255,13 @@ debkit check
 
 ### Check and fix
 
-Deletes orphan files not referenced by any index and files with invalid checksums. A check selects
-indices and packages the way a sync does, so pass it the same `--architectures` and
-`--indices-exclude` the mirror was synced with: anything outside them counts as an orphan and is
-deleted → [CONFIG.md](../../CONFIG.md#check). The deletions are recorded, so `revert` can undo them
-→ [Transaction history](#transaction-history). A mirror synced with `source` needs:
+Deletes orphan files not referenced by any index and files with invalid checksums. The signed root
+`Release` decides what is an index, so a per-arch `Release` it does not list is an orphan too →
+[VALIDATION.md](../../VALIDATION.md#index-loading). A check selects indices and packages the way a
+sync does, so pass it the same `--architectures` and `--indices-exclude` the mirror was synced with:
+anything outside them counts as an orphan and is deleted → [CONFIG.md](../../CONFIG.md#check). The
+deletions are recorded, so `revert` can undo them → [Transaction history](#transaction-history). A
+mirror synced with `source` needs:
 
 ```bash
 debkit check --fix --architectures amd64,arm64,source

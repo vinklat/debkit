@@ -5,8 +5,9 @@ start
 :add release.get_indices_paths() with digests = None
 (Release, Release.gpg, InRelease are not self-listed);
 :add component.get_indices_paths() that pass
-the selection rules (Packages files, already
-parsed, so known published);
+the selection rules (the index and per-arch
+Release each slot loaded; only Release-listed
+files load, so known published);
 
 partition "release.listed_indices()" {
   repeat :entry = next digest block record;

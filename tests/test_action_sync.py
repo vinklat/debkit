@@ -328,10 +328,12 @@ def _fs_action(
     target_dir: Path | None = None,
     *,
     target_storage: Storage | None = None,
+    verify_digests: bool = True,
 ) -> ActionSync:
     """A real ActionSync between two storages, every source signature accepted.
 
-    The target is a `StorageFS` on `target_dir` unless `target_storage` is given.
+    The target is a `StorageFS` on `target_dir` unless `target_storage` is given; both ends
+    verify digests unless `verify_digests` is False.
     """
     from debkit.repo.repo_rw import RepoRW
     from debkit.repo.repo_sync import RepoSync
@@ -347,10 +349,13 @@ def _fs_action(
     action.source_url = "fs:///source"
     action.target_url = "fs:///target"
     action.source_repo = RepoSync(
-        source_storage, RepoParams("bookworm", ["main"], ["amd64"]), gpg=gpg
+        source_storage,
+        RepoParams("bookworm", ["main"], ["amd64"], verify_digests=verify_digests),
+        gpg=gpg,
     )
     action.target_repo = RepoRW(
-        target_storage or StorageFS(str(target_dir)), RepoParams("bookworm", ["main"], ["amd64"])
+        target_storage or StorageFS(str(target_dir)),
+        RepoParams("bookworm", ["main"], ["amd64"], verify_digests=verify_digests),
     )
     return action
 
@@ -790,6 +795,43 @@ def test_sync_copies_only_the_indices_a_real_tree_changed(tmp_path: Path) -> Non
     assert not (tmp_path / "tgt" / _PREFIX / absent).exists()
 
 
+@pytest.mark.parametrize("verify_digests", [True, False])
+def test_sync_ignores_a_per_arch_release_the_source_does_not_list(
+    tmp_path: Path, verify_digests: bool
+) -> None:
+    """A soft 404 at an unlisted per-arch Release path is neither read nor mirrored."""
+    src = tmp_path / "src"
+    write_dist(src, packages={"foo": "3"}, detached_signature=True)
+    per_arch = f"{_PREFIX}/main/binary-amd64/Release"
+    (src / per_arch).write_bytes(b"<html>Not found</html>\n")
+    action = _fs_action(StorageFS(str(src)), tmp_path / "tgt", verify_digests=verify_digests)
+
+    action.sync()
+
+    assert (tmp_path / "tgt" / payload_path("foo", "3")).read_bytes() == b"deb 3"
+    assert not (tmp_path / "tgt" / per_arch).exists()
+
+
+def test_sync_purges_a_well_formed_unlisted_per_arch_release_from_the_target(
+    tmp_path: Path,
+) -> None:
+    """One an earlier `--skip-verify` sync mirrored is neither copied again nor kept."""
+    src = tmp_path / "src"
+    write_dist(src, packages={"foo": "3"}, detached_signature=True)
+    per_arch = f"{_PREFIX}/main/binary-amd64/Release"
+    well_formed = b"Archive: bookworm\nComponent: main\nArchitecture: amd64\n"
+    (src / per_arch).write_bytes(well_formed)
+    held = tmp_path / "tgt" / per_arch
+    held.parent.mkdir(parents=True)
+    held.write_bytes(well_formed)
+    action = _fs_action(StorageFS(str(src)), tmp_path / "tgt", verify_digests=False)
+
+    action.sync()
+
+    assert (tmp_path / "tgt" / payload_path("foo", "3")).read_bytes() == b"deb 3"
+    assert not held.exists()
+
+
 def test_sync_with_an_unchanged_source_transfers_nothing(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1002,10 +1044,7 @@ def test_sync_skips_a_target_index_that_does_not_decode(tmp_path: Path, target_d
     _write_tree(tmp_path / "tgt", target_date, "3" if "Oct" in target_date else "2")
     index = f"{_PREFIX}/main/binary-amd64/Packages.gz"
     (tmp_path / "tgt" / index).write_bytes((tmp_path / "tgt" / index).read_bytes()[:-8])
-    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt")
-    assert action.source_repo is not None
-    action.source_repo.params.verify_digests = False
-    action.target_repo.params.verify_digests = False
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt", verify_digests=False)
 
     action.sync()
 
@@ -1195,6 +1234,17 @@ def test_check_reports_an_orphan_and_fix_deletes_it(tmp_path: Path, fix: bool) -
 
     assert _check_action(StorageFS(str(tmp_path)), fix=fix).check() is fix
     assert orphan.exists() is not fix
+
+
+@pytest.mark.parametrize("fix", [False, True])
+def test_check_treats_an_unlisted_per_arch_release_as_an_orphan(tmp_path: Path, fix: bool) -> None:
+    """The root Release does not list it, so a verified check reads it as an orphan."""
+    _write_tree(tmp_path, "Tue, 01 Sep 2026 00:00:00 UTC", "2")
+    per_arch = tmp_path / _PREFIX / "main/binary-amd64/Release"
+    per_arch.write_bytes(b"<html>Not found</html>\n")
+
+    assert _check_action(StorageFS(str(tmp_path)), fix=fix).check() is fix
+    assert per_arch.exists() is not fix
 
 
 def _check_with_undecodable_index(tmp_path: Path, *, fix: bool) -> ActionCheck:

@@ -354,8 +354,9 @@ class Release(HexDigests):
         Args:
             comp: The component to load.
             arch: The architecture to load.
-            root_release: The root Release listing its digests, checked when digest verification
-                is on; only its digest table is read.
+            root_release: The root Release whose digest table lists the file; an unlisted file
+                is absent. The recorded size and digests are checked only when digest
+                verification is on.
 
         Raises:
             ValueError: `comp` or `arch` is empty.
@@ -365,17 +366,25 @@ class Release(HexDigests):
                 the root Release records, or holds an unreadable line.
 
         Returns:
-            True if the Release file was loaded, False when storage lacks it.
+            True if the Release file was loaded, False when the root Release does not list it
+            or storage lacks it. A load starts from empty, so a False result keeps nothing of
+            an earlier load.
         """
         self._require_coordinates(comp, arch)
+        self.reset()
         filename = self._component_release_path(comp, arch)
+        key = self.params.release_key(filename)
+        # an unlisted per-arch Release is absent, never probed
+        # -> [VALIDATION.md](VALIDATION.md#index-loading)
+        if key not in root_release.digests:
+            logger.debug("%s not in Release...", filename)
+            return False
         if not self.storage.exists(filename):
-            self.filename = None
+            logger.debug("%s not exist...", filename)
             return False
         self.filename = filename
         self.found_indices_files = [filename]
 
-        key = self.params.release_key(filename)
         checked = self.params.verify_digests
         recorded = root_release.recorded_size(key) if checked else None
         # a recorded size tightens the cap, never lifts it
