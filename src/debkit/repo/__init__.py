@@ -37,6 +37,24 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
 
+# longest Release token a warning quotes whole; a remote field can hold megabytes
+_LOGGED_TOKEN_MAX = 80
+
+
+def _brief(token: str) -> str:
+    """Shorten a Release token for a log line.
+
+    Args:
+        token: A token read from a remote Release field.
+
+    Returns:
+        The token, or its first `_LOGGED_TOKEN_MAX` characters and how many were cut.
+    """
+    if len(token) <= _LOGGED_TOKEN_MAX:
+        return token
+    return f"{token[:_LOGGED_TOKEN_MAX]}...(+{len(token) - _LOGGED_TOKEN_MAX} chars)"
+
+
 # each component and arch slot -> its package map, by `Filename`, as `Repo.snapshot` takes it
 type RepoSnapshot = dict[tuple[str, str], dict[str, Package]]
 
@@ -188,7 +206,9 @@ class Repo:
                 names.append(name)
             else:
                 self._log_once(
-                    logging.WARNING, "Release component %r is not a safe name. Skipped.", name
+                    logging.WARNING,
+                    "Release component %r is not a safe name. Skipped.",
+                    _brief(name),
                 )
         return names
 
@@ -238,7 +258,9 @@ class Repo:
                     continue
                 if not is_valid_arch(arch):
                     self._log_once(
-                        logging.WARNING, "%r in a Release index path is not an architecture.", arch
+                        logging.WARNING,
+                        "%r in a Release index path is not an architecture.",
+                        _brief(arch),
                     )
                     continue
                 archs.add(arch)
@@ -275,7 +297,7 @@ class Repo:
                 self._log_once(
                     logging.WARNING,
                     "%r in Release %s is not an architecture. Skipped.",
-                    arch,
+                    _brief(arch),
                     field,
                 )
                 continue
@@ -547,15 +569,7 @@ class Repo:
         """
         ret: dict[str, IndexTarget] = {}
 
-        # a declared component nested below a selected one owns its keys, so they leave the
-        # set with it -> [VALIDATION.md](VALIDATION.md#index-selection)
-        components = (
-            None
-            if self.params.is_flat
-            else ComponentNames(
-                frozenset(self.get_components()), frozenset(self.release_components())
-            )
-        )
+        components = self._component_names()
         archs = set(self.get_archs())
         arch_universe = archs | set(self.release_archs())
         excludes = self.params.indices_exclude or []
@@ -598,6 +612,30 @@ class Repo:
             ret[entry.path] = IndexTarget(entry.digests, known_published=False)
 
         return ret
+
+    def _component_names(self) -> ComponentNames | None:
+        """Build the names the index keys split against.
+
+        A declared component nested below a selected one owns its keys, so they leave the set
+        with it; a declared name ending in an index directory is dropped and logged
+        -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Returns:
+            The selected and declared component names, or `None` for a flat repo whose keys
+            carry no component segment.
+        """
+        if self.params.is_flat:
+            return None
+        names = ComponentNames(
+            frozenset(self.get_components()), frozenset(self.release_components())
+        )
+        for name in sorted(names.dropped):
+            self._log_once(
+                logging.WARNING,
+                "Release component %r names an index directory. Skipped.",
+                _brief(name),
+            )
+        return names
 
     def _index_path_is_safe(self, entry: IndexEntry) -> bool:
         """Report whether a Release-listed index path stays inside the repository.

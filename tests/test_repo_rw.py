@@ -717,21 +717,27 @@ def test_check_fix_keeps_a_payload_another_dist_lists_under_any_component(
         ),
         ("main", "contrib/binary-amd64/Packages", ("contrib", "amd64")),
         ("main", "main/i18n/Translation-en.xz", None),
+        # a declared name shaped as an index directory cannot claim the index above it
+        ("main main/binary-amd64", "main/binary-amd64/Packages", ("main", "amd64")),
+        ("main ../x", "../x/binary-amd64/Packages", ("../x", "amd64")),
     ],
     ids=[
         "plain",
         "slashed",
-        "longest-first",
+        "nested",
         "no-components-field",
         "udeb",
         "undeclared",
         "not-an-index",
+        "index-shaped",
+        "unsafe",
     ],
 )
 def test_listed_slots_reads_index_keys_below_each_component(
     components: str | None, key: str, slot: tuple[str, str] | None
 ) -> None:
-    """The index-key parser agrees with the path builder for every component name."""
+    """The index-key parser agrees with the path builder for every component name; an unsafe
+    one is refused when its claims load."""
     release = RootRelease(make_storage_mock(), make_params())
     release.fields = {} if components is None else {"Components": components}
     release.digests = {key: {"SHA256": "x"}}

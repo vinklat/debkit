@@ -18,7 +18,7 @@ from debkit.repo import Repo, RepoReadException
 from debkit.repo.component import ComponentException, IndexLoad
 from debkit.repo.gnupg import GPGVerifyException
 from debkit.repo.hashes import ChecksumException, has_sha
-from debkit.repo.index_selection import INDEX_TAIL, match_index_tail
+from debkit.repo.index_selection import INDEX_TAIL
 from debkit.repo.package import PackageException
 from debkit.repo.packages import PackagesException
 from debkit.repo.params import SOURCE_ARCH, RepoParams, is_safe_name
@@ -172,17 +172,17 @@ _NOT_LOADED = (
 )
 
 
-# a listed index key whose Release names no components: the component is everything before
-# the index tail, so `updates/main/binary-amd64/Packages` reads as component `updates/main`
+# a listed index key: the component is everything before the index tail, which holds exactly
+# one `/`, so `updates/main/binary-amd64/Packages` reads as component `updates/main`
 _LISTED_INDEX = re.compile(rf"(?P<comp>.+)/(?:{INDEX_TAIL.pattern})")
 
 
 def _listed_slots(release: Release) -> dict[str, set[str]]:
     """Map each component of a root Release to the archs whose indices it lists.
 
-    A component may hold `/`, so a key is matched below a component the `Components` field
-    declares, the longest first; a key no declared component explains still claims, with the
-    key's head as its component, since a missed index would leave its payloads deletable
+    A component may hold `/`, but the index tail holds exactly one, so a key's component is its
+    head before the tail and the `Components` field is never read; any listed index claims,
+    since a missed index would leave its payloads deletable
     -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
@@ -191,16 +191,10 @@ def _listed_slots(release: Release) -> dict[str, set[str]]:
     Returns:
         Component -> its binary archs, plus `SOURCE_ARCH` for a listed `Sources`.
     """
-    declared = sorted(release.fields.get("Components", "").split(), key=len, reverse=True)
     slots: dict[str, set[str]] = {}
     for key in release.digests:
-        for comp in declared:
-            if tail := match_index_tail(key, comp):
-                slots.setdefault(comp, set()).add(tail["arch"] or SOURCE_ARCH)
-                break
-        else:
-            if listed := _LISTED_INDEX.fullmatch(key):
-                slots.setdefault(listed["comp"], set()).add(listed["arch"] or SOURCE_ARCH)
+        if listed := _LISTED_INDEX.fullmatch(key):
+            slots.setdefault(listed["comp"], set()).add(listed["arch"] or SOURCE_ARCH)
     return slots
 
 

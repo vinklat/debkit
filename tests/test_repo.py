@@ -513,6 +513,34 @@ def test_index_set_leaves_out_a_declared_component_nested_below_a_selected_one(
     assert "dists/bookworm/main/debug/binary-amd64/Packages" not in indices
 
 
+def test_index_set_keeps_an_index_a_declared_index_directory_would_claim(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A declared `main/binary-amd64` is dropped and logged once, so `main` keeps its index."""
+    repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
+    monkeypatch.setattr(repo.release, "load", lambda: True)
+    repo.release.fields = {"Components": "main main/binary-amd64", "Architectures": "amd64"}
+    repo.release.digests = {"main/binary-amd64/Packages": dict(_DIGEST)}
+    monkeypatch.setattr(Component, "load", lambda *_: 0)
+    repo.load()
+
+    repo._get_indices()
+    indices = repo._get_indices()
+
+    assert "dists/bookworm/main/binary-amd64/Packages" in indices
+    assert caplog.text.count("'main/binary-amd64' names an index directory") == 1
+
+
+def test_release_token_warning_shortens_a_long_token(caplog: pytest.LogCaptureFixture) -> None:
+    """A remote field can hold megabytes; the warning quotes only its start."""
+    repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
+    repo.release.fields = {"Components": "main ../" + "x" * 1_000_000}
+
+    assert repo.release_components() == ["main"]
+    assert "...(+999923 chars)" in caplog.text
+    assert len(caplog.text) < 300
+
+
 def test_load_resolves_the_selection_again_for_a_reloaded_release(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

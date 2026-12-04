@@ -842,7 +842,7 @@ def test_sync_does_not_mirror_a_declared_nested_component_index(tmp_path: Path) 
         tmp_path / "src",
         packages={"foo": "3"},
         detached_signature=True,
-        components="main main/debug",
+        release_components="main main/debug",
         indices={_NESTED_INDEX: b"debug"},
     )
     source = _RecordingFS(str(tmp_path / "src"))
@@ -861,7 +861,7 @@ def test_sync_purges_a_declared_nested_component_index_from_the_target(tmp_path:
         src,
         packages={"foo": "3"},
         detached_signature=True,
-        components="main main/debug",
+        release_components="main main/debug",
         indices={_NESTED_INDEX: b"debug"},
     )
     held = tmp_path / "tgt" / _PREFIX / _NESTED_INDEX
@@ -875,13 +875,14 @@ def test_sync_purges_a_declared_nested_component_index_from_the_target(tmp_path:
 
 
 @pytest.mark.parametrize("fix", [False, True], ids=["sync", "sync-then-check-fix"])
-def test_sync_keeps_a_selected_index_a_declared_component_is_shaped_as(
-    tmp_path: Path, fix: bool
-) -> None:
+def test_sync_keeps_an_index_a_declared_component_cannot_claim(tmp_path: Path, fix: bool) -> None:
     """A declared `main/binary-amd64` cannot claim the index the `main` component parses."""
     src = tmp_path / "src"
     write_dist(
-        src, packages={"foo": "3"}, detached_signature=True, components="main main/binary-amd64"
+        src,
+        packages={"foo": "3"},
+        detached_signature=True,
+        release_components="main main/binary-amd64",
     )
 
     _fs_action(StorageFS(str(src)), tmp_path / "tgt").sync()
@@ -889,6 +890,35 @@ def test_sync_keeps_a_selected_index_a_declared_component_is_shaped_as(
         assert _check_action(StorageFS(str(tmp_path / "tgt")), fix=True).check() is True
 
     assert (tmp_path / "tgt" / _PREFIX / "main/binary-amd64/Packages.gz").exists()
+
+
+@pytest.mark.parametrize("fix", [False, True], ids=["sync", "sync-then-check-fix"])
+def test_sync_mirrors_a_selected_nested_component(tmp_path: Path, fix: bool) -> None:
+    """A selected `main/debug` keeps its indices and payloads; a component the Release declares
+    below it stays out."""
+    deeper = "main/debug/x/binary-amd64/Packages.gz"
+    write_dist(
+        tmp_path / "src",
+        packages={"foo": "3"},
+        detached_signature=True,
+        component="main/debug",
+        release_components="main/debug main/debug/x",
+        indices={deeper: b"x"},
+    )
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt")
+    action.source_repo.params.components = ["main/debug"]
+    action.target_repo.params.components = ["main/debug"]
+
+    action.sync()
+    if fix:
+        check = _check_action(StorageFS(str(tmp_path / "tgt")), fix=True)
+        check.target_repo.params.components = ["main/debug"]
+        assert check.check() is True
+
+    tgt = tmp_path / "tgt"
+    assert (tgt / _PREFIX / "main/debug/binary-amd64/Packages.gz").exists()
+    assert (tgt / payload_path("foo", "3", "main/debug")).exists()
+    assert not (tgt / _PREFIX / deeper).exists()
 
 
 def test_sync_with_an_unchanged_source_transfers_nothing(
@@ -1315,7 +1345,7 @@ def test_check_treats_a_declared_nested_component_index_as_an_orphan(
         tmp_path,
         packages={"foo": "2"},
         detached_signature=True,
-        components="main main/debug",
+        release_components="main main/debug",
         indices={_NESTED_INDEX: b"debug"},
     )
     nested = tmp_path / _PREFIX / _NESTED_INDEX

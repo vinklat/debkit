@@ -200,24 +200,26 @@ def test_select_index_entry_declared_nested_component_is_not_selected(
 
 
 @pytest.mark.parametrize(
-    "key",
+    "tail",
     [
-        "main/binary-amd64/Packages.xz",
-        "main/binary-amd64/Packages",
-        "main/binary-amd64/Release",
-        "main/source/Sources.xz",
-        "main/source/Release",
+        "binary-amd64/Packages.xz",
+        "binary-amd64/Packages",
+        "binary-amd64/Release",
+        "source/Sources.xz",
+        "source/Release",
     ],
 )
-def test_select_index_entry_declared_component_cannot_claim_a_selected_index(key: str) -> None:
+@pytest.mark.parametrize("component", ["main", "main/debug"])
+def test_select_index_entry_declared_component_cannot_claim_a_selected_index(
+    tail: str, component: str
+) -> None:
     """A declared token shaped as an index directory would drop a file `Component` loads, so a
     sync would purge it while its payloads stay."""
+    declared = {component, f"{component}/binary-amd64", f"{component}/source"}
     assert (
         select_index_entry(
-            key,
-            components=ComponentNames(
-                frozenset({"main"}), frozenset({"main", "main/binary-amd64", "main/source"})
-            ),
+            f"{component}/{tail}",
+            components=ComponentNames(frozenset({component}), frozenset(declared)),
             archs={"amd64", "source"},
             arch_universe={"amd64"},
             excludes=[],
@@ -229,21 +231,16 @@ def test_select_index_entry_declared_component_cannot_claim_a_selected_index(key
 @pytest.mark.parametrize(
     ("key", "declared", "wanted"),
     [
-        ("main/binary-amd64/Packages.xz", frozenset({"main/debug", "updates"}), True),
-        ("main/binary-amd64/Packages.xz", frozenset({"main/binary-amd64"}), True),
         ("main/debug/binary-amd64/Packages.xz", frozenset({"contrib"}), True),
-        ("main/debug/binary-amd64/Packages.xz", frozenset({"main/debug"}), False),
-        ("main/i18n/Translation-en.xz", frozenset({"main/debug"}), True),
         ("main/i18n/Translation-en.xz", frozenset({"main/i18n"}), False),
-        ("updates/main/binary-amd64/Packages.xz", frozenset({"updates/main"}), False),
-        ("contrib/binary-amd64/Packages.xz", frozenset({"contrib"}), False),
+        ("main/dep11/Components-amd64.yml.gz", frozenset({"main/dep11"}), False),
     ],
 )
 def test_select_index_entry_declared_components_only_drop(
     key: str, declared: frozenset[str], wanted: bool
 ) -> None:
     """The Release declares components remotely, so they may split a key away from the
-    selection but never into it: every key is kept without them."""
+    selection but never into it: each key is kept without them."""
 
     def selected(names: frozenset[str]) -> bool:
         return select_index_entry(
@@ -254,8 +251,8 @@ def test_select_index_entry_declared_components_only_drop(
             excludes=[],
         )
 
+    assert selected(frozenset()) is True
     assert selected(declared) is wanted
-    assert selected(frozenset()) or not wanted
 
 
 @pytest.mark.parametrize(
@@ -359,31 +356,62 @@ def test_select_index_entry_flat_sources_index_follows_the_source_selection(
     )
 
 
-def test_component_names_owner_walks_a_deep_key_in_linear_time() -> None:
+@pytest.mark.parametrize(
+    ("declared", "key"),
+    [
+        ("main/debug", "main/" + "a/" * 200_000 + "binary-amd64/Packages"),
+        ("a/" * 100_000 + "z", "a/" * 100_000 + "x/Packages"),
+    ],
+    ids=["deep-key", "deep-declared-name"],
+)
+def test_component_names_split_is_linear_in_the_key_length(declared: str, key: str) -> None:
     """Regression: every `/` cut of a key was sliced and looked up, so a key of 200 000 segments
-    took about 24 s; a segment walk stops at the first unknown one."""
-    names = ComponentNames(frozenset({"main"}), frozenset({"main/debug"}))
-    key = "main/" + "a/" * 200_000 + "binary-amd64/Packages"
+    took about 24 s; a cut bounded by the longest name is still quadratic on a deep declared
+    one."""
+    names = ComponentNames(frozenset({"main"}), frozenset({declared}))
 
-    elapsed = timeit.timeit(lambda: names.owner(key), number=1)
+    elapsed = timeit.timeit(lambda: names.split(key), number=1)
 
-    assert names.owner(key) == "main"
+    assert names.split(key)[0] in {"main", "a"}
     assert elapsed < 1
 
 
 @pytest.mark.parametrize(
-    ("key", "owner"),
+    ("key", "component"),
     [
         ("main/debug/binary-amd64/Packages", "main/debug"),
         ("main/binary-amd64/Packages", "main"),
-        ("main", None),
-        ("mainline/binary-amd64/Packages", None),
-        ("updates/main/binary-amd64/Packages", None),
+        ("main/debugger/binary-amd64/Packages", "main"),
+        ("updates/main/binary-amd64/Packages", "updates"),
+        ("Contents-amd64.gz", None),
     ],
 )
-def test_component_names_owner_finds_the_longest_known_name(key: str, owner: str | None) -> None:
+def test_component_names_split_takes_the_longest_known_name(
+    key: str, component: str | None
+) -> None:
     names = ComponentNames(frozenset({"main"}), frozenset({"main/debug", "updates/main/x"}))
-    assert names.owner(key) == owner
+    assert names.split(key)[0] == component
+
+
+@pytest.mark.parametrize(
+    ("name", "dropped"),
+    [
+        ("main/binary-amd64", True),
+        ("main/debug/source", True),
+        ("main", False),
+        ("main/debug", False),
+        ("main/debian-installer", False),
+        ("main/sources", False),
+        ("updates/main", False),
+        ("binary-amd64", False),
+    ],
+)
+def test_component_names_drop_a_declared_name_ending_in_an_index_directory(
+    name: str, dropped: bool
+) -> None:
+    names = ComponentNames(frozenset({"main"}), frozenset({name}))
+    assert (name in names.dropped) is dropped
+    assert (name in names.declared) is not dropped
 
 
 @pytest.mark.parametrize(
