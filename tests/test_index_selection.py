@@ -348,15 +348,17 @@ def test_component_names_split_is_linear_in_the_key_length(
     one. The bound sits far above a linear walk and far below the quadratic one."""
     # a name 100 001 segments deep below `main`, and as many segments below that
     parts = {"deep": "main/" + "a/" * 100_000, "below": "b/" * 100_000}
-    nested, key, component = (text.format(**parts) for text in (nested, key, component))
+    deep_nested, deep_key = nested.format(**parts), key.format(**parts)
     result: list[tuple[str | None, str]] = []
 
     elapsed = timeit.timeit(
-        lambda: result.append(ComponentNames(frozenset({"main"}), frozenset({nested})).split(key)),
+        lambda: result.append(
+            ComponentNames(frozenset({"main"}), frozenset({deep_nested})).split(deep_key)
+        ),
         number=1,
     )
 
-    assert result[0][0] == component
+    assert result[0][0] == component.format(**parts)
     assert elapsed < 5
 
 
@@ -378,16 +380,16 @@ def test_component_names_from_release_bounds_a_deep_head(
         "deep": "/".join(["a"] * 2_000_000),
         "cut": "/".join(["a"] * (MAX_COMPONENT_SEGMENTS - 1)),
     }
-    head, key, component = (text.format(**parts) for text in (head, key, component))
+    deep_head = head.format(**parts)
 
     tracemalloc.start()
     try:
-        names = ComponentNames.from_release(frozenset({"main"}), [f"{head}/source/Sources"])
+        names = ComponentNames.from_release(frozenset({"main"}), [f"{deep_head}/source/Sources"])
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
 
-    assert names.split(key)[0] == component
+    assert names.split(key.format(**parts))[0] == component.format(**parts)
     assert peak < 64 * 2**20
 
 

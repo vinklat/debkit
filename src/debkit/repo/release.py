@@ -45,6 +45,8 @@ MAX_RELEASE_BYTES = 16 * 1024 * 1024
 # for one -> [CRYPTO.md](CRYPTO.md#verification-order)
 ROOT_RELEASE_KEYS = frozenset({"Release", "InRelease", "Release.gpg"})
 
+_HASH_BLOCK_FIELDS = frozenset(SUPPORT_HASH_LIST)
+
 # Fields a load logs; the rest, hash blocks among them, can hold megabytes of remote text
 _LOGGED_FIELDS = ("Origin", "Label", "Suite", "Codename", "Version", "Component", "Architecture")
 
@@ -61,9 +63,6 @@ def _brief_fields(fields: dict[str, str]) -> str:
     return " ".join(
         f"{name}={quote_brief(fields[name])}" for name in _LOGGED_FIELDS if name in fields
     )
-
-
-_HASH_BLOCK_FIELDS = frozenset(SUPPORT_HASH_LIST)
 
 
 class SignatureMode(Enum):

@@ -105,7 +105,7 @@ surface rather than a single module:
 | `test_repo_package.py` | `repo/package.py`. |
 | `test_hashes.py` | `repo/hashes.py`: hash-block parsing and `HexDigests`. |
 | `test_repo_rw.py` | `repo/repo_rw.py`, and `repo/shared_root.py`, whose claims and reconciliation lists `RepoRW` exposes. |
-| `test_logging.py` | `_logging.py`, and `_escape.py` through the plain log lines. |
+| `test_logging.py` | `_logging.py`, and the control-character escaping of `_escape.py` through the plain log lines. |
 | `test_action_history.py` | `log` / `revert` / `prune` wiring: brief and JSON output, dry run, guards. |
 | `test_check_docs.py` | Contract-doc checker, loaded from `scripts/check_docs.py` by path. |
 | `test_render_diagrams.py` | Diagram renderer and freshness check, loaded from `scripts/render_diagrams.py` by path. |

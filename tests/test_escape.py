@@ -15,6 +15,6 @@ from debkit._escape import BRIEF_MAX, quote_brief
     ],
     ids=["at-the-limit", "past-the-limit"],
 )
-def test_quote_brief_keeps_a_token_up_to_the_limit(token: str, quoted: str) -> None:
+def test_quote_brief_keeps_a_token_to_the_limit_and_counts_the_cut(token: str, quoted: str) -> None:
     """The cut count follows the closing quote, so it never reads as part of the token."""
     assert quote_brief(token) == quoted

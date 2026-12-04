@@ -103,7 +103,9 @@ class ComponentNames:
     Names are indexed by `/` segment and a key is walked one segment at a time, so a split is
     linear in the key length whatever the names hold: slicing the key at every `/` would be
     quadratic in the length of a listed key, and trying each name in turn costs keys times
-    names. Shared-root claims read no names at all
+    names. `MAX_COMPONENT_SEGMENTS` bounds only the names a Release yields; a selected name
+    has no depth bound, so a walk bounded by the deepest name would cost key length times
+    depth. Shared-root claims read no names at all
     -> [VALIDATION.md](VALIDATION.md#index-selection).
     """
 
@@ -312,8 +314,9 @@ def select_index_entry(
     when it is a source index and `source` is not selected, when nothing parses the index it
     names, or when its name carries an architecture token the repository knows but has not
     selected. A nested component below a selected one is not selected, so `main/debug` stays
-    out when only `main` is. A key with no `/` belongs to no component and
-    passes. Rules -> [VALIDATION.md](VALIDATION.md#index-selection).
+    out when only `main` is. A key with no `/` belongs to no component and passes. One split
+    feeds both the component membership test and the structural rules, so they never judge
+    different tails of the key. Rules -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
         key: Path as the Release lists it, relative to the layout prefix.

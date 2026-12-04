@@ -540,7 +540,8 @@ def test_index_set_keeps_an_index_a_head_ending_in_an_index_directory_would_clai
     monkeypatch: pytest.MonkeyPatch, component: str
 ) -> None:
     """A listed head ending in an index directory, as `main/binary-amd64`, nests nothing, so
-    `main` keeps its index."""
+    `main` keeps its index. A key below such a head stays with `main` too
+    -> [ROADMAP.md](../ROADMAP.md#known-deviations)."""
     repo = _repo(RepoParams("bookworm", [component], ["amd64", "source"]))
     monkeypatch.setattr(repo.release, "load", lambda: True)
     repo.release.fields = {
@@ -550,27 +551,32 @@ def test_index_set_keeps_an_index_a_head_ending_in_an_index_directory_would_clai
     repo.release.digests = {
         f"{component}/binary-amd64/Packages": dict(_DIGEST),
         f"{component}/source/Sources.xz": dict(_DIGEST),
-        # each also heads a listed index, so only the token rule keeps it out
+        # each also heads a listed index, so only the index directory rule keeps it out
         f"{component}/binary-amd64/binary-amd64/Packages": dict(_DIGEST),
         f"{component}/source/source/Sources": dict(_DIGEST),
     }
     monkeypatch.setattr(Component, "load", lambda *_: 0)
     repo.load()
 
-    repo._get_indices()
     indices = repo._get_indices()
 
     assert f"dists/bookworm/{component}/binary-amd64/Packages" in indices
     assert f"dists/bookworm/{component}/source/Sources.xz" in indices
+    # the known deviation: the key below the head is mirrored under the component above it
+    assert f"dists/bookworm/{component}/binary-amd64/binary-amd64/Packages" in indices
 
 
-def test_get_components_drops_a_release_token_naming_an_index_directory() -> None:
-    """Without a selection the Release field is the selection, so the token rule covers it."""
+def test_get_components_drops_a_release_token_naming_an_index_directory(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Without a selection the Release field is the selection, so the token rule covers it; the
+    token is logged once however often the components are read."""
     repo = _repo(RepoParams("bookworm", None, ["arm64"]))
     repo.release.fields = {"Components": "main main/binary-amd64"}
 
     assert list(repo.get_components()) == ["main"]
     assert repo.release_components() == ["main"]
+    assert caplog.text.count("'main/binary-amd64' names an index directory. Skipped.") == 1
 
 
 def test_load_strict_skips_a_release_token_naming_an_index_directory(

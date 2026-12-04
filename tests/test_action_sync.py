@@ -34,6 +34,7 @@ from debkit.action import ActionException, OutputType
 from debkit.action.action_sync import MAX_UPDATED_REPO_RETRIES, ActionCheck, ActionSync
 from debkit.repo.component import ComponentException, IndexLoad
 from debkit.repo.hashes import ChecksumException
+from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
 from debkit.repo.params import RepoParams
 from debkit.repo.release import ReleaseNotFoundException, ReleaseReadException, RootRelease
 from debkit.repo.repo_diff import RepoDiff
@@ -939,12 +940,17 @@ def test_sync_refuses_a_selected_component_naming_an_index_directory(tmp_path: P
     assert not (tmp_path / "tgt" / _PREFIX).exists()
 
 
-@pytest.mark.parametrize("token", ["main/source", "main/binary-amd64"])
+@pytest.mark.parametrize(
+    "token",
+    ["main/source", "main/binary-amd64", "main" + "/a" * MAX_COMPONENT_SEGMENTS],
+    ids=["source", "binary-amd64", "too-deep"],
+)
 def test_sync_without_a_selection_skips_a_token_naming_an_index_directory(
     tmp_path: Path, token: str
 ) -> None:
     """Regression: without `--components` a `main/source` token loaded as a component, whose
-    missing `main/source/binary-amd64/Packages` failed the sync with `ComponentException`."""
+    missing `main/source/binary-amd64/Packages` failed the sync with `ComponentException`; a
+    token too deep to split is skipped the same way."""
     write_dist(
         tmp_path / "src",
         packages={"foo": "3"},
