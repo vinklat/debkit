@@ -7,9 +7,9 @@ release steps → [SETUP.md](SETUP.md#release).
 
 | Change | Migration |
 | -- | -- |
-| Unlisted per-arch Release | A per-arch `Release` the root Release does not list is now absent, never read, so it no longer fails the load → `ChecksumException` (Distrustful), or under `--skip-verify`, when it does not parse, → `ReleaseReadException` (Read) → [VALIDATION.md](VALIDATION.md#index-loading). |
-| Unlisted per-arch Release under `--skip-verify` | A well-formed one that `sync --skip-verify` used to mirror is no longer copied and is purged from a listable target → [VALIDATION.md](VALIDATION.md#index-loading). |
-| Unlisted per-arch Release on a target | A verified `insert`, `remove`, or `check --fix` no longer fails with `ChecksumException` (Distrustful) on such a file; `check` now reports it as an orphan and `check --fix` deletes it → [VALIDATION.md](VALIDATION.md#index-loading). |
+| Unlisted per-arch Release | A per-arch `Release` the root Release does not list is now absent, never probed or read, even with `--skip-verify`, so a command that loads the repository, both ends of `sync` included, no longer stops on it → [VALIDATION.md](VALIDATION.md#index-loading). |
+| Unlisted per-arch Release failures | The load no longer fails on one with `ChecksumException` (Distrustful), or with `ReleaseReadException` (Read) when it was past the size cap or, under `--skip-verify`, did not parse. |
+| Unlisted per-arch Release in a mirror | `sync` no longer copies one, so one an earlier `sync --skip-verify` mirrored is purged from a listable target; `check` reports one as an orphan and `check --fix` deletes it → [VALIDATION.md](VALIDATION.md#index-loading). |
 
 ## 0.1.1 - 2026-11-22
 
