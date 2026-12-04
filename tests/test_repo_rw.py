@@ -719,9 +719,9 @@ def test_check_fix_keeps_a_payload_another_dist_lists_under_any_component(
 @pytest.mark.parametrize(
     "components",
     [None, "main main/binary-amd64 updates"],
-    ids=["no-components-field", "components-ignored"],
+    ids=["no-components-field", "with-components-field"],
 )
-def test_listed_slots_reads_index_keys_below_each_component(
+def test_listed_slots_keys_each_index_by_its_head_before_the_tail(
     components: str | None, key: str, slot: tuple[str, str] | None
 ) -> None:
     """The index-key parser agrees with the path builder for every component name, and the
@@ -988,16 +988,19 @@ def test_shared_root_is_unknown_while_another_dist_does_not_load(
 
 
 def test_shared_root_is_unknown_while_another_dist_lists_an_unsafe_component(
-    tmp_path: Path,
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """The other dist's payloads cannot be read, so nothing outside the own tree is deletable."""
     write_dist(tmp_path, "bookworm", {"foo": "2"})
     write_dist(tmp_path, "bullseye", {"bar": "1"}, indices={"../binary-amd64/Packages": None})
 
-    shared = RepoRW(StorageFS(str(tmp_path)), make_params()).shared_root()
+    with caplog.at_level(logging.WARNING):
+        shared = RepoRW(StorageFS(str(tmp_path)), make_params()).shared_root()
 
     assert not shared.complete
     assert not shared.deletable(payload_path("baz", "1"))
+    # the index is missing too, so only the log shows the name guard refused it first
+    assert "lists an unsafe component '..'" in caplog.text
 
 
 def test_consistency_lists_of_a_flat_layout_on_an_unlisted_storage_share_no_root() -> None:

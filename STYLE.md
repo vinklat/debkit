@@ -53,6 +53,7 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
 | Large objects | Stream with `get_stream`, `put_stream`, and `transfer`, and digest with `get_digests`; never load a package just to digest it. |
 | Digests | Reuse txstore's `ChecksumOpen` for in-flight calculation → [CRYPTO.md](CRYPTO.md#checksums). |
 | Lookups | Avoid repeated full scans when a stable key lookup is available. |
+| Remote-sized input | A lookup over remote Release fields or keys stays linear in their total length, as `ComponentNames.split` walks a key by `/` segment; never slice a key at every `/` or try each name in turn. |
 
 ## Maintenance
 

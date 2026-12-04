@@ -15,10 +15,9 @@ from txstore import StorageException, compare_digests, is_unsafe_path
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.hashes import largest_recorded_size, parse_size
 from debkit.repo.index_selection import (
+    LISTED_INDEX,
     ComponentNames,
-    listed_index_heads,
-    match_index_tail,
-    names_index_dir,
+    ends_in_index_dir,
     select_index_entry,
 )
 from debkit.repo.package import PackageException
@@ -43,7 +42,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
 
-# longest Release token a warning quotes whole; a remote field can hold megabytes
+# longest Release token a logged line quotes whole; a remote field can hold megabytes
 _LOGGED_TOKEN_MAX = 80
 
 
@@ -160,9 +159,10 @@ class Repo:
         Args:
             level: The logging level.
             msg: The message format.
-            *args: The format arguments.
+            *args: The format arguments; a string is shortened, since a Release token can be
+                megabytes long.
         """
-        line = msg % args
+        line = msg % tuple(_brief(arg) if isinstance(arg, str) else arg for arg in args)
         if line not in self._release_lines_logged:
             self._release_lines_logged.add(line)
             logger.log(level, line)
@@ -189,7 +189,7 @@ class Repo:
                         logging.WARNING,
                         "Flat Release lists %d components; using %r.",
                         len(names),
-                        _brief(names[0]),
+                        names[0],
                     )
                 names = names[:1] or [FLAT_COMPONENT]
             yield from names
@@ -214,13 +214,13 @@ class Repo:
                 self._log_once(
                     logging.WARNING,
                     "Release component %r is not a safe name. Skipped.",
-                    _brief(name),
+                    name,
                 )
-            elif names_index_dir(name):
+            elif ends_in_index_dir(name):
                 self._log_once(
                     logging.WARNING,
                     "Release component %r names an index directory. Skipped.",
-                    _brief(name),
+                    name,
                 )
             else:
                 names.append(name)
@@ -261,28 +261,28 @@ class Repo:
         Returns:
             Sorted architecture names, without duplicates.
         """
+        selected = set(components)
         archs: set[str] = set()
-        for comp in components:
-            for key in self.release.digests:
-                match = match_index_tail(key, comp)
-                if match is None or match["arch"] is None:
-                    continue
-                arch = match["arch"]
-                if arch == ARCH_ANY:
-                    continue
-                if not is_valid_arch(arch):
-                    self._log_once(
-                        logging.WARNING,
-                        "%r in a Release index path is not an architecture.",
-                        _brief(arch),
-                    )
-                    continue
-                archs.add(arch)
+        for key in self.release.digests:
+            listed = LISTED_INDEX.fullmatch(key)
+            if listed is None or listed["head"] not in selected:
+                continue
+            arch = listed["arch"]
+            if arch is None or arch == ARCH_ANY:
+                continue
+            if not is_valid_arch(arch):
+                self._log_once(
+                    logging.WARNING,
+                    "%r in a Release index path is not an architecture.",
+                    arch,
+                )
+                continue
+            archs.add(arch)
         if archs:
             self._log_once(
                 logging.INFO,
                 "Release declares no Architectures; using its indices: %s",
-                sorted(archs),
+                ", ".join(sorted(archs)),
             )
         return sorted(archs)
 
@@ -311,7 +311,7 @@ class Repo:
                 self._log_once(
                     logging.WARNING,
                     "%r in Release %s is not an architecture. Skipped.",
-                    _brief(arch),
+                    arch,
                     field,
                 )
                 continue
@@ -631,8 +631,7 @@ class Repo:
         """Build the names the index keys split against.
 
         A declared component nested below a selected one owns its keys, so they leave the set
-        with it; it counts only when the Release lists a binary or source index directly below
-        it -> [VALIDATION.md](VALIDATION.md#index-selection).
+        with it -> `ComponentNames.from_release`.
 
         Returns:
             The selected and declared component names, or `None` for a flat repo whose keys
@@ -640,8 +639,9 @@ class Repo:
         """
         if self.params.is_flat:
             return None
-        declared = frozenset(self.release_components()) & listed_index_heads(self.release.digests)
-        return ComponentNames(frozenset(self.get_components()), declared)
+        return ComponentNames.from_release(
+            frozenset(self.get_components()), self.release_components(), self.release.digests
+        )
 
     def _index_path_is_safe(self, entry: IndexEntry) -> bool:
         """Report whether a Release-listed index path stays inside the repository.

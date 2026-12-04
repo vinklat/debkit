@@ -35,44 +35,28 @@ UNPARSED_INDEX_NAME_PREFIXES = ("Contents-udeb",)
 SOURCE_INDEX_NAMES = (RepoParams.arch_dir(SOURCE_ARCH), RepoParams.index_name(SOURCE_ARCH))
 
 # the directories `Component` loads indices from, `binary-<arch>` and `source`, named as the
-# loaders name them; `INDEX_TAIL` and `_INDEX_DIR` are both built from them
+# loaders name them; `LISTED_INDEX` and `_INDEX_DIR` are both built from them
 _BINARY_DIR = rf"{re.escape(RepoParams.arch_dir(''))}(?P<arch>[^/]+)"
 _SOURCE_DIR = re.escape(RepoParams.arch_dir(SOURCE_ARCH))
 
-# a binary or source index key below its component, `binary-<arch>/Packages[.<ext>]` or
-# `source/Sources[.<ext>]`; a component may hold `/`, so the key is matched below a known one
-INDEX_TAIL = re.compile(
+# a binary or source index below its component, `binary-<arch>/Packages[.<ext>]` or
+# `source/Sources[.<ext>]`
+_INDEX_TAIL = (
     rf"(?:{_BINARY_DIR}/{RepoParams.index_name('')}"
     rf"|{_SOURCE_DIR}/{RepoParams.index_name(SOURCE_ARCH)})(?:\.[^/]+)?"
 )
 
-# a listed index key read without component names: the component is everything before the
-# index tail, which holds exactly one `/`, so `updates/main/binary-amd64/Packages` reads as
-# component `updates/main`
-LISTED_INDEX = re.compile(rf"(?P<comp>.+)/(?:{INDEX_TAIL.pattern})")
+# a listed index key read without component names: its head is everything before the index
+# tail, which holds exactly one `/`, so `updates/main/binary-amd64/Packages` reads as head
+# `updates/main` and arch `amd64`; `arch` is None for `Sources`
+LISTED_INDEX = re.compile(rf"(?P<head>.+)/{_INDEX_TAIL}")
 
 # a component name ending in one of these would claim the indices of the component above it
 _INDEX_DIR = re.compile(rf"{_BINARY_DIR}|{_SOURCE_DIR}")
 
 
-def match_index_tail(key: str, component: str) -> re.Match[str] | None:
-    """Match a Release key as a binary or source index of `component`.
-
-    Args:
-        key: A Release key, relative to the dist.
-        component: A component name, which may hold `/`.
-
-    Returns:
-        The index tail match, whose `arch` group is None for `Sources`; None when the key is
-        no index of `component`.
-    """
-    if not key.startswith(f"{component}/"):
-        return None
-    return INDEX_TAIL.fullmatch(key[len(component) + 1 :])
-
-
 def listed_index_heads(keys: Iterable[str]) -> frozenset[str]:
-    """Collect the components Release keys list a binary or source index directly below.
+    """Collect the heads Release keys list a binary or source index directly below.
 
     Args:
         keys: Release keys, relative to the dist.
@@ -80,10 +64,10 @@ def listed_index_heads(keys: Iterable[str]) -> frozenset[str]:
     Returns:
         Each key's head before its index tail, as `LISTED_INDEX` reads it.
     """
-    return frozenset(listed["comp"] for key in keys if (listed := LISTED_INDEX.fullmatch(key)))
+    return frozenset(listed["head"] for key in keys if (listed := LISTED_INDEX.fullmatch(key)))
 
 
-def names_index_dir(name: str) -> bool:
+def ends_in_index_dir(name: str) -> bool:
     """Report whether a component name ends in an index directory below another component.
 
     Args:
@@ -111,27 +95,54 @@ class ComponentNames:
     """The component names a Release key is split against.
 
     Names are indexed by `/` segment and a key is walked one segment at a time, so a split is
-    linear in the key length whatever the names hold; slicing the key at every `/` would be
-    quadratic on a remote `Components` field. Only a declared name below a selected one is
-    indexed, since any other splits no selected key; shared-root claims read no names at all
+    linear in the key length whatever the names hold: slicing the key at every `/` would be
+    quadratic in the length of a listed key, and trying each name in turn costs keys times
+    names. Shared-root claims read no names at all
     -> [VALIDATION.md](VALIDATION.md#index-selection).
     """
 
     def __init__(self, selected: frozenset[str], declared: frozenset[str] = frozenset()) -> None:
-        """Index the selected names and the declared names below them.
+        """Index the selected and the declared names.
 
         Args:
             selected: Components the mirror carries.
-            declared: Components the root Release declares, which split a key but never select
-                it.
+            declared: Components that split a key but never select it, as `from_release`
+                reads them from a Release.
         """
         self._selected = selected
         self._root = _Node()
-        for name in selected:
+        for name in selected | declared:
             self._index(name)
-        below = [name for name in declared if self.split(name)[0] in selected]
-        for name in below:
-            self._index(name)
+
+    @classmethod
+    def from_release(
+        cls, selected: frozenset[str], tokens: Iterable[str], keys: Iterable[str]
+    ) -> ComponentNames:
+        """Build the names a Release splits its keys against.
+
+        A `Components` token is declared when it extends a selected name, the Release lists a
+        binary or source index directly below it, and it does not end in an index directory;
+        any other token splits no selected key or would take one a selected name loads
+        -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Args:
+            selected: Components the mirror carries.
+            tokens: The root Release `Components` tokens.
+            keys: The root Release digest block keys.
+
+        Returns:
+            The selected names and the declared ones.
+        """
+        heads = listed_index_heads(keys)
+        selected_only = cls(selected)
+        declared = frozenset(
+            token
+            for token in tokens
+            if token in heads
+            and not ends_in_index_dir(token)
+            and selected_only.split(token)[0] in selected
+        )
+        return cls(selected, declared)
 
     def _index(self, name: str) -> None:
         """Index one name by `/` segment.

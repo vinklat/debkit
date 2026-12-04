@@ -172,23 +172,23 @@ _NOT_LOADED = (
 
 
 def _listed_slots(release: Release) -> dict[str, set[str]]:
-    """Map each component of a root Release to the archs whose indices it lists.
+    """Map each index head of a root Release to the archs whose indices it lists.
 
-    A component may hold `/`, but the index tail holds exactly one, so a key's component is its
-    head before the tail and the `Components` field is never read; any listed index claims,
-    since a missed index would leave its payloads deletable
-    -> [VALIDATION.md](VALIDATION.md#index-selection).
+    A component may hold `/`, but the index tail holds exactly one, so a key's index head is
+    everything before the tail and the `Components` field is never read; each head loads as a
+    component, and any listed index claims, since a missed index would leave its payloads
+    deletable -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
         release: A loaded root Release.
 
     Returns:
-        Component -> its binary archs, plus `SOURCE_ARCH` for a listed `Sources`.
+        Index head -> its binary archs, plus `SOURCE_ARCH` for a listed `Sources`.
     """
     slots: dict[str, set[str]] = {}
     for key in release.digests:
         if listed := LISTED_INDEX.fullmatch(key):
-            slots.setdefault(listed["comp"], set()).add(listed["arch"] or SOURCE_ARCH)
+            slots.setdefault(listed["head"], set()).add(listed["arch"] or SOURCE_ARCH)
     return slots
 
 
@@ -216,12 +216,12 @@ def _claims_of(storage: Storage, dist: str) -> dict[str, list[dict[str, str]]]:
     release.load()
 
     claims: dict[str, list[dict[str, str]]] = {}
-    for comp, archs in sorted(_listed_slots(release).items()):
-        if not is_safe_name(comp):
-            raise RepoReadException(f"dist {dist} lists an unsafe component {comp!r}")
+    for head, archs in sorted(_listed_slots(release).items()):
+        if not is_safe_name(head):
+            raise RepoReadException(f"dist {dist} lists an unsafe component {head!r}")
         params = RepoParams(
             dist=dist,
-            components=[comp],
+            components=[head],
             archs=sorted(archs),
             verify_gpg=False,
             verify_digests=False,

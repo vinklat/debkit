@@ -329,11 +329,12 @@ def _fs_action(
     *,
     target_storage: Storage | None = None,
     verify_digests: bool = True,
+    components: tuple[str, ...] = ("main",),
 ) -> ActionSync:
     """A real ActionSync between two storages, every source signature accepted.
 
     The target is a `StorageFS` on `target_dir` unless `target_storage` is given; both ends
-    verify digests unless `verify_digests` is False.
+    select `components` and verify digests unless `verify_digests` is False.
     """
     from debkit.repo.repo_rw import RepoRW
     from debkit.repo.repo_sync import RepoSync
@@ -350,12 +351,12 @@ def _fs_action(
     action.target_url = "fs:///target"
     action.source_repo = RepoSync(
         source_storage,
-        RepoParams("bookworm", ["main"], ["amd64"], verify_digests=verify_digests),
+        RepoParams("bookworm", list(components), ["amd64"], verify_digests=verify_digests),
         gpg=gpg,
     )
     action.target_repo = RepoRW(
         target_storage or StorageFS(str(target_dir)),
-        RepoParams("bookworm", ["main"], ["amd64"], verify_digests=verify_digests),
+        RepoParams("bookworm", list(components), ["amd64"], verify_digests=verify_digests),
     )
     return action
 
@@ -905,20 +906,33 @@ def test_sync_mirrors_a_selected_nested_component(tmp_path: Path, fix: bool) -> 
         release_components="main/debug main/debug/x",
         indices={deeper: b"x"},
     )
-    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt")
-    action.source_repo.params.components = ["main/debug"]
-    action.target_repo.params.components = ["main/debug"]
-
-    action.sync()
+    _fs_action(
+        StorageFS(str(tmp_path / "src")), tmp_path / "tgt", components=("main/debug",)
+    ).sync()
     if fix:
-        check = _check_action(StorageFS(str(tmp_path / "tgt")), fix=True)
-        check.target_repo.params.components = ["main/debug"]
+        check = _check_action(
+            StorageFS(str(tmp_path / "tgt")), fix=True, components=("main/debug",)
+        )
         assert check.check() is True
 
     tgt = tmp_path / "tgt"
     assert (tgt / _PREFIX / "main/debug/binary-amd64/Packages.gz").exists()
     assert (tgt / payload_path("foo", "3", "main/debug")).exists()
     assert not (tgt / _PREFIX / deeper).exists()
+
+
+def test_sync_refuses_a_selected_component_naming_an_index_directory(tmp_path: Path) -> None:
+    """The index directory rule reads only `Components` tokens, so a selected `main/source`
+    loads as a component and a strict source load finds no index of its own."""
+    write_dist(tmp_path / "src", packages={"foo": "3"}, detached_signature=True)
+    action = _fs_action(
+        StorageFS(str(tmp_path / "src")), tmp_path / "tgt", components=("main", "main/source")
+    )
+
+    with pytest.raises(ComponentException, match="Cannot load main/source"):
+        action.sync()
+
+    assert not (tmp_path / "tgt" / _PREFIX).exists()
 
 
 def test_sync_with_an_unchanged_source_transfers_nothing(
@@ -1267,16 +1281,20 @@ def test_sync_verify_existing_replaces_a_corrupt_payload_in_one_transaction(
 
 
 def _check_action(
-    storage: Storage, *, fix: bool = False, output: OutputType = OutputType.brief
+    storage: Storage,
+    *,
+    fix: bool = False,
+    output: OutputType = OutputType.brief,
+    components: tuple[str, ...] = ("main",),
 ) -> ActionCheck:
-    """A real `check` over a target storage."""
+    """A real `check` over a target storage selecting `components`."""
     from debkit.repo.repo_rw import RepoRW
 
     action = ActionCheck.__new__(ActionCheck)
     action.output = output
     action.fix = fix
     action.history_retention = HistoryRetention(max_age_days=0)
-    action.target_repo = RepoRW(storage, RepoParams("bookworm", ["main"], ["amd64"]))
+    action.target_repo = RepoRW(storage, RepoParams("bookworm", list(components), ["amd64"]))
     return action
 
 
