@@ -7,7 +7,8 @@ release steps → [SETUP.md](SETUP.md#release).
 
 | Change | Migration |
 | -- | -- |
-| Unlisted per-arch Release | A per-arch `Release` the root Release does not list is skipped as absent instead of failing the load as `ChecksumException` (Distrustful), so a server answering it with a soft 404 still syncs → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
+| Unlisted per-arch Release | A per-arch `Release` the root Release does not list is now absent, never read, so it no longer fails the load → `ChecksumException` (Distrustful), or under `--skip-verify` → `ReleaseReadException` (Read) → [VALIDATION.md](VALIDATION.md#index-loading). |
+| Unlisted per-arch Release on a target | A verified `insert`, `remove`, or `check --fix` no longer fails with `ChecksumException` (Distrustful) on such a file; `check` now reports it as an orphan and `check --fix` deletes it → [VALIDATION.md](VALIDATION.md#index-loading). |
 
 ## 0.1.1 - 2026-11-22
 

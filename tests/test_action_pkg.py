@@ -295,6 +295,45 @@ def test_insert_refuses_an_unsigned_repo_without_setting_it_up_again(
     assert _target(first).storage.get(_PACKAGES) == before
 
 
+@patch("debkit.action.action_pkg.DebFile")
+def test_insert_leaves_an_unlisted_per_arch_release_untouched(
+    mock_debfile_cls: MagicMock, tmp_path: Path
+) -> None:
+    """A per-arch Release the root does not list is absent, so a verified insert still runs."""
+    root = tmp_path / "repo" / "dists" / "bookworm" / "Release"
+    per_arch = tmp_path / "repo" / "dists" / "bookworm" / "main" / "binary-amd64" / "Release"
+    first = _insert_into_real_repo(tmp_path, mock_debfile_cls, "foo")
+    lines = root.read_text().splitlines(keepends=True)
+    root.write_text("".join(ln for ln in lines if not ln.rstrip().endswith("binary-amd64/Release")))
+    before = per_arch.read_bytes()
+
+    _insert_into_real_repo(tmp_path, mock_debfile_cls, "bar", verify_digests=True)
+
+    assert _amd64_filenames(_target(first).storage) == {
+        "pool/main/f/foo/foo_1.0_amd64.deb",
+        "pool/main/b/bar/bar_1.0_amd64.deb",
+    }
+    assert per_arch.read_bytes() == before
+    assert "binary-amd64/Release" not in root.read_text()
+
+
+@patch("debkit.action.action_pkg.DebFile")
+def test_insert_starting_an_index_replaces_an_unlisted_per_arch_release(
+    mock_debfile_cls: MagicMock, tmp_path: Path
+) -> None:
+    """An arch without a listed index is set up anew, its per-arch Release with it."""
+    root = tmp_path / "repo" / "dists" / "bookworm" / "Release"
+    per_arch = tmp_path / "repo" / "dists" / "bookworm" / "main" / "binary-arm64" / "Release"
+    _insert_into_real_repo(tmp_path, mock_debfile_cls, "foo")
+    per_arch.parent.mkdir(parents=True)
+    per_arch.write_bytes(b"<html>Not found</html>\n")
+
+    _insert_into_real_repo(tmp_path, mock_debfile_cls, "bar", arch="arm64", verify_digests=True)
+
+    assert per_arch.read_text().splitlines() == ["Component: main", "Architecture: arm64"]
+    assert "binary-arm64/Release" in root.read_text()
+
+
 # ---------------------------------------------------------------------------
 # insert() / remove() — an index that exists but does not load is never replaced
 # ---------------------------------------------------------------------------

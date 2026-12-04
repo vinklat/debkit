@@ -590,9 +590,12 @@ def test_find_file_flat_real_dist_reads_the_root_release_setup_wrote() -> None:
     assert r.filename == "bookworm/Release"
 
 
-def _listing_root(r: Release, key: str) -> RootRelease:
-    """A root Release listing `key`, so `load_component` reads the per-arch Release there."""
-    root = RootRelease(r.storage, r.params)
+def _listing(key: str) -> HexDigests:
+    """A root digest table listing `key`, so `load_component` reads the per-arch Release there.
+
+    It records no digests, so it serves only tests with digest verification off.
+    """
+    root = HexDigests()
     root.digests[key] = {}
     return root
 
@@ -604,7 +607,7 @@ def test_find_file_source_arch_reads_the_source_release() -> None:
     storage.get.side_effect = capped_get(lambda path: b"Origin: x\n")
 
     r = Release(storage, _params())
-    r.load_component("main", "source", _listing_root(r, "main/source/Release"))
+    r.load_component("main", "source", _listing("main/source/Release"))
 
     assert r.filename == "dists/bookworm/main/source/Release"
 
@@ -616,7 +619,7 @@ def test_find_file_flat_component_release_path_carries_no_leading_slash() -> Non
     storage.get.side_effect = capped_get(lambda path: b"Origin: x\n")
 
     r = Release(storage, _flat_params())
-    r.load_component("main", "amd64", _listing_root(r, "binary-amd64/Release"))
+    r.load_component("main", "amd64", _listing("binary-amd64/Release"))
 
     assert r.filename == "bookworm/binary-amd64/Release"
     assert not r.filename.startswith("/")
@@ -637,7 +640,7 @@ def test_find_file_reads_the_component_release_setup_wrote(
     storage.exists.side_effect = lambda path: path == writer.filename
     reader = Release(storage, params_fn())
     assert writer.filename is not None
-    root = _listing_root(reader, reader.params.release_key(writer.filename))
+    root = _listing(reader.params.release_key(writer.filename))
     reader.load_component("main", arch, root)
 
     assert reader.filename == writer.filename
@@ -701,9 +704,28 @@ def test_load_component_skips_a_release_the_root_release_does_not_list(
 
     assert sub.load_component("main", "amd64", root_release=root_release) is False
     assert sub.filename is None
-    assert sub.fields == {}
     storage.exists.assert_not_called()
     storage.get.assert_not_called()
+
+
+@pytest.mark.parametrize("listed", [False, True], ids=["unlisted", "missing"])
+def test_load_component_absent_drops_the_previous_load(listed: bool) -> None:
+    """An absent per-arch Release leaves nothing of an earlier load on a reused object."""
+    data = b"Component: main\nArchitecture: amd64\n"
+    storage = MagicMock()
+    storage.exists.return_value = True
+    storage.get.side_effect = capped_get(lambda path: data)
+    r = Release(storage, _params())
+    assert r.load_component("main", "amd64", _listing("main/binary-amd64/Release")) is True
+
+    storage.exists.return_value = False
+    root = _listing("main/binary-amd64/Release") if listed else HexDigests()
+
+    assert r.load_component("main", "amd64", root) is False
+    assert r.filename is None
+    assert not r.is_loaded
+    assert r.is_empty()
+    assert r.get_indices_paths() == []
 
 
 # ---------- Root Release files
@@ -1087,7 +1109,7 @@ def test_load_component_refuses_a_file_past_the_cap_no_root_release_sizes(
     storage = MagicMock()
     storage.get.side_effect = capped_get(lambda path: b"Origin: x\n")
     r = Release(storage, _params())
-    root = _listing_root(r, "main/binary-amd64/Release")
+    root = _listing("main/binary-amd64/Release")
 
     with pytest.raises(ReleaseReadException, match="larger than"):
         r.load_component("main", "amd64", root_release=root)

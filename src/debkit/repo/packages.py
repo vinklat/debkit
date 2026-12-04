@@ -242,6 +242,8 @@ class Packages:
         for codec in CODECS:
             indices_path = self.params.indices_path(self._index_inner(arch, codec.suffix), comp)
 
+            # an unlisted index is absent, never probed
+            # -> [VALIDATION.md](VALIDATION.md#index-loading)
             if self.params.release_key(indices_path) not in root_release.digests:
                 logger.debug("%s not in Release...", indices_path)
                 continue

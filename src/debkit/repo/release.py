@@ -354,8 +354,9 @@ class Release(HexDigests):
         Args:
             comp: The component to load.
             arch: The architecture to load.
-            root_release: The root Release listing its digests, checked when digest verification
-                is on; only its digest table is read.
+            root_release: The root Release whose digest table lists the file; an unlisted file
+                is absent. The recorded size and digests are checked only when digest
+                verification is on.
 
         Raises:
             ValueError: `comp` or `arch` is empty.
@@ -369,16 +370,17 @@ class Release(HexDigests):
             or storage lacks it.
         """
         self._require_coordinates(comp, arch)
+        self.reset()
         filename = self._component_release_path(comp, arch)
         key = self.params.release_key(filename)
-        # an unlisted per-arch Release is absent, never probed: a soft 404 would read as one
-        # -> [VALIDATION.md](VALIDATION.md#repository-index-paths)
+        # only a per-arch Release the root Release lists is read, even with --skip-verify; an
+        # unlisted path is never probed, so a soft 404 page there is not parsed as a Release
+        # -> [VALIDATION.md](VALIDATION.md#index-loading)
         if key not in root_release.digests:
             logger.debug("%s not in Release...", filename)
-            self.filename = None
             return False
         if not self.storage.exists(filename):
-            self.filename = None
+            logger.debug("%s not exist...", filename)
             return False
         self.filename = filename
         self.found_indices_files = [filename]

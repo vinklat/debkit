@@ -16,7 +16,7 @@ Src -> Rel: get_indices_paths()
 Rel --> Src: the Release, Release.gpg, InRelease found\n(an unpaired Release.gpg skipped)
 note right: known_published=True, digests None
 Src -> Src: component.get_indices_paths()
-note right: Packages files a parse proved,\nkept if selected, known_published=True
+note right: index and per-arch Release a load proved\n(only Release-listed), kept if selected,\nknown_published=True
 Src -> Rel: listed_indices()
 Rel --> Src: IndexEntry(key, path, digests) per record
 

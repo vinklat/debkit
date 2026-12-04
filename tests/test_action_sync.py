@@ -790,14 +790,20 @@ def test_sync_copies_only_the_indices_a_real_tree_changed(tmp_path: Path) -> Non
     assert not (tmp_path / "tgt" / _PREFIX / absent).exists()
 
 
-def test_sync_ignores_a_per_arch_release_the_source_does_not_list(tmp_path: Path) -> None:
+@pytest.mark.parametrize("verify_digests", [True, False])
+def test_sync_ignores_a_per_arch_release_the_source_does_not_list(
+    tmp_path: Path, verify_digests: bool
+) -> None:
     """A soft 404 at an unlisted per-arch Release path is neither read nor mirrored."""
     src = tmp_path / "src"
     write_dist(src, packages={"foo": "3"}, detached_signature=True)
     per_arch = f"{_PREFIX}/main/binary-amd64/Release"
     (src / per_arch).write_bytes(b"<html>Not found</html>\n")
+    action = _fs_action(StorageFS(str(src)), tmp_path / "tgt")
+    action.source_repo.params.verify_digests = verify_digests
+    action.target_repo.params.verify_digests = verify_digests
 
-    _fs_action(StorageFS(str(src)), tmp_path / "tgt").sync()
+    action.sync()
 
     assert (tmp_path / "tgt" / payload_path("foo", "3")).read_bytes() == b"deb 3"
     assert not (tmp_path / "tgt" / per_arch).exists()
@@ -1208,6 +1214,17 @@ def test_check_reports_an_orphan_and_fix_deletes_it(tmp_path: Path, fix: bool) -
 
     assert _check_action(StorageFS(str(tmp_path)), fix=fix).check() is fix
     assert orphan.exists() is not fix
+
+
+@pytest.mark.parametrize("fix", [False, True])
+def test_check_treats_an_unlisted_per_arch_release_as_an_orphan(tmp_path: Path, fix: bool) -> None:
+    """The root Release does not list it, so a verified check reads it as an orphan."""
+    _write_tree(tmp_path, "Tue, 01 Sep 2026 00:00:00 UTC", "2")
+    per_arch = tmp_path / _PREFIX / "main/binary-amd64/Release"
+    per_arch.write_bytes(b"<html>Not found</html>\n")
+
+    assert _check_action(StorageFS(str(tmp_path)), fix=fix).check() is fix
+    assert per_arch.exists() is not fix
 
 
 def _check_with_undecodable_index(tmp_path: Path, *, fix: bool) -> ActionCheck:
