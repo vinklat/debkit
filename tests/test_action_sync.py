@@ -832,6 +832,46 @@ def test_sync_purges_a_well_formed_unlisted_per_arch_release_from_the_target(
     assert not held.exists()
 
 
+_NESTED_INDEX = "main/debug/binary-amd64/Packages.gz"
+
+
+def test_sync_skips_a_declared_nested_component_the_source_string_does_not_select(
+    tmp_path: Path,
+) -> None:
+    """Regression: `main/debug` split at the selected `main`, so its index was mirrored while
+    no component loaded its payloads; a copy an earlier sync left is purged."""
+    src = tmp_path / "src"
+    write_dist(
+        src,
+        packages={"foo": "3"},
+        detached_signature=True,
+        components="main main/debug",
+        indices={_NESTED_INDEX: b"debug"},
+    )
+    held = tmp_path / "tgt" / _PREFIX / _NESTED_INDEX
+    held.parent.mkdir(parents=True)
+    held.write_bytes(b"debug")
+
+    _fs_action(StorageFS(str(src)), tmp_path / "tgt").sync()
+
+    assert (tmp_path / "tgt" / _PREFIX / "main/binary-amd64/Packages.gz").exists()
+    assert not held.exists()
+
+
+def test_sync_keeps_a_selected_index_a_declared_component_is_shaped_as(tmp_path: Path) -> None:
+    """A declared `main/binary-amd64` cannot claim the index the `main` component parses."""
+    src = tmp_path / "src"
+    write_dist(
+        src, packages={"foo": "3"}, detached_signature=True, components="main main/binary-amd64"
+    )
+
+    _fs_action(StorageFS(str(src)), tmp_path / "tgt").sync()
+
+    assert (tmp_path / "tgt" / _PREFIX / "main/binary-amd64/Packages.gz").exists()
+    assert _check_action(StorageFS(str(tmp_path / "tgt")), fix=True).check() is True
+    assert (tmp_path / "tgt" / _PREFIX / "main/binary-amd64/Packages.gz").exists()
+
+
 def test_sync_with_an_unchanged_source_transfers_nothing(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1245,6 +1285,25 @@ def test_check_treats_an_unlisted_per_arch_release_as_an_orphan(tmp_path: Path, 
 
     assert _check_action(StorageFS(str(tmp_path)), fix=fix).check() is fix
     assert per_arch.exists() is not fix
+
+
+@pytest.mark.parametrize("fix", [False, True])
+def test_check_treats_a_declared_nested_component_index_as_an_orphan(
+    tmp_path: Path, fix: bool
+) -> None:
+    """Selecting `main` leaves `main/debug` out, so its index is outside the index set."""
+    write_dist(
+        tmp_path,
+        packages={"foo": "2"},
+        detached_signature=True,
+        components="main main/debug",
+        indices={_NESTED_INDEX: b"debug"},
+    )
+    nested = tmp_path / _PREFIX / _NESTED_INDEX
+
+    assert _check_action(StorageFS(str(tmp_path)), fix=fix).check() is fix
+    assert nested.exists() is not fix
+    assert (tmp_path / _PREFIX / "main/binary-amd64/Packages.gz").exists()
 
 
 def _check_with_undecodable_index(tmp_path: Path, *, fix: bool) -> ActionCheck:

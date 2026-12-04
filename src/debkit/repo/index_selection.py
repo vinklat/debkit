@@ -54,7 +54,9 @@ def match_index_tail(key: str, component: str) -> re.Match[str] | None:
     return INDEX_TAIL.fullmatch(key[len(component) + 1 :])
 
 
-def _split_component(key: str, components: set[str] | None) -> tuple[str | None, str]:
+def _split_component(
+    key: str, components: set[str] | None, declared: frozenset[str]
+) -> tuple[str | None, str]:
     """Split a Release key into its component segment and the path below it.
 
     The component is a name the repository chose, so the structural rules read only
@@ -66,13 +68,21 @@ def _split_component(key: str, components: set[str] | None) -> tuple[str | None,
     -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     A component may hold `/`, as `updates/main` does, so the key is matched against the
-    selected components, the longest first; a key under none of them splits at its first
-    `/`, which names a component outside the selection.
+    selected and declared components, the longest first: `main/debug` a Release declares
+    owns its keys even while only `main` is selected. A key under none of them splits at
+    its first `/`, which names a component outside the selection.
+
+    `declared` is remote metadata, so it can only move a key to a longer, unselected
+    component, never into the selection, and a selected component's own binary or source
+    index stays its own: a declared `main/binary-amd64` cannot drop the index `Component`
+    parses. Each prefix of the key is looked up, never each token, so a long `Components`
+    field costs nothing per key.
 
     Args:
         key: Path as the Release lists it, relative to the layout prefix.
         components: Selected components, or `None` for a flat repo whose paths carry no component
             segment.
+        declared: Components the root Release declares; ignored for a flat repo.
 
     Returns:
         The component and the key below it, or `None` and the whole key for a flat repo and for a
@@ -80,9 +90,13 @@ def _split_component(key: str, components: set[str] | None) -> tuple[str | None,
     """
     if components is None or "/" not in key:
         return None, key
-    for component in sorted(components, key=len, reverse=True):
-        if key.startswith(f"{component}/"):
-            return component, key[len(component) + 1 :]
+    cuts = [index for index, char in enumerate(key) if char == "/"]
+    for cut in cuts:
+        if key[:cut] in components and INDEX_TAIL.fullmatch(key[cut + 1 :]):
+            return key[:cut], key[cut + 1 :]
+    for cut in reversed(cuts):
+        if key[:cut] in components or key[:cut] in declared:
+            return key[:cut], key[cut + 1 :]
     component, _, rest = key.partition("/")
     return component, rest
 
@@ -171,6 +185,7 @@ def select_index_entry(
     key: str,
     *,
     components: set[str] | None,
+    declared: frozenset[str],
     archs: set[str],
     arch_universe: set[str],
     excludes: list[str],
@@ -178,8 +193,9 @@ def select_index_entry(
     """Decide whether a Release-listed index belongs in the sync set.
 
     An entry is dropped when an exclude glob matches it, when it lives under an
-    unselected component, when it is a source index and `source` is not selected,
-    when nothing parses the index it names, or when its name carries an architecture
+    unselected component, a declared one nested below a selected one included, when it
+    is a source index and `source` is not selected, when nothing parses the index it
+    names, or when its name carries an architecture
     token the repository knows but has not selected. The component segment is never
     read as an architecture or installer token; only the path below it is. An
     architecture token is matched only against `arch_universe`, so name parts that
@@ -192,6 +208,7 @@ def select_index_entry(
         key: Path as the Release lists it, relative to the layout prefix.
         components: Selected components, or `None` for a flat repo where paths carry no component
             segment.
+        declared: Components the root Release declares, which split a key but never select it.
         archs: Selected architectures.
         arch_universe: Every architecture this repository knows about.
         excludes: fnmatch globs matched against `key`.
@@ -203,7 +220,7 @@ def select_index_entry(
         if fnmatch.fnmatchcase(key, pattern):
             return False
 
-    component, below = _split_component(key, components)
+    component, below = _split_component(key, components, declared)
     # a component implies `components` is set; the second test narrows it for mypy
     if component is not None and components is not None and component not in components:
         return False

@@ -89,7 +89,8 @@ per entry by its transfer; the source is never probed.
 | Rule | Constraint | Failure |
 | -- | -- | -- |
 | Component | A key's component is the longest selected or declared component it starts with, followed by `/`, as `updates/main`; declared means the source root Release's `Components` field | — |
-| Component selection | A key is selected only when its component is selected, so `main/debug` stays out of a source string selecting `main`; a key with a `/` under no selected or declared component is dropped → [ROADMAP.md](ROADMAP.md#known-deviations) | — |
+| Own index component | A key that is a selected component's own `binary-<arch>/Packages*` or `source/Sources*` index belongs to that component whatever the Release declares, so a declared `main/binary-amd64` cannot drop the index `main` parses | — |
+| Component selection | A key is selected only when its component is selected, so `main/debug` stays out of a source string selecting `main`; a key with a `/` under no selected or declared component is dropped | — |
 | No component | A key with no `/`, or any key of a flat repository, belongs to no component and passes | — |
 | Known architectures | The selected architectures plus every root Release token the Release token rule keeps, whatever `--architectures` selects → [Architectures](#architectures) | — |
 | Architecture token | A `-<arch>` run ending at `.`, `/`, or the key end, matched only against the known architectures; where several end at one token the longest owns it | — |

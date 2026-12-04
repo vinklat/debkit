@@ -106,6 +106,13 @@ filtered by selection rules and by what the source actually publishes.
   token rules read only the path below it. Before, a component such as `extra-armhf` lost every
   index under it whenever `armhf` was known but unselected, and the orphan pass then purged them
   from the target → [VALIDATION.md](../../VALIDATION.md#index-selection).
+- The split reads the components the source root Release declares as well as the selected ones, so a
+  declared component nested below a selected one, as `main/debug` below `main`, owns its keys and
+  leaves the set unless it is selected: no `Component` loads its payloads. Before, its indices split
+  at `main` and were mirrored, so apt read indices whose objects 404. The declared tokens are
+  remote, so they only move a key to an unselected component, never into the selection, and a
+  selected component's own `binary-<arch>/` or `source/` index stays its own. An existing target
+  purges the nested indices on its next sync → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - A parsed stanza cannot put a dropped index back. A `Filename` a Release digest block also lists is
   an index whatever names it, so it leaves the package set and the rules above settle it alone:
   otherwise a d-i stanza naming its own `Packages.gz` would copy that index as an ordinary payload,

@@ -153,18 +153,9 @@ class Repo:
         if isinstance(self.params.components, list):
             yield from self.params.components
 
-        # try get from Release file; its tokens name storage directories, so an unsafe one
-        # is dropped like a bad architecture token
-        # -> [VALIDATION.md](VALIDATION.md#debian-source-strings)
+        # try get from Release file
         elif "Components" in self.release.fields:
-            names = []
-            for name in self.release.fields.get("Components", "").split():
-                if is_safe_name(name):
-                    names.append(name)
-                else:
-                    self._log_once(
-                        logging.WARNING, "Release component %r is not a safe name. Skipped.", name
-                    )
+            names = self.declared_components()
             # a flat layout names one index file whatever the component, so a second slot
             # over it would save last and drop what the first one changed
             # -> [VALIDATION.md](VALIDATION.md#repository-index-paths)
@@ -181,6 +172,25 @@ class Repo:
 
         else:
             yield FLAT_COMPONENT
+
+    def declared_components(self) -> list[str]:
+        """Get the components the root Release declares, ignoring the selection.
+
+        Its tokens name storage directories, so an unsafe one is dropped and logged like a bad
+        architecture token -> [VALIDATION.md](VALIDATION.md#debian-source-strings).
+
+        Returns:
+            The safe `Components` tokens, in Release order.
+        """
+        names = []
+        for name in self.release.fields.get("Components", "").split():
+            if is_safe_name(name):
+                names.append(name)
+            else:
+                self._log_once(
+                    logging.WARNING, "Release component %r is not a safe name. Skipped.", name
+                )
+        return names
 
     def get_archs(self) -> Generator[str]:
         """Get the architectures of the repo.
@@ -538,6 +548,9 @@ class Repo:
         ret: dict[str, IndexTarget] = {}
 
         components = None if self.params.is_flat else set(self.get_components())
+        # a declared component nested below a selected one owns its keys, so they leave the
+        # set with it -> [VALIDATION.md](VALIDATION.md#index-selection)
+        declared = frozenset() if self.params.is_flat else frozenset(self.declared_components())
         archs = set(self.get_archs())
         arch_universe = archs | set(self.release_archs())
         excludes = self.params.indices_exclude or []
@@ -546,6 +559,7 @@ class Repo:
             return select_index_entry(
                 key,
                 components=components,
+                declared=declared,
                 archs=archs,
                 arch_universe=arch_universe,
                 excludes=excludes,

@@ -33,6 +33,7 @@ def write_dist(
     detached_signature: bool = False,
     indices: dict[str, bytes | None] | None = None,
     component: str = "main",
+    components: str | None = None,
 ) -> None:
     """Write one dist of `packages` (name → version) under `base`, payloads included.
 
@@ -45,6 +46,7 @@ def write_dist(
         indices: More Release-listed indices, key → content; None lists one the dist does not
             publish, recorded with the digest of empty content.
         component: The one component, which may hold `/`; defaults to `main`.
+        components: The root Release `Components` field; defaults to `component`.
     """
     stanzas: list[str] = []
     files: dict[str, bytes] = {}
@@ -68,8 +70,8 @@ def write_dist(
         if content is not None:
             files[f"dists/{dist}/{key}"] = content
     files[f"dists/{dist}/Release"] = (
-        f"Origin: t\nSuite: {dist}\nDate: {date}\nArchitectures: amd64\nComponents: {component}\n"
-        f"SHA256:\n{block}"
+        f"Origin: t\nSuite: {dist}\nDate: {date}\nArchitectures: amd64\n"
+        f"Components: {components or component}\nSHA256:\n{block}"
     ).encode()
     if detached_signature:
         files[f"dists/{dist}/Release.gpg"] = b"signature"

@@ -478,6 +478,26 @@ def test_load_then_index_set_logs_each_release_token_warning_once(
     assert caplog.text.count("Release declares no Architectures") == 1
 
 
+def test_index_set_leaves_out_a_declared_component_nested_below_a_selected_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression: `main/debug` split at the selected `main`, so its index joined the set."""
+    repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
+    monkeypatch.setattr(repo.release, "load", lambda: True)
+    repo.release.fields = {"Components": "main main/debug", "Architectures": "amd64"}
+    repo.release.digests = {
+        "main/binary-amd64/Packages": dict(_DIGEST),
+        "main/debug/binary-amd64/Packages": dict(_DIGEST),
+    }
+    monkeypatch.setattr(Component, "load", lambda *_: 0)
+    repo.load()
+
+    indices = repo._get_indices()
+
+    assert "dists/bookworm/main/binary-amd64/Packages" in indices
+    assert "dists/bookworm/main/debug/binary-amd64/Packages" not in indices
+
+
 def test_load_resolves_the_selection_again_for_a_reloaded_release(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
