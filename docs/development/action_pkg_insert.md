@@ -57,9 +57,8 @@ in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
 - `transfer_from` is the only path that writes package content; index files (`Packages`, `Release`,
   and its signatures) are emitted by `target.save()` only when the diff is non-empty →
   [CRYPTO.md](../../CRYPTO.md#gpg).
-- A per-arch `Release` the root Release does not list is absent to the load, so a verified insert is
-  not stopped by it: an insert that starts the arch's index replaces and lists it, any other insert
-  leaves it untouched → [VALIDATION.md](../../VALIDATION.md#index-loading).
+- An unlisted per-arch `Release` is never read, so it cannot stop a verified insert →
+  [VALIDATION.md](../../VALIDATION.md#index-loading).
 - Any in-loop failure (corrupt `.deb`, transport error, digest mismatch) discards every staged
   footmark and leaves the live repository untouched → [STORAGE.md](../../STORAGE.md#transactions).
 - A non-transactional target skips begin, commit, and discard entirely →

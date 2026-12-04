@@ -39,8 +39,7 @@ in [examples.md](../guides/examples.md#remove-packages).
   payloads another dist claims and deletes only what `SharedRoot.deletable()` allows; that lists the
   whole root and loads every other dist, as a sync does →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
-- A per-arch `Release` the root Release does not list is never read, so one that does not parse does
-  not stop a removal, which leaves it untouched →
+- An unlisted per-arch `Release` is never read, so it cannot stop a removal →
   [VALIDATION.md](../../VALIDATION.md#index-loading).
 - No match is an orchestration failure, not a write failure →
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics).
