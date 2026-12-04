@@ -367,14 +367,14 @@ class Release(HexDigests):
 
         Returns:
             True if the Release file was loaded, False when the root Release does not list it
-            or storage lacks it.
+            or storage lacks it. A load starts from empty, so a False result keeps nothing of
+            an earlier load.
         """
         self._require_coordinates(comp, arch)
         self.reset()
         filename = self._component_release_path(comp, arch)
         key = self.params.release_key(filename)
-        # only a per-arch Release the root Release lists is read, even with --skip-verify; an
-        # unlisted path is never probed, so a soft 404 page there is not parsed as a Release
+        # an unlisted per-arch Release is absent, never probed
         # -> [VALIDATION.md](VALIDATION.md#index-loading)
         if key not in root_release.digests:
             logger.debug("%s not in Release...", filename)
