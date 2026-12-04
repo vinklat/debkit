@@ -295,16 +295,21 @@ def test_insert_refuses_an_unsigned_repo_without_setting_it_up_again(
     assert _target(first).storage.get(_PACKAGES) == before
 
 
+def _unlist_amd64_release(tmp_path: Path) -> tuple[Path, Path]:
+    """Drop the amd64 per-arch Release from the root Release; return the root and that file."""
+    root = tmp_path / "repo" / "dists" / "bookworm" / "Release"
+    lines = root.read_text().splitlines(keepends=True)
+    root.write_text("".join(ln for ln in lines if not ln.rstrip().endswith("binary-amd64/Release")))
+    return root, root.parent / "main" / "binary-amd64" / "Release"
+
+
 @patch("debkit.action.action_pkg.DebFile")
 def test_insert_leaves_an_unlisted_per_arch_release_untouched(
     mock_debfile_cls: MagicMock, tmp_path: Path
 ) -> None:
     """A per-arch Release the root does not list is absent, so a verified insert still runs."""
-    root = tmp_path / "repo" / "dists" / "bookworm" / "Release"
-    per_arch = tmp_path / "repo" / "dists" / "bookworm" / "main" / "binary-amd64" / "Release"
     first = _insert_into_real_repo(tmp_path, mock_debfile_cls, "foo")
-    lines = root.read_text().splitlines(keepends=True)
-    root.write_text("".join(ln for ln in lines if not ln.rstrip().endswith("binary-amd64/Release")))
+    root, per_arch = _unlist_amd64_release(tmp_path)
     before = per_arch.read_bytes()
 
     _insert_into_real_repo(tmp_path, mock_debfile_cls, "bar", verify_digests=True)
@@ -314,6 +319,30 @@ def test_insert_leaves_an_unlisted_per_arch_release_untouched(
         "pool/main/b/bar/bar_1.0_amd64.deb",
     }
     assert per_arch.read_bytes() == before
+    assert "binary-amd64/Release" not in root.read_text()
+
+
+@pytest.mark.parametrize("verify_digests", [True, False])
+def test_remove_leaves_an_unlisted_per_arch_release_untouched(
+    tmp_path: Path, verify_digests: bool
+) -> None:
+    """A soft 404 at an unlisted per-arch Release is never read, even with `--skip-verify`."""
+    soft_404 = b"<html>Not found</html>\n"
+    storage = StorageFS(str(tmp_path / "repo"))
+    with patch("debkit.action.action_pkg.DebFile") as mock_debfile_cls:
+        _insert_into_real_repo(tmp_path, mock_debfile_cls, "foo")
+        _insert_into_real_repo(tmp_path, mock_debfile_cls, "bar")
+    root, per_arch = _unlist_amd64_release(tmp_path)
+    per_arch.write_bytes(soft_404)
+    action = _make_pkg_action()
+    action.pkg_pattern = {"Package": re.compile("^foo$")}
+    action.target_repo = RepoRW(storage, make_params(verify_digests=verify_digests))
+
+    action.remove()
+
+    assert _amd64_filenames(storage) == {"pool/main/b/bar/bar_1.0_amd64.deb"}
+    assert not storage.exists("pool/main/f/foo/foo_1.0_amd64.deb")
+    assert per_arch.read_bytes() == soft_404
     assert "binary-amd64/Release" not in root.read_text()
 
 
