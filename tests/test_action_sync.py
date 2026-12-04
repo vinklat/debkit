@@ -835,11 +835,27 @@ def test_sync_purges_a_well_formed_unlisted_per_arch_release_from_the_target(
 _NESTED_INDEX = "main/debug/binary-amd64/Packages.gz"
 
 
-def test_sync_skips_a_declared_nested_component_the_source_string_does_not_select(
-    tmp_path: Path,
-) -> None:
-    """Regression: `main/debug` split at the selected `main`, so its index was mirrored while
-    no component loaded its payloads; a copy an earlier sync left is purged."""
+def test_sync_does_not_mirror_a_declared_nested_component_index(tmp_path: Path) -> None:
+    """Regression: `main/debug` split at the selected `main`, so its index was copied while no
+    component loaded its payloads."""
+    write_dist(
+        tmp_path / "src",
+        packages={"foo": "3"},
+        detached_signature=True,
+        components="main main/debug",
+        indices={_NESTED_INDEX: b"debug"},
+    )
+    source = _RecordingFS(str(tmp_path / "src"))
+
+    _fs_action(source, tmp_path / "tgt").sync()
+
+    assert (tmp_path / "tgt" / _PREFIX / "main/binary-amd64/Packages.gz").exists()
+    assert f"{_PREFIX}/{_NESTED_INDEX}" not in source.transferred
+    assert not (tmp_path / "tgt" / _PREFIX / _NESTED_INDEX).exists()
+
+
+def test_sync_purges_a_declared_nested_component_index_from_the_target(tmp_path: Path) -> None:
+    """A nested component index an earlier sync mirrored is purged."""
     src = tmp_path / "src"
     write_dist(
         src,
@@ -858,7 +874,10 @@ def test_sync_skips_a_declared_nested_component_the_source_string_does_not_selec
     assert not held.exists()
 
 
-def test_sync_keeps_a_selected_index_a_declared_component_is_shaped_as(tmp_path: Path) -> None:
+@pytest.mark.parametrize("fix", [False, True], ids=["sync", "sync-then-check-fix"])
+def test_sync_keeps_a_selected_index_a_declared_component_is_shaped_as(
+    tmp_path: Path, fix: bool
+) -> None:
     """A declared `main/binary-amd64` cannot claim the index the `main` component parses."""
     src = tmp_path / "src"
     write_dist(
@@ -866,9 +885,9 @@ def test_sync_keeps_a_selected_index_a_declared_component_is_shaped_as(tmp_path:
     )
 
     _fs_action(StorageFS(str(src)), tmp_path / "tgt").sync()
+    if fix:
+        assert _check_action(StorageFS(str(tmp_path / "tgt")), fix=True).check() is True
 
-    assert (tmp_path / "tgt" / _PREFIX / "main/binary-amd64/Packages.gz").exists()
-    assert _check_action(StorageFS(str(tmp_path / "tgt")), fix=True).check() is True
     assert (tmp_path / "tgt" / _PREFIX / "main/binary-amd64/Packages.gz").exists()
 
 

@@ -111,8 +111,10 @@ filtered by selection rules and by what the source actually publishes.
   leaves the set unless it is selected: no `Component` loads its payloads. Before, its indices split
   at `main` and were mirrored, so apt read indices whose objects 404. The declared tokens are
   remote, so they only move a key to an unselected component, never into the selection, and a
-  selected component's own `binary-<arch>/` or `source/` index stays its own. An existing target
-  purges the nested indices on its next sync → [VALIDATION.md](../../VALIDATION.md#index-selection).
+  selected component's own `binary-<arch>/` or `source/` index, and the per-arch `Release` beside
+  it, stays its own. The names are walked by `/` segment, so a deep key costs linear time. An
+  existing target purges the nested indices on its next sync →
+  [VALIDATION.md](../../VALIDATION.md#index-selection).
 - A parsed stanza cannot put a dropped index back. A `Filename` a Release digest block also lists is
   an index whatever names it, so it leaves the package set and the rules above settle it alone:
   otherwise a d-i stanza naming its own `Packages.gz` would copy that index as an ordinary payload,

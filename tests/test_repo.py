@@ -315,6 +315,21 @@ def test_get_components_drops_an_unsafe_release_token(caplog: pytest.LogCaptureF
     assert "'../../x' is not a safe name" in caplog.text
 
 
+def test_release_components_ignores_the_selection() -> None:
+    repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
+    repo.release.fields = {"Components": "main main/debug contrib"}
+
+    assert repo.release_components() == ["main", "main/debug", "contrib"]
+
+
+def test_release_components_drops_an_unsafe_token(caplog: pytest.LogCaptureFixture) -> None:
+    repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
+    repo.release.fields = {"Components": "main ../x contrib"}
+
+    assert repo.release_components() == ["main", "contrib"]
+    assert "'../x' is not a safe name" in caplog.text
+
+
 def test_get_components_defaults_to_the_flat_marker() -> None:
     repo = _repo(RepoParams(dist="bookworm"))
     repo.release.fields = {}

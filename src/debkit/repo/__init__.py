@@ -14,7 +14,7 @@ from txstore import StorageException, compare_digests, is_unsafe_path
 
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.hashes import largest_recorded_size, parse_size
-from debkit.repo.index_selection import match_index_tail, select_index_entry
+from debkit.repo.index_selection import ComponentNames, match_index_tail, select_index_entry
 from debkit.repo.package import PackageException
 from debkit.repo.packages import diff_packages
 from debkit.repo.params import (
@@ -155,7 +155,7 @@ class Repo:
 
         # try get from Release file
         elif "Components" in self.release.fields:
-            names = self.declared_components()
+            names = self.release_components()
             # a flat layout names one index file whatever the component, so a second slot
             # over it would save last and drop what the first one changed
             # -> [VALIDATION.md](VALIDATION.md#repository-index-paths)
@@ -173,7 +173,7 @@ class Repo:
         else:
             yield FLAT_COMPONENT
 
-    def declared_components(self) -> list[str]:
+    def release_components(self) -> list[str]:
         """Get the components the root Release declares, ignoring the selection.
 
         Its tokens name storage directories, so an unsafe one is dropped and logged like a bad
@@ -547,10 +547,15 @@ class Repo:
         """
         ret: dict[str, IndexTarget] = {}
 
-        components = None if self.params.is_flat else set(self.get_components())
         # a declared component nested below a selected one owns its keys, so they leave the
         # set with it -> [VALIDATION.md](VALIDATION.md#index-selection)
-        declared = frozenset() if self.params.is_flat else frozenset(self.declared_components())
+        components = (
+            None
+            if self.params.is_flat
+            else ComponentNames(
+                frozenset(self.get_components()), frozenset(self.release_components())
+            )
+        )
         archs = set(self.get_archs())
         arch_universe = archs | set(self.release_archs())
         excludes = self.params.indices_exclude or []
@@ -559,7 +564,6 @@ class Repo:
             return select_index_entry(
                 key,
                 components=components,
-                declared=declared,
                 archs=archs,
                 arch_universe=arch_universe,
                 excludes=excludes,

@@ -71,7 +71,7 @@ def write_dist(
             files[f"dists/{dist}/{key}"] = content
     files[f"dists/{dist}/Release"] = (
         f"Origin: t\nSuite: {dist}\nDate: {date}\nArchitectures: amd64\n"
-        f"Components: {components or component}\nSHA256:\n{block}"
+        f"Components: {component if components is None else components}\nSHA256:\n{block}"
     ).encode()
     if detached_signature:
         files[f"dists/{dist}/Release.gpg"] = b"signature"
