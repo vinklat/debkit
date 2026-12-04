@@ -161,7 +161,7 @@ def test_load_missing_files_raises_not_found() -> None:
 
 def test_load_checksum_mismatch_raises() -> None:
     storage = MagicMock()
-    # Root release found, sub-release path exists and returns blob with bad digest.
+    # The root Release lists the per-arch Release; storage returns a blob with a bad digest.
     storage.exists.side_effect = lambda path: True
     storage.get.return_value = b"Origin: x\nSHA256:\n deadbeef 1 nested\n"
 
@@ -708,7 +708,7 @@ def test_load_component_skips_a_release_the_root_release_does_not_list(
     storage.get.assert_not_called()
 
 
-@pytest.mark.parametrize("listed", [False, True], ids=["unlisted", "missing"])
+@pytest.mark.parametrize("listed", [False, True], ids=["unlisted", "listed-but-missing"])
 def test_load_component_absent_drops_the_previous_load(listed: bool) -> None:
     """An absent per-arch Release leaves nothing of an earlier load on a reused object."""
     data = b"Component: main\nArchitecture: amd64\n"
