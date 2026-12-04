@@ -7,7 +7,8 @@ release steps → [SETUP.md](SETUP.md#release).
 
 | Change | Migration |
 | -- | -- |
-| Unlisted per-arch Release | A per-arch `Release` the root Release does not list is now absent, never read, so it no longer fails the load → `ChecksumException` (Distrustful), or under `--skip-verify` → `ReleaseReadException` (Read) → [VALIDATION.md](VALIDATION.md#index-loading). |
+| Unlisted per-arch Release | A per-arch `Release` the root Release does not list is now absent, never read, so it no longer fails the load → `ChecksumException` (Distrustful), or under `--skip-verify`, when it does not parse, → `ReleaseReadException` (Read) → [VALIDATION.md](VALIDATION.md#index-loading). |
+| Unlisted per-arch Release under `--skip-verify` | A well-formed one that `sync --skip-verify` used to mirror is no longer copied and is purged from a listable target → [VALIDATION.md](VALIDATION.md#index-loading). |
 | Unlisted per-arch Release on a target | A verified `insert`, `remove`, or `check --fix` no longer fails with `ChecksumException` (Distrustful) on such a file; `check` now reports it as an orphan and `check --fix` deletes it → [VALIDATION.md](VALIDATION.md#index-loading). |
 
 ## 0.1.1 - 2026-11-22

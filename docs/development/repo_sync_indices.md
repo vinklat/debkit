@@ -5,6 +5,7 @@ and a `check` expects, and why that set is now read from the signed root `Releas
 rebuilt by name. Rules are owned by [CONFIG.md](../../CONFIG.md#sync) (flags),
 [VALIDATION.md](../../VALIDATION.md#repository-index-paths) (index paths),
 [VALIDATION.md](../../VALIDATION.md#index-selection) (selection and skip rules),
+[VALIDATION.md](../../VALIDATION.md#index-loading) (which listed files load),
 [VALIDATION.md](../../VALIDATION.md#index-exclude-globs) (exclude globs),
 [CRYPTO.md](../../CRYPTO.md#verification-order) (checksum sources),
 [VALIDATION.md](../../VALIDATION.md#object-sizes) (index copy caps), and
@@ -126,6 +127,9 @@ filtered by selection rules and by what the source actually publishes.
 - A Release-listed key that `is_unsafe_path()` rejects is dropped with a warning rather than
   raising, so one malformed or hostile record cannot stop a mirror →
   [VALIDATION.md](../../VALIDATION.md#filename-safety).
+- Only a file the root Release lists loads, so a per-arch `Release` it does not list never joins the
+  index set: a sync does not mirror it, and a check reads one the target holds as an orphan →
+  [VALIDATION.md](../../VALIDATION.md#index-loading).
 
 ## Testing notes
 
@@ -139,13 +143,16 @@ behavior in `build_sync_lists`, and the transfer skip in `sync`; `tests/test_arg
 `tests/test_action_sync.py` cover the flag and its hand-off to both repo params;
 `tests/test_repo.py` covers `max_recorded_size` across Release blocks; `tests/test_repo_sync.py`
 covers the transfer cap and its refusal without retry; `tests/test_action_sync.py` refuses a loaded
-index past its recorded `Size` at the source load, before any copy →
+index past its recorded `Size` at the source load, before any copy; `tests/test_release.py` covers
+the `load_component` skip of an unlisted per-arch `Release`, and `tests/test_action_sync.py` covers
+the sync that does not mirror one and the check that reads one as an orphan →
 [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 
 - [CONFIG.md](../../CONFIG.md#sync), [VALIDATION.md](../../VALIDATION.md#repository-index-paths),
   [VALIDATION.md](../../VALIDATION.md#index-selection),
+  [VALIDATION.md](../../VALIDATION.md#index-loading),
   [VALIDATION.md](../../VALIDATION.md#index-exclude-globs),
   [CRYPTO.md](../../CRYPTO.md#verification-order),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),
