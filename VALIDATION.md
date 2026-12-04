@@ -88,9 +88,10 @@ per entry by its transfer; the source is never probed.
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
-| Component | A key's component is the longest selected or declared component it starts with, followed by `/`, as `updates/main`; declared means the source root Release's `Components` field | — |
-| Index directory component | A declared component nested below another whose last segment is an index directory, `binary-<arch>` or `source`, as `main/binary-amd64`, splits no key, so it cannot drop a file `main` loads | Dropped and logged |
-| Component lookup cost | Finding a sync key's component is linear in the key length, whatever the `Components` field holds | — |
+| Component | A key's component is the longest selected or declared component it starts with, followed by `/`, as `updates/main`; declared means a source root Release `Components` token below a selected component, with a `binary-<arch>` or `source` index listed directly below it | — |
+| Declared component without indices | A declared token with no binary or source index directly below it splits no key, so `main/i18n` cannot drop the translations of `main`; its keys stay under the component above it | — |
+| Index directory component | A `Components` token nested below another whose last segment is an index directory, `binary-<arch>` or `source`, as `main/binary-amd64`, is neither selected nor declared, so it cannot drop a file `main` loads | Dropped and logged |
+| Component lookup cost | Finding a sync key's component is linear in the key length, whatever the `Components` field holds; a declared token below no selected component is never indexed | — |
 | Component selection | A key is selected only when its component is selected, so `main/debug` stays out of a source string selecting `main`; a key with a `/` under no selected or declared component is dropped | — |
 | No component | A key with no `/`, or any key of a flat repository, belongs to no component and passes | — |
 | Known architectures | The selected architectures plus every root Release token the Release token rule keeps, whatever `--architectures` selects → [Architectures](#architectures) | — |
@@ -109,7 +110,7 @@ per entry by its transfer; the source is never probed.
 | Shared root held bytes | A held payload the replace rule refuses is read back first: bytes that are already the source's have their digests recorded and are kept without a copy, so a neighbour that does not load blocks only a real change | — |
 | Shared root corrupt payload | `check --fix` deletes a payload whose bytes fail the own indices unless a record of it in any index of another dist matches those bytes or carries no SHA digest, which cannot tell; bytes no index records serve no dist, so a later sync or insert places the payload again | — |
 | Shared root claims | Each other dist loads exactly the binary and source indices its root Release lists, without signature or digest checks, since its claims and the digests each of its indices records only keep paths; a flat layout has no `dists/` tree, so the shared root rules do not apply | — |
-| Shared root components | An index key claims with its head before `binary-<arch>/` or `source/` as the component, so a component may hold `/`, as `updates/main`; the `Components` field is not read | — |
+| Shared root components | An index key claims with its head before `binary-<arch>/` or `source/` as the component, so a component may hold `/`, as `updates/main`; the `Components` field is not read, so the head may differ from the component a sync key splits at | — |
 | Shared root unknown | Another dist whose name is not safe, or whose Release or a listed index does not load or is missing, leaves its payloads unknown; so does a storage that cannot list | → nothing outside the own `dists/<dist>/` is deleted, logged as a warning |
 | Absent entry | A selected path the target lacks and no parse proved is copied by a forced pass without a source probe, even when both root Releases record its digest alike: the last sync copies the Release whether or not it copied the object | Missing at the source → skipped at transfer, logged at debug, never retried |
 | Absent entry recovery | An absent entry never forces the index pass, so a run with nothing else to sync copies nothing; one the source 404ed once is recovered by the next forced pass or `--indices-only` | — |

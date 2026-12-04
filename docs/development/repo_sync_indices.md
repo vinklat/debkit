@@ -110,11 +110,13 @@ filtered by selection rules and by what the source actually publishes.
   declared component nested below a selected one, as `main/debug` below `main`, owns its keys and
   leaves the set unless it is selected: no `Component` loads its payloads. Before, its indices split
   at `main` and were mirrored, so apt read indices whose objects 404. The declared tokens are
-  remote, so they only move a key to an unselected component, never into the selection; a declared
-  name ending in `binary-<arch>` or `source` is dropped, so it cannot claim the indices of the
-  component above it. The names are walked by `/` segment, so a deep key or a deep declared name
-  costs linear time. An existing target purges the nested indices on its next sync →
-  [VALIDATION.md](../../VALIDATION.md#index-selection).
+  remote, so they only move a key to an unselected component, never into the selection; a token
+  ending in `binary-<arch>` or `source` is dropped, so it cannot claim the indices of the component
+  above it. A declared name counts only below a selected one and only when the Release lists a
+  binary or source index directly below it, the head `shared_root` claims with, so a stray
+  `main/i18n` cannot take the translations of `main` away. The names are walked by `/` segment, so a
+  deep key or a deep declared name costs linear time. An existing target purges the nested indices
+  on its next sync → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - A parsed stanza cannot put a dropped index back. A `Filename` a Release digest block also lists is
   an index whatever names it, so it leaves the package set and the rules above settle it alone:
   otherwise a d-i stanza naming its own `Packages.gz` would copy that index as an ordinary payload,

@@ -8,7 +8,6 @@ dist's indices list keeps a path from deletion or replacement
 from __future__ import annotations
 
 import logging
-import re
 from collections.abc import Collection, Mapping
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -18,7 +17,7 @@ from debkit.repo import Repo, RepoReadException
 from debkit.repo.component import ComponentException, IndexLoad
 from debkit.repo.gnupg import GPGVerifyException
 from debkit.repo.hashes import ChecksumException, has_sha
-from debkit.repo.index_selection import INDEX_TAIL
+from debkit.repo.index_selection import LISTED_INDEX
 from debkit.repo.package import PackageException
 from debkit.repo.packages import PackagesException
 from debkit.repo.params import SOURCE_ARCH, RepoParams, is_safe_name
@@ -172,11 +171,6 @@ _NOT_LOADED = (
 )
 
 
-# a listed index key: the component is everything before the index tail, which holds exactly
-# one `/`, so `updates/main/binary-amd64/Packages` reads as component `updates/main`
-_LISTED_INDEX = re.compile(rf"(?P<comp>.+)/(?:{INDEX_TAIL.pattern})")
-
-
 def _listed_slots(release: Release) -> dict[str, set[str]]:
     """Map each component of a root Release to the archs whose indices it lists.
 
@@ -193,7 +187,7 @@ def _listed_slots(release: Release) -> dict[str, set[str]]:
     """
     slots: dict[str, set[str]] = {}
     for key in release.digests:
-        if listed := _LISTED_INDEX.fullmatch(key):
+        if listed := LISTED_INDEX.fullmatch(key):
             slots.setdefault(listed["comp"], set()).add(listed["arch"] or SOURCE_ARCH)
     return slots
 

@@ -704,40 +704,28 @@ def test_check_fix_keeps_a_payload_another_dist_lists_under_any_component(
 
 
 @pytest.mark.parametrize(
-    ("components", "key", "slot"),
+    ("key", "slot"),
     [
-        ("main", "main/binary-amd64/Packages.gz", ("main", "amd64")),
-        ("updates/main", "updates/main/binary-arm64/Packages.xz", ("updates/main", "arm64")),
-        ("main updates/main", "updates/main/source/Sources.gz", ("updates/main", "source")),
-        (None, "updates/main/binary-amd64/Packages", ("updates/main", "amd64")),
-        (
-            "main",
-            "main/debian-installer/binary-amd64/Packages.gz",
-            ("main/debian-installer", "amd64"),
-        ),
-        ("main", "contrib/binary-amd64/Packages", ("contrib", "amd64")),
-        ("main", "main/i18n/Translation-en.xz", None),
-        # a declared name shaped as an index directory cannot claim the index above it
-        ("main main/binary-amd64", "main/binary-amd64/Packages", ("main", "amd64")),
-        ("main ../x", "../x/binary-amd64/Packages", ("../x", "amd64")),
+        ("main/binary-amd64/Packages.gz", ("main", "amd64")),
+        ("updates/main/binary-arm64/Packages.xz", ("updates/main", "arm64")),
+        ("updates/main/source/Sources.gz", ("updates/main", "source")),
+        ("main/debian-installer/binary-amd64/Packages.gz", ("main/debian-installer", "amd64")),
+        ("main/i18n/Translation-en.xz", None),
+        # an unsafe head is a slot here and refused when its claims load
+        ("../x/binary-amd64/Packages", ("../x", "amd64")),
     ],
-    ids=[
-        "plain",
-        "slashed",
-        "nested",
-        "no-components-field",
-        "udeb",
-        "undeclared",
-        "not-an-index",
-        "index-shaped",
-        "unsafe",
-    ],
+    ids=["plain", "slashed", "nested-source", "udeb", "not-an-index", "unsafe"],
+)
+@pytest.mark.parametrize(
+    "components",
+    [None, "main main/binary-amd64 updates"],
+    ids=["no-components-field", "components-ignored"],
 )
 def test_listed_slots_reads_index_keys_below_each_component(
     components: str | None, key: str, slot: tuple[str, str] | None
 ) -> None:
-    """The index-key parser agrees with the path builder for every component name; an unsafe
-    one is refused when its claims load."""
+    """The index-key parser agrees with the path builder for every component name, and the
+    `Components` field never moves a slot."""
     release = RootRelease(make_storage_mock(), make_params())
     release.fields = {} if components is None else {"Components": components}
     release.digests = {key: {"SHA256": "x"}}

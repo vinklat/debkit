@@ -11,7 +11,7 @@ from collections.abc import Callable
 import pytest
 from helpers.factories import make_package, make_packages, make_params, make_storage_mock
 
-from debkit.repo import Repo, RepoReadException
+from debkit.repo import Repo, RepoReadException, _brief
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.package import PackageException
 from debkit.repo.params import RepoParams
@@ -513,22 +513,61 @@ def test_index_set_leaves_out_a_declared_component_nested_below_a_selected_one(
     assert "dists/bookworm/main/debug/binary-amd64/Packages" not in indices
 
 
+@pytest.mark.parametrize("component", ["main", "main/debug"])
 def test_index_set_keeps_an_index_a_declared_index_directory_would_claim(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, component: str
 ) -> None:
     """A declared `main/binary-amd64` is dropped and logged once, so `main` keeps its index."""
-    repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
+    repo = _repo(RepoParams("bookworm", [component], ["amd64", "source"]))
     monkeypatch.setattr(repo.release, "load", lambda: True)
-    repo.release.fields = {"Components": "main main/binary-amd64", "Architectures": "amd64"}
-    repo.release.digests = {"main/binary-amd64/Packages": dict(_DIGEST)}
+    repo.release.fields = {
+        "Components": f"{component} {component}/binary-amd64 {component}/source",
+        "Architectures": "amd64",
+    }
+    repo.release.digests = {
+        f"{component}/binary-amd64/Packages": dict(_DIGEST),
+        f"{component}/source/Sources.xz": dict(_DIGEST),
+        # each also heads a listed index, so only the token rule keeps it out
+        f"{component}/binary-amd64/binary-amd64/Packages": dict(_DIGEST),
+        f"{component}/source/source/Sources": dict(_DIGEST),
+    }
     monkeypatch.setattr(Component, "load", lambda *_: 0)
     repo.load()
 
     repo._get_indices()
     indices = repo._get_indices()
 
-    assert "dists/bookworm/main/binary-amd64/Packages" in indices
-    assert caplog.text.count("'main/binary-amd64' names an index directory") == 1
+    assert f"dists/bookworm/{component}/binary-amd64/Packages" in indices
+    assert f"dists/bookworm/{component}/source/Sources.xz" in indices
+    assert caplog.text.count(f"'{component}/binary-amd64' names an index directory") == 1
+
+
+def test_get_components_drops_a_release_token_naming_an_index_directory() -> None:
+    """Without a selection the Release field is the selection, so the token rule covers it."""
+    repo = _repo(RepoParams("bookworm", None, ["arm64"]))
+    repo.release.fields = {"Components": "main main/binary-amd64"}
+
+    assert list(repo.get_components()) == ["main"]
+    assert repo.release_components() == ["main"]
+
+
+def test_index_set_keeps_the_keys_of_a_declared_component_without_indices(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A declared `main/i18n` lists no index below it, so `main` keeps its translations."""
+    repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
+    monkeypatch.setattr(repo.release, "load", lambda: True)
+    repo.release.fields = {"Components": "main main/i18n", "Architectures": "amd64"}
+    repo.release.digests = {
+        "main/binary-amd64/Packages": dict(_DIGEST),
+        "main/i18n/Translation-en.xz": dict(_DIGEST),
+    }
+    monkeypatch.setattr(Component, "load", lambda *_: 0)
+    repo.load()
+
+    indices = repo._get_indices()
+
+    assert "dists/bookworm/main/i18n/Translation-en.xz" in indices
 
 
 def test_release_token_warning_shortens_a_long_token(caplog: pytest.LogCaptureFixture) -> None:
@@ -539,6 +578,26 @@ def test_release_token_warning_shortens_a_long_token(caplog: pytest.LogCaptureFi
     assert repo.release_components() == ["main"]
     assert "...(+999923 chars)" in caplog.text
     assert len(caplog.text) < 300
+
+
+def test_flat_components_warning_shortens_a_long_token(caplog: pytest.LogCaptureFixture) -> None:
+    repo = _repo(make_params(flat=True))
+    repo.params.components = None
+    repo.release.fields = {"Components": "x" * 1_000_000 + " main"}
+
+    assert len(list(repo.get_components())) == 1
+    assert "Flat Release lists 2 components" in caplog.text
+    assert "...(+999920 chars)" in caplog.text
+    assert len(caplog.text) < 300
+
+
+@pytest.mark.parametrize(
+    ("token", "logged"),
+    [("x" * 80, "x" * 80), ("x" * 81, "x" * 80 + "...(+1 chars)")],
+    ids=["at-the-limit", "past-the-limit"],
+)
+def test_brief_keeps_a_token_up_to_the_limit(token: str, logged: str) -> None:
+    assert _brief(token) == logged
 
 
 def test_load_resolves_the_selection_again_for_a_reloaded_release(

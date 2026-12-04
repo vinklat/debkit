@@ -14,7 +14,13 @@ from txstore import StorageException, compare_digests, is_unsafe_path
 
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.hashes import largest_recorded_size, parse_size
-from debkit.repo.index_selection import ComponentNames, match_index_tail, select_index_entry
+from debkit.repo.index_selection import (
+    ComponentNames,
+    listed_index_heads,
+    match_index_tail,
+    names_index_dir,
+    select_index_entry,
+)
 from debkit.repo.package import PackageException
 from debkit.repo.packages import diff_packages
 from debkit.repo.params import (
@@ -181,9 +187,9 @@ class Repo:
                 if len(names) > 1:
                     self._log_once(
                         logging.WARNING,
-                        "Flat Release lists components %s; using %r.",
-                        names,
-                        names[0],
+                        "Flat Release lists %d components; using %r.",
+                        len(names),
+                        _brief(names[0]),
                     )
                 names = names[:1] or [FLAT_COMPONENT]
             yield from names
@@ -195,21 +201,29 @@ class Repo:
         """Get the components the root Release declares, ignoring the selection.
 
         Its tokens name storage directories, so an unsafe one is dropped and logged like a bad
-        architecture token -> [VALIDATION.md](VALIDATION.md#debian-source-strings).
+        architecture token -> [VALIDATION.md](VALIDATION.md#debian-source-strings); one ending
+        in an index directory would claim the indices of the component above it, so it is
+        dropped and logged too -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Returns:
             The safe `Components` tokens, in Release order.
         """
         names = []
         for name in self.release.fields.get("Components", "").split():
-            if is_safe_name(name):
-                names.append(name)
-            else:
+            if not is_safe_name(name):
                 self._log_once(
                     logging.WARNING,
                     "Release component %r is not a safe name. Skipped.",
                     _brief(name),
                 )
+            elif names_index_dir(name):
+                self._log_once(
+                    logging.WARNING,
+                    "Release component %r names an index directory. Skipped.",
+                    _brief(name),
+                )
+            else:
+                names.append(name)
         return names
 
     def get_archs(self) -> Generator[str]:
@@ -569,7 +583,7 @@ class Repo:
         """
         ret: dict[str, IndexTarget] = {}
 
-        components = self._component_names()
+        names = self._component_names()
         archs = set(self.get_archs())
         arch_universe = archs | set(self.release_archs())
         excludes = self.params.indices_exclude or []
@@ -577,7 +591,7 @@ class Repo:
         def selected(key: str) -> bool:
             return select_index_entry(
                 key,
-                components=components,
+                names=names,
                 archs=archs,
                 arch_universe=arch_universe,
                 excludes=excludes,
@@ -617,8 +631,8 @@ class Repo:
         """Build the names the index keys split against.
 
         A declared component nested below a selected one owns its keys, so they leave the set
-        with it; a declared name ending in an index directory is dropped and logged
-        -> [VALIDATION.md](VALIDATION.md#index-selection).
+        with it; it counts only when the Release lists a binary or source index directly below
+        it -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Returns:
             The selected and declared component names, or `None` for a flat repo whose keys
@@ -626,16 +640,8 @@ class Repo:
         """
         if self.params.is_flat:
             return None
-        names = ComponentNames(
-            frozenset(self.get_components()), frozenset(self.release_components())
-        )
-        for name in sorted(names.dropped):
-            self._log_once(
-                logging.WARNING,
-                "Release component %r names an index directory. Skipped.",
-                _brief(name),
-            )
-        return names
+        declared = frozenset(self.release_components()) & listed_index_heads(self.release.digests)
+        return ComponentNames(frozenset(self.get_components()), declared)
 
     def _index_path_is_safe(self, entry: IndexEntry) -> bool:
         """Report whether a Release-listed index path stays inside the repository.

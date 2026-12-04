@@ -13,6 +13,7 @@ release steps → [SETUP.md](SETUP.md#release).
 | Unlisted per-arch Release storage | Storage is no longer probed or read for one, so a backend failure there no longer stops `insert`, `remove`, or `check --fix` with `ComponentException` (Read) → [VALIDATION.md](VALIDATION.md#index-loading). |
 | Unlisted per-arch Release in a mirror | `sync` no longer copies one, so one an earlier `sync --skip-verify` mirrored is purged from a listable target; `check` reports one as an orphan and `check --fix` deletes it → [VALIDATION.md](VALIDATION.md#index-loading). |
 | Nested components | A sync selecting `main` no longer mirrors the indices of a component its source Release declares below it, such as `main/debug`, whose payloads it never loaded; an existing target purges them on its next sync, `check` reports them as orphans, and `check --fix` deletes them → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Declared components without indices | A `Components` token the source Release lists no binary or source index directly below, such as `main/i18n`, no longer takes the keys under it away from `main` → [VALIDATION.md](VALIDATION.md#index-selection). |
 
 ## 0.1.1 - 2026-11-22
 
