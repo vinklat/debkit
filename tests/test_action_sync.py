@@ -328,10 +328,12 @@ def _fs_action(
     target_dir: Path | None = None,
     *,
     target_storage: Storage | None = None,
+    verify_digests: bool = True,
 ) -> ActionSync:
     """A real ActionSync between two storages, every source signature accepted.
 
-    The target is a `StorageFS` on `target_dir` unless `target_storage` is given.
+    The target is a `StorageFS` on `target_dir` unless `target_storage` is given; both ends
+    verify digests unless `verify_digests` is False.
     """
     from debkit.repo.repo_rw import RepoRW
     from debkit.repo.repo_sync import RepoSync
@@ -347,10 +349,13 @@ def _fs_action(
     action.source_url = "fs:///source"
     action.target_url = "fs:///target"
     action.source_repo = RepoSync(
-        source_storage, RepoParams("bookworm", ["main"], ["amd64"]), gpg=gpg
+        source_storage,
+        RepoParams("bookworm", ["main"], ["amd64"], verify_digests=verify_digests),
+        gpg=gpg,
     )
     action.target_repo = RepoRW(
-        target_storage or StorageFS(str(target_dir)), RepoParams("bookworm", ["main"], ["amd64"])
+        target_storage or StorageFS(str(target_dir)),
+        RepoParams("bookworm", ["main"], ["amd64"], verify_digests=verify_digests),
     )
     return action
 
@@ -799,9 +804,7 @@ def test_sync_ignores_a_per_arch_release_the_source_does_not_list(
     write_dist(src, packages={"foo": "3"}, detached_signature=True)
     per_arch = f"{_PREFIX}/main/binary-amd64/Release"
     (src / per_arch).write_bytes(b"<html>Not found</html>\n")
-    action = _fs_action(StorageFS(str(src)), tmp_path / "tgt")
-    action.source_repo.params.verify_digests = verify_digests
-    action.target_repo.params.verify_digests = verify_digests
+    action = _fs_action(StorageFS(str(src)), tmp_path / "tgt", verify_digests=verify_digests)
 
     action.sync()
 
@@ -821,9 +824,7 @@ def test_sync_purges_a_well_formed_unlisted_per_arch_release_from_the_target(
     held = tmp_path / "tgt" / per_arch
     held.parent.mkdir(parents=True)
     held.write_bytes(well_formed)
-    action = _fs_action(StorageFS(str(src)), tmp_path / "tgt")
-    action.source_repo.params.verify_digests = False
-    action.target_repo.params.verify_digests = False
+    action = _fs_action(StorageFS(str(src)), tmp_path / "tgt", verify_digests=False)
 
     action.sync()
 
@@ -1043,10 +1044,7 @@ def test_sync_skips_a_target_index_that_does_not_decode(tmp_path: Path, target_d
     _write_tree(tmp_path / "tgt", target_date, "3" if "Oct" in target_date else "2")
     index = f"{_PREFIX}/main/binary-amd64/Packages.gz"
     (tmp_path / "tgt" / index).write_bytes((tmp_path / "tgt" / index).read_bytes()[:-8])
-    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt")
-    assert action.source_repo is not None
-    action.source_repo.params.verify_digests = False
-    action.target_repo.params.verify_digests = False
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt", verify_digests=False)
 
     action.sync()
 
