@@ -182,7 +182,8 @@ Implemented by `Component.load()` in `repo/component.py`, called through `Repo.l
 | Rule | Constraint | Failure |
 | -- | -- | -- |
 | Unlisted index file | A per-arch `Release`, `Packages*`, or `Sources*` file the root Release digest block does not list is absent, as apt reads it: never probed or read, even with `--skip-verify`. | — |
-| Unlisted per-arch Release | Beside a listed index, `insert` and `remove` leave an unlisted per-arch `Release` untouched; it is outside the index set → [Index selection](#index-selection), so `check` reports it as an orphan and `check --fix` deletes it → [CONFIG.md](CONFIG.md#check). | — |
+| Unlisted per-arch Release | Beside a listed index, `insert` and `remove` leave an unlisted per-arch `Release` untouched. | — |
+| Orphan per-arch Release | An unlisted per-arch `Release` is outside the index set → [Index selection](#index-selection): `check` reports it as an orphan and `check --fix` deletes it → [CONFIG.md](CONFIG.md#check). | — |
 | Missing index | An arch whose root Release lists no `Packages*` file present in storage, or no `Sources*` file for `source`, is skipped; only the strict `sync` source refuses it. | Strict → `ComponentException` (Read) |
 | Started index | `insert` starts a skipped binary arch's index with a fresh per-arch `Release`, written over any unlisted one and listed in the root Release. | — |
 | Unreadable index | An index that exists but does not decode, passes the size cap, or holds a bad `Sources` stanza, or a per-arch Release storage fails to read, stops `insert`, `remove`, and `check --fix`, which would replace that index or delete what it lists. | → `ComponentException` (Read) |
