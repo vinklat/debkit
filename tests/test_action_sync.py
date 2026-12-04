@@ -809,6 +809,28 @@ def test_sync_ignores_a_per_arch_release_the_source_does_not_list(
     assert not (tmp_path / "tgt" / per_arch).exists()
 
 
+def test_sync_purges_a_well_formed_unlisted_per_arch_release_from_the_target(
+    tmp_path: Path,
+) -> None:
+    """One an earlier `--skip-verify` sync mirrored is neither copied again nor kept."""
+    src = tmp_path / "src"
+    write_dist(src, packages={"foo": "3"}, detached_signature=True)
+    per_arch = f"{_PREFIX}/main/binary-amd64/Release"
+    well_formed = b"Archive: bookworm\nComponent: main\nArchitecture: amd64\n"
+    (src / per_arch).write_bytes(well_formed)
+    held = tmp_path / "tgt" / per_arch
+    held.parent.mkdir(parents=True)
+    held.write_bytes(well_formed)
+    action = _fs_action(StorageFS(str(src)), tmp_path / "tgt")
+    action.source_repo.params.verify_digests = False
+    action.target_repo.params.verify_digests = False
+
+    action.sync()
+
+    assert (tmp_path / "tgt" / payload_path("foo", "3")).read_bytes() == b"deb 3"
+    assert not held.exists()
+
+
 def test_sync_with_an_unchanged_source_transfers_nothing(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
