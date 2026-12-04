@@ -106,16 +106,11 @@ filtered by selection rules and by what the source actually publishes.
   token rules read only the path below it. Before, a component such as `extra-armhf` lost every
   index under it whenever `armhf` was known but unselected, and the orphan pass then purged them
   from the target → [VALIDATION.md](../../VALIDATION.md#index-selection).
-- The split reads the components the source root Release declares as well as the selected ones, so a
-  declared component nested below a selected one, as `main/debug` below `main`, owns its keys and
-  leaves the set unless it is selected: no `Component` loads its payloads. Before, its indices split
-  at `main` and were mirrored, so apt read indices whose objects 404. The declared tokens are
-  remote, so they only move a key to an unselected component, never into the selection; a token
-  ending in `binary-<arch>` or `source` is dropped, so it cannot claim the indices of the component
-  above it. A declared name counts only below a selected one and only when the Release lists a
-  binary or source index directly below it, the head `shared_root` claims with, so a stray
-  `main/i18n` cannot take the translations of `main` away. The names are walked by `/` segment, so a
-  deep key or a deep declared name costs linear time. An existing target purges the nested indices
+- A component nested below a selected one, as `main/debug` below `main`, has no `Component` loading
+  its payloads. Before, its indices split at `main` and were mirrored, so apt read indices whose
+  objects 404. The split now reads the heads of listed indices, the same heads `shared_root` claims
+  with, so a nested component counts whether or not `Components` names it. Heads are remote, so they
+  only move a key out of the selection, never into it. An existing target purges the nested indices
   on its next sync → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - A parsed stanza cannot put a dropped index back. A `Filename` a Release digest block also lists is
   an index whatever names it, so it leaves the package set and the rules above settle it alone:

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from debian.deb822 import Deb822
 from txstore import SUPPORT_HASH_LIST, StorageNotFoundException, calc_digests
 
+from debkit._escape import quote_brief
 from debkit.repo.compress import SizeLimitError, read_capped
 from debkit.repo.gnupg import canonical_text, cleartext_body
 from debkit.repo.hashes import (
@@ -43,6 +44,25 @@ MAX_RELEASE_BYTES = 16 * 1024 * 1024
 # Every root Release file a load fetches and records digests for; no index stanza may vouch
 # for one -> [CRYPTO.md](CRYPTO.md#verification-order)
 ROOT_RELEASE_KEYS = frozenset({"Release", "InRelease", "Release.gpg"})
+
+# Fields a load logs; the rest, hash blocks among them, can hold megabytes of remote text
+_LOGGED_FIELDS = ("Origin", "Label", "Suite", "Codename", "Version", "Component", "Architecture")
+
+
+def _brief_fields(fields: dict[str, str]) -> str:
+    """Render the identifying fields of a Release for a log line.
+
+    Args:
+        fields: Parsed Release fields.
+
+    Returns:
+        Each present `_LOGGED_FIELDS` field as `Name='value'`, each value through `quote_brief`.
+    """
+    return " ".join(
+        f"{name}={quote_brief(fields[name])}" for name in _LOGGED_FIELDS if name in fields
+    )
+
+
 _HASH_BLOCK_FIELDS = frozenset(SUPPORT_HASH_LIST)
 
 
@@ -401,7 +421,10 @@ class Release(HexDigests):
 
         self._parse_loaded(data)
         logger.info(
-            "Component=%s Storage=%s Release=%s", comp, self.storage.get_type(), self.fields
+            "Component=%s Storage=%s Release: %s",
+            comp,
+            self.storage.get_type(),
+            _brief_fields(self.fields),
         )
         return True
 
@@ -756,7 +779,9 @@ class RootRelease(Release):
         """
         use_inrelease, self.filename = self._find_root_files()
         self._parse_loaded(self._load_root_files(use_inrelease))
-        logger.info("Repo: Storage=%s Release=%s", self.storage.get_type(), self.fields)
+        logger.info(
+            "Repo: Storage=%s Release: %s", self.storage.get_type(), _brief_fields(self.fields)
+        )
 
     def setup(self, fields: dict[str, str] | None = None) -> None:
         """Start a new root Release.

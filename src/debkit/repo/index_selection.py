@@ -54,6 +54,12 @@ LISTED_INDEX = re.compile(rf"(?P<head>.+)/{_INDEX_TAIL}")
 # a component name ending in one of these would claim the indices of the component above it
 _INDEX_DIR = re.compile(rf"{_BINARY_DIR}|{_SOURCE_DIR}")
 
+# Deepest component name a Release names, in `/` segments: `updates/main/debug` is three. A deeper
+# `Components` token is dropped and a deeper nested head is cut to this depth, so the names a key
+# splits against stay bounded however deep a remote Release nests them
+# -> [VALIDATION.md](VALIDATION.md#index-selection).
+MAX_COMPONENT_SEGMENTS = 8
+
 
 def listed_index_heads(keys: Iterable[str]) -> frozenset[str]:
     """Collect the heads Release keys list a binary or source index directly below.
@@ -101,48 +107,43 @@ class ComponentNames:
     -> [VALIDATION.md](VALIDATION.md#index-selection).
     """
 
-    def __init__(self, selected: frozenset[str], declared: frozenset[str] = frozenset()) -> None:
-        """Index the selected and the declared names.
+    def __init__(self, selected: frozenset[str], nested: frozenset[str] = frozenset()) -> None:
+        """Index the selected and the nested names.
 
         Args:
             selected: Components the mirror carries.
-            declared: Components that split a key but never select it, as `from_release`
-                reads them from a Release.
+            nested: Components that split a key but never select it, as `from_release` reads
+                them from a Release.
         """
         self._selected = selected
         self._root = _Node()
-        for name in selected | declared:
+        for name in selected | nested:
             self._index(name)
 
     @classmethod
-    def from_release(
-        cls, selected: frozenset[str], tokens: Iterable[str], keys: Iterable[str]
-    ) -> ComponentNames:
+    def from_release(cls, selected: frozenset[str], keys: Iterable[str]) -> ComponentNames:
         """Build the names a Release splits its keys against.
 
-        A `Components` token is declared when it extends a selected name, the Release lists a
-        binary or source index directly below it, and it does not end in an index directory;
-        any other token splits no selected key or would take one a selected name loads
-        -> [VALIDATION.md](VALIDATION.md#index-selection).
+        A nested component is an index head below a selected name that does not end in an index
+        directory, cut to `MAX_COMPONENT_SEGMENTS`; one ending in an index directory would take
+        an index the selected name loads -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
             selected: Components the mirror carries.
-            tokens: The root Release `Components` tokens.
             keys: The root Release digest block keys.
 
         Returns:
-            The selected names and the declared ones.
+            The selected names and the nested ones.
         """
-        heads = listed_index_heads(keys)
-        selected_only = cls(selected)
-        declared = frozenset(
-            token
-            for token in tokens
-            if token in heads
-            and not ends_in_index_dir(token)
-            and selected_only.split(token)[0] in selected
-        )
-        return cls(selected, declared)
+        selected_names = cls(selected)
+        nested = set()
+        for head in listed_index_heads(keys):
+            if selected_names.owner(head) is None:
+                continue
+            name = "/".join(head.split("/", MAX_COMPONENT_SEGMENTS)[:MAX_COMPONENT_SEGMENTS])
+            if not ends_in_index_dir(name):
+                nested.add(name)
+        return cls(selected, frozenset(nested))
 
     def _index(self, name: str) -> None:
         """Index one name by `/` segment.
@@ -155,18 +156,14 @@ class ComponentNames:
             node = node.children.setdefault(part, _Node())
         node.terminal = True
 
-    def split(self, key: str) -> tuple[str | None, str]:
-        """Split a Release key into its component and the path below it.
-
-        The component is the longest indexed name the key starts with, followed by `/`; a key
-        under none splits at its first `/`.
+    def _owner_end(self, key: str) -> int | None:
+        """Find where the longest indexed name the key starts with, followed by `/`, ends.
 
         Args:
-            key: Path as the Release lists it, relative to the layout prefix.
+            key: A Release key or a name, which may hold `/`.
 
         Returns:
-            The component and the key below it, or `None` and the whole key for a key with no
-            `/`, which belongs to no component.
+            The index of the `/` after that name, or `None` when the key is below none.
         """
         node, start, end = self._root, 0, None
         while (cut := key.find("/", start)) >= 0:
@@ -177,6 +174,33 @@ class ComponentNames:
             if node.terminal:
                 end = cut
             start = cut + 1
+        return end
+
+    def owner(self, key: str) -> str | None:
+        """Find the longest indexed name the key starts with, followed by `/`.
+
+        Args:
+            key: A Release key or a name, which may hold `/`.
+
+        Returns:
+            That name, or `None` when the key is below none; a name never owns itself.
+        """
+        end = self._owner_end(key)
+        return None if end is None else key[:end]
+
+    def split(self, key: str) -> tuple[str | None, str]:
+        """Split a Release key into its component and the path below it.
+
+        The component is the key's `owner`; a key under none splits at its first `/`.
+
+        Args:
+            key: Path as the Release lists it, relative to the layout prefix.
+
+        Returns:
+            The component and the key below it, or `None` and the whole key for a key with no
+            `/`, which belongs to no component.
+        """
+        end = self._owner_end(key)
         if end is None:
             head, slash, below = key.partition("/")
             return (head, below) if slash else (None, key)
@@ -287,8 +311,8 @@ def select_index_entry(
     An entry is dropped when an exclude glob matches it, when its component is not selected,
     when it is a source index and `source` is not selected, when nothing parses the index it
     names, or when its name carries an architecture token the repository knows but has not
-    selected. A declared component nested below a selected one is not selected, so
-    `main/debug` stays out when only `main` is. A key with no `/` belongs to no component and
+    selected. A nested component below a selected one is not selected, so `main/debug` stays
+    out when only `main` is. A key with no `/` belongs to no component and
     passes. Rules -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:

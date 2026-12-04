@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import logging
+import lzma
 from argparse import Namespace
 from collections.abc import Callable, Iterator
 from copy import copy
@@ -836,14 +837,17 @@ def test_sync_purges_a_well_formed_unlisted_per_arch_release_from_the_target(
 _NESTED_INDEX = "main/debug/binary-amd64/Packages.gz"
 
 
-def test_sync_does_not_mirror_a_declared_nested_component_index(tmp_path: Path) -> None:
+@pytest.mark.parametrize("release_components", ["main main/debug", "main"])
+def test_sync_does_not_mirror_a_nested_component_index(
+    tmp_path: Path, release_components: str
+) -> None:
     """Regression: `main/debug` split at the selected `main`, so its index was copied while no
-    component loaded its payloads."""
+    component loaded its payloads, whether or not `Components` named it."""
     write_dist(
         tmp_path / "src",
         packages={"foo": "3"},
         detached_signature=True,
-        release_components="main main/debug",
+        release_components=release_components,
         indices={_NESTED_INDEX: b"debug"},
     )
     source = _RecordingFS(str(tmp_path / "src"))
@@ -855,7 +859,7 @@ def test_sync_does_not_mirror_a_declared_nested_component_index(tmp_path: Path) 
     assert not (tmp_path / "tgt" / _PREFIX / _NESTED_INDEX).exists()
 
 
-def test_sync_purges_a_declared_nested_component_index_from_the_target(tmp_path: Path) -> None:
+def test_sync_purges_a_nested_component_index_from_the_target(tmp_path: Path) -> None:
     """A nested component index an earlier sync mirrored is purged."""
     src = tmp_path / "src"
     write_dist(
@@ -876,8 +880,8 @@ def test_sync_purges_a_declared_nested_component_index_from_the_target(tmp_path:
 
 
 @pytest.mark.parametrize("fix", [False, True], ids=["sync", "sync-then-check-fix"])
-def test_sync_keeps_an_index_a_declared_component_cannot_claim(tmp_path: Path, fix: bool) -> None:
-    """A declared `main/binary-amd64` cannot claim the index the `main` component parses."""
+def test_sync_keeps_an_index_a_component_token_cannot_claim(tmp_path: Path, fix: bool) -> None:
+    """A `main/binary-amd64` token cannot claim the index the `main` component parses."""
     src = tmp_path / "src"
     write_dist(
         src,
@@ -895,8 +899,8 @@ def test_sync_keeps_an_index_a_declared_component_cannot_claim(tmp_path: Path, f
 
 @pytest.mark.parametrize("fix", [False, True], ids=["sync", "sync-then-check-fix"])
 def test_sync_mirrors_a_selected_nested_component(tmp_path: Path, fix: bool) -> None:
-    """A selected `main/debug` keeps its indices and payloads; a component the Release declares
-    below it stays out."""
+    """A selected `main/debug` keeps its indices and payloads; a component nested below it stays
+    out."""
     deeper = "main/debug/x/binary-amd64/Packages.gz"
     write_dist(
         tmp_path / "src",
@@ -933,6 +937,32 @@ def test_sync_refuses_a_selected_component_naming_an_index_directory(tmp_path: P
         action.sync()
 
     assert not (tmp_path / "tgt" / _PREFIX).exists()
+
+
+@pytest.mark.parametrize("token", ["main/source", "main/binary-amd64"])
+def test_sync_without_a_selection_skips_a_token_naming_an_index_directory(
+    tmp_path: Path, token: str
+) -> None:
+    """Regression: without `--components` a `main/source` token loaded as a component, whose
+    missing `main/source/binary-amd64/Packages` failed the sync with `ComponentException`."""
+    write_dist(
+        tmp_path / "src",
+        packages={"foo": "3"},
+        detached_signature=True,
+        release_components=f"main {token}",
+        indices={"main/source/Sources.xz": lzma.compress(b"")},
+    )
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt")
+    for repo in (action.source_repo, action.target_repo):
+        repo.params.components = None
+        repo.params.archs = ["amd64", "source"]
+
+    action.sync()
+
+    tgt = tmp_path / "tgt" / _PREFIX
+    assert (tgt / "main/binary-amd64/Packages.gz").exists()
+    assert (tgt / "main/source/Sources.xz").exists()
+    assert (tmp_path / "tgt" / payload_path("foo", "3")).exists()
 
 
 def test_sync_with_an_unchanged_source_transfers_nothing(
@@ -1354,16 +1384,18 @@ def test_check_treats_an_unlisted_per_arch_release_as_an_orphan(tmp_path: Path, 
     assert per_arch.exists() is not fix
 
 
+@pytest.mark.parametrize("release_components", ["main main/debug", "main"])
 @pytest.mark.parametrize("fix", [False, True])
-def test_check_treats_a_declared_nested_component_index_as_an_orphan(
-    tmp_path: Path, fix: bool
+def test_check_treats_a_nested_component_index_as_an_orphan(
+    tmp_path: Path, fix: bool, release_components: str
 ) -> None:
-    """Selecting `main` leaves `main/debug` out, so its index is outside the index set."""
+    """Selecting `main` leaves `main/debug` out, whether or not `Components` names it, so its
+    index is outside the index set."""
     write_dist(
         tmp_path,
         packages={"foo": "2"},
         detached_signature=True,
-        release_components="main main/debug",
+        release_components=release_components,
         indices={_NESTED_INDEX: b"debug"},
     )
     nested = tmp_path / _PREFIX / _NESTED_INDEX

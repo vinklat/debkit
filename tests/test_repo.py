@@ -11,8 +11,9 @@ from collections.abc import Callable
 import pytest
 from helpers.factories import make_package, make_packages, make_params, make_storage_mock
 
-from debkit.repo import Repo, RepoReadException, _brief
+from debkit.repo import Repo, RepoReadException
 from debkit.repo.component import Component, IndexLoad
+from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
 from debkit.repo.package import PackageException
 from debkit.repo.params import RepoParams
 
@@ -493,13 +494,14 @@ def test_load_then_index_set_logs_each_release_token_warning_once(
     assert caplog.text.count("Release declares no Architectures") == 1
 
 
-def test_index_set_leaves_out_a_declared_component_nested_below_a_selected_one(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("components", ["main main/debug", "main"])
+def test_index_set_leaves_out_a_component_nested_below_a_selected_one(
+    monkeypatch: pytest.MonkeyPatch, components: str
 ) -> None:
     """Regression: `main/debug` split at the selected `main`, so its index joined the set."""
     repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
     monkeypatch.setattr(repo.release, "load", lambda: True)
-    repo.release.fields = {"Components": "main main/debug", "Architectures": "amd64"}
+    repo.release.fields = {"Components": components, "Architectures": "amd64"}
     repo.release.digests = {
         "main/binary-amd64/Packages": dict(_DIGEST),
         "main/debug/binary-amd64/Packages": dict(_DIGEST),
@@ -516,7 +518,7 @@ def test_index_set_leaves_out_a_declared_component_nested_below_a_selected_one(
 def test_index_set_leaves_out_a_nested_component_listing_only_source_indices(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A `source/Sources` index heads a declared component as a `binary-<arch>` one does."""
+    """A `source/Sources` index heads a nested component as a `binary-<arch>` one does."""
     repo = _repo(RepoParams("bookworm", ["main"], ["amd64", "source"]))
     monkeypatch.setattr(repo.release, "load", lambda: True)
     repo.release.fields = {"Components": "main main/debug", "Architectures": "amd64"}
@@ -534,10 +536,11 @@ def test_index_set_leaves_out_a_nested_component_listing_only_source_indices(
 
 
 @pytest.mark.parametrize("component", ["main", "main/debug"])
-def test_index_set_keeps_an_index_a_declared_index_directory_would_claim(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, component: str
+def test_index_set_keeps_an_index_a_head_ending_in_an_index_directory_would_claim(
+    monkeypatch: pytest.MonkeyPatch, component: str
 ) -> None:
-    """A declared `main/binary-amd64` is dropped and logged once, so `main` keeps its index."""
+    """A listed head ending in an index directory, as `main/binary-amd64`, nests nothing, so
+    `main` keeps its index."""
     repo = _repo(RepoParams("bookworm", [component], ["amd64", "source"]))
     monkeypatch.setattr(repo.release, "load", lambda: True)
     repo.release.fields = {
@@ -559,7 +562,6 @@ def test_index_set_keeps_an_index_a_declared_index_directory_would_claim(
 
     assert f"dists/bookworm/{component}/binary-amd64/Packages" in indices
     assert f"dists/bookworm/{component}/source/Sources.xz" in indices
-    assert caplog.text.count(f"'{component}/binary-amd64' names an index directory") == 1
 
 
 def test_get_components_drops_a_release_token_naming_an_index_directory() -> None:
@@ -597,10 +599,10 @@ def test_load_strict_skips_a_release_token_naming_an_index_directory(
     assert "dists/bookworm/main/source/Sources.xz" in repo._get_indices()
 
 
-def test_index_set_keeps_the_keys_of_a_declared_component_without_indices(
+def test_index_set_keeps_the_keys_of_a_component_token_without_indices(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A declared `main/i18n` lists no index below it, so `main` keeps its translations."""
+    """A `main/i18n` token lists no index below it, so `main` keeps its translations."""
     repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
     monkeypatch.setattr(repo.release, "load", lambda: True)
     repo.release.fields = {"Components": "main main/i18n", "Architectures": "amd64"}
@@ -639,8 +641,36 @@ def test_listed_architectures_line_shortens_a_long_index_directory(
     with caplog.at_level(logging.INFO):
         assert list(repo.get_archs()) == [arch]
 
-    assert "using its indices: " + "a" * 80 + "...(+99920 chars)" in caplog.text
+    assert "using its indices: '" + "a" * 80 + "'...(+99920 chars)" in caplog.text
     assert "a" * 81 not in caplog.text
+
+
+def test_listed_architectures_line_names_every_architecture(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Regression: the joined list was cut at 80 characters, hiding architectures of a ports
+    Release without `Architectures`."""
+    repo = _repo(RepoParams("bookworm", ["main"], None))
+    archs = [f"arch{index:02d}" for index in range(20)]
+    repo.release.fields = {"Components": "main"}
+    repo.release.digests = {f"main/binary-{arch}/Packages": dict(_DIGEST) for arch in archs}
+
+    with caplog.at_level(logging.INFO):
+        assert list(repo.get_archs()) == archs
+
+    assert "using its indices: " + ", ".join(repr(arch) for arch in archs) in caplog.text
+
+
+def test_release_components_drops_and_logs_a_token_too_deep_to_split(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A remote token millions of segments deep would grow the names every key splits against."""
+    repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
+    deep = "main" + "/a" * MAX_COMPONENT_SEGMENTS
+    repo.release.fields = {"Components": f"main {deep[:-2]} {deep}"}
+
+    assert repo.release_components() == ["main", deep[:-2]]
+    assert f"{deep!r} is deeper than {MAX_COMPONENT_SEGMENTS} segments" in caplog.text
 
 
 def test_flat_components_warning_shortens_a_long_token(caplog: pytest.LogCaptureFixture) -> None:
@@ -652,15 +682,6 @@ def test_flat_components_warning_shortens_a_long_token(caplog: pytest.LogCapture
     assert "Flat Release lists 2 components" in caplog.text
     assert "...(+999920 chars)" in caplog.text
     assert "x" * 81 not in caplog.text
-
-
-@pytest.mark.parametrize(
-    ("token", "logged"),
-    [("x" * 80, "x" * 80), ("x" * 81, "x" * 80 + "...(+1 chars)")],
-    ids=["at-the-limit", "past-the-limit"],
-)
-def test_brief_keeps_a_token_up_to_the_limit(token: str, logged: str) -> None:
-    assert _brief(token) == logged
 
 
 def test_load_resolves_the_selection_again_for_a_reloaded_release(

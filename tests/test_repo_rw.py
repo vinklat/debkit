@@ -703,6 +703,32 @@ def test_check_fix_keeps_a_payload_another_dist_lists_under_any_component(
     assert neighbour.exists()
 
 
+@pytest.mark.parametrize("release_components", ["main", "main main/debug"])
+def test_check_fix_keeps_a_payload_another_dist_lists_under_a_nested_head(
+    tmp_path: Path, release_components: str
+) -> None:
+    """A neighbour's `main/debug` index claims its payload whether or not its `Components`
+    names `main/debug`: the head, not the field, is the component."""
+    write_dist(
+        tmp_path,
+        "bookworm",
+        {"bar": "1"},
+        component="main/debug",
+        release_components=release_components,
+    )
+    write_dist(tmp_path, "trixie", {"foo": "1"})
+    neighbour = payload_path("bar", "1", "main/debug")
+    repo = RepoRW(
+        StorageFS(str(tmp_path)), RepoParams("trixie", ["main"], ["amd64"], verify_gpg=False)
+    )
+    repo.load()
+
+    assert repo.shared_root().deletable(neighbour) is False
+    repo.check(fix=True)
+
+    assert (tmp_path / neighbour).exists()
+
+
 @pytest.mark.parametrize(
     ("key", "slot"),
     [
@@ -1001,6 +1027,23 @@ def test_shared_root_is_unknown_while_another_dist_lists_an_unsafe_component(
     assert not shared.deletable(payload_path("baz", "1"))
     # the index is missing too, so only the log shows the name guard refused it first
     assert "lists an unsafe component '..'" in caplog.text
+
+
+def test_shared_root_warning_shortens_a_long_unsafe_component(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The neighbour Release is unsigned remote text, so the refusal quotes only the head's
+    start."""
+    head = "../" + "x" * 100_000
+    write_dist(tmp_path, "bookworm", {"foo": "2"})
+    write_dist(tmp_path, "bullseye", {"bar": "1"}, indices={f"{head}/binary-amd64/Packages": None})
+
+    with caplog.at_level(logging.WARNING):
+        RepoRW(StorageFS(str(tmp_path)), make_params()).shared_root()
+
+    assert "lists an unsafe component '../xxx" in caplog.text
+    assert "...(+99923 chars)" in caplog.text
+    assert "x" * 81 not in caplog.text
 
 
 def test_consistency_lists_of_a_flat_layout_on_an_unlisted_storage_share_no_root() -> None:

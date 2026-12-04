@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from txstore import StorageException, StorageNotSupportedException, compare_digests
 
+from debkit._escape import quote_brief
 from debkit.repo import Repo, RepoReadException
 from debkit.repo.component import ComponentException, IndexLoad
 from debkit.repo.gnupg import GPGVerifyException
@@ -218,7 +219,7 @@ def _claims_of(storage: Storage, dist: str) -> dict[str, list[dict[str, str]]]:
     claims: dict[str, list[dict[str, str]]] = {}
     for head, archs in sorted(_listed_slots(release).items()):
         if not is_safe_name(head):
-            raise RepoReadException(f"dist {dist} lists an unsafe component {head!r}")
+            raise RepoReadException(f"dist {dist} lists an unsafe component {quote_brief(head)}")
         params = RepoParams(
             dist=dist,
             components=[head],

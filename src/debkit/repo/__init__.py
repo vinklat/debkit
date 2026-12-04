@@ -12,10 +12,12 @@ from typing import TYPE_CHECKING, Any
 
 from txstore import StorageException, compare_digests, is_unsafe_path
 
+from debkit._escape import quote_brief
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.hashes import largest_recorded_size, parse_size
 from debkit.repo.index_selection import (
     LISTED_INDEX,
+    MAX_COMPONENT_SEGMENTS,
     ComponentNames,
     ends_in_index_dir,
     select_index_entry,
@@ -41,24 +43,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
-
-# longest Release token a logged line quotes whole; a remote field can hold megabytes
-_LOGGED_TOKEN_MAX = 80
-
-
-def _brief(token: str) -> str:
-    """Shorten a Release token for a log line.
-
-    Args:
-        token: A token read from a remote Release field.
-
-    Returns:
-        The token, or its first `_LOGGED_TOKEN_MAX` characters and how many were cut.
-    """
-    if len(token) <= _LOGGED_TOKEN_MAX:
-        return token
-    return f"{token[:_LOGGED_TOKEN_MAX]}...(+{len(token) - _LOGGED_TOKEN_MAX} chars)"
-
 
 # each component and arch slot -> its package map, by `Filename`, as `Repo.snapshot` takes it
 type RepoSnapshot = dict[tuple[str, str], dict[str, Package]]
@@ -159,10 +143,9 @@ class Repo:
         Args:
             level: The logging level.
             msg: The message format.
-            *args: The format arguments; a string is shortened, since a Release token can be
-                megabytes long.
+            *args: The format arguments; a Release token passes through `quote_brief`.
         """
-        line = msg % tuple(_brief(arg) if isinstance(arg, str) else arg for arg in args)
+        line = msg % args
         if line not in self._release_lines_logged:
             self._release_lines_logged.add(line)
             logger.log(level, line)
@@ -187,9 +170,9 @@ class Repo:
                 if len(names) > 1:
                     self._log_once(
                         logging.WARNING,
-                        "Flat Release lists %d components; using %r.",
+                        "Flat Release lists %d components; using %s.",
                         len(names),
-                        names[0],
+                        quote_brief(names[0]),
                     )
                 names = names[:1] or [FLAT_COMPONENT]
             yield from names
@@ -198,11 +181,12 @@ class Repo:
             yield FLAT_COMPONENT
 
     def release_components(self) -> list[str]:
-        """Get the components the root Release declares, ignoring the selection.
+        """Get the root Release `Components` tokens, ignoring the selection.
 
         Its tokens name storage directories, so an unsafe one is dropped and logged like a bad
         architecture token -> [VALIDATION.md](VALIDATION.md#debian-source-strings); one ending
-        in an index directory would claim the indices of the component above it, so it is
+        in an index directory would claim the indices of the component above it, and one deeper
+        than `MAX_COMPONENT_SEGMENTS` would grow the names a key splits against, so each is
         dropped and logged too -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Returns:
@@ -213,14 +197,21 @@ class Repo:
             if not is_safe_name(name):
                 self._log_once(
                     logging.WARNING,
-                    "Release component %r is not a safe name. Skipped.",
-                    name,
+                    "Release component %s is not a safe name. Skipped.",
+                    quote_brief(name),
                 )
             elif ends_in_index_dir(name):
                 self._log_once(
                     logging.WARNING,
-                    "Release component %r names an index directory. Skipped.",
-                    name,
+                    "Release component %s names an index directory. Skipped.",
+                    quote_brief(name),
+                )
+            elif name.count("/") >= MAX_COMPONENT_SEGMENTS:
+                self._log_once(
+                    logging.WARNING,
+                    "Release component %s is deeper than %d segments. Skipped.",
+                    quote_brief(name),
+                    MAX_COMPONENT_SEGMENTS,
                 )
             else:
                 names.append(name)
@@ -273,8 +264,8 @@ class Repo:
             if not is_valid_arch(arch):
                 self._log_once(
                     logging.WARNING,
-                    "%r in a Release index path is not an architecture.",
-                    arch,
+                    "%s in a Release index path is not an architecture.",
+                    quote_brief(arch),
                 )
                 continue
             archs.add(arch)
@@ -282,7 +273,7 @@ class Repo:
             self._log_once(
                 logging.INFO,
                 "Release declares no Architectures; using its indices: %s",
-                ", ".join(sorted(archs)),
+                ", ".join(quote_brief(arch) for arch in sorted(archs)),
             )
         return sorted(archs)
 
@@ -310,8 +301,8 @@ class Repo:
             if not is_valid_arch(arch):
                 self._log_once(
                     logging.WARNING,
-                    "%r in Release %s is not an architecture. Skipped.",
-                    arch,
+                    "%s in Release %s is not an architecture. Skipped.",
+                    quote_brief(arch),
                     field,
                 )
                 continue
@@ -630,18 +621,16 @@ class Repo:
     def _component_names(self) -> ComponentNames | None:
         """Build the names the index keys split against.
 
-        A declared component nested below a selected one owns its keys, so they leave the set
-        with it -> `ComponentNames.from_release`.
+        A nested component below a selected one owns its keys, so they leave the set with it
+        -> `ComponentNames.from_release`.
 
         Returns:
-            The selected and declared component names, or `None` for a flat repo whose keys
-            carry no component segment.
+            The selected and nested component names, or `None` for a flat repo whose keys carry
+            no component segment.
         """
         if self.params.is_flat:
             return None
-        return ComponentNames.from_release(
-            frozenset(self.get_components()), self.release_components(), self.release.digests
-        )
+        return ComponentNames.from_release(frozenset(self.get_components()), self.release.digests)
 
     def _index_path_is_safe(self, entry: IndexEntry) -> bool:
         """Report whether a Release-listed index path stays inside the repository.
