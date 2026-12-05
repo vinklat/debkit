@@ -6,7 +6,7 @@ commands. Routing → [AGENTS.md](AGENTS.md#canonical-sources).
 Storage is the [txstore](https://github.com/vinklat/txstore) package; its contracts own the
 `Storage` interface, backends, transactions, footmarks, history files, retention rules, locking, S3
 ACL handling, and digests →
-[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.3/STORAGE.md). This file states
+[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.4/STORAGE.md). This file states
 only what debkit chooses.
 
 ## Construction
@@ -24,7 +24,8 @@ storage → [STYLE.md](STYLE.md#layers).
 | `s3_default_acl` | `--s3-default-acl` → [CONFIG.md](CONFIG.md#storage-flags); its default is public because an apt repository serves its objects anonymously. |
 | `s3_bucket_acl` | `--s3-bucket-acl`, else none; never derived from the object ACL, since a public bucket ACL lists every key. |
 | Rejected URL | → [VALIDATION.md](VALIDATION.md#storage-urls) |
-| Construction failure | `make_storage` raising `StorageException` (empty URL, no host, unresolved S3 key, uncreatable path): `--target-url` or `--source-url` → `RepoReadException` (Read). |
+| Construction failure | `make_storage` raising `StorageException` (empty URL, no host, unresolved S3 key, uncreatable path, refused AWS environment, empty CA bundle): `--target-url` or `--source-url` → `RepoReadException` (Read). |
+| Construction refusals | Which AWS settings txstore or botocore refuse → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.4/STORAGE.md#construction). |
 | Construction failure, plain URL | The same on `--incoming-url` or a `log`, `revert`, or `prune` target → `StorageException` (Generic). |
 
 ## Storage errors

@@ -13,13 +13,33 @@ import pytest
 
 from debkit.argparser import parse_cli
 
+# Variables that pick botocore's profile or a backend's CA store → TESTING.md#harness-and-gates.
+_PROFILE_AND_CA_VARS = (
+    "AWS_PROFILE",
+    "AWS_DEFAULT_PROFILE",
+    "AWS_CA_BUNDLE",
+    "REQUESTS_CA_BUNDLE",
+    "CURL_CA_BUNDLE",
+)
+# Unset, botocore falls back to the files under ``~/.aws``.
+_AWS_FILE_VARS = ("AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE")
+
 
 @pytest.fixture(autouse=True)
 def _isolated_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Unset every ``DEBKIT_*`` and ``TXSTORE_*`` variable, so no test reads the caller's shell."""
+    """Keep the caller's shell out of every test.
+
+    Unsets every ``DEBKIT_*`` and ``TXSTORE_*`` variable and the AWS profile and CA bundle
+    variables, and points the AWS config files at ``os.devnull``: each ``StorageS3`` reads them at
+    construction, so an unknown profile or an empty CA bundle there would fail every S3 test.
+    """
     for name in list(os.environ):
         if name.startswith(("DEBKIT_", "TXSTORE_")):
             monkeypatch.delenv(name)
+    for name in _PROFILE_AND_CA_VARS:
+        monkeypatch.delenv(name, raising=False)
+    for name in _AWS_FILE_VARS:
+        monkeypatch.setenv(name, os.devnull)
 
 
 @pytest.fixture(scope="session")

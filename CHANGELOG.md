@@ -7,6 +7,11 @@ release steps → [SETUP.md](SETUP.md#release).
 
 | Change | Migration |
 | -- | -- |
+| txstore | Requires txstore 0.1.4 or later → [Dependency policy](SETUP.md#dependency-policy). |
+| S3 CA bundle | With TLS verification on, S3 now follows boto3's CA bundle lookup instead of always certifi → [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.4/CONFIG.md#tls-trust). |
+| S3 private CA | A private-CA endpoint no longer needs `--skip-verify-ssl`: set `AWS_CA_BUNDLE` or the AWS profile's `ca_bundle`. |
+| S3 AWS environment | An unknown AWS profile or, with verification on, an empty CA bundle setting now fails S3 construction; which group each URL ends in → [STORAGE.md](STORAGE.md#construction). |
+| HTTP CA bundle | A CA bundle path that does not resolve is now a `StorageException` from the HTTPS request instead of a raw `OSError`, so the read fails in the Read group: `RepoReadException`, `ChangesException`, or `DebFileException` → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.4/STORAGE.md#construction). |
 | Unlisted per-arch Release | A per-arch `Release` the root Release does not list is now absent, never probed or read, even with `--skip-verify`, so a command that loads the repository, both ends of `sync` included, no longer stops on it → [VALIDATION.md](VALIDATION.md#index-loading). |
 | Unlisted per-arch Release failures | The load no longer fails on one with `ChecksumException` (Distrustful), or with `ReleaseReadException` (Read) past the size cap → [VALIDATION.md](VALIDATION.md#index-loading). |
 | Unlisted per-arch Release under `--skip-verify` | The load no longer fails on one with `ReleaseReadException` (Read) when it did not parse, or with `ComponentException` (Read) when it named no or another architecture → [VALIDATION.md](VALIDATION.md#architectures). |
@@ -27,9 +32,9 @@ Size-capped storage reads on txstore 0.1.3. Release →
 | txstore | Requires txstore 0.1.3 or later → [Dependency policy](SETUP.md#dependency-policy). |
 | Unsupported operation | An operation the backend lacks is now a `StorageNotSupportedException` instead of a bare `NotImplementedError`, handled like any storage failure → [EXCEPTIONS.md](EXCEPTIONS.md#domain-exceptions). |
 | Oversized objects | A checked copy longer than its recorded `Size` stops → `ChecksumException` (Distrustful); when a cap applies → [VALIDATION.md](VALIDATION.md#object-sizes). |
-| Stream read failures | A backend error while an S3 or HTTP body is read is now a `StorageException` instead of escaping unwrapped → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.3/STORAGE.md#storage-abi). |
+| Stream read failures | A backend error while an S3 or HTTP body is read is now a `StorageException` instead of escaping unwrapped → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.4/STORAGE.md#storage-abi). |
 | Stream read failures in a sync copy | A failed copy is retried, then → `RepoSyncException` (Sync) → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups). |
-| Read metrics | A read refused at its cap counts one read error and no read bytes in the `-o json` metrics → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.3/STORAGE.md#storage-abi). |
+| Read metrics | A read refused at its cap counts one read error and no read bytes in the `-o json` metrics → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.4/STORAGE.md#storage-abi). |
 
 ## 0.1.0 - 2026-11-12
 

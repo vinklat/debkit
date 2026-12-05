@@ -346,6 +346,30 @@ def test_open_storage_skip_flags_turn_tls_verification_off(
     assert seen == [False]
 
 
+@pytest.mark.parametrize(
+    ("variable", "value", "skip_ssl"),
+    [
+        ("AWS_PROFILE", "debkit-test-no-such-profile", True),
+        ("REQUESTS_CA_BUNDLE", "", False),
+    ],
+    ids=["unknown-profile", "empty-ca-bundle"],
+)
+def test_s3_construction_refusing_the_aws_environment_maps_like_any_construction_failure(
+    variable: str, value: str, skip_ssl: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A botocore-refused AWS setting: plain URL → `StorageException`, repo → `RepoReadException`.
+
+    → STORAGE.md#construction.
+    """
+    monkeypatch.setenv(variable, value)
+    pars = storage_namespace(skip_verify=False, skip_verify_ssl=skip_ssl)
+    with pytest.raises(StorageException):
+        open_storage(pars, "s3://endpoint/bucket")
+    with pytest.raises(RepoReadException) as excinfo:
+        attach_storage_repo(pars, "s3://endpoint/bucket bookworm main")
+    assert isinstance(excinfo.value.__cause__, StorageException)
+
+
 def test_history_retention_reads_the_flags() -> None:
     retention = history_retention(storage_namespace(history_keep=3, history_max_age=7))
     assert (retention.keep, retention.max_age_days) == (3, 7)
