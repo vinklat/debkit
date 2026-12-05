@@ -68,7 +68,7 @@ Built by `RepoParams.indices_path()` from the layout prefix, component, and inne
 | Compression preference | `Packages` and `Sources` discovery follows the codec order in `repo/compress.py`, the uncompressed index last; a save rewrites every form discovery found |
 | Release files | Root `Release`, `Release.gpg`, and `InRelease`, and the per-component `Release` under the architecture directory (`binary-<arch>/` or `source/`), come from `indices_path()`, read and write alike |
 | Component Release | Only a componented repo reads or writes a per-component `Release`; its component and architecture are non-empty; an empty one is a programming error, an uncaught `ValueError`. |
-| Flat component | A flat layout has one component slot: the first `Components` token the Release token, index directory component, and component depth rules keep, `/` when none is kept; further tokens are dropped and logged. Insert joins it whatever `--component` says. |
+| Flat component | A flat layout has one component slot: the first `Components` token kept by the [Release token](#architectures), index directory component, and component depth rules → [index selection](#index-selection), `/` when none is kept; further tokens are dropped, logged as a warning. Insert joins it whatever `--component` says. |
 | Flat Components field | A new flat repository is set up without `Components`; a save never rewrites the field, so a loaded one is kept. |
 | Flat pool key | `--component` still names the pool key of a flat insert → [Filename safety](#filename-safety). |
 | Flat index | Every arch slot of a flat component shares one `Packages` container, and one `Sources` container, since the layout names one file whatever the arch; it is saved once. |
@@ -90,7 +90,8 @@ per entry by its transfer; the source is never probed.
 | -- | -- | -- |
 | Component | A key's component is the longest selected or nested component it starts with, followed by `/`, as `updates/main` | — |
 | Nested component | A head before a listed `binary-<arch>/` or `source/` index, below a selected component, as `main/debug` below `main` | — |
-| Heads and `Components` | The split reads listed heads, not `Components`, so a nested component it leaves out still owns its keys; heads only move a key out of the selection, never into it | — |
+| Nesting ignores `Components` | Nesting reads listed heads, not `Components`, so a nested component it leaves out still owns its keys | — |
+| Heads never select | A head only moves a key out of the selection, never into it | — |
 | Selection without a source string | The root Release `Components` tokens are the selected names, so a nested component one names is mirrored | — |
 | Directory without indices | A directory no listed binary or source index sits directly below nests nothing; unless the selection names it, its keys stay under the component above it, as `main/i18n` keeps the translations of `main` | — |
 | Listed index below a directory | A binary or source index the Release lists directly below `main/i18n` nests it like any head, whether or not the index exists | — |
@@ -101,7 +102,7 @@ per entry by its transfer; the source is never probed.
 | Head depth | A listed head deeper than `MAX_COMPONENT_SEGMENTS` is cut to that many segments before the index directory head rule | — |
 | Cut head | A cut head below a selected component owns the keys under it, so the nested names a key splits against stay bounded | — |
 | Component selection | A key is selected only when its component is selected, so `main/debug` stays out of a source string selecting `main`; a key with a `/` under no selected or nested component is dropped | — |
-| Selected index directory | The index directory rule reads only `Components` tokens and listed heads: a name the source string selects splits like any other, so selecting `main/source` beside `main` gives it `main/source/Sources*` | A strict load of it finds no index of its own → `ComponentException` (Read) |
+| Selected index directory | A name the source string selects splits like any other, whatever its last segment, so selecting `main/source` beside `main` gives it `main/source/Sources*` | A strict load of it finds no index of its own → `ComponentException` (Read) |
 | No component | A key with no `/`, or any key of a flat repository, belongs to no component and passes | — |
 | Known architectures | The selected architectures plus every root Release token the Release token rule keeps, whatever `--architectures` selects → [Architectures](#architectures) | — |
 | Architecture token | A `-<arch>` run ending at `.`, `/`, or the key end, matched only against the known architectures; where several end at one token the longest owns it | — |
@@ -119,7 +120,8 @@ per entry by its transfer; the source is never probed.
 | Shared root held bytes | A held payload the replace rule refuses is read back first: bytes that are already the source's have their digests recorded and are kept without a copy, so a neighbour that does not load blocks only a real change | — |
 | Shared root corrupt payload | `check --fix` deletes a payload whose bytes fail the own indices unless a record of it in any index of another dist matches those bytes or carries no SHA digest, which cannot tell; bytes no index records serve no dist, so a later sync or insert places the payload again | — |
 | Shared root claims | Each other dist loads exactly the binary and source indices its root Release lists, without signature or digest checks, since its claims and the digests each of its indices records only keep paths; a flat layout has no `dists/` tree, so the shared root rules do not apply | — |
-| Shared root components | An index key claims with its head before `binary-<arch>/` or `source/` as the component, so a component may hold `/`, as `updates/main`; the `Components` field is not read, as in the sync split, and every listed head claims, selected or not | — |
+| Shared root components | An index key claims with its head before `binary-<arch>/` or `source/` as the component, so a component may hold `/`, as `updates/main`; the `Components` field is not read | — |
+| Shared root unselected heads | Every listed head of another dist claims, selected or not | — |
 | Shared root unknown | Another dist whose name is not safe, or whose Release or a listed index does not load or is missing, leaves its payloads unknown; so does a storage that cannot list | → nothing outside the own `dists/<dist>/` is deleted, logged as a warning |
 | Absent entry | A selected path the target lacks and no parse proved is copied by a forced pass without a source probe, even when both root Releases record its digest alike: the last sync copies the Release whether or not it copied the object | Missing at the source → skipped at transfer, logged at debug, never retried |
 | Absent entry recovery | An absent entry never forces the index pass, so a run with nothing else to sync copies nothing; one the source 404ed once is recovered by the next forced pass or `--indices-only` | — |

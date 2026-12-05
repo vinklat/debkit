@@ -110,12 +110,10 @@ filtered by selection rules and by what the source actually publishes.
   has no `Component` loading its payloads. Before, its indices split at `main` and were mirrored, so
   apt read indices whose objects 404. The split now also reads the heads of listed indices, with the
   parser `shared_root` claims with, so `main/debug` stays out of that sync whether or not
-  `Components` names it, and an existing target purges its indices on its next sync. Without a
-  source string the `Components` tokens select, so a nested component they name is mirrored. Heads
-  are remote, so they only move a key out of the selection, never into it →
-  [VALIDATION.md](../../VALIDATION.md#index-selection). A head ending in an index directory, as
-  `main/binary-amd64`, nests nothing, so keys below it still split at `main` and are mirrored →
-  [ROADMAP.md](../../ROADMAP.md#known-deviations).
+  `Components` names it, and an existing target purges its indices on its next sync. Heads are
+  remote, so the selection rules limit what they can change →
+  [VALIDATION.md](../../VALIDATION.md#index-selection); a head ending in an index directory right
+  below a selected component is a known gap → [ROADMAP.md](../../ROADMAP.md#known-deviations).
 - A parsed stanza cannot put a dropped index back. A `Filename` a Release digest block also lists is
   an index whatever names it, so it leaves the package set and the rules above settle it alone:
   otherwise a d-i stanza naming its own `Packages.gz` would copy that index as an ordinary payload,
@@ -151,7 +149,8 @@ covers the `indices_path` / `release_key` round trip; `is_unsafe_path` is txstor
 `select_index_entry`, `ComponentNames`, and the head rules (`parse_listed_index`,
 `listed_index_heads`, `ends_in_index_dir`); `tests/test_repo_rw.py` covers `shared_root_claims` and
 the `SharedRoot` keep and replace decisions, nested and capped heads included; `tests/test_repo.py`
-covers the index set leaving out a component nested below a selected one, and
+covers the index set leaving out a component nested below a selected one, the pinned index-directory
+deviation, and the dropped index-directory and too-deep `Components` tokens, and
 `tests/test_action_sync.py` the sync that neither mirrors nor keeps its indices and the check that
 reads one as an orphan; `tests/test_repo_sync.py` covers the index set, skip, purge, and flat-layout
 behavior in `build_sync_lists`, and the transfer skip in `sync`; `tests/test_argparser.py` and

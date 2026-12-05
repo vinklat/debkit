@@ -47,8 +47,8 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
 - Quote a token read from a Release or another stored file through `_escape.quote_brief`, which cuts
   it at `BRIEF_MAX` (80) characters, in a log line or exception message; the logger already escapes
   control characters, but not length.
-- A Release load logs only its identifying, date, and selection fields (`release.py`
-  `_LOGGED_FIELDS`), not every field.
+- Log only a Release's identifying, date, and selection fields on load (`release.py`
+  `_LOGGED_FIELDS`), never every field.
 - Exception raising and chaining rules → [EXCEPTIONS.md](EXCEPTIONS.md#rules).
 
 ## Performance
