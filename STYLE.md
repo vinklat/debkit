@@ -44,6 +44,11 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
 - Only `cli.main` configures handlers, through `_logging.configure_logging` →
   [CONFIG.md](CONFIG.md#global-flags).
 - Keep messages factual and low-noise; secrets never appear → [CONFIG.md](CONFIG.md#secrets).
+- Quote a token read from a Release or another stored file through `_escape.quote_brief`, which cuts
+  it at `BRIEF_MAX` (80) characters, in a log line or exception message; the logger already escapes
+  control characters, but not length.
+- Log only a Release's identifying, date, and selection fields on load (`release.py`
+  `_LOGGED_FIELDS`), never every field.
 - Exception raising and chaining rules → [EXCEPTIONS.md](EXCEPTIONS.md#rules).
 
 ## Performance
@@ -53,6 +58,7 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
 | Large objects | Stream with `get_stream`, `put_stream`, and `transfer`, and digest with `get_digests`; never load a package just to digest it. |
 | Digests | Reuse txstore's `ChecksumOpen` for in-flight calculation → [CRYPTO.md](CRYPTO.md#checksums). |
 | Lookups | Avoid repeated full scans when a stable key lookup is available. |
+| Remote-sized input | A lookup over remote Release fields or keys stays linear in their total length: walk a key by `/` segment; never slice a key at every `/` or try each name in turn. |
 
 ## Maintenance
 

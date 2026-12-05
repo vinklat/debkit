@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from debian.deb822 import Deb822
 from txstore import SUPPORT_HASH_LIST, StorageNotFoundException, calc_digests
 
+from debkit._escape import quote_brief
 from debkit.repo.compress import SizeLimitError, read_capped
 from debkit.repo.gnupg import canonical_text, cleartext_body
 from debkit.repo.hashes import (
@@ -43,7 +44,39 @@ MAX_RELEASE_BYTES = 16 * 1024 * 1024
 # Every root Release file a load fetches and records digests for; no index stanza may vouch
 # for one -> [CRYPTO.md](CRYPTO.md#verification-order)
 ROOT_RELEASE_KEYS = frozenset({"Release", "InRelease", "Release.gpg"})
+
 _HASH_BLOCK_FIELDS = frozenset(SUPPORT_HASH_LIST)
+
+# Fields a load logs: what identifies the Release, dates its freshness, and declares its selection.
+# Hash blocks are parsed out first; a Release may hold any number of other fields, so a line
+# naming each would grow with them -> [STYLE.md](STYLE.md#logging)
+_LOGGED_FIELDS = (
+    "Origin",
+    "Label",
+    "Suite",
+    "Codename",
+    "Version",
+    "Date",
+    "Valid-Until",
+    "Components",
+    "Architectures",
+    "Component",
+    "Architecture",
+)
+
+
+def _brief_fields(fields: dict[str, str]) -> str:
+    """Render the identifying fields of a Release for a log line.
+
+    Args:
+        fields: Parsed Release fields.
+
+    Returns:
+        Each present `_LOGGED_FIELDS` field as `Name='value'`, each value through `quote_brief`.
+    """
+    return " ".join(
+        f"{name}={quote_brief(fields[name])}" for name in _LOGGED_FIELDS if name in fields
+    )
 
 
 class SignatureMode(Enum):
@@ -136,11 +169,11 @@ def parse_release_date(value: str) -> datetime:
     tokens = value.split()
     zone = tokens[-1] if tokens else ""
     if zone.upper() not in _RELEASE_DATE_ZONES and not _NUMERIC_ZONE.fullmatch(zone):
-        raise ValueError(f"not an RFC 2822 date with a UTC or numeric zone: {value!r}")
+        raise ValueError(f"not an RFC 2822 date with a UTC or numeric zone: {quote_brief(value)}")
     try:
         parsed = parsedate_to_datetime(value)
     except (TypeError, ValueError):
-        raise ValueError(f"not an RFC 2822 date: {value!r}") from None
+        raise ValueError(f"not an RFC 2822 date: {quote_brief(value)}") from None
     return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
 
 
@@ -401,7 +434,10 @@ class Release(HexDigests):
 
         self._parse_loaded(data)
         logger.info(
-            "Component=%s Storage=%s Release=%s", comp, self.storage.get_type(), self.fields
+            "Component=%s Storage=%s Release: %s",
+            comp,
+            self.storage.get_type(),
+            _brief_fields(self.fields),
         )
         return True
 
@@ -756,7 +792,9 @@ class RootRelease(Release):
         """
         use_inrelease, self.filename = self._find_root_files()
         self._parse_loaded(self._load_root_files(use_inrelease))
-        logger.info("Repo: Storage=%s Release=%s", self.storage.get_type(), self.fields)
+        logger.info(
+            "Repo: Storage=%s Release: %s", self.storage.get_type(), _brief_fields(self.fields)
+        )
 
     def setup(self, fields: dict[str, str] | None = None) -> None:
         """Start a new root Release.

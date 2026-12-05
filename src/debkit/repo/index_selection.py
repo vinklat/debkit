@@ -8,8 +8,17 @@ from __future__ import annotations
 import fnmatch
 import logging
 import re
+from collections.abc import Iterable
+from typing import NamedTuple
 
-from debkit.repo.params import ARCH_ANY, SOURCE_ARCH, RepoParams
+from debkit.repo.params import (
+    ARCH_ANY,
+    BINARY_DIR_PREFIX,
+    BINARY_INDEX_NAME,
+    SOURCE_ARCH,
+    SOURCE_INDEX_NAME,
+    RepoParams,
+)
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -33,58 +42,226 @@ UNPARSED_INDEX_NAME_PREFIXES = ("Contents-udeb",)
 # Directory and file stem of the source indices, `source/Sources*`.
 SOURCE_INDEX_NAMES = (RepoParams.arch_dir(SOURCE_ARCH), RepoParams.index_name(SOURCE_ARCH))
 
-# a binary or source index key below its component, `binary-<arch>/Packages[.<ext>]` or
-# `source/Sources[.<ext>]`; a component may hold `/`, so the key is matched below a known one
-INDEX_TAIL = re.compile(r"(?:binary-(?P<arch>[^/]+)/Packages|source/Sources)(?:\.[^/]+)?")
+# the directories `Component` loads indices from, `binary-<arch>` and `source`
+_BINARY_DIR = rf"{re.escape(BINARY_DIR_PREFIX)}(?P<arch>[^/]+)"
+_SOURCE_DIR = re.escape(SOURCE_ARCH)
+
+# a binary or source index below its component, `binary-<arch>/Packages[.<ext>]` or
+# `source/Sources[.<ext>]`
+_INDEX_TAIL = (
+    rf"(?:{_BINARY_DIR}/{re.escape(BINARY_INDEX_NAME)}"
+    rf"|{_SOURCE_DIR}/{re.escape(SOURCE_INDEX_NAME)})(?:\.[^/]+)?"
+)
+
+# a listed index key read without component names: its head is everything before the index
+# tail, which holds exactly one `/`, so `updates/main/binary-amd64/Packages` reads as head
+# `updates/main` and arch `amd64`
+_LISTED_INDEX = re.compile(rf"(?P<head>.+)/{_INDEX_TAIL}")
+
+# a component name ending in one of these would claim the indices of the component above it
+_INDEX_DIR = re.compile(rf"{_BINARY_DIR}|{_SOURCE_DIR}")
+
+# Deepest component name a Release names, in `/` segments: `updates/main/debug` is three. A deeper
+# `Components` token is dropped and a deeper nested head is cut to this depth, so the nested names a
+# key splits against stay bounded however deep a remote Release nests them; a selected name is not
+# capped -> [VALIDATION.md](VALIDATION.md#index-selection).
+MAX_COMPONENT_SEGMENTS = 8
 
 
-def match_index_tail(key: str, component: str) -> re.Match[str] | None:
-    """Match a Release key as a binary or source index of `component`.
+def cut_to_component_depth(name: str) -> str:
+    """Cut a component name to `MAX_COMPONENT_SEGMENTS` `/` segments.
+
+    Args:
+        name: A component name, which may hold `/`.
+
+    Returns:
+        The name itself when it is no deeper, else its first `MAX_COMPONENT_SEGMENTS` segments.
+    """
+    return "/".join(name.split("/", MAX_COMPONENT_SEGMENTS)[:MAX_COMPONENT_SEGMENTS])
+
+
+class ListedIndex(NamedTuple):
+    """A binary or source index key read without component names."""
+
+    # everything before the index tail, as `updates/main`
+    head: str
+    # the binary architecture, or None for `Sources`
+    arch: str | None
+
+
+def parse_listed_index(key: str) -> ListedIndex | None:
+    """Read a Release key as a binary or source index below a head.
+
+    The index tail holds exactly one `/`, so `updates/main/binary-amd64/Packages` reads as
+    head `updates/main` and arch `amd64`.
 
     Args:
         key: A Release key, relative to the dist.
-        component: A component name, which may hold `/`.
 
     Returns:
-        The index tail match, whose `arch` group is None for `Sources`; None when the key is
-        no index of `component`.
+        Its head and arch, or None for a key that is no binary or source index.
     """
-    if not key.startswith(f"{component}/"):
-        return None
-    return INDEX_TAIL.fullmatch(key[len(component) + 1 :])
+    listed = _LISTED_INDEX.fullmatch(key)
+    return None if listed is None else ListedIndex(listed["head"], listed["arch"])
 
 
-def _split_component(key: str, components: set[str] | None) -> tuple[str | None, str]:
-    """Split a Release key into its component segment and the path below it.
-
-    The component is a name the repository chose, so the structural rules read only
-    the path below it: a component called `extra-armhf` or `installer-extras` says
-    nothing about the architecture or the shape of the indices under it. Within this
-    selection, one split feeds both the component membership test and those rules, so the
-    two never disagree on where a component ends; the shared-root claims split against
-    another dist's declared components instead
-    -> [VALIDATION.md](VALIDATION.md#index-selection).
-
-    A component may hold `/`, as `updates/main` does, so the key is matched against the
-    selected components, the longest first; a key under none of them splits at its first
-    `/`, which names a component outside the selection.
+def listed_index_heads(keys: Iterable[str]) -> frozenset[str]:
+    """Collect the heads Release keys list a binary or source index directly below.
 
     Args:
-        key: Path as the Release lists it, relative to the layout prefix.
-        components: Selected components, or `None` for a flat repo whose paths carry no component
-            segment.
+        keys: Release keys, relative to the dist.
 
     Returns:
-        The component and the key below it, or `None` and the whole key for a flat repo and for a
-        key with no `/`, which belongs to no component.
+        Each key's head before its index tail, as `parse_listed_index` reads it.
     """
-    if components is None or "/" not in key:
-        return None, key
-    for component in sorted(components, key=len, reverse=True):
-        if key.startswith(f"{component}/"):
-            return component, key[len(component) + 1 :]
-    component, _, rest = key.partition("/")
-    return component, rest
+    return frozenset(listed.head for key in keys if (listed := parse_listed_index(key)))
+
+
+def ends_in_index_dir(name: str) -> bool:
+    """Report whether a component name ends in an index directory below another component.
+
+    Args:
+        name: A component name, which may hold `/`.
+
+    Returns:
+        True for `main/binary-amd64` or `main/source`; False for `main` or `main/debug`.
+    """
+    head, _, last = name.rpartition("/")
+    return bool(head) and _INDEX_DIR.fullmatch(last) is not None
+
+
+def _nested_name(head: str) -> str:
+    """Name the component a listed index head nests, before it is checked against the selection.
+
+    Args:
+        head: A head as `listed_index_heads` reads it.
+
+    Returns:
+        The head cut to `MAX_COMPONENT_SEGMENTS`, then back past any index directory it ends in.
+    """
+    name = cut_to_component_depth(head)
+    while ends_in_index_dir(name):
+        name = name.rpartition("/")[0]
+    return name
+
+
+class _Node:
+    """One `/` segment of the known component names."""
+
+    __slots__ = ("children", "terminal")
+
+    def __init__(self) -> None:
+        self.children: dict[str, _Node] = {}
+        # a known name ends at this segment
+        self.terminal = False
+
+
+class ComponentNames:
+    """The components a mirror carries and the names a Release key splits against.
+
+    A key splits at the longest selected or nested name it starts with; only a selected name
+    is carried. Names are indexed by `/` segment and a key is walked one segment at a time, so a
+    split stays linear in the key length -> [STYLE.md](STYLE.md#performance). A selected name has
+    no depth cap, so trying the first `MAX_COMPONENT_SEGMENTS` prefixes of a key would miss it;
+    rules -> [VALIDATION.md](VALIDATION.md#index-selection).
+    """
+
+    def __init__(self, selected: frozenset[str], nested: frozenset[str] = frozenset()) -> None:
+        """Index the selected and the nested names.
+
+        Args:
+            selected: Components the mirror carries.
+            nested: Components that split a key but never select it, as `from_release` reads
+                them from a Release.
+        """
+        self._selected = selected
+        self._root = _Node()
+        for name in selected | nested:
+            self._index(name)
+
+    @classmethod
+    def from_release(cls, selected: frozenset[str], keys: Iterable[str]) -> ComponentNames:
+        """Build the names a Release splits its keys against.
+
+        Each listed index head is cut to `MAX_COMPONENT_SEGMENTS` and then back past any index
+        directory it ends in, so it never takes an index a selected name loads; what remains
+        nests when it is below a selected name -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Args:
+            selected: Components the mirror carries.
+            keys: The root Release digest block keys.
+
+        Returns:
+            The selected names and the nested ones.
+        """
+        below_selected = cls(selected)._owner_end
+        nested = frozenset(
+            name
+            for head in listed_index_heads(keys)
+            if below_selected(name := _nested_name(head)) is not None
+        )
+        return cls(selected, nested)
+
+    def _index(self, name: str) -> None:
+        """Index one name by `/` segment.
+
+        Args:
+            name: A component name, which may hold `/`.
+        """
+        node = self._root
+        for part in name.split("/"):
+            node = node.children.setdefault(part, _Node())
+        node.terminal = True
+
+    def _owner_end(self, key: str) -> int | None:
+        """Find where the longest indexed name the key starts with, followed by `/`, ends.
+
+        Args:
+            key: A Release key or a name, which may hold `/`.
+
+        Returns:
+            The index of the `/` after that name, or `None` when the key is below none.
+        """
+        node, start, end = self._root, 0, None
+        while (cut := key.find("/", start)) >= 0:
+            child = node.children.get(key[start:cut])
+            if child is None:
+                break
+            node = child
+            if node.terminal:
+                end = cut
+            start = cut + 1
+        return end
+
+    def split(self, key: str) -> tuple[str | None, str]:
+        """Split a Release key into its component and the path below it.
+
+        The component is the longest indexed name the key starts with, followed by `/`, so a
+        name never owns itself; a key under none splits at its first `/`.
+
+        Args:
+            key: Path as the Release lists it, relative to the layout prefix.
+
+        Returns:
+            The component and the key below it, or `None` and the whole key for a key with no
+            `/`, which belongs to no component.
+        """
+        end = self._owner_end(key)
+        if end is None:
+            head, slash, below = key.partition("/")
+            return (head, below) if slash else (None, key)
+        return key[:end], key[end + 1 :]
+
+    def selects(self, component: str) -> bool:
+        """Report whether a component is selected.
+
+        Args:
+            component: A component `split` returned.
+
+        Returns:
+            True when the mirror carries it.
+        """
+        return component in self._selected
 
 
 def _unselected_arch_token(key: str, archs: set[str], arch_universe: set[str]) -> str | None:
@@ -99,7 +276,7 @@ def _unselected_arch_token(key: str, archs: set[str], arch_universe: set[str]) -
     is also the longest at each token.
 
     Args:
-        key: Release key below its component segment -> `_split_component`.
+        key: Release key below its component segment -> `ComponentNames.split`.
         archs: Selected architectures.
         arch_universe: Every architecture this repository knows about.
 
@@ -136,7 +313,7 @@ def _is_unparsed_index(key: str, arch_universe: set[str]) -> bool:
     file name -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
-        key: Release key below its component segment -> `_split_component`.
+        key: Release key below its component segment -> `ComponentNames.split`.
         arch_universe: Every architecture this repository knows about.
 
     Returns:
@@ -158,7 +335,7 @@ def _is_source_index(key: str) -> bool:
     to know the source architecture -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
-        key: Release key below its component segment -> `_split_component`.
+        key: Release key below its component segment -> `ComponentNames.split`.
 
     Returns:
         True when the key belongs to the source architecture.
@@ -170,28 +347,26 @@ def _is_source_index(key: str) -> bool:
 def select_index_entry(
     key: str,
     *,
-    components: set[str] | None,
+    components: ComponentNames | None,
     archs: set[str],
     arch_universe: set[str],
     excludes: list[str],
 ) -> bool:
     """Decide whether a Release-listed index belongs in the sync set.
 
-    An entry is dropped when an exclude glob matches it, when it lives under an
-    unselected component, when it is a source index and `source` is not selected,
-    when nothing parses the index it names, or when its name carries an architecture
-    token the repository knows but has not selected. The component segment is never
-    read as an architecture or installer token; only the path below it is. An
-    architecture token is matched only against `arch_universe`, so name parts that
-    merely look like one (`icons-64x64`) are left alone; where several known
-    architectures end at one token the longest one owns it. A key with no `/`
-    belongs to no component, as a `Contents-<arch>` file at the dists root does, and
-    passes the component rule.
+    An entry is dropped when an exclude glob matches it, when its component is not selected,
+    when it is a source index and `source` is not selected, when nothing parses the index it
+    names, or when its name carries an architecture token the repository knows but has not
+    selected. A nested component below a selected one is not selected, so `main/debug` stays
+    out when only `main` is. A key with no `/` belongs to no component and passes. Within this
+    selection one split feeds both the component membership test and the structural rules, so
+    they never judge different tails of the key.
+    Rules -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
         key: Path as the Release lists it, relative to the layout prefix.
-        components: Selected components, or `None` for a flat repo where paths carry no component
-            segment.
+        components: The components a key splits against and those selected, or `None` for a
+            flat repo where paths carry no component segment.
         archs: Selected architectures.
         arch_universe: Every architecture this repository knows about.
         excludes: fnmatch globs matched against `key`.
@@ -203,10 +378,11 @@ def select_index_entry(
         if fnmatch.fnmatchcase(key, pattern):
             return False
 
-    component, below = _split_component(key, components)
-    # a component implies `components` is set; the second test narrows it for mypy
-    if component is not None and components is not None and component not in components:
-        return False
+    below = key
+    if components is not None:
+        component, below = components.split(key)
+        if component is not None and not components.selects(component):
+            return False
 
     if _is_source_index(below) and SOURCE_ARCH not in archs:
         logger.debug("%s is a source index and source is not selected. Skipped.", key)

@@ -12,9 +12,17 @@ from typing import TYPE_CHECKING, Any
 
 from txstore import StorageException, compare_digests, is_unsafe_path
 
+from debkit._escape import quote_brief
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.hashes import largest_recorded_size, parse_size
-from debkit.repo.index_selection import match_index_tail, select_index_entry
+from debkit.repo.index_selection import (
+    MAX_COMPONENT_SEGMENTS,
+    ComponentNames,
+    cut_to_component_depth,
+    ends_in_index_dir,
+    parse_listed_index,
+    select_index_entry,
+)
 from debkit.repo.package import PackageException
 from debkit.repo.packages import diff_packages
 from debkit.repo.params import (
@@ -136,7 +144,7 @@ class Repo:
         Args:
             level: The logging level.
             msg: The message format.
-            *args: The format arguments.
+            *args: The format arguments; a Release token passes through `quote_brief`.
         """
         line = msg % args
         if line not in self._release_lines_logged:
@@ -153,18 +161,9 @@ class Repo:
         if isinstance(self.params.components, list):
             yield from self.params.components
 
-        # try get from Release file; its tokens name storage directories, so an unsafe one
-        # is dropped like a bad architecture token
-        # -> [VALIDATION.md](VALIDATION.md#debian-source-strings)
+        # try get from Release file
         elif "Components" in self.release.fields:
-            names = []
-            for name in self.release.fields.get("Components", "").split():
-                if is_safe_name(name):
-                    names.append(name)
-                else:
-                    self._log_once(
-                        logging.WARNING, "Release component %r is not a safe name. Skipped.", name
-                    )
+            names = self.release_components()
             # a flat layout names one index file whatever the component, so a second slot
             # over it would save last and drop what the first one changed
             # -> [VALIDATION.md](VALIDATION.md#repository-index-paths)
@@ -172,15 +171,52 @@ class Repo:
                 if len(names) > 1:
                     self._log_once(
                         logging.WARNING,
-                        "Flat Release lists components %s; using %r.",
-                        names,
-                        names[0],
+                        "Flat Release lists %d components; using %s.",
+                        len(names),
+                        quote_brief(names[0]),
                     )
                 names = names[:1] or [FLAT_COMPONENT]
             yield from names
 
         else:
             yield FLAT_COMPONENT
+
+    def release_components(self) -> list[str]:
+        """Get the root Release `Components` tokens, ignoring the selection.
+
+        Its tokens name storage directories, so an unsafe one is dropped and logged like a bad
+        architecture token -> [VALIDATION.md](VALIDATION.md#debian-source-strings); one ending
+        in an index directory would claim the indices of the component above it, and one deeper
+        than `MAX_COMPONENT_SEGMENTS` would grow the names a key splits against, so each is
+        dropped and logged too -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Returns:
+            The `Components` tokens kept, in Release order.
+        """
+        names = []
+        for name in self.release.fields.get("Components", "").split():
+            if not is_safe_name(name):
+                self._log_once(
+                    logging.WARNING,
+                    "Release component %s is not a safe name. Skipped.",
+                    quote_brief(name),
+                )
+            elif ends_in_index_dir(name):
+                self._log_once(
+                    logging.WARNING,
+                    "Release component %s names an index directory. Skipped.",
+                    quote_brief(name),
+                )
+            elif cut_to_component_depth(name) != name:
+                self._log_once(
+                    logging.WARNING,
+                    "Release component %s is deeper than %d segments. Skipped.",
+                    quote_brief(name),
+                    MAX_COMPONENT_SEGMENTS,
+                )
+            else:
+                names.append(name)
+        return names
 
     def get_archs(self) -> Generator[str]:
         """Get the architectures of the repo.
@@ -217,26 +253,28 @@ class Repo:
         Returns:
             Sorted architecture names, without duplicates.
         """
+        selected = set(components)
         archs: set[str] = set()
-        for comp in components:
-            for key in self.release.digests:
-                match = match_index_tail(key, comp)
-                if match is None or match["arch"] is None:
-                    continue
-                arch = match["arch"]
-                if arch == ARCH_ANY:
-                    continue
-                if not is_valid_arch(arch):
-                    self._log_once(
-                        logging.WARNING, "%r in a Release index path is not an architecture.", arch
-                    )
-                    continue
-                archs.add(arch)
+        for key in self.release.digests:
+            listed = parse_listed_index(key)
+            if listed is None or listed.head not in selected:
+                continue
+            arch = listed.arch
+            if arch is None or arch == ARCH_ANY:
+                continue
+            if not is_valid_arch(arch):
+                self._log_once(
+                    logging.WARNING,
+                    "%s in a Release index path is not an architecture.",
+                    quote_brief(arch),
+                )
+                continue
+            archs.add(arch)
         if archs:
             self._log_once(
                 logging.INFO,
                 "Release declares no Architectures; using its indices: %s",
-                sorted(archs),
+                ", ".join(quote_brief(arch) for arch in sorted(archs)),
             )
         return sorted(archs)
 
@@ -264,8 +302,8 @@ class Repo:
             if not is_valid_arch(arch):
                 self._log_once(
                     logging.WARNING,
-                    "%r in Release %s is not an architecture. Skipped.",
-                    arch,
+                    "%s in Release %s is not an architecture. Skipped.",
+                    quote_brief(arch),
                     field,
                 )
                 continue
@@ -537,7 +575,7 @@ class Repo:
         """
         ret: dict[str, IndexTarget] = {}
 
-        components = None if self.params.is_flat else set(self.get_components())
+        names = self._component_names()
         archs = set(self.get_archs())
         arch_universe = archs | set(self.release_archs())
         excludes = self.params.indices_exclude or []
@@ -545,7 +583,7 @@ class Repo:
         def selected(key: str) -> bool:
             return select_index_entry(
                 key,
-                components=components,
+                components=names,
                 archs=archs,
                 arch_universe=arch_universe,
                 excludes=excludes,
@@ -581,6 +619,20 @@ class Repo:
 
         return ret
 
+    def _component_names(self) -> ComponentNames | None:
+        """Build the names the index keys split against.
+
+        A nested component below a selected one owns its keys, so they leave the set with it
+        -> `ComponentNames.from_release`.
+
+        Returns:
+            The selected and nested component names, or `None` for a flat repo whose keys carry
+            no component segment.
+        """
+        if self.params.is_flat:
+            return None
+        return ComponentNames.from_release(frozenset(self.get_components()), self.release.digests)
+
     def _index_path_is_safe(self, entry: IndexEntry) -> bool:
         """Report whether a Release-listed index path stays inside the repository.
 
@@ -596,7 +648,9 @@ class Repo:
             True when the path is safe to mirror.
         """
         if is_unsafe_path(entry.key) or is_unsafe_path(entry.path):
-            logger.warning("%s listed in Release is an unsafe index path. Skipped.", entry.key)
+            logger.warning(
+                "%s listed in Release is an unsafe index path. Skipped.", quote_brief(entry.key)
+            )
             return False
         return True
 
@@ -631,7 +685,8 @@ class Repo:
                 if path not in self._owned_payloads_warned:
                     self._owned_payloads_warned.add(path)
                     logger.warning(
-                        "%s is named by a Release digest block, not mirrored as a package", path
+                        "%s is named by a Release digest block, not mirrored as a package",
+                        quote_brief(path),
                     )
                 continue
             ret.add(path)

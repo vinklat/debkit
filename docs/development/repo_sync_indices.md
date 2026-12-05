@@ -23,7 +23,7 @@ rebuilt by name. Rules are owned by [CONFIG.md](../../CONFIG.md#sync) (flags),
 | Path safety | txstore | `is_unsafe_path()` rejects an unsafe index key → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Source payloads | `repo/sources.py` | `Sources` expands each stanza so payload files join the package set, unless a Release lists them |
 | Manifest | `repo/release.py` | `IndexEntry`, `Release.listed_indices()` over the digest block |
-| Selection | `repo/index_selection.py` | `select_index_entry()` applies exclude, component, source, unparsed-index, and architecture rules; the last three read the key below its component |
+| Selection | `repo/index_selection.py` | `select_index_entry()` applies exclude, component, source, unparsed-index, and architecture rules; the last three read the key below its component, which `ComponentNames` splits at the longest selected or nested name |
 | Index set | `repo/__init__.py` | `Repo._get_indices()` builds path → `IndexTarget` (expected digests, and whether a parse proved the path) |
 | Shared root | `repo/shared_root.py` | `shared_root_claims()` loads every other `dists/<dist>/`; `SharedRoot.deletable()` keeps what it claims, `SharedRoot.replaceable()` what it pins |
 | Copy reduction | `repo/repo_sync.py` | `RepoSync._reduce_indices()` drops indices the target already holds unchanged |
@@ -106,6 +106,14 @@ filtered by selection rules and by what the source actually publishes.
   token rules read only the path below it. Before, a component such as `extra-armhf` lost every
   index under it whenever `armhf` was known but unselected, and the orphan pass then purged them
   from the target → [VALIDATION.md](../../VALIDATION.md#index-selection).
+- A component nested below a selected one, as `main/debug` below a source string selecting `main`,
+  has no `Component` loading its payloads. Before, its indices split at `main` and were mirrored, so
+  apt read indices whose objects 404. The split now also reads the heads of listed indices, with the
+  parser `shared_root` claims with, so `main/debug` stays out of that sync whether or not
+  `Components` names it, and an existing target purges its indices on its next sync. Heads are
+  remote, so the selection rules limit what they can change →
+  [VALIDATION.md](../../VALIDATION.md#index-selection); a head that is a selected component followed
+  only by index directories is a known gap → [ROADMAP.md](../../ROADMAP.md#known-deviations).
 - A parsed stanza cannot put a dropped index back. A `Filename` a Release digest block also lists is
   an index whatever names it, so it leaves the package set and the rules above settle it alone:
   otherwise a d-i stanza naming its own `Packages.gz` would copy that index as an ordinary payload,
@@ -138,7 +146,13 @@ covers the `indices_path` / `release_key` round trip; `is_unsafe_path` is txstor
 →
 [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.3/VALIDATION.md#filename-safety);
 `tests/test_sources.py` covers the `Sources` expansion; `tests/test_index_selection.py` covers
-`select_index_entry`; `tests/test_repo_sync.py` covers the index set, skip, purge, and flat-layout
+`select_index_entry`, `ComponentNames`, and the head rules (`parse_listed_index`,
+`listed_index_heads`, `ends_in_index_dir`); `tests/test_repo_rw.py` covers `shared_root_claims` and
+the `SharedRoot` keep and replace decisions, nested and capped heads included; `tests/test_repo.py`
+covers the index set leaving out a component nested below a selected one, the pinned index-directory
+deviation, and the dropped index-directory and too-deep `Components` tokens, and
+`tests/test_action_sync.py` the sync that neither mirrors nor keeps its indices and the check that
+reads one as an orphan; `tests/test_repo_sync.py` covers the index set, skip, purge, and flat-layout
 behavior in `build_sync_lists`, and the transfer skip in `sync`; `tests/test_argparser.py` and
 `tests/test_action_sync.py` cover the flag and its hand-off to both repo params;
 `tests/test_repo.py` covers `max_recorded_size` across Release blocks; `tests/test_repo_sync.py`

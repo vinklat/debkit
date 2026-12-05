@@ -15,7 +15,7 @@ Owns: directories, module ownership, internal import directions, and the txstore
 | `src/debkit/_options.py` | `EnvArgumentParser`: options that fall back to a `DEBKIT_*` variable, then a default → [CONFIG.md](CONFIG.md#resolution). |
 | `src/debkit/_env.py` | Environment access → [CONFIG.md](CONFIG.md#resolution); value rules → [VALIDATION.md](VALIDATION.md#environment-values); the environment of a child process → [CONFIG.md](CONFIG.md#secrets). |
 | `src/debkit/_logging.py` | `configure_logging()`: root handler, plain or JSON lines → [CONFIG.md](CONFIG.md#global-flags). |
-| `src/debkit/_escape.py` | `escape_control()`: control characters in untrusted text bound for a terminal, as `\xNN` → [CONFIG.md](CONFIG.md#output-flag). |
+| `src/debkit/_escape.py` | `escape_control()`: control characters in untrusted text bound for a terminal, as `\xNN` → [CONFIG.md](CONFIG.md#output-flag); `quote_brief()`: an untrusted token quoted and cut for a message → [STYLE.md](STYLE.md#logging). |
 | `src/debkit/action/__init__.py` | `ActionException`, `open_storage()`, `storage_url()`, `history_retention()`, `verify_policy()`, the `attach_storage_*` helpers, `open_target_repo()`, `Action` base → [STORAGE.md](STORAGE.md#construction). |
 | `src/debkit/action/action_pkg.py` | `ActionPkg`: list (`list_packages()`), dump, stats, insert, remove. |
 | `src/debkit/action/action_sync.py` | `ActionSync`: sync; `ActionCheck`: check; the selection both read → [CONFIG.md](CONFIG.md#check). |
@@ -25,7 +25,7 @@ Owns: directories, module ownership, internal import directions, and the txstore
 | `src/debkit/repo/repo_rw.py` | `RepoRW`: read/write repository mutations, and `check()` of its own storage against its indices → [CONFIG.md](CONFIG.md#check). |
 | `src/debkit/repo/shared_root.py` | What the other dists of a shared root claim (`SharedRoot`, `shared_root_claims()`) and the reconciliation lists of a target listing → [VALIDATION.md](VALIDATION.md#index-selection). |
 | `src/debkit/repo/repo_sync.py` | `RepoSync`: sync planning into a `SyncPlan` and transfer between repositories. |
-| `src/debkit/repo/index_selection.py` | `select_index_entry()`: the pure rules for which Release-listed indices a mirror carries; `match_index_tail()` reads a key's binary or source index slot below a component → [VALIDATION.md](VALIDATION.md#index-selection). |
+| `src/debkit/repo/index_selection.py` | `select_index_entry()`: which Release-listed indices a mirror carries; `ComponentNames`: the component a key splits at; `parse_listed_index()` → `ListedIndex`, `listed_index_heads()`, `ends_in_index_dir()`, `cut_to_component_depth()`, `MAX_COMPONENT_SEGMENTS`: index-path shape → [VALIDATION.md](VALIDATION.md#index-selection). |
 | `src/debkit/repo/repo_diff.py` | Index and file diffing. |
 | `src/debkit/repo/release.py` | `Release`: per-component Release file parse and write; `RootRelease`: the root one's load, signature verify and sign, and freshness → [CRYPTO.md](CRYPTO.md#gpg). |
 | `src/debkit/repo/packages.py`, `package.py` | Packages index and record. |
@@ -62,7 +62,7 @@ cli → argparser → action → repo → txstore
 | `cli` | May import any layer for dispatch and exception grouping. |
 | Leaves | `_env` and `_escape` import no `debkit` module; `_logging` imports only `_escape`; `_options` imports only `_env`; `argtypes` imports only the standard library and txstore. |
 | `action` | Uses `repo`, `_options` for flag registration types, `argtypes` for flag converters, `_escape` for brief output, and txstore; never imports `cli`, `argparser`, or `_logging`. |
-| `repo` | Uses txstore, `debian`, `gnupg`, and `_env` for the child-process environment (`child_env`); never imports `action`, `cli`, `argparser`, `argtypes`, `_options`, or `_logging`. |
+| `repo` | Uses txstore, `debian`, `gnupg`, `_env` for the child-process environment (`child_env`), and `_escape` for quoted tokens; never imports `action`, `cli`, `argparser`, `argtypes`, `_options`, or `_logging`. |
 | `repo` internals | `repo/__init__.py` (`Repo`) never imports `shared_root`, `repo_rw`, or `repo_sync`; `shared_root` builds the other dists' `Repo`, and `RepoRW` and `RepoSync` use `shared_root`. |
 | Target storage | `RepoSync` reaches its target's storage only through `RepoRW` methods, never its `storage` attribute. |
 | `debkit` → `txstore` | Every import is `from txstore import ...` of a name in its `__all__`; a `txstore.<module>` import is a boundary violation. |

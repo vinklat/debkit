@@ -12,6 +12,10 @@ release steps → [SETUP.md](SETUP.md#release).
 | Unlisted per-arch Release under `--skip-verify` | The load no longer fails on one with `ReleaseReadException` (Read) when it did not parse, or with `ComponentException` (Read) when it named no or another architecture → [VALIDATION.md](VALIDATION.md#architectures). |
 | Unlisted per-arch Release storage | Storage is no longer probed or read for one, so a backend failure there no longer stops `insert`, `remove`, or `check --fix` with `ComponentException` (Read) → [VALIDATION.md](VALIDATION.md#index-loading). |
 | Unlisted per-arch Release in a mirror | `sync` no longer copies one, so one an earlier `sync --skip-verify` mirrored is purged from a listable target; `check` reports one as an orphan and `check --fix` deletes it → [VALIDATION.md](VALIDATION.md#index-loading). |
+| Nested components | A sync selecting `main`, by its source string or by `Components`, no longer mirrors the indices of a component its source Release lists below it, such as `main/debug`, unless the selection names that component too, since no component loads its payloads; an existing target purges them on its next sync, `check` reports them as orphans, and `check --fix` deletes them → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Deep components | A `Components` token past the component depth cap is now dropped and logged → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Release log line | A Release load now logs its identifying, date, and selection fields, each quoted and cut at 80 characters, instead of every field, so `Description`, `Changelogs`, `Acquire-By-Hash`, and other fields debkit does not read are no longer logged → [STYLE.md](STYLE.md#logging). |
+| Index directory components | A `Components` token with a `/` ending in an index directory, such as `main/source` or `main/binary-amd64`, is now dropped and logged rather than loaded as a component, so a load that reads its components from the Release no longer fails on it with `ComponentException` (Read) → [VALIDATION.md](VALIDATION.md#index-selection). |
 
 ## 0.1.1 - 2026-11-22
 

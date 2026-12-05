@@ -28,6 +28,12 @@ SOURCE_ARCH = "source"
 # binary architecture, so it is always selected and never loaded as its own container.
 ARCH_ANY = "all"
 
+# The Debian index layout below a component: `binary-<arch>/Packages*` and `source/Sources*`
+# -> [VALIDATION.md](VALIDATION.md#repository-index-paths).
+BINARY_DIR_PREFIX = "binary-"
+BINARY_INDEX_NAME = "Packages"
+SOURCE_INDEX_NAME = "Sources"
+
 # The component key of a flat repository whose Release names no `Components`: a flat
 # layout holds one index set, so it has exactly one component slot.
 FLAT_COMPONENT = "/"
@@ -203,7 +209,7 @@ class RepoParams:
         Returns:
             Directory segment, without a trailing slash.
         """
-        return SOURCE_ARCH if arch == SOURCE_ARCH else f"binary-{arch}"
+        return SOURCE_ARCH if arch == SOURCE_ARCH else f"{BINARY_DIR_PREFIX}{arch}"
 
     @staticmethod
     def index_name(arch: str) -> str:
@@ -215,7 +221,7 @@ class RepoParams:
         Returns:
             `Sources` for the source architecture, `Packages` otherwise.
         """
-        return "Sources" if arch == SOURCE_ARCH else "Packages"
+        return SOURCE_INDEX_NAME if arch == SOURCE_ARCH else BINARY_INDEX_NAME
 
     def indices_path(self, inner: str, comp: str | None = None) -> str:
         """Build the full storage path of an indices file.

@@ -11,8 +11,10 @@ from collections.abc import Callable
 import pytest
 from helpers.factories import make_package, make_packages, make_params, make_storage_mock
 
-from debkit.repo import Repo, RepoReadException
+from debkit._escape import BRIEF_MAX
+from debkit.repo import IndexTarget, Repo, RepoReadException
 from debkit.repo.component import Component, IndexLoad
+from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
 from debkit.repo.package import PackageException
 from debkit.repo.params import RepoParams
 
@@ -315,6 +317,21 @@ def test_get_components_drops_an_unsafe_release_token(caplog: pytest.LogCaptureF
     assert "'../../x' is not a safe name" in caplog.text
 
 
+def test_release_components_ignores_the_selection() -> None:
+    repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
+    repo.release.fields = {"Components": "main main/debug contrib"}
+
+    assert repo.release_components() == ["main", "main/debug", "contrib"]
+
+
+def test_release_components_drops_an_unsafe_token(caplog: pytest.LogCaptureFixture) -> None:
+    repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
+    repo.release.fields = {"Components": "main ../x contrib"}
+
+    assert repo.release_components() == ["main", "contrib"]
+    assert "'../x' is not a safe name" in caplog.text
+
+
 def test_get_components_defaults_to_the_flat_marker() -> None:
     repo = _repo(RepoParams(dist="bookworm"))
     repo.release.fields = {}
@@ -376,6 +393,16 @@ def test_release_archs_ignores_the_params_list() -> None:
     assert list(repo.release_archs()) == ["amd64", "i386"]
 
 
+def test_release_archs_warning_shortens_a_long_token(caplog: pytest.LogCaptureFixture) -> None:
+    repo = _repo(RepoParams(dist="bookworm", archs=["amd64"]))
+    token = "!" * (BRIEF_MAX + 1000)
+    repo.release.fields = {"Architectures": f"amd64 {token}"}
+
+    assert list(repo.release_archs()) == ["amd64"]
+    assert f"...(+{len(token) - BRIEF_MAX} chars)" in caplog.text
+    assert "!" * (BRIEF_MAX + 1) not in caplog.text
+
+
 def test_get_archs_of_a_flat_repo_defaults_to_a_single_empty_arch() -> None:
     repo = _repo(make_params(flat=True))
     repo.release.fields = {}
@@ -395,12 +422,35 @@ def test_get_archs_of_a_componented_repo_without_architectures_reads_its_index_p
         "main/binary-X..Y/Packages",
         "main/source/Sources.gz",
         "contrib/binary-i386/Packages",
+        # a nested component below `main` is not selected, so its arch is not `main`'s
+        "main/debug/binary-riscv64/Packages",
         "main/binary-mips/Release",
         "main/i18n/Translation-en",
     ):
         repo.release.update_digests(key, _DIGEST)
 
     assert list(repo.get_archs()) == ["amd64", "arm64"]
+
+
+@pytest.mark.parametrize(
+    ("selected", "archs"),
+    [(["main/debug"], ["riscv64"]), (["main", "main/debug"], ["amd64", "riscv64"])],
+    ids=["nested-only", "both"],
+)
+def test_get_archs_without_architectures_reads_a_selected_nested_component(
+    selected: list[str], archs: list[str]
+) -> None:
+    repo = _repo(RepoParams("bookworm", selected, None))
+    repo.release.fields = {"Components": "main"}
+    for key in (
+        "main/binary-amd64/Packages",
+        "main/debug/binary-riscv64/Packages",
+        # below the nested component, so neither selected name owns it
+        "main/debug/x/binary-mips64el/Packages",
+    ):
+        repo.release.update_digests(key, _DIGEST)
+
+    assert list(repo.get_archs()) == archs
 
 
 def test_get_archs_of_a_componented_repo_without_any_index_is_empty() -> None:
@@ -476,6 +526,221 @@ def test_load_then_index_set_logs_each_release_token_warning_once(
     assert "dists/bookworm/main/binary-amd64/Packages" in indices
     assert caplog.text.count("is not a safe name") == 1
     assert caplog.text.count("Release declares no Architectures") == 1
+
+
+@pytest.mark.parametrize("components", ["main main/debug", "main"])
+def test_index_set_leaves_out_a_component_nested_below_a_selected_one(
+    monkeypatch: pytest.MonkeyPatch, components: str
+) -> None:
+    """Regression: `main/debug` split at the selected `main`, so its index joined the set."""
+    repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
+    monkeypatch.setattr(repo.release, "load", lambda: True)
+    repo.release.fields = {"Components": components, "Architectures": "amd64"}
+    repo.release.digests = {
+        "main/binary-amd64/Packages": dict(_DIGEST),
+        "main/debug/binary-amd64/Packages": dict(_DIGEST),
+    }
+    monkeypatch.setattr(Component, "load", lambda *_: 0)
+    repo.load()
+
+    indices = repo._get_indices()
+
+    assert "dists/bookworm/main/binary-amd64/Packages" in indices
+    assert "dists/bookworm/main/debug/binary-amd64/Packages" not in indices
+
+
+def test_index_set_leaves_out_a_nested_component_listing_only_source_indices(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A `source/Sources` index heads a nested component as a `binary-<arch>` one does."""
+    repo = _repo(RepoParams("bookworm", ["main"], ["amd64", "source"]))
+    monkeypatch.setattr(repo.release, "load", lambda: True)
+    repo.release.fields = {"Components": "main main/debug", "Architectures": "amd64"}
+    repo.release.digests = {
+        "main/source/Sources.xz": dict(_DIGEST),
+        "main/debug/source/Sources.xz": dict(_DIGEST),
+    }
+    monkeypatch.setattr(Component, "load", lambda *_: 0)
+    repo.load()
+
+    indices = repo._get_indices()
+
+    assert "dists/bookworm/main/source/Sources.xz" in indices
+    assert "dists/bookworm/main/debug/source/Sources.xz" not in indices
+
+
+def _index_set_below_index_directory_heads(
+    monkeypatch: pytest.MonkeyPatch, component: str
+) -> dict[str, IndexTarget]:
+    """The index set of `component`, whose Release lists indices below `binary-amd64` and
+    `source` heads as well as its own."""
+    repo = _repo(RepoParams("bookworm", [component], ["amd64", "source"]))
+    monkeypatch.setattr(repo.release, "load", lambda: True)
+    repo.release.fields = {
+        "Components": f"{component} {component}/binary-amd64 {component}/source",
+        "Architectures": "amd64",
+    }
+    repo.release.digests = {
+        f"{component}/binary-amd64/Packages": dict(_DIGEST),
+        f"{component}/source/Sources.xz": dict(_DIGEST),
+        # each also heads a listed index, so only the index directory rule keeps it out
+        f"{component}/binary-amd64/binary-amd64/Packages": dict(_DIGEST),
+        f"{component}/source/source/Sources": dict(_DIGEST),
+    }
+    monkeypatch.setattr(Component, "load", lambda *_: 0)
+    repo.load()
+    return repo._get_indices()
+
+
+@pytest.mark.parametrize("component", ["main", "main/debug"])
+def test_index_set_keeps_an_index_a_head_ending_in_an_index_directory_would_claim(
+    monkeypatch: pytest.MonkeyPatch, component: str
+) -> None:
+    """A listed head ending in an index directory, as `main/binary-amd64`, nests nothing, so
+    `main` keeps its index."""
+    indices = _index_set_below_index_directory_heads(monkeypatch, component)
+
+    assert f"dists/bookworm/{component}/binary-amd64/Packages" in indices
+    assert f"dists/bookworm/{component}/source/Sources.xz" in indices
+
+
+@pytest.mark.parametrize("component", ["main", "main/debug"])
+def test_index_set_pins_the_deviation_mirroring_a_key_below_a_head_ending_in_an_index_directory(
+    monkeypatch: pytest.MonkeyPatch, component: str
+) -> None:
+    """Pins the known deviation: a key below such a head is mirrored under the component above
+    it, though no `Component` loads it; remove with its row
+    -> [ROADMAP.md](../ROADMAP.md#known-deviations)."""
+    indices = _index_set_below_index_directory_heads(monkeypatch, component)
+
+    assert f"dists/bookworm/{component}/binary-amd64/binary-amd64/Packages" in indices
+    assert f"dists/bookworm/{component}/source/source/Sources" in indices
+
+
+def test_get_components_drops_a_release_token_naming_an_index_directory(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Without a selection the Release field is the selection, so the token rule covers it; the
+    token is logged once however often the components are read."""
+    repo = _repo(RepoParams("bookworm", None, ["arm64"]))
+    repo.release.fields = {"Components": "main main/binary-amd64"}
+
+    assert list(repo.get_components()) == ["main"]
+    assert repo.release_components() == ["main"]
+    assert caplog.text.count("'main/binary-amd64' names an index directory. Skipped.") == 1
+
+
+def test_load_strict_skips_a_release_token_naming_an_index_directory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression: a `main/source` token loaded as a component, whose missing
+    `main/source/binary-amd64/Packages` failed a strict source load."""
+    repo = _repo(RepoParams("bookworm", None, ["amd64", "source"]))
+    monkeypatch.setattr(repo.release, "load", lambda: True)
+    repo.release.fields = {"Components": "main main/source", "Architectures": "amd64"}
+    repo.release.digests = {
+        "main/binary-amd64/Packages": dict(_DIGEST),
+        "main/source/Sources.xz": dict(_DIGEST),
+    }
+    loaded: list[str] = []
+
+    def load(self: Component, *_: object) -> int:
+        loaded.append(self.name)
+        return 0
+
+    monkeypatch.setattr(Component, "load", load)
+
+    repo.load(IndexLoad.STRICT)
+
+    assert loaded == ["main"]
+    assert "dists/bookworm/main/source/Sources.xz" in repo._get_indices()
+
+
+def test_index_set_keeps_the_keys_of_a_component_token_without_indices(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A `main/i18n` token lists no index below it, so `main` keeps its translations."""
+    repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
+    monkeypatch.setattr(repo.release, "load", lambda: True)
+    repo.release.fields = {"Components": "main main/i18n", "Architectures": "amd64"}
+    repo.release.digests = {
+        "main/binary-amd64/Packages": dict(_DIGEST),
+        "main/i18n/Translation-en.xz": dict(_DIGEST),
+    }
+    monkeypatch.setattr(Component, "load", lambda *_: 0)
+    repo.load()
+
+    indices = repo._get_indices()
+
+    assert "dists/bookworm/main/i18n/Translation-en.xz" in indices
+
+
+def test_release_token_warning_shortens_a_long_token(caplog: pytest.LogCaptureFixture) -> None:
+    """A remote field can hold megabytes; the warning quotes only its start."""
+    repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
+    token = "../" + "x" * (BRIEF_MAX + 1000)
+    repo.release.fields = {"Components": f"main {token}"}
+
+    assert repo.release_components() == ["main"]
+    assert f"...(+{len(token) - BRIEF_MAX} chars)" in caplog.text
+    assert "x" * (BRIEF_MAX + 1) not in caplog.text
+
+
+def test_listed_architectures_line_shortens_a_long_index_directory(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Regression: without `Architectures` the archs read from index paths were logged whole,
+    so one long `binary-<arch>` directory logged a 100 000-character line."""
+    repo = _repo(RepoParams("bookworm", ["main"], None))
+    arch = "a" * (BRIEF_MAX + 1000)
+    repo.release.fields = {"Components": "main"}
+    repo.release.digests = {f"main/binary-{arch}/Packages": dict(_DIGEST)}
+
+    with caplog.at_level(logging.INFO):
+        assert list(repo.get_archs()) == [arch]
+
+    assert f"using its indices: '{arch[:BRIEF_MAX]}'...(+1000 chars)" in caplog.text
+    assert "a" * (BRIEF_MAX + 1) not in caplog.text
+
+
+def test_listed_architectures_line_names_every_architecture(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Regression: the joined list was cut at 80 characters, hiding architectures of a ports
+    Release without `Architectures`."""
+    repo = _repo(RepoParams("bookworm", ["main"], None))
+    archs = [f"arch{index:02d}" for index in range(20)]
+    repo.release.fields = {"Components": "main"}
+    repo.release.digests = {f"main/binary-{arch}/Packages": dict(_DIGEST) for arch in archs}
+
+    with caplog.at_level(logging.INFO):
+        assert list(repo.get_archs()) == archs
+
+    assert "using its indices: " + ", ".join(repr(arch) for arch in archs) in caplog.text
+
+
+def test_release_components_drops_and_logs_a_token_too_deep_to_split(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A remote token millions of segments deep would grow the names every key splits against."""
+    repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
+    deep = "main" + "/a" * MAX_COMPONENT_SEGMENTS
+    repo.release.fields = {"Components": f"main {deep[:-2]} {deep}"}
+
+    assert repo.release_components() == ["main", deep[:-2]]
+    assert f"{deep!r} is deeper than {MAX_COMPONENT_SEGMENTS} segments" in caplog.text
+
+
+def test_flat_components_warning_shortens_a_long_token(caplog: pytest.LogCaptureFixture) -> None:
+    repo = _repo(make_params(flat=True))
+    repo.params.components = None
+    token = "x" * (BRIEF_MAX + 1000)
+    repo.release.fields = {"Components": f"{token} main"}
+
+    assert len(list(repo.get_components())) == 1
+    assert "Flat Release lists 2 components" in caplog.text
+    assert f"...(+{len(token) - BRIEF_MAX} chars)" in caplog.text
+    assert "x" * (BRIEF_MAX + 1) not in caplog.text
 
 
 def test_load_resolves_the_selection_again_for_a_reloaded_release(
