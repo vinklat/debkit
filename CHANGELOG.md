@@ -5,6 +5,11 @@ release steps → [SETUP.md](SETUP.md#release).
 
 ## Unreleased
 
+## 0.1.2 - 2026-12-05
+
+S3 CA bundle trust on txstore 0.1.4, nested component selection, and Release-listed per-arch indices
+only. Release → [v0.1.2](https://github.com/vinklat/debkit/releases/tag/v0.1.2).
+
 | Change | Migration |
 | -- | -- |
 | txstore | Requires txstore 0.1.4 or later → [Dependency policy](SETUP.md#dependency-policy). |

@@ -7,7 +7,6 @@ Planned releases, deferred work, and places the code does not yet meet a contrac
 
 | Version | Goal | Blocked by |
 | -- | -- | -- |
-| 0.1.2 | Nested components meet the component selection rule → [VALIDATION.md](VALIDATION.md#index-selection) | — |
 | 0.2.0 | Debian package `debkit` | txstore 0.2.0 and its Debian package |
 
 ## Backlog
