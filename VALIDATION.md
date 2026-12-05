@@ -99,8 +99,8 @@ per entry by its transfer; the source is never probed.
 | Index directory component | A `Components` token with a `/` whose last segment is an index directory, `binary-<arch>` or `source`, as `main/binary-amd64`, is not a component, so it cannot claim a file the component above it loads | → dropped, logged as a warning |
 | Index directory head | A listed head ending in an index directory nests its longest prefix not ending in one, when that prefix is below a selected component: `main/x/binary-amd64` nests `main/x`, `main/binary-amd64` nests nothing | — |
 | Component depth | A `Components` token deeper than `MAX_COMPONENT_SEGMENTS` (8) `/` segments is not a component | → dropped, logged as a warning |
-| Head depth | A listed head deeper than `MAX_COMPONENT_SEGMENTS` is cut to that many segments before the index directory head rule | — |
-| Cut head | A cut head below a selected component owns the keys under it, so the nested names a key splits against stay bounded | — |
+| Head depth | A listed head is cut to `MAX_COMPONENT_SEGMENTS` segments below the selected component it is under, before the index directory head rule, which never trims past that component | — |
+| Cut head | A cut head owns the keys under it, so a selected component of any depth keeps its nested ones, and the names a key splits against stay within `MAX_COMPONENT_SEGMENTS` segments of the deepest selected component | — |
 | Component selection | A key is selected only when its component is selected, so `main/debug` stays out of a source string selecting `main`; a key with a `/` under no selected or nested component is dropped | — |
 | Selected index directory | A name the source string selects splits like any other, whatever its last segment, so selecting `main/source` beside `main` gives it `main/source/Sources*` | A strict load of it finds no index of its own → `ComponentException` (Read) |
 | No component | A key with no `/`, or any key of a flat repository, belongs to no component and passes | — |

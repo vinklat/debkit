@@ -337,9 +337,12 @@ def test_select_index_entry_flat_sources_index_follows_the_source_selection(
 _DEEP_NAME = "main/" + "a/" * 200_000
 _DEEP_BELOW = "b/" * 200_000
 
-# a head 2 000 000 segments deep, and the first `MAX_COMPONENT_SEGMENTS - 1` of them
+# a head 2 000 000 segments deep, and the first `MAX_COMPONENT_SEGMENTS` of them
 _DEEP_HEAD = "/".join(["a"] * 2_000_000)
-_DEEP_HEAD_CUT = "/".join(["a"] * (MAX_COMPONENT_SEGMENTS - 1))
+_DEEP_HEAD_CUT = "/".join(["a"] * MAX_COMPONENT_SEGMENTS)
+
+# a selected name `MAX_COMPONENT_SEGMENTS` segments deep, which a `Components` token may be
+_DEEPEST_TOKEN = "/".join(["main"] + ["s"] * (MAX_COMPONENT_SEGMENTS - 1))
 
 
 @pytest.mark.parametrize(
@@ -377,18 +380,25 @@ def test_component_names_split_is_linear_in_the_key_length(
             f"main/{_DEEP_HEAD}/binary-amd64/Packages",
             f"main/{_DEEP_HEAD_CUT}",
         ),
+        (
+            f"{_DEEPEST_TOKEN}/{_DEEP_HEAD}",
+            f"{_DEEPEST_TOKEN}/{_DEEP_HEAD}/binary-amd64/Packages",
+            f"{_DEEPEST_TOKEN}/{_DEEP_HEAD_CUT}",
+        ),
     ],
-    ids=["below-no-selected-name", "below-a-selected-name"],
+    ids=["below-no-selected-name", "below-a-selected-name", "below-the-deepest-token"],
 )
 def test_component_names_from_release_bounds_a_deep_head(
     head: str, key: str, component: str
 ) -> None:
     """A head is never indexed whole: one 2 000 000 segments deep would build a trie of about
-    500 MB; a head below a selected name is cut to `MAX_COMPONENT_SEGMENTS`, which
+    500 MB; a head below a selected name is cut to `MAX_COMPONENT_SEGMENTS` below it, which
     still owns every key under it."""
     tracemalloc.start()
     try:
-        names = ComponentNames.from_release(frozenset({"main"}), [f"{head}/source/Sources"])
+        names = ComponentNames.from_release(
+            frozenset({"main", _DEEPEST_TOKEN}), [f"{head}/source/Sources"]
+        )
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
@@ -404,7 +414,7 @@ def test_component_names_from_release_cuts_a_deep_head_back_past_an_index_direct
 ) -> None:
     """A head whose cut to `MAX_COMPONENT_SEGMENTS` ends in an index directory still nests, so
     its keys do not split at `main` and get mirrored while no `Component` loads them."""
-    above = "/".join(["main"] + ["a"] * (MAX_COMPONENT_SEGMENTS - 2))
+    above = "/".join(["main"] + ["a"] * (MAX_COMPONENT_SEGMENTS - 1))
     key = f"{above}/{index_dir}/z/{index}"
     names = ComponentNames.from_release(frozenset({"main"}), [key])
 
@@ -426,16 +436,16 @@ def _segments(count: int) -> str:
 @pytest.mark.parametrize(
     ("head", "nested"),
     [
-        (_segments(MAX_COMPONENT_SEGMENTS), _segments(MAX_COMPONENT_SEGMENTS)),
-        (_segments(MAX_COMPONENT_SEGMENTS + 1), _segments(MAX_COMPONENT_SEGMENTS)),
-        (f"{_segments(MAX_COMPONENT_SEGMENTS - 1)}/source", _segments(MAX_COMPONENT_SEGMENTS - 1)),
+        (_segments(MAX_COMPONENT_SEGMENTS + 1), _segments(MAX_COMPONENT_SEGMENTS + 1)),
+        (_segments(MAX_COMPONENT_SEGMENTS + 2), _segments(MAX_COMPONENT_SEGMENTS + 1)),
+        (f"{_segments(MAX_COMPONENT_SEGMENTS)}/source", _segments(MAX_COMPONENT_SEGMENTS)),
         (
-            f"{_segments(MAX_COMPONENT_SEGMENTS - 1)}/source/z",
-            _segments(MAX_COMPONENT_SEGMENTS - 1),
+            f"{_segments(MAX_COMPONENT_SEGMENTS)}/source/z",
+            _segments(MAX_COMPONENT_SEGMENTS),
         ),
         (
-            f"{_segments(MAX_COMPONENT_SEGMENTS - 2)}/binary-amd64/source/z",
-            _segments(MAX_COMPONENT_SEGMENTS - 2),
+            f"{_segments(MAX_COMPONENT_SEGMENTS - 1)}/binary-amd64/source/z",
+            _segments(MAX_COMPONENT_SEGMENTS - 1),
         ),
         ("main/x/binary-amd64", "main/x"),
     ],
@@ -466,6 +476,27 @@ def test_component_names_from_release_trims_a_head_whatever_its_depth(
     )
 
 
+@pytest.mark.parametrize("depth", [MAX_COMPONENT_SEGMENTS - 1, MAX_COMPONENT_SEGMENTS, 9])
+@pytest.mark.parametrize("below", ["debug", "binary-amd64/z", "source/binary-amd64/z"])
+def test_component_names_from_release_nests_below_a_selected_name_of_any_depth(
+    depth: int, below: str
+) -> None:
+    """A selected name at or past the depth cap still nests the heads below it, so a nested
+    index is not mirrored under it while no `Component` loads its payloads."""
+    selected = "/".join(["main"] + ["s"] * (depth - 1))
+    key = f"{selected}/{below}/binary-amd64/Packages"
+    names = ComponentNames.from_release(frozenset({selected}), [key])
+
+    assert names.split(key)[0] == f"{selected}/{below}"
+    assert not select_index_entry(
+        key,
+        components=names,
+        archs={"amd64", "source"},
+        arch_universe={"amd64"},
+        excludes=[],
+    )
+
+
 def test_component_names_from_release_nests_a_directory_a_listed_index_sits_below() -> None:
     """The listed key alone nests `main/i18n`, though no index exists there, so the
     translations leave `main`; a Release could leave them out anyway."""
@@ -485,8 +516,8 @@ def test_component_names_from_release_nests_a_directory_a_listed_index_sits_belo
 
 
 def test_component_names_from_release_nests_no_name_above_a_selected_one() -> None:
-    """A head below a selected name ending in an index directory trims back above it and nests
-    nothing, so no nested name splits keys the selected name does not own."""
+    """A head is cut and trimmed only below the selected name it sits under, so no nested name
+    above that name splits keys the selected name does not own."""
     selected = f"{_segments(MAX_COMPONENT_SEGMENTS - 1)}/source"
     keys = [
         f"{selected}/x/y/binary-amd64/Packages",

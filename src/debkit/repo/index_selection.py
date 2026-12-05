@@ -8,7 +8,7 @@ from __future__ import annotations
 import fnmatch
 import logging
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import NamedTuple
 
 from debkit.repo.params import (
@@ -62,9 +62,10 @@ _LISTED_INDEX = re.compile(rf"(?P<head>.+)/{_INDEX_TAIL}")
 _INDEX_DIR = re.compile(rf"{_BINARY_DIR}|{_SOURCE_DIR}")
 
 # Deepest component name a Release names, in `/` segments: `updates/main/debug` is three. A deeper
-# `Components` token is dropped and a deeper nested head is cut to this depth, so the nested names a
-# key splits against stay bounded however deep a remote Release nests them; a selected name is not
-# capped -> [VALIDATION.md](VALIDATION.md#index-selection).
+# `Components` token is dropped, and a nested head is cut to this many segments below the selected
+# name it sits under, so the nested names a key splits against stay bounded however deep a remote
+# Release nests them; a selected name is not capped
+# -> [VALIDATION.md](VALIDATION.md#index-selection).
 MAX_COMPONENT_SEGMENTS = 8
 
 
@@ -130,19 +131,28 @@ def ends_in_index_dir(name: str) -> bool:
     return bool(head) and _INDEX_DIR.fullmatch(last) is not None
 
 
-def _nested_name(head: str) -> str:
-    """Name the component a listed index head nests, before it is checked against the selection.
+def _nested_name(head: str, owner_end: Callable[[str], int | None]) -> str | None:
+    """Name the component a listed index head nests below the selected name it sits under.
+
+    The part below the selected name is cut, never the selected name itself, and is trimmed back
+    past any index directory it ends in, never past the selected name, so a selected name of any
+    depth keeps the names nested below it.
 
     Args:
         head: A head as `listed_index_heads` reads it.
+        owner_end: Where the longest selected name the head starts with, followed by `/`, ends.
 
     Returns:
-        The head cut to `MAX_COMPONENT_SEGMENTS`, then back past any index directory it ends in.
+        The selected name and its part of the head cut to `MAX_COMPONENT_SEGMENTS` and trimmed,
+        or `None` for a head below no selected name or one that trims back to it.
     """
-    name = cut_to_component_depth(head)
-    while ends_in_index_dir(name):
-        name = name.rpartition("/")[0]
-    return name
+    end = owner_end(head)
+    if end is None:
+        return None
+    below = cut_to_component_depth(head[end + 1 :])
+    while below and _INDEX_DIR.fullmatch(below.rpartition("/")[2]):
+        below = below.rpartition("/")[0]
+    return f"{head[:end]}/{below}" if below else None
 
 
 class _Node:
@@ -183,9 +193,9 @@ class ComponentNames:
     def from_release(cls, selected: frozenset[str], keys: Iterable[str]) -> ComponentNames:
         """Build the names a Release splits its keys against.
 
-        Each listed index head is cut to `MAX_COMPONENT_SEGMENTS` and then back past any index
-        directory it ends in, so it never takes an index a selected name loads; what remains
-        nests when it is below a selected name -> [VALIDATION.md](VALIDATION.md#index-selection).
+        Each listed index head below a selected name nests, cut to `MAX_COMPONENT_SEGMENTS` below
+        that name and then back past any index directory it ends in, so it never takes an index a
+        selected name loads -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
             selected: Components the mirror carries.
@@ -194,11 +204,11 @@ class ComponentNames:
         Returns:
             The selected names and the nested ones.
         """
-        below_selected = cls(selected)._owner_end
+        owner_end = cls(selected)._owner_end
         nested = frozenset(
             name
             for head in listed_index_heads(keys)
-            if below_selected(name := _nested_name(head)) is not None
+            if (name := _nested_name(head, owner_end)) is not None
         )
         return cls(selected, nested)
 
