@@ -340,9 +340,10 @@ def _fs_action(
     select `components`, or read them from the Release when it is None, select `archs`, and
     verify digests unless `verify_digests` is False.
     """
-    selected = None if components is None else list(components)
     from debkit.repo.repo_rw import RepoRW
     from debkit.repo.repo_sync import RepoSync
+
+    selected = None if components is None else list(components)
 
     gpg = MagicMock()
     gpg.verify.side_effect = lambda data, detach_sign=None: data
@@ -861,6 +862,28 @@ def test_sync_does_not_mirror_a_nested_component_index(
     assert (tmp_path / "tgt" / _PREFIX / "main/binary-amd64/Packages.gz").exists()
     assert f"{_PREFIX}/{_NESTED_INDEX}" not in source.transferred
     assert not (tmp_path / "tgt" / _PREFIX / _NESTED_INDEX).exists()
+
+
+@pytest.mark.parametrize(
+    ("release_components", "mirrored"), [("main main/debug", True), ("main", False)]
+)
+def test_sync_without_a_selection_mirrors_a_nested_index_only_when_components_names_it(
+    tmp_path: Path, release_components: str, mirrored: bool
+) -> None:
+    """With no component selected the `Components` tokens select, so the nested `main/debug`
+    is carried only when a token names it."""
+    write_dist(
+        tmp_path / "src",
+        packages={"foo": "3"},
+        detached_signature=True,
+        release_components=release_components,
+        indices={_NESTED_INDEX: gzip.compress(b"", mtime=0)},
+    )
+
+    _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt", components=None).sync()
+
+    assert (tmp_path / "tgt" / _PREFIX / "main/binary-amd64/Packages.gz").exists()
+    assert (tmp_path / "tgt" / _PREFIX / _NESTED_INDEX).exists() is mirrored
 
 
 def test_sync_purges_a_nested_component_index_from_the_target(tmp_path: Path) -> None:

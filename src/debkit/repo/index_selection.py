@@ -357,9 +357,10 @@ def select_index_entry(
     when it is a source index and `source` is not selected, when nothing parses the index it
     names, or when its name carries an architecture token the repository knows but has not
     selected. A nested component below a selected one is not selected, so `main/debug` stays
-    out when only `main` is. A key with no `/` belongs to no component and passes. One split
-    feeds both the component membership test and the structural rules, so they never judge
-    different tails of the key. Rules -> [VALIDATION.md](VALIDATION.md#index-selection).
+    out when only `main` is. A key with no `/` belongs to no component and passes. Within this
+    selection one split feeds both the component membership test and the structural rules, so
+    they never judge different tails of the key.
+    Rules -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
         key: Path as the Release lists it, relative to the layout prefix.

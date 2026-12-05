@@ -393,6 +393,16 @@ def test_release_archs_ignores_the_params_list() -> None:
     assert list(repo.release_archs()) == ["amd64", "i386"]
 
 
+def test_release_archs_warning_shortens_a_long_token(caplog: pytest.LogCaptureFixture) -> None:
+    repo = _repo(RepoParams(dist="bookworm", archs=["amd64"]))
+    token = "!" * (BRIEF_MAX + 1000)
+    repo.release.fields = {"Architectures": f"amd64 {token}"}
+
+    assert list(repo.release_archs()) == ["amd64"]
+    assert f"...(+{len(token) - BRIEF_MAX} chars)" in caplog.text
+    assert "!" * (BRIEF_MAX + 1) not in caplog.text
+
+
 def test_get_archs_of_a_flat_repo_defaults_to_a_single_empty_arch() -> None:
     repo = _repo(make_params(flat=True))
     repo.release.fields = {}
@@ -420,6 +430,27 @@ def test_get_archs_of_a_componented_repo_without_architectures_reads_its_index_p
         repo.release.update_digests(key, _DIGEST)
 
     assert list(repo.get_archs()) == ["amd64", "arm64"]
+
+
+@pytest.mark.parametrize(
+    ("selected", "archs"),
+    [(["main/debug"], ["riscv64"]), (["main", "main/debug"], ["amd64", "riscv64"])],
+    ids=["nested-only", "both"],
+)
+def test_get_archs_without_architectures_reads_a_selected_nested_component(
+    selected: list[str], archs: list[str]
+) -> None:
+    repo = _repo(RepoParams("bookworm", selected, None))
+    repo.release.fields = {"Components": "main"}
+    for key in (
+        "main/binary-amd64/Packages",
+        "main/debug/binary-riscv64/Packages",
+        # below the nested component, so neither selected name owns it
+        "main/debug/x/binary-mips64el/Packages",
+    ):
+        repo.release.update_digests(key, _DIGEST)
+
+    assert list(repo.get_archs()) == archs
 
 
 def test_get_archs_of_a_componented_repo_without_any_index_is_empty() -> None:

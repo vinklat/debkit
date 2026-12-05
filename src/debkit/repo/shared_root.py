@@ -294,7 +294,7 @@ def shared_root_claims(
             logger.warning(
                 "Dist %s shares the target root but did not load (%s); "
                 "nothing outside %s is deleted or overwritten.",
-                dist,
+                quote_brief(dist),
                 exc,
                 prefix,
             )
@@ -306,7 +306,8 @@ def shared_root_claims(
                 recorded.setdefault(path, []).extend(records)
 
     if dists:
-        logger.info("Shared root: keeping what dists %s claim", ", ".join(dists))
+        named = ", ".join(quote_brief(dist) for dist in dists)
+        logger.info("Shared root: keeping what dists %s claim", named)
     return SharedRoot(
         prefix,
         frozenset(claimed),

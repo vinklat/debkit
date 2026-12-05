@@ -191,7 +191,7 @@ class Repo:
         dropped and logged too -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Returns:
-            The safe `Components` tokens, in Release order.
+            The `Components` tokens kept, in Release order.
         """
         names = []
         for name in self.release.fields.get("Components", "").split():

@@ -30,6 +30,7 @@ from txstore import (
 )
 
 import debkit.repo as repo_package
+from debkit._escape import BRIEF_MAX
 from debkit.repo import Repo
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
@@ -289,7 +290,7 @@ def test_remove_pkg_keeps_every_payload_while_another_dist_does_not_load(
     _removed_foo(tmp_path)
 
     assert (tmp_path / payload_path("foo", "2")).exists()
-    assert "Dist bullseye shares the target root but did not load" in caplog.text
+    assert "Dist 'bullseye' shares the target root but did not load" in caplog.text
 
 
 def test_shared_root_of_a_flat_layout_lists_nothing() -> None:
@@ -1031,7 +1032,7 @@ def test_shared_root_is_unknown_while_another_dist_does_not_load(
 
     assert not shared.complete
     assert not shared.deletable(payload_path("baz", "1"))
-    assert "Dist bullseye shares the target root but did not load" in caplog.text
+    assert "Dist 'bullseye' shares the target root but did not load" in caplog.text
     assert reason in caplog.text
 
 
@@ -1056,7 +1057,7 @@ def test_shared_root_warning_shortens_a_long_unsafe_component(
 ) -> None:
     """The neighbour Release is unsigned remote text, so the refusal quotes only the head's
     start."""
-    head = "../" + "x" * 100_000
+    head = "../" + "x" * (BRIEF_MAX + 1000)
     write_dist(tmp_path, "bookworm", {"foo": "2"})
     write_dist(tmp_path, "bullseye", {"bar": "1"}, indices={f"{head}/binary-amd64/Packages": None})
 
@@ -1064,8 +1065,25 @@ def test_shared_root_warning_shortens_a_long_unsafe_component(
         RepoRW(StorageFS(str(tmp_path)), make_params()).shared_root()
 
     assert "lists an unsafe component '../xxx" in caplog.text
-    assert "...(+99923 chars)" in caplog.text
-    assert "x" * 81 not in caplog.text
+    assert f"...(+{len(head) - BRIEF_MAX} chars)" in caplog.text
+    assert "x" * (BRIEF_MAX + 1) not in caplog.text
+
+
+def test_shared_root_lines_shorten_a_long_unsafe_dist(caplog: pytest.LogCaptureFixture) -> None:
+    """A dist name is read from the storage listing, so both the refusal and the summary line
+    quote only its start."""
+    dist = "\x1b" + "y" * (BRIEF_MAX + 1000)
+
+    with caplog.at_level(logging.INFO):
+        shared = shared_root_claims(
+            make_storage_mock(), make_params(), existing={f"dists/{dist}/Release"}
+        )
+
+    assert not shared.complete
+    assert "is not a safe name" in caplog.text
+    assert f"...(+{len(dist) - BRIEF_MAX} chars)" in caplog.text
+    assert "keeping what dists '\\x1b" in caplog.text
+    assert "y" * (BRIEF_MAX + 1) not in caplog.text
 
 
 def test_consistency_lists_of_a_flat_layout_on_an_unlisted_storage_share_no_root() -> None:

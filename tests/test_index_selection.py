@@ -353,10 +353,10 @@ _DEEP_HEAD_CUT = "/".join(["a"] * (MAX_COMPONENT_SEGMENTS - 1))
 def test_component_names_split_is_linear_in_the_key_length(
     nested: str, key: str, component: str
 ) -> None:
-    """Regression: every `/` cut of a key was sliced and looked up, so a key of 200 000 segments
-    took about 24 s; a cut bounded by the longest name is still quadratic on a deep nested
-    one. Measured: the walk takes about 0.1 s (0.3 s under coverage), either quadratic cut about
-    15 s, so the bound leaves room for a loaded runner."""
+    """A split walks the key once: slicing every `/` cut takes about 24 s on a key of 200 000
+    segments, and a cut bounded by the longest name is still quadratic on a deep nested one.
+    Measured: the walk takes about 0.1 s (0.3 s under coverage), either quadratic cut about 15 s,
+    so the bound leaves room for a loaded runner."""
     result: list[tuple[str | None, str]] = []
 
     elapsed = timeit.timeit(
@@ -383,8 +383,8 @@ def test_component_names_split_is_linear_in_the_key_length(
 def test_component_names_from_release_bounds_a_deep_head(
     head: str, key: str, component: str
 ) -> None:
-    """Regression: every listed head was indexed whole, so one 2 000 000 segments deep built a
-    trie of about 500 MB; a head below a selected name is cut to `MAX_COMPONENT_SEGMENTS`, which
+    """A head is never indexed whole: one 2 000 000 segments deep would build a trie of about
+    500 MB; a head below a selected name is cut to `MAX_COMPONENT_SEGMENTS`, which
     still owns every key under it."""
     tracemalloc.start()
     try:
@@ -402,9 +402,8 @@ def test_component_names_from_release_bounds_a_deep_head(
 def test_component_names_from_release_cuts_a_deep_head_back_past_an_index_directory(
     index_dir: str, index: str
 ) -> None:
-    """Regression: a head whose cut to `MAX_COMPONENT_SEGMENTS` ended in an index directory
-    nested nothing, so its keys split at `main` and were mirrored while no `Component` loaded
-    them."""
+    """A head whose cut to `MAX_COMPONENT_SEGMENTS` ends in an index directory still nests, so
+    its keys do not split at `main` and get mirrored while no `Component` loads them."""
     above = "/".join(["main"] + ["a"] * (MAX_COMPONENT_SEGMENTS - 2))
     key = f"{above}/{index_dir}/z/{index}"
     names = ComponentNames.from_release(frozenset({"main"}), [key])
@@ -452,9 +451,8 @@ def _segments(count: int) -> str:
 def test_component_names_from_release_trims_a_head_whatever_its_depth(
     head: str, nested: str
 ) -> None:
-    """Regression: a head of at most `MAX_COMPONENT_SEGMENTS` ending in an index directory
-    nested nothing, while a deeper one was trimmed back past it, so one segment of depth
-    decided whether its keys were mirrored under `main`."""
+    """A head ending in an index directory is trimmed back past it whatever its depth, so one
+    segment of depth never decides whether its keys are mirrored under `main`."""
     key = f"{head}/binary-amd64/Packages"
     names = ComponentNames.from_release(frozenset({"main"}), [key])
 
@@ -468,9 +466,27 @@ def test_component_names_from_release_trims_a_head_whatever_its_depth(
     )
 
 
+def test_component_names_from_release_nests_a_directory_a_listed_index_sits_below() -> None:
+    """The listed key alone nests `main/i18n`, though no index exists there, so the
+    translations leave `main`; a Release could leave them out anyway."""
+    translations = "main/i18n/Translation-en.xz"
+    names = ComponentNames.from_release(
+        frozenset({"main"}), [translations, "main/i18n/source/Sources"]
+    )
+
+    assert names.split(translations) == ("main/i18n", "Translation-en.xz")
+    assert not select_index_entry(
+        translations,
+        components=names,
+        archs={"amd64", "source"},
+        arch_universe={"amd64"},
+        excludes=[],
+    )
+
+
 def test_component_names_from_release_nests_no_name_above_a_selected_one() -> None:
-    """Regression: a head below a selected name ending in an index directory was trimmed back
-    above it, so a nested name split keys the selected name does not own."""
+    """A head below a selected name ending in an index directory trims back above it and nests
+    nothing, so no nested name splits keys the selected name does not own."""
     selected = f"{_segments(MAX_COMPONENT_SEGMENTS - 1)}/source"
     keys = [
         f"{selected}/x/y/binary-amd64/Packages",
@@ -593,7 +609,9 @@ def test_parse_listed_index_reads_the_head_and_arch_before_the_index_tail(
         "Contents-amd64.gz",
     ],
 )
-def test_listed_index_heads_skip_a_key_that_is_no_binary_or_source_index(key: str) -> None:
+def test_parse_and_listed_index_heads_skip_a_key_that_is_no_binary_or_source_index(
+    key: str,
+) -> None:
     assert parse_listed_index(key) is None
     assert listed_index_heads([key]) == frozenset()
 
