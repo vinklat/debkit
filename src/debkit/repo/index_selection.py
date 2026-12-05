@@ -62,9 +62,9 @@ _LISTED_INDEX = re.compile(rf"(?P<head>.+)/{_INDEX_TAIL}")
 _INDEX_DIR = re.compile(rf"{_BINARY_DIR}|{_SOURCE_DIR}")
 
 # Deepest component name a Release names, in `/` segments: `updates/main/debug` is three. A deeper
-# `Components` token is dropped and a deeper nested head is cut to this depth, so the names a key
-# splits against stay bounded however deep a remote Release nests them
-# -> [VALIDATION.md](VALIDATION.md#index-selection).
+# `Components` token is dropped and a deeper nested head is cut to this depth, so the nested names a
+# key splits against stay bounded however deep a remote Release nests them; a selected name is not
+# capped -> [VALIDATION.md](VALIDATION.md#index-selection).
 MAX_COMPONENT_SEGMENTS = 8
 
 
@@ -161,8 +161,9 @@ class ComponentNames:
 
     A key splits at the longest selected or nested name it starts with; only a selected name
     is carried. Names are indexed by `/` segment and a key is walked one segment at a time, so a
-    split stays linear in the key length -> [STYLE.md](STYLE.md#performance); rules ->
-    [VALIDATION.md](VALIDATION.md#index-selection).
+    split stays linear in the key length -> [STYLE.md](STYLE.md#performance). A selected name has
+    no depth cap, so trying the first `MAX_COMPONENT_SEGMENTS` prefixes of a key would miss it;
+    rules -> [VALIDATION.md](VALIDATION.md#index-selection).
     """
 
     def __init__(self, selected: frozenset[str], nested: frozenset[str] = frozenset()) -> None:
