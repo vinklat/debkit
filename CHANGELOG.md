@@ -15,8 +15,8 @@ release steps → [SETUP.md](SETUP.md#release).
 | Nested components | A sync selecting `main` no longer mirrors the indices of a component its source Release lists below it, such as `main/debug`, whether or not `Components` names it, whose payloads it never loaded; an existing target purges them on its next sync, `check` reports them as orphans, and `check --fix` deletes them → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Directories without indices | A directory the source Release lists no binary or source index directly below, such as `main/i18n`, no longer takes the keys under it away from `main` → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Deep components | A `Components` token deeper than 8 `/` segments is now dropped and logged → [VALIDATION.md](VALIDATION.md#index-selection). |
-| Release log line | A Release load now logs its identifying fields, each quoted and cut at 80 characters, instead of every field → [STYLE.md](STYLE.md#logging). |
-| Index directory components | A `Components` token ending in an index directory, such as `main/source` or `main/binary-amd64`, is now dropped and logged rather than loaded as a component, so a sync without `--components` no longer fails on it with `ComponentException` (Read) → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Release log line | A Release load now logs its identifying, date, and selection fields, each quoted and cut at 80 characters, instead of every field → [STYLE.md](STYLE.md#logging). |
+| Index directory components | A `Components` token ending in an index directory, such as `main/source` or `main/binary-amd64`, is now dropped and logged rather than loaded as a component, so a load that reads its components from the Release no longer fails on it with `ComponentException` (Read) → [VALIDATION.md](VALIDATION.md#index-selection). |
 
 ## 0.1.1 - 2026-11-22
 

@@ -12,11 +12,12 @@ import tracemalloc
 import pytest
 
 from debkit.repo.index_selection import (
-    LISTED_INDEX,
     MAX_COMPONENT_SEGMENTS,
     ComponentNames,
+    ListedIndex,
     ends_in_index_dir,
     listed_index_heads,
+    parse_listed_index,
     select_index_entry,
 )
 
@@ -42,7 +43,7 @@ def test_select_index_entry_component_and_arch_rules(key: str, expected: bool) -
     assert (
         select_index_entry(
             key,
-            names=ComponentNames(frozenset({"main"})),
+            components=ComponentNames(frozenset({"main"})),
             archs={"amd64"},
             arch_universe={"amd64", "i386"},
             excludes=[],
@@ -56,7 +57,7 @@ def test_select_index_entry_flat_repo_keeps_component_less_paths() -> None:
     assert (
         select_index_entry(
             "Packages.xz",
-            names=None,
+            components=None,
             archs={"amd64"},
             arch_universe={"amd64"},
             excludes=[],
@@ -69,7 +70,7 @@ def test_select_index_entry_exclude_glob_wins_over_selection() -> None:
     assert (
         select_index_entry(
             "main/i18n/Translation-en.bz2",
-            names=ComponentNames(frozenset({"main"})),
+            components=ComponentNames(frozenset({"main"})),
             archs={"amd64"},
             arch_universe={"amd64"},
             excludes=["*/i18n/*"],
@@ -96,7 +97,7 @@ def test_select_index_entry_longest_architecture_token_owns_the_match(
     assert (
         select_index_entry(
             key,
-            names=ComponentNames(frozenset({"main"})),
+            components=ComponentNames(frozenset({"main"})),
             archs={"kfreebsd-amd64"},
             arch_universe={"kfreebsd-amd64", "amd64", "i386", "hurd-i386"},
             excludes=[],
@@ -110,7 +111,7 @@ def test_select_index_entry_keeps_every_key_when_no_architecture_is_known() -> N
     assert (
         select_index_entry(
             "main/binary-amd64/Packages.xz",
-            names=ComponentNames(frozenset({"main"})),
+            components=ComponentNames(frozenset({"main"})),
             archs=set(),
             arch_universe=set(),
             excludes=[],
@@ -135,7 +136,7 @@ def test_select_index_entry_component_name_is_not_read_as_a_token(key: str, want
     assert (
         select_index_entry(
             key,
-            names=ComponentNames(frozenset({key.partition("/")[0]})),
+            components=ComponentNames(frozenset({key.partition("/")[0]})),
             archs={"arm64"},
             arch_universe={"amd64", "arm64"},
             excludes=[],
@@ -169,7 +170,7 @@ def test_select_index_entry_component_with_slash_is_matched_whole(
     assert (
         select_index_entry(
             key,
-            names=ComponentNames(frozenset({"updates/main", "main", "main/debug"}), nested),
+            components=ComponentNames(frozenset({"updates/main", "main", "main/debug"}), nested),
             archs={"amd64"},
             arch_universe={"amd64", "i386"},
             excludes=[],
@@ -196,7 +197,7 @@ def test_select_index_entry_nested_component_is_not_selected(key: str, wanted: b
     assert (
         select_index_entry(
             key,
-            names=ComponentNames(frozenset({"main"}), frozenset({"main", "main/debug"})),
+            components=ComponentNames(frozenset({"main"}), frozenset({"main", "main/debug"})),
             archs={"amd64", "source"},
             arch_universe={"amd64", "i386"},
             excludes=[],
@@ -222,7 +223,7 @@ def test_select_index_entry_nested_name_off_the_key_changes_nothing(
     def selected(nested_names: frozenset[str]) -> bool:
         return select_index_entry(
             key,
-            names=ComponentNames(frozenset({"main"}), nested_names),
+            components=ComponentNames(frozenset({"main"}), nested_names),
             archs={"amd64"},
             arch_universe={"amd64"},
             excludes=[],
@@ -256,7 +257,7 @@ def test_select_index_entry_source_indices_follow_the_source_selection(
     assert (
         select_index_entry(
             key,
-            names=ComponentNames(frozenset({"main"})),
+            components=ComponentNames(frozenset({"main"})),
             archs=archs,
             arch_universe={"amd64", "i386"},
             excludes=[],
@@ -290,7 +291,7 @@ def test_select_index_entry_unparsed_index_directory_is_dropped(key: str, wanted
     assert (
         select_index_entry(
             key,
-            names=ComponentNames(frozenset({"main"})),
+            components=ComponentNames(frozenset({"main"})),
             archs={"amd64"},
             arch_universe={"amd64", "i386"},
             excludes=[],
@@ -304,7 +305,7 @@ def test_select_index_entry_unparsed_directory_is_independent_of_user_excludes()
     assert (
         select_index_entry(
             "main/debian-installer/binary-amd64/Packages.gz",
-            names=ComponentNames(frozenset({"main"})),
+            components=ComponentNames(frozenset({"main"})),
             archs={"amd64"},
             arch_universe={"amd64"},
             excludes=["*/i18n/*"],
@@ -323,7 +324,7 @@ def test_select_index_entry_flat_sources_index_follows_the_source_selection(
     assert (
         select_index_entry(
             "Sources.xz",
-            names=None,
+            components=None,
             archs=archs,
             arch_universe={"amd64"},
             excludes=[],
@@ -332,11 +333,20 @@ def test_select_index_entry_flat_sources_index_follows_the_source_selection(
     )
 
 
+# a name 200 001 segments deep below `main`, and as many segments below that
+_DEEP_NAME = "main/" + "a/" * 200_000
+_DEEP_BELOW = "b/" * 200_000
+
+# a head 2 000 000 segments deep, and the first `MAX_COMPONENT_SEGMENTS - 1` of them
+_DEEP_HEAD = "/".join(["a"] * 2_000_000)
+_DEEP_HEAD_CUT = "/".join(["a"] * (MAX_COMPONENT_SEGMENTS - 1))
+
+
 @pytest.mark.parametrize(
     ("nested", "key", "component"),
     [
-        ("{deep}z", "{deep}x/Packages", "main"),
-        ("{deep}z", "{deep}z/{below}Packages", "{deep}z"),
+        (f"{_DEEP_NAME}z", f"{_DEEP_NAME}x/Packages", "main"),
+        (f"{_DEEP_NAME}z", f"{_DEEP_NAME}z/{_DEEP_BELOW}Packages", f"{_DEEP_NAME}z"),
     ],
     ids=["deep-nested-name", "deep-key"],
 )
@@ -345,28 +355,28 @@ def test_component_names_split_is_linear_in_the_key_length(
 ) -> None:
     """Regression: every `/` cut of a key was sliced and looked up, so a key of 200 000 segments
     took about 24 s; a cut bounded by the longest name is still quadratic on a deep nested
-    one. The bound sits far above a linear walk and far below the quadratic one."""
-    # a name 100 001 segments deep below `main`, and as many segments below that
-    parts = {"deep": "main/" + "a/" * 100_000, "below": "b/" * 100_000}
-    deep_nested, deep_key = nested.format(**parts), key.format(**parts)
+    one. Measured: the walk takes about 0.1 s (0.3 s under coverage), either quadratic cut about
+    15 s, so the bound leaves room for a loaded runner."""
     result: list[tuple[str | None, str]] = []
 
     elapsed = timeit.timeit(
-        lambda: result.append(
-            ComponentNames(frozenset({"main"}), frozenset({deep_nested})).split(deep_key)
-        ),
+        lambda: result.append(ComponentNames(frozenset({"main"}), frozenset({nested})).split(key)),
         number=1,
     )
 
-    assert result[0][0] == component.format(**parts)
+    assert result[0][0] == component
     assert elapsed < 5
 
 
 @pytest.mark.parametrize(
     ("head", "key", "component"),
     [
-        ("{deep}", "{deep}/binary-amd64/Packages", "a"),
-        ("main/{deep}", "main/{deep}/binary-amd64/Packages", "main/{cut}"),
+        (_DEEP_HEAD, f"{_DEEP_HEAD}/binary-amd64/Packages", "a"),
+        (
+            f"main/{_DEEP_HEAD}",
+            f"main/{_DEEP_HEAD}/binary-amd64/Packages",
+            f"main/{_DEEP_HEAD_CUT}",
+        ),
     ],
     ids=["below-no-selected-name", "below-a-selected-name"],
 )
@@ -376,21 +386,99 @@ def test_component_names_from_release_bounds_a_deep_head(
     """Regression: every listed head was indexed whole, so one 2 000 000 segments deep built a
     trie of about 500 MB; a head below a selected name is cut to `MAX_COMPONENT_SEGMENTS`, which
     still owns every key under it."""
-    parts = {
-        "deep": "/".join(["a"] * 2_000_000),
-        "cut": "/".join(["a"] * (MAX_COMPONENT_SEGMENTS - 1)),
-    }
-    deep_head = head.format(**parts)
-
     tracemalloc.start()
     try:
-        names = ComponentNames.from_release(frozenset({"main"}), [f"{deep_head}/source/Sources"])
+        names = ComponentNames.from_release(frozenset({"main"}), [f"{head}/source/Sources"])
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
 
-    assert names.split(key.format(**parts))[0] == component.format(**parts)
+    assert names.split(key)[0] == component
     assert peak < 64 * 2**20
+
+
+@pytest.mark.parametrize("index", ["binary-amd64/Packages", "source/Sources.xz"])
+@pytest.mark.parametrize("index_dir", ["binary-amd64", "source"])
+def test_component_names_from_release_cuts_a_deep_head_back_past_an_index_directory(
+    index_dir: str, index: str
+) -> None:
+    """Regression: a head whose cut to `MAX_COMPONENT_SEGMENTS` ended in an index directory
+    nested nothing, so its keys split at `main` and were mirrored while no `Component` loaded
+    them."""
+    above = "/".join(["main"] + ["a"] * (MAX_COMPONENT_SEGMENTS - 2))
+    key = f"{above}/{index_dir}/z/{index}"
+    names = ComponentNames.from_release(frozenset({"main"}), [key])
+
+    assert names.split(key)[0] == above
+    assert not select_index_entry(
+        key,
+        components=names,
+        archs={"amd64", "source"},
+        arch_universe={"amd64"},
+        excludes=[],
+    )
+
+
+def _segments(count: int) -> str:
+    """Name a head below `main` that is `count` `/` segments deep."""
+    return "/".join(["main"] + ["a"] * (count - 1))
+
+
+@pytest.mark.parametrize(
+    ("head", "nested"),
+    [
+        (_segments(MAX_COMPONENT_SEGMENTS), _segments(MAX_COMPONENT_SEGMENTS)),
+        (_segments(MAX_COMPONENT_SEGMENTS + 1), _segments(MAX_COMPONENT_SEGMENTS)),
+        (f"{_segments(MAX_COMPONENT_SEGMENTS - 1)}/source", _segments(MAX_COMPONENT_SEGMENTS - 1)),
+        (
+            f"{_segments(MAX_COMPONENT_SEGMENTS - 1)}/source/z",
+            _segments(MAX_COMPONENT_SEGMENTS - 1),
+        ),
+        (
+            f"{_segments(MAX_COMPONENT_SEGMENTS - 2)}/binary-amd64/source/z",
+            _segments(MAX_COMPONENT_SEGMENTS - 2),
+        ),
+        ("main/x/binary-amd64", "main/x"),
+    ],
+    ids=[
+        "exactly-max",
+        "cut-to-max",
+        "exactly-max-ending-in-an-index-directory",
+        "cut-back-one-level",
+        "cut-back-two-levels",
+        "uncut-back-one-level",
+    ],
+)
+def test_component_names_from_release_trims_a_head_whatever_its_depth(
+    head: str, nested: str
+) -> None:
+    """Regression: a head of at most `MAX_COMPONENT_SEGMENTS` ending in an index directory
+    nested nothing, while a deeper one was trimmed back past it, so one segment of depth
+    decided whether its keys were mirrored under `main`."""
+    key = f"{head}/binary-amd64/Packages"
+    names = ComponentNames.from_release(frozenset({"main"}), [key])
+
+    assert names.split(f"{nested}/binary-amd64/Packages")[0] == nested
+    assert not select_index_entry(
+        key,
+        components=names,
+        archs={"amd64"},
+        arch_universe={"amd64"},
+        excludes=[],
+    )
+
+
+def test_component_names_from_release_nests_no_name_above_a_selected_one() -> None:
+    """Regression: a head below a selected name ending in an index directory was trimmed back
+    above it, so a nested name split keys the selected name does not own."""
+    selected = f"{_segments(MAX_COMPONENT_SEGMENTS - 1)}/source"
+    keys = [
+        f"{selected}/x/y/binary-amd64/Packages",
+        f"{_segments(MAX_COMPONENT_SEGMENTS - 1)}/zz/binary-amd64/Packages",
+    ]
+    names = ComponentNames.from_release(frozenset({selected}), keys)
+
+    assert names.split(keys[1])[0] == "main"
 
 
 @pytest.mark.parametrize(
@@ -415,17 +503,17 @@ def test_component_names_split_takes_the_longest_known_name(
 
 
 @pytest.mark.parametrize(
-    ("key", "owner"),
+    ("key", "split"),
     [
-        ("main/debug/binary-amd64/Packages", "main/debug"),
-        ("main/debug", "main"),
-        ("main", None),
-        ("contrib/debug", None),
+        ("main/debug", ("main", "debug")),
+        ("main/debug/x", ("main/debug", "x")),
     ],
 )
-def test_component_names_owner_never_owns_a_name_itself(key: str, owner: str | None) -> None:
+def test_component_names_split_never_splits_a_name_at_itself(
+    key: str, split: tuple[str | None, str]
+) -> None:
     names = ComponentNames(frozenset({"main"}), frozenset({"main/debug"}))
-    assert names.owner(key) == owner
+    assert names.split(key) == split
 
 
 @pytest.mark.parametrize(
@@ -487,12 +575,10 @@ def test_ends_in_index_dir_matches_a_trailing_index_directory(name: str, expecte
     ],
     ids=["binary", "compressed", "slash-head", "nested-source", "index-dir-head"],
 )
-def test_listed_index_reads_the_head_and_arch_before_the_index_tail(
+def test_parse_listed_index_reads_the_head_and_arch_before_the_index_tail(
     key: str, head: str, arch: str | None
 ) -> None:
-    listed = LISTED_INDEX.fullmatch(key)
-    assert listed is not None
-    assert (listed["head"], listed["arch"]) == (head, arch)
+    assert parse_listed_index(key) == ListedIndex(head, arch)
 
 
 @pytest.mark.parametrize(
@@ -508,6 +594,7 @@ def test_listed_index_reads_the_head_and_arch_before_the_index_tail(
     ],
 )
 def test_listed_index_heads_skip_a_key_that_is_no_binary_or_source_index(key: str) -> None:
+    assert parse_listed_index(key) is None
     assert listed_index_heads([key]) == frozenset()
 
 

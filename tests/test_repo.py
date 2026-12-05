@@ -11,7 +11,8 @@ from collections.abc import Callable
 import pytest
 from helpers.factories import make_package, make_packages, make_params, make_storage_mock
 
-from debkit.repo import Repo, RepoReadException
+from debkit._escape import BRIEF_MAX
+from debkit.repo import IndexTarget, Repo, RepoReadException
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
 from debkit.repo.package import PackageException
@@ -411,6 +412,8 @@ def test_get_archs_of_a_componented_repo_without_architectures_reads_its_index_p
         "main/binary-X..Y/Packages",
         "main/source/Sources.gz",
         "contrib/binary-i386/Packages",
+        # a nested component below `main` is not selected, so its arch is not `main`'s
+        "main/debug/binary-riscv64/Packages",
         "main/binary-mips/Release",
         "main/i18n/Translation-en",
     ):
@@ -535,13 +538,11 @@ def test_index_set_leaves_out_a_nested_component_listing_only_source_indices(
     assert "dists/bookworm/main/debug/source/Sources.xz" not in indices
 
 
-@pytest.mark.parametrize("component", ["main", "main/debug"])
-def test_index_set_keeps_an_index_a_head_ending_in_an_index_directory_would_claim(
+def _index_set_below_index_directory_heads(
     monkeypatch: pytest.MonkeyPatch, component: str
-) -> None:
-    """A listed head ending in an index directory, as `main/binary-amd64`, nests nothing, so
-    `main` keeps its index. A key below such a head stays with `main` too
-    -> [ROADMAP.md](../ROADMAP.md#known-deviations)."""
+) -> dict[str, IndexTarget]:
+    """The index set of `component`, whose Release lists indices below `binary-amd64` and
+    `source` heads as well as its own."""
     repo = _repo(RepoParams("bookworm", [component], ["amd64", "source"]))
     monkeypatch.setattr(repo.release, "load", lambda: True)
     repo.release.fields = {
@@ -557,13 +558,32 @@ def test_index_set_keeps_an_index_a_head_ending_in_an_index_directory_would_clai
     }
     monkeypatch.setattr(Component, "load", lambda *_: 0)
     repo.load()
+    return repo._get_indices()
 
-    indices = repo._get_indices()
+
+@pytest.mark.parametrize("component", ["main", "main/debug"])
+def test_index_set_keeps_an_index_a_head_ending_in_an_index_directory_would_claim(
+    monkeypatch: pytest.MonkeyPatch, component: str
+) -> None:
+    """A listed head ending in an index directory, as `main/binary-amd64`, nests nothing, so
+    `main` keeps its index."""
+    indices = _index_set_below_index_directory_heads(monkeypatch, component)
 
     assert f"dists/bookworm/{component}/binary-amd64/Packages" in indices
     assert f"dists/bookworm/{component}/source/Sources.xz" in indices
-    # the known deviation: the key below the head is mirrored under the component above it
+
+
+@pytest.mark.parametrize("component", ["main", "main/debug"])
+def test_index_set_pins_the_deviation_mirroring_a_key_below_a_head_ending_in_an_index_directory(
+    monkeypatch: pytest.MonkeyPatch, component: str
+) -> None:
+    """Pins the known deviation: a key below such a head is mirrored under the component above
+    it, though no `Component` loads it; remove with its row
+    -> [ROADMAP.md](../ROADMAP.md#known-deviations)."""
+    indices = _index_set_below_index_directory_heads(monkeypatch, component)
+
     assert f"dists/bookworm/{component}/binary-amd64/binary-amd64/Packages" in indices
+    assert f"dists/bookworm/{component}/source/source/Sources" in indices
 
 
 def test_get_components_drops_a_release_token_naming_an_index_directory(
@@ -627,11 +647,12 @@ def test_index_set_keeps_the_keys_of_a_component_token_without_indices(
 def test_release_token_warning_shortens_a_long_token(caplog: pytest.LogCaptureFixture) -> None:
     """A remote field can hold megabytes; the warning quotes only its start."""
     repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
-    repo.release.fields = {"Components": "main ../" + "x" * 1_000_000}
+    token = "../" + "x" * (BRIEF_MAX + 1000)
+    repo.release.fields = {"Components": f"main {token}"}
 
     assert repo.release_components() == ["main"]
-    assert "...(+999923 chars)" in caplog.text
-    assert "x" * 81 not in caplog.text
+    assert f"...(+{len(token) - BRIEF_MAX} chars)" in caplog.text
+    assert "x" * (BRIEF_MAX + 1) not in caplog.text
 
 
 def test_listed_architectures_line_shortens_a_long_index_directory(
@@ -640,15 +661,15 @@ def test_listed_architectures_line_shortens_a_long_index_directory(
     """Regression: without `Architectures` the archs read from index paths were logged whole,
     so one long `binary-<arch>` directory logged a 100 000-character line."""
     repo = _repo(RepoParams("bookworm", ["main"], None))
-    arch = "a" * 100_000
+    arch = "a" * (BRIEF_MAX + 1000)
     repo.release.fields = {"Components": "main"}
     repo.release.digests = {f"main/binary-{arch}/Packages": dict(_DIGEST)}
 
     with caplog.at_level(logging.INFO):
         assert list(repo.get_archs()) == [arch]
 
-    assert "using its indices: '" + "a" * 80 + "'...(+99920 chars)" in caplog.text
-    assert "a" * 81 not in caplog.text
+    assert f"using its indices: '{arch[:BRIEF_MAX]}'...(+1000 chars)" in caplog.text
+    assert "a" * (BRIEF_MAX + 1) not in caplog.text
 
 
 def test_listed_architectures_line_names_every_architecture(
@@ -682,12 +703,13 @@ def test_release_components_drops_and_logs_a_token_too_deep_to_split(
 def test_flat_components_warning_shortens_a_long_token(caplog: pytest.LogCaptureFixture) -> None:
     repo = _repo(make_params(flat=True))
     repo.params.components = None
-    repo.release.fields = {"Components": "x" * 1_000_000 + " main"}
+    token = "x" * (BRIEF_MAX + 1000)
+    repo.release.fields = {"Components": f"{token} main"}
 
     assert len(list(repo.get_components())) == 1
     assert "Flat Release lists 2 components" in caplog.text
-    assert "...(+999920 chars)" in caplog.text
-    assert "x" * 81 not in caplog.text
+    assert f"...(+{len(token) - BRIEF_MAX} chars)" in caplog.text
+    assert "x" * (BRIEF_MAX + 1) not in caplog.text
 
 
 def test_load_resolves_the_selection_again_for_a_reloaded_release(

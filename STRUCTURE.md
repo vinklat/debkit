@@ -25,7 +25,7 @@ Owns: directories, module ownership, internal import directions, and the txstore
 | `src/debkit/repo/repo_rw.py` | `RepoRW`: read/write repository mutations, and `check()` of its own storage against its indices → [CONFIG.md](CONFIG.md#check). |
 | `src/debkit/repo/shared_root.py` | What the other dists of a shared root claim (`SharedRoot`, `shared_root_claims()`) and the reconciliation lists of a target listing → [VALIDATION.md](VALIDATION.md#index-selection). |
 | `src/debkit/repo/repo_sync.py` | `RepoSync`: sync planning into a `SyncPlan` and transfer between repositories. |
-| `src/debkit/repo/index_selection.py` | `select_index_entry()`: which Release-listed indices a mirror carries; `ComponentNames`: the component a key splits at; `LISTED_INDEX`: the head and arch of a listed index → [VALIDATION.md](VALIDATION.md#index-selection). |
+| `src/debkit/repo/index_selection.py` | `select_index_entry()`: which Release-listed indices a mirror carries; `ComponentNames`: the component a key splits at and whether it is selected; `parse_listed_index()`: the head and arch of a listed index; `ends_in_index_dir()` and `MAX_COMPONENT_SEGMENTS`: the index directory and depth rules a Release component token follows → [VALIDATION.md](VALIDATION.md#index-selection). |
 | `src/debkit/repo/repo_diff.py` | Index and file diffing. |
 | `src/debkit/repo/release.py` | `Release`: per-component Release file parse and write; `RootRelease`: the root one's load, signature verify and sign, and freshness → [CRYPTO.md](CRYPTO.md#gpg). |
 | `src/debkit/repo/packages.py`, `package.py` | Packages index and record. |

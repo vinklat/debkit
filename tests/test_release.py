@@ -224,14 +224,14 @@ def test_load_of_a_root_with_a_digest_block_is_not_modified(tmp_path: Path) -> N
 def test_load_logs_only_the_identifying_fields_each_shortened(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Regression: a load logged every field, hash blocks among them, which can hold megabytes
-    of remote text."""
+    """Regression: a load logged every field whole, and a Release may hold any number of them,
+    each megabytes long."""
     origin = "O" * 1_000
     sub = f"Origin: {origin}\nComponent: main\nArchitecture: amd64\n".encode()
     digest = calc_digests(sub)["SHA256"]
     root = (
         f"Origin: {origin}\nSuite: stable\nCodename: bookworm\nComponents: main\n"
-        f"Description: hidden description\n"
+        f"Date: Thu, 01 Oct 2026 00:00:00 UTC\nDescription: hidden description\n"
         f"SHA256:\n {digest} {len(sub)} main/binary-amd64/Release\n"
     ).encode()
     storage = StorageFS(str(tmp_path))
@@ -245,8 +245,9 @@ def test_load_logs_only_the_identifying_fields_each_shortened(
         assert Release(storage, params).load_component("main", "amd64", root_release) is True
 
     shortened = f"Origin='{origin[:80]}'...(+{len(origin) - 80} chars)"
-    assert f"Repo: Storage=fs Release: {shortened} Suite='stable' Codename='bookworm'" in (
-        caplog.text
+    assert (
+        f"Repo: Storage=fs Release: {shortened} Suite='stable' Codename='bookworm' "
+        "Date='Thu, 01 Oct 2026 00:00:00 UTC' Components='main'" in caplog.text
     )
     assert (
         f"Component=main Storage=fs Release: {shortened} Component='main' Architecture='amd64'"
@@ -1076,6 +1077,16 @@ def test_parse_release_date_rejects_an_unparsable_date_in_an_accepted_zone(value
     """The zone check passes, so the date body itself is what is refused."""
     with pytest.raises(ValueError, match=r"^not an RFC 2822 date: "):
         parse_release_date(value)
+
+
+@pytest.mark.parametrize("value", ["x" * 100_000, "x" * 100_000 + " UTC"], ids=["zone", "body"])
+def test_parse_release_date_shortens_the_value_it_refuses(value: str) -> None:
+    """Regression: the refused value was quoted whole, so a megabyte `Date` became a megabyte
+    message -> [STYLE.md](../STYLE.md#logging)."""
+    with pytest.raises(ValueError, match=r"\.\.\.\(\+\d+ chars\)$") as raised:
+        parse_release_date(value)
+
+    assert len(str(raised.value)) < 200
 
 
 # ---------- Release freshness

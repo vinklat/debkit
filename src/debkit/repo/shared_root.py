@@ -18,7 +18,7 @@ from debkit.repo import Repo, RepoReadException
 from debkit.repo.component import ComponentException, IndexLoad
 from debkit.repo.gnupg import GPGVerifyException
 from debkit.repo.hashes import ChecksumException, has_sha
-from debkit.repo.index_selection import LISTED_INDEX
+from debkit.repo.index_selection import parse_listed_index
 from debkit.repo.package import PackageException
 from debkit.repo.packages import PackagesException
 from debkit.repo.params import SOURCE_ARCH, RepoParams, is_safe_name
@@ -188,8 +188,8 @@ def _listed_slots(release: Release) -> dict[str, set[str]]:
     """
     slots: dict[str, set[str]] = {}
     for key in release.digests:
-        if listed := LISTED_INDEX.fullmatch(key):
-            slots.setdefault(listed["head"], set()).add(listed["arch"] or SOURCE_ARCH)
+        if listed := parse_listed_index(key):
+            slots.setdefault(listed.head, set()).add(listed.arch or SOURCE_ARCH)
     return slots
 
 
@@ -283,7 +283,9 @@ def shared_root_claims(
 
     for dist in dists:
         if not is_safe_name(dist):
-            logger.warning("Shared root dist %r is not a safe name; its payloads are kept.", dist)
+            logger.warning(
+                "Shared root dist %s is not a safe name; its payloads are kept.", quote_brief(dist)
+            )
             complete = False
             continue
         try:

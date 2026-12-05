@@ -16,10 +16,11 @@ from debkit._escape import quote_brief
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.hashes import largest_recorded_size, parse_size
 from debkit.repo.index_selection import (
-    LISTED_INDEX,
     MAX_COMPONENT_SEGMENTS,
     ComponentNames,
+    cut_to_component_depth,
     ends_in_index_dir,
+    parse_listed_index,
     select_index_entry,
 )
 from debkit.repo.package import PackageException
@@ -206,7 +207,7 @@ class Repo:
                     "Release component %s names an index directory. Skipped.",
                     quote_brief(name),
                 )
-            elif name.count("/") >= MAX_COMPONENT_SEGMENTS:
+            elif cut_to_component_depth(name) != name:
                 self._log_once(
                     logging.WARNING,
                     "Release component %s is deeper than %d segments. Skipped.",
@@ -255,10 +256,10 @@ class Repo:
         selected = set(components)
         archs: set[str] = set()
         for key in self.release.digests:
-            listed = LISTED_INDEX.fullmatch(key)
-            if listed is None or listed["head"] not in selected:
+            listed = parse_listed_index(key)
+            if listed is None or listed.head not in selected:
                 continue
-            arch = listed["arch"]
+            arch = listed.arch
             if arch is None or arch == ARCH_ANY:
                 continue
             if not is_valid_arch(arch):
@@ -582,7 +583,7 @@ class Repo:
         def selected(key: str) -> bool:
             return select_index_entry(
                 key,
-                names=names,
+                components=names,
                 archs=archs,
                 arch_universe=arch_universe,
                 excludes=excludes,

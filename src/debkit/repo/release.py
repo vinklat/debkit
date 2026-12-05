@@ -47,8 +47,22 @@ ROOT_RELEASE_KEYS = frozenset({"Release", "InRelease", "Release.gpg"})
 
 _HASH_BLOCK_FIELDS = frozenset(SUPPORT_HASH_LIST)
 
-# Fields a load logs; the rest, hash blocks among them, can hold megabytes of remote text
-_LOGGED_FIELDS = ("Origin", "Label", "Suite", "Codename", "Version", "Component", "Architecture")
+# Fields a load logs: what identifies the Release, dates its freshness, and declares its selection.
+# Hash blocks are parsed out first; a Release may hold any number of other fields, so a line
+# naming each would grow with them -> [STYLE.md](STYLE.md#logging)
+_LOGGED_FIELDS = (
+    "Origin",
+    "Label",
+    "Suite",
+    "Codename",
+    "Version",
+    "Date",
+    "Valid-Until",
+    "Components",
+    "Architectures",
+    "Component",
+    "Architecture",
+)
 
 
 def _brief_fields(fields: dict[str, str]) -> str:
@@ -155,11 +169,11 @@ def parse_release_date(value: str) -> datetime:
     tokens = value.split()
     zone = tokens[-1] if tokens else ""
     if zone.upper() not in _RELEASE_DATE_ZONES and not _NUMERIC_ZONE.fullmatch(zone):
-        raise ValueError(f"not an RFC 2822 date with a UTC or numeric zone: {value!r}")
+        raise ValueError(f"not an RFC 2822 date with a UTC or numeric zone: {quote_brief(value)}")
     try:
         parsed = parsedate_to_datetime(value)
     except (TypeError, ValueError):
-        raise ValueError(f"not an RFC 2822 date: {value!r}") from None
+        raise ValueError(f"not an RFC 2822 date: {quote_brief(value)}") from None
     return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
 
 

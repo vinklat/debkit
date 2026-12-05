@@ -32,6 +32,7 @@ from txstore import (
 import debkit.repo as repo_package
 from debkit.repo import Repo
 from debkit.repo.component import Component, IndexLoad
+from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
 from debkit.repo.params import RepoParams
 from debkit.repo.release import RootRelease
 from debkit.repo.repo_rw import CheckReport, RepoRW
@@ -718,6 +719,27 @@ def test_check_fix_keeps_a_payload_another_dist_lists_under_a_nested_head(
     )
     write_dist(tmp_path, "trixie", {"foo": "1"})
     neighbour = payload_path("bar", "1", "main/debug")
+    repo = RepoRW(
+        StorageFS(str(tmp_path)), RepoParams("trixie", ["main"], ["amd64"], verify_gpg=False)
+    )
+    repo.load()
+
+    assert repo.shared_root().deletable(neighbour) is False
+    repo.check(fix=True)
+
+    assert (tmp_path / neighbour).exists()
+
+
+def test_check_fix_keeps_a_payload_another_dist_lists_under_a_head_deeper_than_the_cap(
+    tmp_path: Path,
+) -> None:
+    """The component depth cap bounds only the sync split: a neighbour's head deeper than
+    `MAX_COMPONENT_SEGMENTS` still claims its payloads, since a cut or dropped head would leave
+    them deletable."""
+    component = "/".join(["main"] + ["d"] * MAX_COMPONENT_SEGMENTS)
+    write_dist(tmp_path, "bookworm", {"bar": "1"}, component=component, release_components="main")
+    write_dist(tmp_path, "trixie", {"foo": "1"})
+    neighbour = payload_path("bar", "1", component)
     repo = RepoRW(
         StorageFS(str(tmp_path)), RepoParams("trixie", ["main"], ["amd64"], verify_gpg=False)
     )

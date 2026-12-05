@@ -331,13 +331,16 @@ def _fs_action(
     *,
     target_storage: Storage | None = None,
     verify_digests: bool = True,
-    components: tuple[str, ...] = ("main",),
+    components: tuple[str, ...] | None = ("main",),
+    archs: tuple[str, ...] = ("amd64",),
 ) -> ActionSync:
     """A real ActionSync between two storages, every source signature accepted.
 
     The target is a `StorageFS` on `target_dir` unless `target_storage` is given; both ends
-    select `components` and verify digests unless `verify_digests` is False.
+    select `components`, or read them from the Release when it is None, select `archs`, and
+    verify digests unless `verify_digests` is False.
     """
+    selected = None if components is None else list(components)
     from debkit.repo.repo_rw import RepoRW
     from debkit.repo.repo_sync import RepoSync
 
@@ -353,12 +356,12 @@ def _fs_action(
     action.target_url = "fs:///target"
     action.source_repo = RepoSync(
         source_storage,
-        RepoParams("bookworm", list(components), ["amd64"], verify_digests=verify_digests),
+        RepoParams("bookworm", selected, list(archs), verify_digests=verify_digests),
         gpg=gpg,
     )
     action.target_repo = RepoRW(
         target_storage or StorageFS(str(target_dir)),
-        RepoParams("bookworm", list(components), ["amd64"], verify_digests=verify_digests),
+        RepoParams("bookworm", selected, list(archs), verify_digests=verify_digests),
     )
     return action
 
@@ -926,6 +929,27 @@ def test_sync_mirrors_a_selected_nested_component(tmp_path: Path, fix: bool) -> 
     assert not (tgt / _PREFIX / deeper).exists()
 
 
+def test_sync_mirrors_a_component_and_one_nested_below_it_both_selected(tmp_path: Path) -> None:
+    """Selecting `main main/debug` keeps the indices of each: the nested name splits its keys
+    away from `main`, and selecting it carries them."""
+    write_dist(
+        tmp_path / "src",
+        packages={"foo": "3"},
+        detached_signature=True,
+        release_components="main main/debug",
+        indices={_NESTED_INDEX: gzip.compress(b"", mtime=0)},
+    )
+
+    _fs_action(
+        StorageFS(str(tmp_path / "src")), tmp_path / "tgt", components=("main", "main/debug")
+    ).sync()
+
+    tgt = tmp_path / "tgt"
+    assert (tgt / _PREFIX / "main/binary-amd64/Packages.gz").exists()
+    assert (tgt / _PREFIX / _NESTED_INDEX).exists()
+    assert (tgt / payload_path("foo", "3")).exists()
+
+
 def test_sync_refuses_a_selected_component_naming_an_index_directory(tmp_path: Path) -> None:
     """The index directory rule reads only `Components` tokens, so a selected `main/source`
     loads as a component and a strict source load finds no index of its own."""
@@ -948,7 +972,7 @@ def test_sync_refuses_a_selected_component_naming_an_index_directory(tmp_path: P
 def test_sync_without_a_selection_skips_a_token_naming_an_index_directory(
     tmp_path: Path, token: str
 ) -> None:
-    """Regression: without `--components` a `main/source` token loaded as a component, whose
+    """Regression: with no component selected a `main/source` token loaded as a component, whose
     missing `main/source/binary-amd64/Packages` failed the sync with `ComponentException`; a
     token too deep to split is skipped the same way."""
     write_dist(
@@ -958,10 +982,12 @@ def test_sync_without_a_selection_skips_a_token_naming_an_index_directory(
         release_components=f"main {token}",
         indices={"main/source/Sources.xz": lzma.compress(b"")},
     )
-    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt")
-    for repo in (action.source_repo, action.target_repo):
-        repo.params.components = None
-        repo.params.archs = ["amd64", "source"]
+    action = _fs_action(
+        StorageFS(str(tmp_path / "src")),
+        tmp_path / "tgt",
+        components=None,
+        archs=("amd64", "source"),
+    )
 
     action.sync()
 
