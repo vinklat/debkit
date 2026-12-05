@@ -12,7 +12,8 @@ not copied here.
   `requires_binary` from `tests/helpers/binaries.py`: they skip without it, except under `CI`, where
   they fail instead. S3-backed tests use the session-scoped `moto_server` fixture; CLI and action
   tests use `fake_pars`, both from `tests/conftest.py`.
-- `tests/conftest.py` clears every `DEBKIT_*` and `TXSTORE_*` variable before each test; a test sets
+- `tests/conftest.py` clears every `DEBKIT_*` and `TXSTORE_*` variable and the AWS profile and CA
+  bundle variables, and points the AWS config files at `os.devnull`, before each test; a test sets
   one with `monkeypatch.setenv`.
 - Factory helpers and storage stubs live in `tests/helpers/`; prefer them over ad-hoc setup. A real
   repository tree on disk comes from `tests/helpers/trees.py`.

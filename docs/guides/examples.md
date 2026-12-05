@@ -48,6 +48,14 @@ export DEBKIT_S3_SECRET="YYY"
 debkit list
 ```
 
+If the endpoint's certificate is signed by a private CA, keep TLS verification on and name the CA in
+`AWS_CA_BUNDLE` or the AWS profile's `ca_bundle` →
+[txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.4/CONFIG.md#tls-trust). An empty
+value or an unknown AWS profile stops the run →
+[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.4/STORAGE.md#construction).
+`DEBKIT_SKIP_VERIFY_SSL=1` turns TLS verification off for every URL of the run, source and target
+alike, and is a last resort → [CRYPTO.md](../../CRYPTO.md#verification-switches).
+
 Add `-o json` to any inspecting command for machine-readable output:
 
 ```bash
@@ -225,10 +233,14 @@ export DEBKIT_TARGET_URL="s3://s3.example.com/debian bookworm main contrib non-f
 export DEBKIT_S3_ACCESS="XXX"
 export DEBKIT_S3_SECRET="YYY"
 export DEBKIT_GNUPG_HOME=/path/to/.gnupg
-# optional: DEBKIT_LOG_LEVEL=DEBUG, DEBKIT_SKIP_VERIFY_SSL=1, DEBKIT_SKIP_VERIFY_GPG=1
+# optional: DEBKIT_LOG_LEVEL=DEBUG, DEBKIT_SKIP_VERIFY_GPG=1
 
 debkit sync
 ```
+
+Private-CA endpoints →
+[txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.4/CONFIG.md#tls-trust); the full
+note follows the S3 example under [List packages](#list-packages).
 
 ## Check consistency
 
@@ -301,7 +313,7 @@ A pruned transaction stays applied and stops being revertable; nothing in the re
 changes. `--orphans` additionally removes hidden footmark objects that belong to no recorded
 transaction, which is how residue of an interrupted write is reclaimed. Use `--history-max-age=0` to
 switch pruning off → [CONFIG.md](../../CONFIG.md#global-flags). The full rule →
-[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.3/STORAGE.md#retention).
+[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.4/STORAGE.md#retention).
 
 ## Further reading
 
@@ -310,3 +322,5 @@ switch pruning off → [CONFIG.md](../../CONFIG.md#global-flags). The full rule 
 - [STORAGE.md](../../STORAGE.md) for backends, transactions, and history.
 - [CRYPTO.md](../../CRYPTO.md) for GPG verification, signing, and checksum policy.
 - [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) for the exit messages you will see.
+- [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.4/CONFIG.md#tls-trust) for S3 and
+  HTTP CA trust.

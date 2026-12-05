@@ -476,7 +476,7 @@ wheels = [
 
 [[package]]
 name = "debkit"
-version = "0.1.1"
+version = "0.1.2"
 source = { editable = "." }
 dependencies = [
     { name = "humanize" },
@@ -502,7 +502,7 @@ requires-dist = [
     { name = "humanize", specifier = ">=4.14.0,<5" },
     { name = "python-debian", specifier = ">=1.0.1,<2" },
     { name = "python-gnupg", specifier = ">=0.5.5,<0.6" },
-    { name = "txstore", specifier = ">=0.1.3,<0.2" },
+    { name = "txstore", specifier = ">=0.1.4,<0.2" },
     { name = "urllib3", specifier = ">=2.7.0,<3" },
 ]
 
@@ -1746,7 +1746,7 @@ wheels = [
 
 [[package]]
 name = "txstore"
-version = "0.1.3"
+version = "0.1.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "boto3" },
@@ -1755,9 +1755,9 @@ dependencies = [
     { name = "requests" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/35/03/5c9da7c4e61ae2b545615311c23f2bf9a2339dfdec354e5450bc6694a6ba/txstore-0.1.3.tar.gz", hash = "sha256:d9a7d721126fb1d330a957918113fb976b1b8d575e05d2776932bf3b86d33a95", size = 383915, upload-time = "2026-11-21T12:42:22.972Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d7/76/d1d22e2e67582fe1a4b2ae0bc7a88993944846160bc82fdcae3e00ab2c7b/txstore-0.1.4.tar.gz", hash = "sha256:a82cb219a890148d78c9b8b46efd7ec48e331169a8ae4a6f60094949bb711e72", size = 399307, upload-time = "2026-12-05T13:41:48.699Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f8/b2/2cf7de710e4cedac6718dc1eda532d384e1153dabee6133b052235af3eda/txstore-0.1.3-py3-none-any.whl", hash = "sha256:306acb4197b7d55515a2293770b8ae65ad7c68a9cf31dcec6b908d9ca7835e75", size = 93894, upload-time = "2026-11-21T12:42:21.529Z" },
+    { url = "https://files.pythonhosted.org/packages/e8/45/9a1ff236bfad7eee0201f236ae69f7b126fe611d2a2d21c11080ec5e471d/txstore-0.1.4-py3-none-any.whl", hash = "sha256:c4ad8cc404fdba398f11af138c4fdd5e767b1ea22831502ee9bfae71536f77f7", size = 95089, upload-time = "2026-12-05T13:41:47.319Z" },
 ]
 
 [[package]]
