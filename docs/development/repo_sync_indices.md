@@ -112,8 +112,8 @@ filtered by selection rules and by what the source actually publishes.
   parser `shared_root` claims with, so `main/debug` stays out of that sync whether or not
   `Components` names it, and an existing target purges its indices on its next sync. Heads are
   remote, so the selection rules limit what they can change →
-  [VALIDATION.md](../../VALIDATION.md#index-selection); a head ending in an index directory right
-  below a selected component is a known gap → [ROADMAP.md](../../ROADMAP.md#known-deviations).
+  [VALIDATION.md](../../VALIDATION.md#index-selection); a head that is a selected component followed
+  only by index directories is a known gap → [ROADMAP.md](../../ROADMAP.md#known-deviations).
 - A parsed stanza cannot put a dropped index back. A `Filename` a Release digest block also lists is
   an index whatever names it, so it leaves the package set and the rules above settle it alone:
   otherwise a d-i stanza naming its own `Packages.gz` would copy that index as an ordinary payload,
