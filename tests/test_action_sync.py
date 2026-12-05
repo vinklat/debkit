@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import logging
+import lzma
 from argparse import Namespace
 from collections.abc import Callable, Iterator
 from copy import copy
@@ -33,6 +34,7 @@ from debkit.action import ActionException, OutputType
 from debkit.action.action_sync import MAX_UPDATED_REPO_RETRIES, ActionCheck, ActionSync
 from debkit.repo.component import ComponentException, IndexLoad
 from debkit.repo.hashes import ChecksumException
+from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
 from debkit.repo.params import RepoParams
 from debkit.repo.release import ReleaseNotFoundException, ReleaseReadException, RootRelease
 from debkit.repo.repo_diff import RepoDiff
@@ -329,14 +331,19 @@ def _fs_action(
     *,
     target_storage: Storage | None = None,
     verify_digests: bool = True,
+    components: tuple[str, ...] | None = ("main",),
+    archs: tuple[str, ...] = ("amd64",),
 ) -> ActionSync:
     """A real ActionSync between two storages, every source signature accepted.
 
     The target is a `StorageFS` on `target_dir` unless `target_storage` is given; both ends
+    select `components`, or read them from the Release when it is None, select `archs`, and
     verify digests unless `verify_digests` is False.
     """
     from debkit.repo.repo_rw import RepoRW
     from debkit.repo.repo_sync import RepoSync
+
+    selected = None if components is None else list(components)
 
     gpg = MagicMock()
     gpg.verify.side_effect = lambda data, detach_sign=None: data
@@ -350,12 +357,12 @@ def _fs_action(
     action.target_url = "fs:///target"
     action.source_repo = RepoSync(
         source_storage,
-        RepoParams("bookworm", ["main"], ["amd64"], verify_digests=verify_digests),
+        RepoParams("bookworm", selected, list(archs), verify_digests=verify_digests),
         gpg=gpg,
     )
     action.target_repo = RepoRW(
         target_storage or StorageFS(str(target_dir)),
-        RepoParams("bookworm", ["main"], ["amd64"], verify_digests=verify_digests),
+        RepoParams("bookworm", selected, list(archs), verify_digests=verify_digests),
     )
     return action
 
@@ -758,7 +765,8 @@ class _RecordingFS(StorageFS):
 
 
 def test_sync_copies_only_the_indices_a_real_tree_changed(tmp_path: Path) -> None:
-    """Sync index set, copying and Release skip on a real tree, without stubs.
+    """Sync index set, copying and Release skip on a real tree, without stubs; `main/i18n` lists
+    no index of its own, so its translations stay with `main`.
 
     A second sync after a source republish copies the index whose digest changed, skips the
     one both root Releases record alike, and skips one the source lists but does not publish.
@@ -830,6 +838,207 @@ def test_sync_purges_a_well_formed_unlisted_per_arch_release_from_the_target(
 
     assert (tmp_path / "tgt" / payload_path("foo", "3")).read_bytes() == b"deb 3"
     assert not held.exists()
+
+
+_NESTED_INDEX = "main/debug/binary-amd64/Packages.gz"
+
+
+@pytest.mark.parametrize(
+    ("nested_index", "archs", "own_indices"),
+    [
+        (_NESTED_INDEX, ("amd64",), {}),
+        (
+            "main/debug/source/Sources.gz",
+            ("amd64", "source"),
+            {"main/source/Sources.gz": gzip.compress(b"", mtime=0)},
+        ),
+    ],
+    ids=["binary", "source-only"],
+)
+@pytest.mark.parametrize("release_components", ["main main/debug", "main"])
+def test_sync_does_not_mirror_a_nested_component_index(
+    tmp_path: Path,
+    release_components: str,
+    nested_index: str,
+    archs: tuple[str, ...],
+    own_indices: dict[str, bytes],
+) -> None:
+    """Regression: `main/debug` split at the selected `main`, so its index was copied while no
+    component loaded its payloads, whether or not `Components` named it; a `source/` index
+    nests its head as a `binary-<arch>/` one does."""
+    write_dist(
+        tmp_path / "src",
+        packages={"foo": "3"},
+        detached_signature=True,
+        release_components=release_components,
+        indices={nested_index: b"debug", **own_indices},
+    )
+    source = _RecordingFS(str(tmp_path / "src"))
+
+    _fs_action(source, tmp_path / "tgt", archs=archs).sync()
+
+    assert (tmp_path / "tgt" / _PREFIX / "main/binary-amd64/Packages.gz").exists()
+    assert f"{_PREFIX}/{nested_index}" not in source.transferred
+    assert not (tmp_path / "tgt" / _PREFIX / nested_index).exists()
+
+
+@pytest.mark.parametrize(
+    ("release_components", "mirrored"), [("main main/debug", True), ("main", False)]
+)
+def test_sync_without_a_selection_mirrors_a_nested_index_only_when_components_names_it(
+    tmp_path: Path, release_components: str, mirrored: bool
+) -> None:
+    """With no component selected the `Components` tokens select, so the nested `main/debug`
+    is carried only when a token names it."""
+    write_dist(
+        tmp_path / "src",
+        packages={"foo": "3"},
+        detached_signature=True,
+        release_components=release_components,
+        indices={_NESTED_INDEX: gzip.compress(b"", mtime=0)},
+    )
+
+    _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt", components=None).sync()
+
+    assert (tmp_path / "tgt" / _PREFIX / "main/binary-amd64/Packages.gz").exists()
+    assert (tmp_path / "tgt" / _PREFIX / _NESTED_INDEX).exists() is mirrored
+
+
+def test_sync_purges_a_nested_component_index_from_the_target(tmp_path: Path) -> None:
+    """A nested component index an earlier sync mirrored is purged."""
+    src = tmp_path / "src"
+    write_dist(
+        src,
+        packages={"foo": "3"},
+        detached_signature=True,
+        release_components="main main/debug",
+        indices={_NESTED_INDEX: b"debug"},
+    )
+    held = tmp_path / "tgt" / _PREFIX / _NESTED_INDEX
+    held.parent.mkdir(parents=True)
+    held.write_bytes(b"debug")
+
+    _fs_action(StorageFS(str(src)), tmp_path / "tgt").sync()
+
+    assert (tmp_path / "tgt" / _PREFIX / "main/binary-amd64/Packages.gz").exists()
+    assert not held.exists()
+
+
+@pytest.mark.parametrize("fix", [False, True], ids=["sync", "sync-then-check-fix"])
+def test_sync_keeps_an_index_a_component_token_cannot_claim(tmp_path: Path, fix: bool) -> None:
+    """With no component selected the `Components` tokens select, and a `main/binary-amd64`
+    token cannot claim the index the `main` component parses."""
+    src = tmp_path / "src"
+    write_dist(
+        src,
+        packages={"foo": "3"},
+        detached_signature=True,
+        release_components="main main/binary-amd64",
+    )
+
+    _fs_action(StorageFS(str(src)), tmp_path / "tgt", components=None).sync()
+    if fix:
+        check = _check_action(StorageFS(str(tmp_path / "tgt")), fix=True, components=None)
+        assert check.check() is True
+
+    assert (tmp_path / "tgt" / _PREFIX / "main/binary-amd64/Packages.gz").exists()
+    assert (tmp_path / "tgt" / payload_path("foo", "3")).exists()
+
+
+@pytest.mark.parametrize("fix", [False, True], ids=["sync", "sync-then-check-fix"])
+def test_sync_mirrors_a_selected_nested_component(tmp_path: Path, fix: bool) -> None:
+    """A selected `main/debug` keeps its indices and payloads; a component nested below it stays
+    out."""
+    deeper = "main/debug/x/binary-amd64/Packages.gz"
+    write_dist(
+        tmp_path / "src",
+        packages={"foo": "3"},
+        detached_signature=True,
+        component="main/debug",
+        release_components="main/debug main/debug/x",
+        indices={deeper: b"x"},
+    )
+    _fs_action(
+        StorageFS(str(tmp_path / "src")), tmp_path / "tgt", components=("main/debug",)
+    ).sync()
+    if fix:
+        check = _check_action(
+            StorageFS(str(tmp_path / "tgt")), fix=True, components=("main/debug",)
+        )
+        assert check.check() is True
+
+    tgt = tmp_path / "tgt"
+    assert (tgt / _PREFIX / "main/debug/binary-amd64/Packages.gz").exists()
+    assert (tgt / payload_path("foo", "3", "main/debug")).exists()
+    assert not (tgt / _PREFIX / deeper).exists()
+
+
+def test_sync_mirrors_a_component_and_one_nested_below_it_both_selected(tmp_path: Path) -> None:
+    """Selecting `main main/debug` keeps the indices of each: the nested name splits its keys
+    away from `main`, and selecting it carries them."""
+    write_dist(
+        tmp_path / "src",
+        packages={"foo": "3"},
+        detached_signature=True,
+        release_components="main main/debug",
+        indices={_NESTED_INDEX: gzip.compress(b"", mtime=0)},
+    )
+
+    _fs_action(
+        StorageFS(str(tmp_path / "src")), tmp_path / "tgt", components=("main", "main/debug")
+    ).sync()
+
+    tgt = tmp_path / "tgt"
+    assert (tgt / _PREFIX / "main/binary-amd64/Packages.gz").exists()
+    assert (tgt / _PREFIX / _NESTED_INDEX).exists()
+    assert (tgt / payload_path("foo", "3")).exists()
+
+
+def test_sync_refuses_a_selected_component_naming_an_index_directory(tmp_path: Path) -> None:
+    """The index directory rule reads only `Components` tokens, so a selected `main/source`
+    loads as a component and a strict source load finds no index of its own."""
+    write_dist(tmp_path / "src", packages={"foo": "3"}, detached_signature=True)
+    action = _fs_action(
+        StorageFS(str(tmp_path / "src")), tmp_path / "tgt", components=("main", "main/source")
+    )
+
+    with pytest.raises(ComponentException, match="Cannot load main/source"):
+        action.sync()
+
+    assert not (tmp_path / "tgt" / _PREFIX).exists()
+
+
+@pytest.mark.parametrize(
+    "token",
+    ["main/source", "main/binary-amd64", "main" + "/a" * MAX_COMPONENT_SEGMENTS],
+    ids=["source", "binary-amd64", "too-deep"],
+)
+def test_sync_without_a_selection_skips_a_token_naming_an_index_directory(
+    tmp_path: Path, token: str
+) -> None:
+    """Regression: with no component selected a `main/source` token loaded as a component, whose
+    missing `main/source/binary-amd64/Packages` failed the sync with `ComponentException`; a
+    token too deep to split is skipped the same way."""
+    write_dist(
+        tmp_path / "src",
+        packages={"foo": "3"},
+        detached_signature=True,
+        release_components=f"main {token}",
+        indices={"main/source/Sources.xz": lzma.compress(b"")},
+    )
+    action = _fs_action(
+        StorageFS(str(tmp_path / "src")),
+        tmp_path / "tgt",
+        components=None,
+        archs=("amd64", "source"),
+    )
+
+    action.sync()
+
+    tgt = tmp_path / "tgt" / _PREFIX
+    assert (tgt / "main/binary-amd64/Packages.gz").exists()
+    assert (tgt / "main/source/Sources.xz").exists()
+    assert (tmp_path / "tgt" / payload_path("foo", "3")).exists()
 
 
 def test_sync_with_an_unchanged_source_transfers_nothing(
@@ -1178,16 +1387,22 @@ def test_sync_verify_existing_replaces_a_corrupt_payload_in_one_transaction(
 
 
 def _check_action(
-    storage: Storage, *, fix: bool = False, output: OutputType = OutputType.brief
+    storage: Storage,
+    *,
+    fix: bool = False,
+    output: OutputType = OutputType.brief,
+    components: tuple[str, ...] | None = ("main",),
 ) -> ActionCheck:
-    """A real `check` over a target storage."""
+    """A real `check` over a target storage selecting `components`, or reading them from the
+    Release when it is None."""
     from debkit.repo.repo_rw import RepoRW
 
+    selected = None if components is None else list(components)
     action = ActionCheck.__new__(ActionCheck)
     action.output = output
     action.fix = fix
     action.history_retention = HistoryRetention(max_age_days=0)
-    action.target_repo = RepoRW(storage, RepoParams("bookworm", ["main"], ["amd64"]))
+    action.target_repo = RepoRW(storage, RepoParams("bookworm", selected, ["amd64"]))
     return action
 
 
@@ -1245,6 +1460,27 @@ def test_check_treats_an_unlisted_per_arch_release_as_an_orphan(tmp_path: Path, 
 
     assert _check_action(StorageFS(str(tmp_path)), fix=fix).check() is fix
     assert per_arch.exists() is not fix
+
+
+@pytest.mark.parametrize("release_components", ["main main/debug", "main"])
+@pytest.mark.parametrize("fix", [False, True])
+def test_check_treats_a_nested_component_index_as_an_orphan(
+    tmp_path: Path, fix: bool, release_components: str
+) -> None:
+    """Selecting `main` leaves `main/debug` out, whether or not `Components` names it, so its
+    index is outside the index set."""
+    write_dist(
+        tmp_path,
+        packages={"foo": "2"},
+        detached_signature=True,
+        release_components=release_components,
+        indices={_NESTED_INDEX: b"debug"},
+    )
+    nested = tmp_path / _PREFIX / _NESTED_INDEX
+
+    assert _check_action(StorageFS(str(tmp_path)), fix=fix).check() is fix
+    assert nested.exists() is not fix
+    assert (tmp_path / _PREFIX / "main/binary-amd64/Packages.gz").exists()
 
 
 def _check_with_undecodable_index(tmp_path: Path, *, fix: bool) -> ActionCheck:

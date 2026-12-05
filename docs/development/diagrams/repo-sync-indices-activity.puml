@@ -18,6 +18,11 @@ partition "release.listed_indices()" {
         :skip;
       elseif (component not selected?) then (yes)
         :skip;
+        note right
+          component = longest selected or
+          nested name, so main/debug listed
+          below a selected main is not selected
+        end note
       elseif (source index and source not selected?) then (yes)
         :skip;
         note right

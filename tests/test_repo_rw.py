@@ -30,8 +30,10 @@ from txstore import (
 )
 
 import debkit.repo as repo_package
+from debkit._escape import BRIEF_MAX
 from debkit.repo import Repo
 from debkit.repo.component import Component, IndexLoad
+from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
 from debkit.repo.params import RepoParams
 from debkit.repo.release import RootRelease
 from debkit.repo.repo_rw import CheckReport, RepoRW
@@ -288,7 +290,7 @@ def test_remove_pkg_keeps_every_payload_while_another_dist_does_not_load(
     _removed_foo(tmp_path)
 
     assert (tmp_path / payload_path("foo", "2")).exists()
-    assert "Dist bullseye shares the target root but did not load" in caplog.text
+    assert "Dist 'bullseye' shares the target root but did not load" in caplog.text
 
 
 def test_shared_root_of_a_flat_layout_lists_nothing() -> None:
@@ -703,35 +705,76 @@ def test_check_fix_keeps_a_payload_another_dist_lists_under_any_component(
     assert neighbour.exists()
 
 
+@pytest.mark.parametrize("release_components", ["main", "main main/debug"])
+def test_check_fix_keeps_a_payload_another_dist_lists_under_a_nested_head(
+    tmp_path: Path, release_components: str
+) -> None:
+    """A neighbour's `main/debug` index claims its payload whether or not its `Components`
+    names `main/debug`: the head, not the field, is the component."""
+    write_dist(
+        tmp_path,
+        "bookworm",
+        {"bar": "1"},
+        component="main/debug",
+        release_components=release_components,
+    )
+    write_dist(tmp_path, "trixie", {"foo": "1"})
+    neighbour = payload_path("bar", "1", "main/debug")
+    repo = RepoRW(
+        StorageFS(str(tmp_path)), RepoParams("trixie", ["main"], ["amd64"], verify_gpg=False)
+    )
+    repo.load()
+
+    assert repo.shared_root().deletable(neighbour) is False
+    repo.check(fix=True)
+
+    assert (tmp_path / neighbour).exists()
+
+
+def test_check_fix_keeps_a_payload_another_dist_lists_under_a_head_deeper_than_the_cap(
+    tmp_path: Path,
+) -> None:
+    """The component depth cap bounds only the sync split: a neighbour's head deeper than
+    `MAX_COMPONENT_SEGMENTS` still claims its payloads, since a cut or dropped head would leave
+    them deletable."""
+    component = "/".join(["main"] + ["d"] * MAX_COMPONENT_SEGMENTS)
+    write_dist(tmp_path, "bookworm", {"bar": "1"}, component=component, release_components="main")
+    write_dist(tmp_path, "trixie", {"foo": "1"})
+    neighbour = payload_path("bar", "1", component)
+    repo = RepoRW(
+        StorageFS(str(tmp_path)), RepoParams("trixie", ["main"], ["amd64"], verify_gpg=False)
+    )
+    repo.load()
+
+    assert repo.shared_root().deletable(neighbour) is False
+    repo.check(fix=True)
+
+    assert (tmp_path / neighbour).exists()
+
+
 @pytest.mark.parametrize(
-    ("components", "key", "slot"),
+    ("key", "slot"),
     [
-        ("main", "main/binary-amd64/Packages.gz", ("main", "amd64")),
-        ("updates/main", "updates/main/binary-arm64/Packages.xz", ("updates/main", "arm64")),
-        ("main updates/main", "updates/main/source/Sources.gz", ("updates/main", "source")),
-        (None, "updates/main/binary-amd64/Packages", ("updates/main", "amd64")),
-        (
-            "main",
-            "main/debian-installer/binary-amd64/Packages.gz",
-            ("main/debian-installer", "amd64"),
-        ),
-        ("main", "contrib/binary-amd64/Packages", ("contrib", "amd64")),
-        ("main", "main/i18n/Translation-en.xz", None),
+        ("main/binary-amd64/Packages.gz", ("main", "amd64")),
+        ("updates/main/binary-arm64/Packages.xz", ("updates/main", "arm64")),
+        ("updates/main/source/Sources.gz", ("updates/main", "source")),
+        ("main/debian-installer/binary-amd64/Packages.gz", ("main/debian-installer", "amd64")),
+        ("main/i18n/Translation-en.xz", None),
+        # an unsafe head is a slot here and refused when its claims load
+        ("../x/binary-amd64/Packages", ("../x", "amd64")),
     ],
-    ids=[
-        "plain",
-        "slashed",
-        "longest-first",
-        "no-components-field",
-        "udeb",
-        "undeclared",
-        "not-an-index",
-    ],
+    ids=["plain", "slashed", "nested-source", "udeb", "not-an-index", "unsafe"],
 )
-def test_listed_slots_reads_index_keys_below_each_component(
+@pytest.mark.parametrize(
+    "components",
+    [None, "main main/binary-amd64 updates"],
+    ids=["no-components-field", "with-components-field"],
+)
+def test_listed_slots_keys_each_index_by_its_head_before_the_tail(
     components: str | None, key: str, slot: tuple[str, str] | None
 ) -> None:
-    """The index-key parser agrees with the path builder for every component name."""
+    """The index-key parser agrees with the path builder for every component name, and the
+    `Components` field never moves a slot."""
     release = RootRelease(make_storage_mock(), make_params())
     release.fields = {} if components is None else {"Components": components}
     release.digests = {key: {"SHA256": "x"}}
@@ -989,21 +1032,58 @@ def test_shared_root_is_unknown_while_another_dist_does_not_load(
 
     assert not shared.complete
     assert not shared.deletable(payload_path("baz", "1"))
-    assert "Dist bullseye shares the target root but did not load" in caplog.text
+    assert "Dist 'bullseye' shares the target root but did not load" in caplog.text
     assert reason in caplog.text
 
 
 def test_shared_root_is_unknown_while_another_dist_lists_an_unsafe_component(
-    tmp_path: Path,
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """The other dist's payloads cannot be read, so nothing outside the own tree is deletable."""
     write_dist(tmp_path, "bookworm", {"foo": "2"})
     write_dist(tmp_path, "bullseye", {"bar": "1"}, indices={"../binary-amd64/Packages": None})
 
-    shared = RepoRW(StorageFS(str(tmp_path)), make_params()).shared_root()
+    with caplog.at_level(logging.WARNING):
+        shared = RepoRW(StorageFS(str(tmp_path)), make_params()).shared_root()
 
     assert not shared.complete
     assert not shared.deletable(payload_path("baz", "1"))
+    # the index is missing too, so only the log shows the name guard refused it first
+    assert "lists an unsafe component '..'" in caplog.text
+
+
+def test_shared_root_warning_shortens_a_long_unsafe_component(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The neighbour Release is unsigned remote text, so the refusal quotes only the head's
+    start."""
+    head = "../" + "x" * (BRIEF_MAX + 1000)
+    write_dist(tmp_path, "bookworm", {"foo": "2"})
+    write_dist(tmp_path, "bullseye", {"bar": "1"}, indices={f"{head}/binary-amd64/Packages": None})
+
+    with caplog.at_level(logging.WARNING):
+        RepoRW(StorageFS(str(tmp_path)), make_params()).shared_root()
+
+    assert "lists an unsafe component '../xxx" in caplog.text
+    assert f"...(+{len(head) - BRIEF_MAX} chars)" in caplog.text
+    assert "x" * (BRIEF_MAX + 1) not in caplog.text
+
+
+def test_shared_root_lines_shorten_a_long_unsafe_dist(caplog: pytest.LogCaptureFixture) -> None:
+    """A dist name is read from the storage listing, so both the refusal and the summary line
+    quote only its start."""
+    dist = "\x1b" + "y" * (BRIEF_MAX + 1000)
+
+    with caplog.at_level(logging.INFO):
+        shared = shared_root_claims(
+            make_storage_mock(), make_params(), existing={f"dists/{dist}/Release"}
+        )
+
+    assert not shared.complete
+    assert "is not a safe name" in caplog.text
+    assert f"...(+{len(dist) - BRIEF_MAX} chars)" in caplog.text
+    assert "keeping what dists '\\x1b" in caplog.text
+    assert "y" * (BRIEF_MAX + 1) not in caplog.text
 
 
 def test_consistency_lists_of_a_flat_layout_on_an_unlisted_storage_share_no_root() -> None:

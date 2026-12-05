@@ -1,8 +1,10 @@
-"""Control-character escaping for untrusted text bound for a terminal.
+"""Control-character escaping and quoting for untrusted text bound for a terminal.
 
 Repository content (Release fields, storage keys) could carry an ANSI escape that rewrites the
 terminal, or a newline that forges a line (CWE-117); log lines and brief output escape it the
-same way → [CONFIG.md](CONFIG.md#output-flag). A leaf: it imports no `debkit` module.
+same way → [CONFIG.md](CONFIG.md#output-flag). A remote token can also be megabytes long, so a
+message quotes it through `quote_brief` → [STYLE.md](STYLE.md#logging). A leaf: it imports no
+`debkit` module.
 """
 
 from __future__ import annotations
@@ -11,6 +13,24 @@ from __future__ import annotations
 CONTROL_ESCAPES = {
     code: f"\\x{code:02x}" for code in (*range(0x20), *range(0x7F, 0xA0)) if code != ord("\t")
 }
+
+# longest untrusted token a message quotes whole
+BRIEF_MAX = 80
+
+
+def quote_brief(text: str) -> str:
+    """Quote an untrusted token for a log line or an exception message.
+
+    Args:
+        text: A token read from a remote or stored file, such as a Release field.
+
+    Returns:
+        The token's `repr`, cut to its first `BRIEF_MAX` characters with the cut count after the
+        closing quote, so the count never reads as part of the token.
+    """
+    if len(text) <= BRIEF_MAX:
+        return repr(text)
+    return f"{text[:BRIEF_MAX]!r}...(+{len(text) - BRIEF_MAX} chars)"
 
 
 def escape_control(text: str) -> str:

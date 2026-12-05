@@ -1023,6 +1023,27 @@ def test_build_sync_lists_unsafe_release_listed_index_is_skipped(
     assert "unsafe index path" in caplog.text
 
 
+def test_build_sync_lists_unsafe_release_key_is_logged_brief(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The key is remote, so a long one is cut in the warning, not logged whole."""
+    pkg = make_package("p1.deb")
+    evil = _entry("main/../" + "x" * 200)
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [pkg]}},
+        tgt_components={"main": {"amd64": [pkg]}},
+        tgt_list=["p1.deb", *INDICES],
+        listed=[evil],
+    )
+
+    with caplog.at_level(logging.WARNING):
+        src.build_sync_lists(tgt)
+
+    assert "unsafe index path" in caplog.text
+    assert "...(+" in caplog.text
+    assert evil.key not in caplog.text
+
+
 @pytest.mark.parametrize(
     "evil_key",
     ["http://mirror.example/outside-the-repo", "http:/mirror.example/outside-the-repo"],
