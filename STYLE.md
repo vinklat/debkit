@@ -44,8 +44,11 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
 - Only `cli.main` configures handlers, through `_logging.configure_logging` →
   [CONFIG.md](CONFIG.md#global-flags).
 - Keep messages factual and low-noise; secrets never appear → [CONFIG.md](CONFIG.md#secrets).
-- Quote a token read from a Release or another stored file through `_escape.quote_brief` in a log
-  line or exception message; the logger already escapes control characters, but not length.
+- Quote a token read from a Release or another stored file through `_escape.quote_brief`, which cuts
+  it at `BRIEF_MAX` (80) characters, in a log line or exception message; the logger already escapes
+  control characters, but not length.
+- A Release load logs only its identifying, date, and selection fields (`release.py`
+  `_LOGGED_FIELDS`), not every field.
 - Exception raising and chaining rules → [EXCEPTIONS.md](EXCEPTIONS.md#rules).
 
 ## Performance

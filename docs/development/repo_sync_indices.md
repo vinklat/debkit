@@ -113,7 +113,9 @@ filtered by selection rules and by what the source actually publishes.
   `Components` names it, and an existing target purges its indices on its next sync. Without a
   source string the `Components` tokens select, so a nested component they name is mirrored. Heads
   are remote, so they only move a key out of the selection, never into it →
-  [VALIDATION.md](../../VALIDATION.md#index-selection).
+  [VALIDATION.md](../../VALIDATION.md#index-selection). A head ending in an index directory, as
+  `main/binary-amd64`, nests nothing, so keys below it still split at `main` and are mirrored →
+  [ROADMAP.md](../../ROADMAP.md#known-deviations).
 - A parsed stanza cannot put a dropped index back. A `Filename` a Release digest block also lists is
   an index whatever names it, so it leaves the package set and the rules above settle it alone:
   otherwise a d-i stanza naming its own `Packages.gz` would copy that index as an ordinary payload,

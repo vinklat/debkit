@@ -68,7 +68,7 @@ Built by `RepoParams.indices_path()` from the layout prefix, component, and inne
 | Compression preference | `Packages` and `Sources` discovery follows the codec order in `repo/compress.py`, the uncompressed index last; a save rewrites every form discovery found |
 | Release files | Root `Release`, `Release.gpg`, and `InRelease`, and the per-component `Release` under the architecture directory (`binary-<arch>/` or `source/`), come from `indices_path()`, read and write alike |
 | Component Release | Only a componented repo reads or writes a per-component `Release`; its component and architecture are non-empty; an empty one is a programming error, an uncaught `ValueError`. |
-| Flat component | A flat layout has one component slot: the first safe `Components` token, `/` when its Release names none; further tokens are dropped and logged. Insert joins it whatever `--component` says. |
+| Flat component | A flat layout has one component slot: the first `Components` token the Release token, index directory component, and component depth rules keep, `/` when none is kept; further tokens are dropped and logged. Insert joins it whatever `--component` says. |
 | Flat Components field | A new flat repository is set up without `Components`; a save never rewrites the field, so a loaded one is kept. |
 | Flat pool key | `--component` still names the pool key of a flat insert → [Filename safety](#filename-safety). |
 | Flat index | Every arch slot of a flat component shares one `Packages` container, and one `Sources` container, since the layout names one file whatever the arch; it is saved once. |
@@ -89,15 +89,19 @@ per entry by its transfer; the source is never probed.
 | Rule | Constraint | Failure |
 | -- | -- | -- |
 | Component | A key's component is the longest selected or nested component it starts with, followed by `/`, as `updates/main` | — |
-| Nested component | A head before a listed `binary-<arch>/` or `source/` index, below a selected component, as `main/debug` below `main`; the `Components` field is not read, so a nested component it leaves out still owns its keys | — |
+| Nested component | A head before a listed `binary-<arch>/` or `source/` index, below a selected component, as `main/debug` below `main` | — |
+| Heads and `Components` | The split reads listed heads, not `Components`, so a nested component it leaves out still owns its keys; heads only move a key out of the selection, never into it | — |
+| Selection without a source string | The root Release `Components` tokens are the selected names, so a nested component one names is mirrored | — |
 | Directory without indices | A directory no listed binary or source index sits directly below nests nothing; unless the selection names it, its keys stay under the component above it, as `main/i18n` keeps the translations of `main` | — |
-| Listed index below a directory | A binary or source index the Release lists directly below `main/i18n` nests it like any head, whether or not the index exists, so its keys leave `main` and a held copy purges as an orphan → [CONFIG.md](CONFIG.md#check); a Release could omit them anyway | — |
-| Index directory component | A `Components` token below another component whose last segment is an index directory, `binary-<arch>` or `source`, as `main/binary-amd64`, is not a component, so it cannot claim a file `main` loads | A token → dropped and logged |
-| Index directory head | A listed head ending in an index directory nests its longest prefix that does not, when that prefix is below a selected component: `main/x/binary-amd64` nests `main/x`, `main/binary-amd64` nests nothing | — |
-| Component depth | A `Components` token deeper than `MAX_COMPONENT_SEGMENTS` (8) `/` segments is dropped | A token → dropped and logged |
-| Head depth | A listed head deeper than `MAX_COMPONENT_SEGMENTS` is cut to that many segments before the index directory head rule; a cut below a selected component owns the keys under it, so the nested names a key splits against stay bounded | — |
+| Listed index below a directory | A binary or source index the Release lists directly below `main/i18n` nests it like any head, whether or not the index exists | — |
+| Nested directory orphans | Keys of a directory nested that way leave `main`, so a held copy purges as an orphan → [CONFIG.md](CONFIG.md#check) | — |
+| Index directory component | A `Components` token with a `/` whose last segment is an index directory, `binary-<arch>` or `source`, as `main/binary-amd64`, is not a component, so it cannot claim a file the component above it loads | → dropped, logged as a warning |
+| Index directory head | A listed head ending in an index directory nests its longest prefix not ending in one, when that prefix is below a selected component: `main/x/binary-amd64` nests `main/x`, `main/binary-amd64` nests nothing | — |
+| Component depth | A `Components` token deeper than `MAX_COMPONENT_SEGMENTS` (8) `/` segments is not a component | → dropped, logged as a warning |
+| Head depth | A listed head deeper than `MAX_COMPONENT_SEGMENTS` is cut to that many segments before the index directory head rule | — |
+| Cut head | A cut head below a selected component owns the keys under it, so the nested names a key splits against stay bounded | — |
 | Component selection | A key is selected only when its component is selected, so `main/debug` stays out of a source string selecting `main`; a key with a `/` under no selected or nested component is dropped | — |
-| Selected index directory | The index directory rule reads only `Components` tokens and listed heads: a name the source string selects splits like any other, so selecting `main/source` beside `main` gives it `main/source/Sources*`, and a strict load of it finds no index of its own | → `ComponentException` (Read) |
+| Selected index directory | The index directory rule reads only `Components` tokens and listed heads: a name the source string selects splits like any other, so selecting `main/source` beside `main` gives it `main/source/Sources*` | A strict load of it finds no index of its own → `ComponentException` (Read) |
 | No component | A key with no `/`, or any key of a flat repository, belongs to no component and passes | — |
 | Known architectures | The selected architectures plus every root Release token the Release token rule keeps, whatever `--architectures` selects → [Architectures](#architectures) | — |
 | Architecture token | A `-<arch>` run ending at `.`, `/`, or the key end, matched only against the known architectures; where several end at one token the longest owns it | — |
