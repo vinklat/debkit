@@ -648,7 +648,9 @@ class Repo:
             True when the path is safe to mirror.
         """
         if is_unsafe_path(entry.key) or is_unsafe_path(entry.path):
-            logger.warning("%s listed in Release is an unsafe index path. Skipped.", entry.key)
+            logger.warning(
+                "%s listed in Release is an unsafe index path. Skipped.", quote_brief(entry.key)
+            )
             return False
         return True
 
@@ -683,7 +685,8 @@ class Repo:
                 if path not in self._owned_payloads_warned:
                     self._owned_payloads_warned.add(path)
                     logger.warning(
-                        "%s is named by a Release digest block, not mirrored as a package", path
+                        "%s is named by a Release digest block, not mirrored as a package",
+                        quote_brief(path),
                     )
                 continue
             ret.add(path)
