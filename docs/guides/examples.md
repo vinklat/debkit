@@ -51,7 +51,8 @@ debkit list
 If the endpoint's certificate is signed by a private CA, keep TLS verification on and name the CA in
 `AWS_CA_BUNDLE` or the AWS profile's `ca_bundle` →
 [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.4/CONFIG.md#tls-trust). An empty
-value or an unknown AWS profile stops the run → [STORAGE.md](../../STORAGE.md#construction).
+value or an unknown AWS profile stops the run →
+[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.4/STORAGE.md#construction).
 `DEBKIT_SKIP_VERIFY_SSL=1` turns TLS verification off for every URL of the run, source and target
 alike, and is a last resort → [CONFIG.md](../../CONFIG.md#global-flags).
 
@@ -237,7 +238,9 @@ export DEBKIT_GNUPG_HOME=/path/to/.gnupg
 debkit sync
 ```
 
-An endpoint behind a private CA → the S3 note under [List packages](#list-packages).
+Private-CA endpoints →
+[txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.4/CONFIG.md#tls-trust); the full
+note follows the S3 example under [List packages](#list-packages).
 
 ## Check consistency
 
@@ -319,5 +322,5 @@ switch pruning off → [CONFIG.md](../../CONFIG.md#global-flags). The full rule 
 - [STORAGE.md](../../STORAGE.md) for backends, transactions, and history.
 - [CRYPTO.md](../../CRYPTO.md) for GPG verification, signing, and checksum policy.
 - [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) for the exit messages you will see.
-- [txstore contracts](https://github.com/vinklat/txstore/blob/v0.1.4/CONFIG.md#tls-trust) for TLS
-  trust, retention, and storage internals.
+- [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.4/CONFIG.md#tls-trust) for S3 and
+  HTTP CA trust.
