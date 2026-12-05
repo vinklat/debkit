@@ -54,7 +54,7 @@ If the endpoint's certificate is signed by a private CA, keep TLS verification o
 value or an unknown AWS profile stops the run →
 [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.4/STORAGE.md#construction).
 `DEBKIT_SKIP_VERIFY_SSL=1` turns TLS verification off for every URL of the run, source and target
-alike, and is a last resort → [CONFIG.md](../../CONFIG.md#global-flags).
+alike, and is a last resort → [CRYPTO.md](../../CRYPTO.md#verification-switches).
 
 Add `-o json` to any inspecting command for machine-readable output:
 
