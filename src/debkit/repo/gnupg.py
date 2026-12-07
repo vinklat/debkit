@@ -190,7 +190,7 @@ class GnuPG:
 
         return data
 
-    def sign(self, data: bytes, detach: bool = False) -> str:
+    def sign(self, data: bytes, detach: bool = False) -> bytes:
         """Create GPG signature.
 
         Args:
@@ -198,7 +198,8 @@ class GnuPG:
             detach: Detach signature. Defaults to False.
 
         Returns:
-            GPG signature; empty when gpg created none, e.g. on a wrong passphrase.
+            The signature as gpg wrote it, bytes so a clearsigned body keeps the encoding it
+            was signed in; empty when gpg created none, e.g. on a wrong passphrase.
         """
         if detach:
             logger.info("Generate detached GPG signature.")
@@ -215,5 +216,8 @@ class GnuPG:
         # not tell a signature; python-gnupg is true only once gpg reported one created
         if not signed_data:
             logger.debug("gpg created no signature: %s", getattr(signed_data, "status", None))
-            return ""
-        return str(signed_data)
+            return b""
+        # `str()` would decode with python-gnupg's latin-1 default, and an encode back to UTF-8
+        # then changes every non-ASCII byte of the signed body
+        data_out: bytes = signed_data.data
+        return data_out

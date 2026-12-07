@@ -358,7 +358,7 @@ def test_save_unsigned_without_signatures_only_writes_the_release(
     assert "removed stale signature" not in caplog.text
 
 
-def _signing_gpg(inline: str = "inline", detached: str = "detached") -> MagicMock:
+def _signing_gpg(inline: bytes = b"inline", detached: bytes = b"detached") -> MagicMock:
     gpg = MagicMock()
     gpg.sign.side_effect = lambda data, detach=False: detached if detach else inline
     return gpg
@@ -436,7 +436,7 @@ def test_save_signed_of_an_inrelease_loaded_root_writes_every_root_file(tmp_path
 def test_save_refuses_an_empty_inline_signature_before_writing_inrelease() -> None:
     """`GnuPG.sign` returns an empty signature when signing fails, e.g. on a wrong passphrase."""
     storage = MagicMock()
-    r = RootRelease(storage, _params(verify_gpg=True), gpg=_signing_gpg(inline=""))
+    r = RootRelease(storage, _params(verify_gpg=True), gpg=_signing_gpg(inline=b""))
     r.setup(fields={"Origin": "test"})
 
     with pytest.raises(ReleaseWriteException, match="GnuPG sign error"):
@@ -447,7 +447,7 @@ def test_save_refuses_an_empty_inline_signature_before_writing_inrelease() -> No
 
 def test_save_refuses_an_empty_detached_signature() -> None:
     storage = MagicMock()
-    r = RootRelease(storage, _params(verify_gpg=True), gpg=_signing_gpg(detached=""))
+    r = RootRelease(storage, _params(verify_gpg=True), gpg=_signing_gpg(detached=b""))
     r.setup(fields={"Origin": "test"})
 
     with pytest.raises(ReleaseWriteException, match="GnuPG sign error"):
