@@ -1113,7 +1113,6 @@ def test_sync_built_by_its_constructor_hands_the_retention_to_the_transaction(
     tmp_path: Path,
 ) -> None:
     """The real `parse_cli` → `ActionSync.__init__` → `maybe_transaction` → prune chain."""
-    from debkit.action import action_sync
     from debkit.argparser import parse_cli
 
     target = tmp_path / "tgt"
@@ -1132,7 +1131,7 @@ def test_sync_built_by_its_constructor_hands_the_retention_to_the_transaction(
         ]
     )
 
-    with patch.object(action_sync, "maybe_transaction", wraps=maybe_transaction) as wiring:
+    with patch("debkit.action.maybe_transaction", wraps=maybe_transaction) as wiring:
         ActionSync(pars).sync()
 
     assert wiring.call_args.args[1] == HistoryRetention(keep=1, max_age_days=90)
@@ -1222,7 +1221,6 @@ def test_sync_floors_against_a_peer_commit_that_lands_before_the_lock(tmp_path: 
     """A peer holding `history_lock` commits a newer Release; this run must floor on it."""
     from contextlib import contextmanager
 
-    from debkit.action import action_sync
     from debkit.repo.release import ReleaseFreshnessException
 
     _write_tree(tmp_path / "src", "Tue, 15 Sep 2026 00:00:00 UTC", "1")
@@ -1237,7 +1235,7 @@ def test_sync_floors_against_a_peer_commit_that_lands_before_the_lock(tmp_path: 
             yield
 
     with (
-        patch.object(action_sync, "maybe_transaction", peer_commits_first),
+        patch("debkit.action.maybe_transaction", peer_commits_first),
         pytest.raises(ReleaseFreshnessException, match="older than the target"),
     ):
         action.sync()
@@ -1523,12 +1521,11 @@ def test_check_fix_cannot_repair_a_missing_payload(tmp_path: Path) -> None:
 @pytest.mark.parametrize("fix", [False, True])
 def test_check_records_a_transaction_only_with_fix(tmp_path: Path, fix: bool) -> None:
     """`check --fix` deletes, so its writes are recorded like any other write."""
-    from debkit.action import action_sync
 
     _write_tree(tmp_path, "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     action = _check_action(StorageFS(str(tmp_path)), fix=fix)
 
-    with patch.object(action_sync, "maybe_transaction", wraps=maybe_transaction) as wiring:
+    with patch("debkit.action.maybe_transaction", wraps=maybe_transaction) as wiring:
         action.check()
 
     assert wiring.call_count == int(fix)
@@ -1580,7 +1577,7 @@ def test_sync_hands_retention_to_maybe_transaction() -> None:
     action = _make_action(storage=txn)
     action.history_retention = HistoryRetention(keep=1, max_age_days=5)
 
-    with patch("debkit.action.action_sync.maybe_transaction") as wiring:
+    with patch("debkit.action.maybe_transaction") as wiring:
         action.sync()
 
     wiring.assert_called_once_with(txn, action.history_retention)

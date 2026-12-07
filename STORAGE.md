@@ -53,12 +53,28 @@ storage → [STYLE.md](STYLE.md#layers).
 
 | Rule | Behavior |
 | -- | -- |
-| Scope | `insert`, `remove`, `sync`, and `check --fix` run their writes inside one `maybe_transaction`; `sync --verify-existing` deletes inside the sync's transaction. The read-only commands record nothing. |
+| Scope | `insert`, `remove`, `sync`, and `check --fix` run their writes inside one `recorded_write()` (`action/__init__.py`), which wraps `maybe_transaction`; `sync --verify-existing` deletes inside the sync's transaction. The read-only commands record nothing. |
 | Load | Every write command reads its target inside the transaction, after `history_lock` is granted, so a peer's commit is never saved over from a stale read. |
-| Retention | `Action.__init__` builds `HistoryRetention.from_env(keep=..., max_age_days=...)` from `--history-keep` and `--history-max-age` and passes it to `maybe_transaction`, so a recorded write prunes expired history → [CONFIG.md](CONFIG.md#global-flags). |
+| Retention | `Action.__init__` builds `HistoryRetention.from_env(keep=..., max_age_days=...)` from `--history-keep` and `--history-max-age` and passes it through `recorded_write()` to `maybe_transaction`, so a recorded write prunes expired history → [CONFIG.md](CONFIG.md#global-flags). |
 | Non-transactional target | An HTTP target runs the body without a transaction or history. |
 | Digest metadata | `RepoRW.record_digests` stores a payload's digests as its object metadata on every sync transfer, for a held payload read back as the source's bytes, and for each valid payload under `check --fix` and `sync --verify-existing`; a later sync skips a held payload whose metadata matches. |
-| Failure | The body's exception propagates after txstore discards the staged footmarks; a partial commit on an unreachable backend is repaired by re-running `sync --verify-existing`. |
+| Failure | The body's exception propagates after txstore discards the staged footmarks; a partial commit on an unreachable backend is repaired by re-running `sync --verify-existing`. What the CLI reports → [Transaction outcome](#transaction-outcome). |
+
+## Transaction outcome
+
+`recorded_write()` notes on the propagating exception (`add_note`) what a failed write left on the
+target; `cli.py` logs each note at WARNING after the exit message →
+[EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups). The outcome follows where the write failed, never
+the exit group.
+
+| Where the write failed | Note |
+| -- | -- |
+| Before the body: lock, history load, or begin | none; nothing was staged |
+| Body, transactional target | `The transaction was rolled back; the target is unchanged.` Holds when the discard itself fails: originals stay untouched, txstore logs the failure, and `prune --orphans` reclaims the footmarks left. |
+| Commit | `The commit failed; the target may be partially updated.` Repair → [Transactions](#transactions) `Failure`. |
+| Body, non-transactional target that wrote or deleted | `The target has no transactions; writes made before the failure were kept.` |
+| Body, non-transactional target that wrote nothing | none |
+| No failure, transactional target | `Transaction committed.` at INFO; the stdout report is unchanged. |
 
 ## History commands
 

@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from humanize import naturalsize
-from txstore import get_supported_schemes, maybe_transaction, redact_url
+from txstore import get_supported_schemes, redact_url
 
 from debkit.action import (
     Action,
@@ -18,6 +18,7 @@ from debkit.action import (
     dump_json,
     open_repo,
     open_target_repo,
+    recorded_write,
 )
 from debkit.repo.component import IndexLoad
 from debkit.repo.hashes import ChecksumException
@@ -165,7 +166,7 @@ class ActionSync(Action):
         if self.allow_release_rollback:
             logger.warning("Release freshness checks skipped: --allow-release-rollback is set")
 
-        with maybe_transaction(self.target_repo.storage, self.history_retention):
+        with recorded_write(self.target_repo.storage, self.history_retention):
             # a peer may commit before `history_lock` is granted, so the target every pass
             # plans and floors against is read under it -> txstore locking rules
             logger.info("---------- Load target repo (%s)...", redact_url(self.target_url))
@@ -414,7 +415,7 @@ class ActionCheck(Action):
         """
         # `--fix` writes, so it is recorded as one transaction -> STORAGE.md#transactions
         with (
-            maybe_transaction(self.target_repo.storage, self.history_retention)
+            recorded_write(self.target_repo.storage, self.history_retention)
             if self.fix
             else nullcontext()
         ):

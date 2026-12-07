@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from contextlib import contextmanager
 from enum import Enum
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -12,7 +13,9 @@ from txstore import (
     HistoryRetention,
     RedirectPolicy,
     StorageException,
+    is_transactional,
     make_storage,
+    maybe_transaction,
     redact_url,
 )
 
@@ -23,6 +26,7 @@ from debkit.repo.repo_rw import RepoRW
 
 if TYPE_CHECKING:
     from argparse import Namespace
+    from collections.abc import Iterator
 
     from txstore import Storage, StorageMetrics
 
@@ -108,9 +112,67 @@ def history_retention(pars: Namespace) -> HistoryRetention:
         pars: Parsed CLI namespace.
 
     Returns:
-        Policy for `maybe_transaction` and `prune`.
+        Policy for `recorded_write` and `prune`.
     """
     return HistoryRetention.from_env(keep=pars.history_keep, max_age_days=pars.history_max_age)
+
+
+# notes a failed write leaves on its exception, which cli.py logs last
+# -> [STORAGE.md](STORAGE.md#transaction-outcome)
+ROLLED_BACK_NOTE = "The transaction was rolled back; the target is unchanged."
+COMMIT_FAILED_NOTE = "The commit failed; the target may be partially updated."
+NOT_TRANSACTIONAL_NOTE = "The target has no transactions; writes made before the failure were kept."
+
+
+@contextmanager
+def recorded_write(storage: Storage, retention: HistoryRetention) -> Iterator[None]:
+    """Run the block in `maybe_transaction`, noting what a failure left on the target.
+
+    The note goes on the propagating exception, so `cli.py` reports it after the exit message
+    -> [STORAGE.md](STORAGE.md#transaction-outcome). A failure before the block runs (lock,
+    history load, begin) staged nothing and gets no note.
+
+    Args:
+        storage: The write target's storage.
+        retention: History retention policy for the recorded commit.
+
+    Yields:
+        None, inside the transaction.
+    """
+    transactional = is_transactional(storage)
+    entered = body_done = False
+    try:
+        with maybe_transaction(storage, retention):
+            entered = True
+            yield
+            body_done = True
+    except BaseException as exc:
+        note = _failure_note(storage, transactional, entered=entered, body_done=body_done)
+        if note is not None:
+            exc.add_note(note)
+        raise
+    if transactional:
+        logger.info("Transaction committed.")
+
+
+def _failure_note(
+    storage: Storage, transactional: bool, *, entered: bool, body_done: bool
+) -> str | None:
+    """The note for a write that failed after `maybe_transaction` was entered, if any.
+
+    Returns:
+        The note text, or None when nothing on the target changed.
+    """
+    if not entered:
+        return None
+    if body_done:
+        return COMMIT_FAILED_NOTE
+    if transactional:
+        return ROLLED_BACK_NOTE
+    metrics = storage.metrics
+    if metrics.write_objects_total or metrics.delete_objects_total:
+        return NOT_TRANSACTIONAL_NOTE
+    return None
 
 
 class VerifyPolicy(NamedTuple):
@@ -364,7 +426,7 @@ class Action:
         output: Output format.
         gpg: Verifies and signs Release files; None when GPG verification is off.
         target_repo: Target repository.
-        history_retention: Policy the write paths hand to `maybe_transaction`; a `max_age_days` of
+        history_retention: Policy the write paths hand to `recorded_write`; a `max_age_days` of
             `0` records without pruning.
     """
 

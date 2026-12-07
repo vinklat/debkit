@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import logging
 from argparse import Namespace
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 from unittest.mock import patch
@@ -16,11 +18,22 @@ from unittest.mock import patch
 import pytest
 from helpers.factories import make_action_namespace
 from helpers.storage import CDN_POLICY, record_redirects, storage_namespace
-from txstore import HistoryRetention, RedirectPolicy, StorageException, StorageFS, StorageHTTP
+from txstore import (
+    HistoryRetention,
+    RedirectPolicy,
+    StorageException,
+    StorageFS,
+    StorageHTTP,
+    StorageNull,
+    TransactionHistory,
+)
 
 from debkit._options import EnvArgumentParser
 from debkit.action import (
+    COMMIT_FAILED_NOTE,
+    NOT_TRANSACTIONAL_NOTE,
     OUTPUT_DEFAULT,
+    ROLLED_BACK_NOTE,
     Action,
     ActionException,
     OutputType,
@@ -33,6 +46,7 @@ from debkit.action import (
     history_retention,
     open_storage,
     open_target_repo,
+    recorded_write,
     redirect_policy,
     storage_url,
     verify_policy,
@@ -468,3 +482,92 @@ def test_attach_storage_root_never_follows_redirects(monkeypatch: pytest.MonkeyP
     pars = storage_namespace(**_VERIFIED, allow_redirects=True, redirect_targets=CDN_POLICY)
     attach_storage_root(pars, "https://repo.example/debian bookworm main")
     assert seen == {"https://repo.example/debian": None}
+
+
+# --- recorded_write ---------------------------------------------------------------------------
+# What a failed write notes on its exception → STORAGE.md#transaction-outcome
+
+_RETENTION = HistoryRetention(keep=10, max_age_days=0)
+
+
+def _write_then_fail(storage: StorageFS | StorageNull, data: bytes) -> None:
+    """Write `data` to `a` inside `recorded_write`, then fail the body."""
+    with recorded_write(storage, _RETENTION):
+        storage.put("a", data)
+        raise ActionException("boom")
+
+
+def test_recorded_write_body_failure_notes_the_rollback(tmp_path: Path) -> None:
+    storage = StorageFS(str(tmp_path))
+    storage.put("a", b"old")
+
+    with pytest.raises(ActionException) as excinfo:
+        _write_then_fail(storage, b"new")
+
+    assert excinfo.value.__notes__ == [ROLLED_BACK_NOTE]
+    assert (tmp_path / "a").read_bytes() == b"old"
+    assert TransactionHistory(storage).load() == []
+
+
+def test_recorded_write_commit_failure_notes_a_partial_update(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    @contextmanager
+    def failing_commit(*_: object) -> Iterator[None]:
+        yield
+        raise StorageException("commit lost")
+
+    monkeypatch.setattr("debkit.action.maybe_transaction", failing_commit)
+
+    with (
+        pytest.raises(StorageException) as excinfo,
+        recorded_write(StorageFS(str(tmp_path)), _RETENTION),
+    ):
+        pass
+
+    assert excinfo.value.__notes__ == [COMMIT_FAILED_NOTE]
+
+
+def test_recorded_write_failure_before_the_body_adds_no_note(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def lock_refused(*_: object) -> None:
+        raise StorageException("lock held")
+
+    monkeypatch.setattr("debkit.action.maybe_transaction", lock_refused)
+
+    with (
+        pytest.raises(StorageException) as excinfo,
+        recorded_write(StorageFS(str(tmp_path)), _RETENTION),
+    ):
+        pytest.fail("the body ran")  # pragma: no cover - never reached
+
+    assert not hasattr(excinfo.value, "__notes__")
+
+
+def test_recorded_write_non_transactional_target_notes_kept_writes() -> None:
+    storage = StorageNull()
+
+    with pytest.raises(ActionException) as excinfo:
+        _write_then_fail(storage, b"data")
+
+    assert excinfo.value.__notes__ == [NOT_TRANSACTIONAL_NOTE]
+
+
+def test_recorded_write_non_transactional_target_without_writes_adds_no_note() -> None:
+    with pytest.raises(ActionException) as excinfo, recorded_write(StorageNull(), _RETENTION):
+        raise ActionException("boom")
+
+    assert not hasattr(excinfo.value, "__notes__")
+
+
+def test_recorded_write_success_logs_the_commit(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    storage = StorageFS(str(tmp_path))
+
+    with caplog.at_level(logging.INFO, logger="debkit.action"), recorded_write(storage, _RETENTION):
+        storage.put("a", b"new")
+
+    assert "Transaction committed." in caplog.messages
+    assert len(TransactionHistory(storage).load()) == 1
