@@ -75,7 +75,7 @@ def test_gnupg_signs_with_the_named_key(
     """A home holding several secret keys signs with the one `--gnupg-sign-key` names."""
     gpg = GnuPG(str(homes["two"]), KEYRING, None, sign_key)
 
-    signed = gpg.sign(_DATA).encode()
+    signed = gpg.sign(_DATA)
 
     assert f"debkit {signer} " in gpg.gnupg.verify(signed).username
 
@@ -83,13 +83,13 @@ def test_gnupg_signs_with_the_named_key(
 def test_gnupg_signs_nothing_with_an_unknown_key(homes: dict[str, Path]) -> None:
     gpg = GnuPG(str(homes["signer"]), KEYRING, None, "nobody@example.invalid")
 
-    assert gpg.sign(_DATA) == ""
+    assert gpg.sign(_DATA) == b""
 
 
 def test_gnupg_clearsigned_round_trip_returns_the_body(homes: dict[str, Path]) -> None:
     gpg = _gnupg(homes["signer"], passphrase="")
 
-    signed = gpg.sign(_DATA).encode()
+    signed = gpg.sign(_DATA)
 
     assert gpg.verify(signed) == cleartext_body(signed) == _DATA
 
@@ -101,7 +101,7 @@ def test_gnupg_verifies_a_blank_line_before_the_signature_as_the_release(
     layout, a blank line before the signature line, and verifies as that Release."""
     gpg = _gnupg(homes["signer"], passphrase="")
 
-    signed = gpg.sign(_DATA + b"\n").encode()
+    signed = gpg.sign(_DATA + b"\n")
 
     assert b"\n\n-----BEGIN PGP SIGNATURE-----" in signed
     assert gpg.verify(signed) == canonical_text(_DATA)
@@ -111,7 +111,7 @@ def test_gnupg_detached_round_trip_covers_every_line(homes: dict[str, Path]) -> 
     """Regression (SETUP.md): with an empty passphrase gpg read the first line as one."""
     gpg = _gnupg(homes["signer"], passphrase="")
 
-    signature = gpg.sign(_DATA, detach=True).encode()
+    signature = gpg.sign(_DATA, detach=True)
 
     assert gpg.verify(_DATA, detach_sign=signature) == _DATA
     with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
@@ -120,7 +120,7 @@ def test_gnupg_detached_round_trip_covers_every_line(homes: dict[str, Path]) -> 
 
 def test_gnupg_verify_refuses_a_tampered_clearsigned_body(homes: dict[str, Path]) -> None:
     gpg = _gnupg(homes["signer"])
-    signed = gpg.sign(_DATA).encode()
+    signed = gpg.sign(_DATA)
     assert gpg.verify(signed) == _DATA
 
     with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
@@ -129,7 +129,7 @@ def test_gnupg_verify_refuses_a_tampered_clearsigned_body(homes: dict[str, Path]
 
 def test_gnupg_verify_refuses_tampered_detached_data(homes: dict[str, Path]) -> None:
     gpg = _gnupg(homes["signer"])
-    signature = gpg.sign(_DATA, detach=True).encode()
+    signature = gpg.sign(_DATA, detach=True)
     assert gpg.verify(_DATA, detach_sign=signature) == _DATA
 
     with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
@@ -139,7 +139,7 @@ def test_gnupg_verify_refuses_tampered_detached_data(homes: dict[str, Path]) -> 
 def test_gnupg_verify_refuses_a_clearsigned_message_from_outside_the_keyring(
     homes: dict[str, Path],
 ) -> None:
-    signed = _gnupg(homes["other"]).sign(_DATA).encode()
+    signed = _gnupg(homes["other"]).sign(_DATA)
     # a failed sign returns nothing, which would fail the verify below for the wrong reason
     assert signed.startswith(b"-----BEGIN PGP SIGNED MESSAGE-----")
     gpg = _gnupg(homes["signer"])
@@ -151,7 +151,7 @@ def test_gnupg_verify_refuses_a_clearsigned_message_from_outside_the_keyring(
 def test_gnupg_verify_refuses_a_detached_signature_from_outside_the_keyring(
     homes: dict[str, Path],
 ) -> None:
-    signature = _gnupg(homes["other"]).sign(_DATA, detach=True).encode()
+    signature = _gnupg(homes["other"]).sign(_DATA, detach=True)
     assert signature.startswith(b"-----BEGIN PGP SIGNATURE-----")
     gpg = _gnupg(homes["signer"])
 
@@ -162,14 +162,14 @@ def test_gnupg_verify_refuses_a_detached_signature_from_outside_the_keyring(
 def test_gnupg_sign_with_the_passphrase_unlocks_the_key(homes: dict[str, Path]) -> None:
     gpg = _gnupg(homes["locked"], passphrase="pw")
 
-    signature = gpg.sign(_DATA, detach=True).encode()
+    signature = gpg.sign(_DATA, detach=True)
 
     assert gpg.verify(_DATA, detach_sign=signature) == _DATA
 
 
 def test_gnupg_sign_with_a_wrong_passphrase_returns_no_signature(homes: dict[str, Path]) -> None:
     """`Release.save` refuses the empty result → CRYPTO.md#gpg."""
-    assert _gnupg(homes["locked"], passphrase="nope").sign(_DATA) == ""
+    assert _gnupg(homes["locked"], passphrase="nope").sign(_DATA) == b""
 
 
 def test_release_signed_save_loads_back_verified(homes: dict[str, Path], tmp_path: Path) -> None:
@@ -185,6 +185,28 @@ def test_release_signed_save_loads_back_verified(homes: dict[str, Path], tmp_pat
 
     assert loaded.fields["Origin"] == "bookworm"
     assert sorted(loaded.root_digests) == ["InRelease", "Release", "Release.gpg"]
+
+
+def test_release_signed_save_keeps_a_non_ascii_body_verified(
+    homes: dict[str, Path], tmp_path: Path
+) -> None:
+    """Regression: the clearsigned output was decoded as latin-1 and re-encoded as UTF-8, so
+    every non-ASCII byte of the `InRelease` body was doubled and its signature failed."""
+    params = RepoParams(dist="bookworm", components=["main"], verify_gpg=True)
+    storage = StorageFS(str(tmp_path))
+    written = RootRelease(storage, params, gpg=_gnupg(homes["signer"]))
+    written.setup(fields={"Date": "Sun, 08 Sep 2024 10:00:00 UTC"})
+    written.fields["Description"] = "Dépôt"
+    written.save()
+
+    release = storage.get("dists/bookworm/Release")
+    inrelease = storage.get("dists/bookworm/InRelease")
+    assert "Description: Dépôt".encode() in release
+    assert _gnupg(homes["signer"]).verify(inrelease) == canonical_text(release)
+
+    loaded = RootRelease(storage, params, gpg=_gnupg(homes["signer"]))
+    loaded.load()
+    assert loaded.fields["Description"] == "Dépôt"
 
 
 def test_release_save_with_a_wrong_passphrase_writes_no_inrelease(
@@ -204,7 +226,7 @@ def test_release_save_with_a_wrong_passphrase_writes_no_inrelease(
 def test_gnupg_verify_refuses_unsigned_text_before_the_armor(homes: dict[str, Path]) -> None:
     """gpg accepts a preamble before the armor; only `cleartext_body` refuses it."""
     gpg = _gnupg(homes["signer"])
-    signed = gpg.sign(_DATA).encode()
+    signed = gpg.sign(_DATA)
 
     with pytest.raises(GPGVerifyException, match="not in correct format"):
         gpg.verify(b"Unsigned: preamble\n" + signed)
@@ -213,7 +235,7 @@ def test_gnupg_verify_refuses_unsigned_text_before_the_armor(homes: dict[str, Pa
 def test_gnupg_verify_refuses_two_concatenated_signed_messages(homes: dict[str, Path]) -> None:
     """Refused whichever decides: gpg versions differ, `cleartext_body` refuses it regardless."""
     gpg = _gnupg(homes["signer"])
-    signed = gpg.sign(_DATA).encode()
+    signed = gpg.sign(_DATA)
 
     with pytest.raises(GPGVerifyException, match=f"{_BAD_SIGNATURE}|unsigned data after"):
         gpg.verify(signed + signed)
@@ -222,7 +244,7 @@ def test_gnupg_verify_refuses_two_concatenated_signed_messages(homes: dict[str, 
 def test_gnupg_verify_undoes_dash_escaping_gpg_applied(homes: dict[str, Path]) -> None:
     gpg = _gnupg(homes["signer"])
     data = _DATA + b"-Dashed: line\n"
-    signed = gpg.sign(data).encode()
+    signed = gpg.sign(data)
     assert b"\n- -Dashed: line\n" in signed
 
     assert gpg.verify(signed) == cleartext_body(signed) == data
@@ -233,7 +255,7 @@ def test_gnupg_verify_crlf_signed_message_returns_the_canonical_body(
 ) -> None:
     """gpg hashes lines with CR stripped, so CRLF line ends keep the signature and the body."""
     gpg = _gnupg(homes["signer"])
-    signed = gpg.sign(_DATA).encode().replace(b"\n", b"\r\n")
+    signed = gpg.sign(_DATA).replace(b"\n", b"\r\n")
 
     assert gpg.verify(signed) == _DATA
 
@@ -315,7 +337,7 @@ def test_gnupg_verify_never_retrieves_a_missing_signer_key(
     homes: dict[str, Path], key_server: str
 ) -> None:
     """Regression: a home's `auto-key-retrieve` imported the signer's key and verified it."""
-    signed = _gnupg(homes["other"]).sign(_DATA).encode()
+    signed = _gnupg(homes["other"]).sign(_DATA)
 
     _assert_only_the_options_refuse(signed, f"keyserver {key_server}\nauto-key-retrieve\n")
 
@@ -332,7 +354,7 @@ def test_gnupg_verify_ignores_a_keyring_the_home_gpg_conf_adds(
     homes: dict[str, Path], option: str
 ) -> None:
     """Regression: a keyring a home's `gpg.conf` named authenticated its keys too."""
-    signed = _gnupg(homes["other"]).sign(_DATA).encode()
+    signed = _gnupg(homes["other"]).sign(_DATA)
 
     _assert_only_the_options_refuse(
         signed, f"{option} extra.gpg\n", extra_keys=export_public_key(homes["other"])

@@ -45,6 +45,9 @@ MAX_RELEASE_BYTES = 16 * 1024 * 1024
 # for one -> [CRYPTO.md](CRYPTO.md#verification-order)
 ROOT_RELEASE_KEYS = frozenset({"Release", "InRelease", "Release.gpg"})
 
+# gpg creating no signature most often means the passphrase is wrong
+_GPG_ERR_MSG = "GnuPG sign error (maybe wrong passphrase?)"
+
 _HASH_BLOCK_FIELDS = frozenset(SUPPORT_HASH_LIST)
 
 # Fields a load logs: what identifies the Release, dates its freshness, and declares its selection.
@@ -828,26 +831,19 @@ class RootRelease(Release):
         Raises:
             ReleaseWriteException: GnuPG sign error
         """
-        GPG_ERR_MSG = "GnuPG sign error (maybe wrong passphrase?)"
-
         # only reached in `VERIFY_AND_SIGN`, so a missing GnuPG is a caller bug
         assert self.gpg is not None, "signing without GnuPG"
 
-        signed_data = self.gpg.sign(enc_data).encode("utf-8")
-        if len(signed_data):
-            signed_filename = self.params.indices_path("InRelease")
-            logger.info("Save signed InRelease...")
-            self.storage.put(signed_filename, signed_data)
-        else:
-            raise ReleaseWriteException(GPG_ERR_MSG)
-
-        detached_signature = self.gpg.sign(enc_data, detach=True).encode("utf-8")
-        if len(detached_signature):
-            detached_filename = self.params.indices_path("Release.gpg")
-            logger.info("Save detached GPG signature...")
-            self.storage.put(detached_filename, detached_signature)
-        else:
-            raise ReleaseWriteException(GPG_ERR_MSG)
+        for detach, name, message in (
+            (False, "InRelease", "Save signed InRelease..."),
+            (True, "Release.gpg", "Save detached GPG signature..."),
+        ):
+            # written as gpg returned it: the body keeps the bytes the signature covers
+            signed = self.gpg.sign(enc_data, detach=detach)
+            if not signed:
+                raise ReleaseWriteException(_GPG_ERR_MSG)
+            logger.info(message)
+            self.storage.put(self.params.indices_path(name), signed)
 
     def _remove_root_signatures(self) -> None:
         """Delete the root `InRelease` and `Release.gpg` an unsigned save leaves stale.

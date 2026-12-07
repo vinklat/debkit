@@ -27,14 +27,15 @@ def _gnupg(passphrase: str | None = "pw") -> GnuPG:
     return GnuPG(".gnupg", "trustedkeys.gpg", passphrase)
 
 
-def _gpg_mock(verify_ok: bool = True, sign_out: str = "signed-bytes") -> MagicMock:
+def _gpg_mock(verify_ok: bool = True, sign_out: bytes = b"signed-bytes") -> MagicMock:
     gpg = MagicMock()
     verified = MagicMock()
     verified.__bool__ = lambda self: verify_ok
     verified.username = "signer@example.com"
     gpg.verify.return_value = verified
     gpg.verify_data.return_value = verified
-    gpg.sign.return_value = sign_out
+    # python-gnupg's sign result: true once gpg created a signature, its output in `data`
+    gpg.sign.return_value = MagicMock(data=sign_out)
     return gpg
 
 
@@ -169,7 +170,15 @@ def test_sign_returns_nothing_when_gpg_created_no_signature() -> None:
 
     with patch("debkit.repo.gnupg.gnupg.GPG", return_value=_gpg_mock()) as mock_gpg:
         mock_gpg.return_value.sign.return_value = FailedSign()
-        assert _gnupg(None).sign(b"payload") == ""
+        assert _gnupg(None).sign(b"payload") == b""
+
+
+def test_sign_returns_the_bytes_gpg_wrote() -> None:
+    """Regression: `str()` decoded gpg's output as latin-1, and the caller encoded it back as
+    UTF-8, so every non-ASCII byte of a clearsigned body changed under its signature."""
+    signed = "-----BEGIN PGP SIGNED MESSAGE-----\n\nDescription: Dépôt\n".encode()
+    with patch("debkit.repo.gnupg.gnupg.GPG", return_value=_gpg_mock(sign_out=signed)):
+        assert _gnupg().sign(b"payload") == signed
 
 
 @pytest.mark.parametrize(("passphrase", "sent"), [("", None), (None, None), ("pw", "pw")])
