@@ -1084,6 +1084,41 @@ def test_parse_release_date_rejects_a_value_without_an_accepted_zone(value: str)
         parse_release_date(value)
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "Sat, 10 Jun 2023 08:47:46 CEST UTC",
+        "Sat, 10 Jun 2023 08:47:46 +0200 junk UTC",
+        "Mon, 01 Jan 2024 00:00:00 +0000 " + "x" * 200 + " +0000",
+        "Sat, Sat, 10 Jun 2023 08:47:46 UTC",
+    ],
+    ids=["named-zone-then-utc", "junk-then-utc", "long-text-between-zones", "two-weekdays"],
+)
+def test_parse_release_date_refuses_tokens_past_the_zone_it_reads(value: str) -> None:
+    """Regression: the zone rule checked the last token, but the parser reads the fifth, so
+    `CEST UTC` read as UTC, two hours off, and any text between them was accepted."""
+    with pytest.raises(ValueError, match=r"^not an RFC 2822 date: "):
+        parse_release_date(value)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("10 Jun 2023 08:47:46 UTC", datetime(2023, 6, 10, 8, 47, 46, tzinfo=UTC)),
+        ("Sat 10 Jun 2023 08:47:46 UTC", datetime(2023, 6, 10, 8, 47, 46, tzinfo=UTC)),
+        ("sat, 10 Jun 2023 08:47:46 UTC", datetime(2023, 6, 10, 8, 47, 46, tzinfo=UTC)),
+        # email.utils drops any first token ending in a comma, weekday or not
+        ("Foo, 10 Jun 2023 08:47:46 UTC", datetime(2023, 6, 10, 8, 47, 46, tzinfo=UTC)),
+        ("Sat,  10 Jun 2023 08:47:46 Z", datetime(2023, 6, 10, 8, 47, 46, tzinfo=UTC)),
+    ],
+    ids=["no-weekday", "weekday-without-comma", "lowercase-weekday", "comma-token", "extra-space"],
+)
+def test_parse_release_date_accepts_the_leading_token_and_spacing_email_utils_drops(
+    value: str, expected: datetime
+) -> None:
+    assert parse_release_date(value) == expected
+
+
 @pytest.mark.parametrize("value", ["garbage UTC", "Sat, 99 Foo 2023 08:47:46 UTC"])
 def test_parse_release_date_rejects_an_unparsable_date_in_an_accepted_zone(value: str) -> None:
     """The zone check passes, so the date body itself is what is refused."""

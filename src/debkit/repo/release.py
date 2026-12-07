@@ -148,6 +148,10 @@ class ReleaseFreshnessException(Exception):
 # Zone tokens apt accepts in a Release date; any other name would silently read as UTC
 _RELEASE_DATE_ZONES = frozenset({"UTC", "GMT", "UT", "Z"})
 _NUMERIC_ZONE = re.compile(r"[+-]\d{4}")
+# `email.utils` drops a leading weekday that ends in a comma or is a weekday name; after it come
+# exactly day, month, year, time, and zone, and it reads the zone from that fifth token
+_WEEKDAYS = frozenset({"mon", "tue", "wed", "thu", "fri", "sat", "sun"})
+_RELEASE_DATE_TOKENS = 5
 
 # a continuation line of only blanks: apt continues the value over it, but a deb822 reader
 # ends the stanza there, so it is written as the ` .` that stands for an empty line
@@ -170,9 +174,14 @@ def parse_release_date(value: str) -> datetime:
         The zone-aware date.
     """
     tokens = value.split()
+    if tokens and (tokens[0].endswith(",") or tokens[0].lower() in _WEEKDAYS):
+        tokens = tokens[1:]
     zone = tokens[-1] if tokens else ""
     if zone.upper() not in _RELEASE_DATE_ZONES and not _NUMERIC_ZONE.fullmatch(zone):
         raise ValueError(f"not an RFC 2822 date with a UTC or numeric zone: {quote_brief(value)}")
+    # past the fifth token a named zone would read as UTC behind an accepted last token
+    if len(tokens) != _RELEASE_DATE_TOKENS:
+        raise ValueError(f"not an RFC 2822 date: {quote_brief(value)}")
     try:
         parsed = parsedate_to_datetime(value)
     except (TypeError, ValueError):

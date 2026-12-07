@@ -343,6 +343,7 @@ check maps it → [CRYPTO.md](CRYPTO.md#release-freshness).
 | Rule | Constraint | Failure |
 | -- | -- | -- |
 | Format | RFC 2822 date as `email.utils.parsedate_to_datetime` reads it, e.g. `Sat, 10 Jun 2023 08:47:46 UTC`. | Rejected by the parser → [CRYPTO.md](CRYPTO.md#release-freshness) |
+| Tokens | A leading weekday, a token ending in `,` or a weekday name, is dropped; exactly day, month, year, time, and zone remain. Any other count is refused, so a named zone cannot hide before an accepted last token. | Rejected by the parser → [CRYPTO.md](CRYPTO.md#release-freshness) |
 | Zone | Last token `UTC`, `GMT`, `UT`, `Z`, or a numeric `+hhmm` / `-hhmm` offset; `-0000` is read as UTC. A named zone such as `CEST`, a missing zone, or trailing text is refused, since it would otherwise read silently as UTC. | Rejected by the parser → [CRYPTO.md](CRYPTO.md#release-freshness) |
 
 ## Package pattern matching
