@@ -147,10 +147,24 @@ def test_init_wraps_a_missing_file(tmp_path: Path) -> None:
         DebFile(StorageFS(str(tmp_path)), _PATH)
 
 
+# an ar member header whose mtime is not a number: python-debian's `int()` raised a bare
+# `ValueError`, which reached the CLI as a traceback
+_NON_NUMERIC_AR_HEADER = (
+    b"!<arch>\n"
+    + b"debian-binary".ljust(16)
+    + b"x".ljust(12)
+    + b"0".ljust(6)
+    + b"0".ljust(6)
+    + b"100644".ljust(8)
+    + b"4".ljust(10)
+    + b"`\n2.0\n"
+)
+
+
 @pytest.mark.parametrize(
     "data",
-    [b"garbage", b"!<arch>\nnotamember", b"!<arch>\n"],
-    ids=["no-ar-header", "truncated-member-header", "no-members"],
+    [b"garbage", b"!<arch>\nnotamember", b"!<arch>\n", _NON_NUMERIC_AR_HEADER],
+    ids=["no-ar-header", "truncated-member-header", "no-members", "non-numeric-header-field"],
 )
 def test_init_refuses_a_broken_deb_and_closes_the_stream(tmp_path: Path, data: bytes) -> None:
     storage = _storage(tmp_path, data)
@@ -159,6 +173,22 @@ def test_init_refuses_a_broken_deb_and_closes_the_stream(tmp_path: Path, data: b
         DebFile(storage, _PATH)
 
     assert storage.all_closed()
+
+
+def test_init_leaves_a_value_error_past_the_ar_header_uncaught(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A builtin `ValueError` past python-debian's ar parse is a debkit bug, so it stays a
+    traceback, never an invalid-file message -> EXCEPTIONS.md."""
+
+    def broken(data: bytes, max_size: int) -> bytes:
+        raise ValueError("bug")
+
+    monkeypatch.setitem(debfile_module._CONTROL_DECODERS, ".gz", broken)
+    storage = _storage(tmp_path, make_deb(control_tar=_CONTROL_TAR))
+
+    with pytest.raises(ValueError, match="bug"):
+        DebFile(storage, _PATH)
 
 
 @pytest.mark.parametrize(

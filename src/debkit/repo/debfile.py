@@ -71,14 +71,21 @@ def _control_of(fp: IO[bytes], path: str) -> bytes | None:
 
     Raises:
         DebFileException: The ``control.tar`` member, its decoded tar, or the ``control`` file
-            passes its size limit, or the member is in an unknown compression or does not
-            decode.
+            passes its size limit, the member is in an unknown compression or does not
+            decode, or an ar member header holds a non-numeric field.
         DebError: The ``control`` file is missing.
 
     Returns:
         The ``control`` file content, or None when it is not a regular file.
     """
-    deb = debfile.DebFile(fileobj=fp)  # type: ignore[arg-type]
+    try:
+        deb = debfile.DebFile(fileobj=fp)  # type: ignore[arg-type]
+    except UnsupportedOperation:
+        # a `ValueError` too: a stream that cannot seek, which the caller reads whole instead
+        raise
+    except ValueError as exc:
+        # python-debian reads an ar member header's numeric fields with a bare `int()`
+        raise DebFileException(f"Invalid .deb file {path}: {exc}") from exc
     # python-debian refuses a .deb without exactly one known `control.tar*` member, so one is
     # always found; the first is read, and an unknown one placed ahead is refused below
     part = next(member for member in deb.getmembers() if member.name.startswith("control.tar"))
@@ -157,7 +164,14 @@ class DebFile:
         # `ArError` is the base of `DebError`; a truncated ar header raises a bare `OSError`, a
         # truncated `control.tar` member an `EOFError` or a `TarError`, and one whose compressed
         # data does not decode past its first tar header an `LZMAError` or a `zlib.error`
-        except (ArError, tarfile.TarError, EOFError, OSError, lzma.LZMAError, zlib.error) as exc:
+        except (
+            ArError,
+            tarfile.TarError,
+            EOFError,
+            OSError,
+            lzma.LZMAError,
+            zlib.error,
+        ) as exc:
             raise DebFileException(f"Invalid .deb file {path}: {exc}") from exc
 
     def _read_control(self, max_size: int | None) -> bytes | None:
