@@ -13,6 +13,9 @@ from pathlib import Path
 from helpers.binaries import requires_binary
 
 KEYRING = "trustedkeys.gpg"
+# a frozen past clock, so a key can sign, then expire or be revoked before a test verifies
+CREATED_AT = "20241207T120000!"
+SIGNED_AT = "20241207T130000!"
 
 requires_gpg = requires_binary("gpg")
 
@@ -26,8 +29,9 @@ def _gpg(home: Path, *args: str, data: bytes | None = None) -> bytes:
     ).stdout
 
 
-def make_gpg_home(home: Path, name: str, passphrase: str = "") -> Path:
-    """Create `home` with one signing key for `name`, locked by `passphrase` when given.
+def make_gpg_home(home: Path, name: str, passphrase: str = "", at: str | None = None) -> Path:
+    """Create `home` with one signing key for `name`, locked by `passphrase` when given, and
+    created at the frozen gpg clock `at` when given.
 
     The agent caches no passphrase, so a wrong one fails even after a right one.
     """
@@ -35,13 +39,20 @@ def make_gpg_home(home: Path, name: str, passphrase: str = "") -> Path:
     (home / "gpg-agent.conf").write_text(
         "allow-loopback-pinentry\ndefault-cache-ttl 0\nmax-cache-ttl 0\n"
     )
-    return add_signing_key(home, name, passphrase)
+    return add_signing_key(home, name, passphrase, at=at)
 
 
-def add_signing_key(home: Path, name: str, passphrase: str = "") -> Path:
-    """Generate another signing key for `name` in `home` and trust every key it holds."""
+def add_signing_key(
+    home: Path, name: str, passphrase: str = "", expire: str = "never", at: str | None = None
+) -> Path:
+    """Generate another signing key for `name` in `home` and trust every key it holds.
+
+    `expire` is gpg's expiry, as `1d`; `at` a frozen gpg clock the key is created at.
+    """
+    clock = ["--faked-system-time", at] if at else []
     _gpg(
         home,
+        *clock,
         "--pinentry-mode",
         "loopback",
         "--passphrase",
@@ -50,7 +61,7 @@ def add_signing_key(home: Path, name: str, passphrase: str = "") -> Path:
         f"debkit {name} <{name}@example.invalid>",
         "ed25519",
         "sign",
-        "never",
+        expire,
     )
     _gpg(
         home, "--no-default-keyring", "--keyring", KEYRING, "--import", data=_gpg(home, "--export")
@@ -58,9 +69,9 @@ def add_signing_key(home: Path, name: str, passphrase: str = "") -> Path:
     return home
 
 
-def export_public_key(home: Path) -> bytes:
-    """The armored public keys `home` holds, as a keyserver would serve them."""
-    return _gpg(home, "--armor", "--export")
+def export_public_key(home: Path, *names: str) -> bytes:
+    """The armored public keys `home` holds, as a keyserver would serve them; `names` limit them."""
+    return _gpg(home, "--armor", "--export", *names)
 
 
 def import_keys(home: Path, keyring: str, keys: bytes) -> None:
@@ -74,6 +85,25 @@ def sign_with_key_block(home: Path, data: bytes) -> bytes:
     The gpg CLI exits non-zero when it creates no signature, so a failed sign fails here.
     """
     return _gpg(home, "--clearsign", "--include-key-block", data=data)
+
+
+def clearsign_with_keys(home: Path, data: bytes, *names: str, at: str | None = None) -> bytes:
+    """Clearsign `data` once with each key of `home` that `names` names, in that order.
+
+    `at` is a frozen gpg clock to sign at.
+    """
+    clock = ["--faked-system-time", at] if at else []
+    users = [arg for name in names for arg in ("--local-user", name)]
+    return _gpg(home, *clock, "--clearsign", *users, data=data)
+
+
+def revoke_key(home: Path, name: str) -> None:
+    """Revoke the key of `name` in `home` with the certificate gpg wrote when it made the key."""
+    listing = _gpg(home, "--with-colons", "--list-keys", name).decode().splitlines()
+    fingerprint = next(line for line in listing if line.startswith("fpr")).split(":")[9]
+    certificate = (home / "openpgp-revocs.d" / f"{fingerprint}.rev").read_bytes()
+    # gpg writes the armor line behind a `:`, so the certificate is not imported by accident
+    _gpg(home, "--import", data=certificate.replace(b":-----BEGIN", b"-----BEGIN"))
 
 
 def stop_gpg_agent(home: Path) -> None:

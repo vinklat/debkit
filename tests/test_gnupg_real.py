@@ -1,9 +1,10 @@
 """`GnuPG` and the root Release against the real gpg binary (TESTING.md crypto row).
 
 `tests/test_gnupg.py` mocks python-gnupg; these cases prove what only gpg decides: a signature
-covers every line of the data, a changed byte or an unknown signer fails, the passphrase reaches
-the key, a home's `gpg.conf` cannot make gpg trust a signer outside the keyring, and the framing
-gpg accepts but debkit refuses is refused.
+covers every line of the data, a changed byte or an unknown signer fails, an expired or revoked
+key neither verifies nor cancels a good signature, the passphrase reaches the key, a home's
+`gpg.conf` cannot make gpg trust a signer outside the keyring, and the framing gpg accepts but
+debkit refuses is refused.
 """
 
 from __future__ import annotations
@@ -17,12 +18,16 @@ from pathlib import Path
 import gnupg
 import pytest
 from helpers.gpg import (
+    CREATED_AT,
     KEYRING,
+    SIGNED_AT,
     add_signing_key,
+    clearsign_with_keys,
     export_public_key,
     import_keys,
     make_gpg_home,
     requires_gpg,
+    revoke_key,
     sign_with_key_block,
     stop_gpg_agent,
 )
@@ -107,6 +112,85 @@ def test_gnupg_verifies_a_blank_line_before_the_signature_as_the_release(
     assert gpg.verify(signed) == canonical_text(_DATA)
 
 
+@pytest.fixture(scope="module")
+def first_only(homes: dict[str, Path]) -> Iterator[Path]:
+    """A home whose trusted keyring holds `first`'s public key, not `second`'s."""
+    with tempfile.TemporaryDirectory(prefix="dkgpg") as root:
+        home = Path(root) / "f"
+        home.mkdir(mode=0o700)
+        import_keys(home, KEYRING, export_public_key(homes["two"], "first@example.invalid"))
+        try:
+            yield home
+        finally:
+            stop_gpg_agent(home)
+
+
+def test_gnupg_verifies_a_trusted_signature_followed_by_an_unknown_one(
+    homes: dict[str, Path], first_only: Path
+) -> None:
+    """Regression: python-gnupg kept the last signature's verdict, so an `InRelease` signed by a
+    trusted key and then by one outside the keyring was refused, though apt accepts it."""
+    signed = clearsign_with_keys(
+        homes["two"], _DATA, "first@example.invalid", "second@example.invalid"
+    )
+
+    assert _gnupg(first_only).verify(signed) == _DATA
+
+
+def test_gnupg_refuses_a_message_signed_only_outside_the_keyring(
+    homes: dict[str, Path], first_only: Path
+) -> None:
+    signed = clearsign_with_keys(homes["two"], _DATA, "second@example.invalid")
+
+    with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
+        _gnupg(first_only).verify(signed)
+
+
+@pytest.fixture(scope="module")
+def aged() -> Iterator[tuple[Path, dict[str, bytes]]]:
+    """A verifying home trusting `good`, `expired`, and `revoked`, with messages they signed
+    before `expired` lapsed and `revoked` was revoked; keyed by signer, `all` signed by each."""
+    with tempfile.TemporaryDirectory(prefix="dkgpg") as root:
+        signer = make_gpg_home(Path(root) / "a", "good", at=CREATED_AT)
+        add_signing_key(signer, "expired", expire="1d", at=CREATED_AT)
+        add_signing_key(signer, "revoked", at=CREATED_AT)
+        names = {who: f"{who}@example.invalid" for who in ("good", "expired", "revoked")}
+        signed = {
+            who: clearsign_with_keys(signer, _DATA, name, at=SIGNED_AT)
+            for who, name in names.items()
+        }
+        signed["all"] = clearsign_with_keys(signer, _DATA, *names.values(), at=SIGNED_AT)
+        revoke_key(signer, names["revoked"])
+        verifier = Path(root) / "v"
+        verifier.mkdir(mode=0o700)
+        import_keys(verifier, KEYRING, export_public_key(signer))
+        try:
+            yield verifier, signed
+        finally:
+            for home in (signer, verifier):
+                stop_gpg_agent(home)
+
+
+def test_gnupg_verifies_a_good_signature_beside_an_expired_and_a_revoked_key(
+    aged: tuple[Path, dict[str, bytes]],
+) -> None:
+    """gpg reports `EXPKEYSIG` and `REVKEYSIG`, which neither verify nor cancel a good one."""
+    verifier, signed = aged
+
+    assert _gnupg(verifier).verify(signed["all"]) == _DATA
+
+
+@pytest.mark.parametrize("signer", ["expired", "revoked"])
+def test_gnupg_refuses_a_message_signed_only_by_an_expired_or_revoked_key(
+    aged: tuple[Path, dict[str, bytes]], signer: str
+) -> None:
+    verifier, signed = aged
+    assert _gnupg(verifier).verify(signed["good"]) == _DATA
+
+    with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
+        _gnupg(verifier).verify(signed[signer])
+
+
 def test_gnupg_detached_round_trip_covers_every_line(homes: dict[str, Path]) -> None:
     """Regression (SETUP.md): with an empty passphrase gpg read the first line as one."""
     gpg = _gnupg(homes["signer"], passphrase="")
@@ -116,6 +200,17 @@ def test_gnupg_detached_round_trip_covers_every_line(homes: dict[str, Path]) -> 
     assert gpg.verify(_DATA, detach_sign=signature) == _DATA
     with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
         gpg.verify(_DATA.split(b"\n", 1)[1], detach_sign=signature)
+
+
+def test_gnupg_verify_refuses_a_good_signature_followed_by_junk(homes: dict[str, Path]) -> None:
+    """Regression: gpg reports the junk as unreadable (`NODATA`) beside the good signature, and a
+    good signature alone verified it. Binary, since gpg skips text after an armored one."""
+    gpg = _gnupg(homes["signer"])
+    signature = gpg.gnupg.sign(_DATA, detach=True, binary=True).data
+
+    assert gpg.verify(_DATA, detach_sign=signature) == _DATA
+    with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
+        gpg.verify(_DATA, detach_sign=signature + b"junk")
 
 
 def test_gnupg_verify_refuses_a_tampered_clearsigned_body(homes: dict[str, Path]) -> None:

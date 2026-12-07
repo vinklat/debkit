@@ -17,7 +17,13 @@ from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
-from debkit.repo.gnupg import GnuPG, GPGVerifyException, canonical_text, cleartext_body
+from debkit.repo.gnupg import (
+    GnuPG,
+    GPGVerifyException,
+    _Verify,
+    canonical_text,
+    cleartext_body,
+)
 
 # spelled out, not imported, so dropping an option from the code fails the tests below
 _GPG_OPTIONS = ["--no-auto-key-retrieve", "--no-auto-key-locate", "--no-auto-key-import"]
@@ -30,8 +36,8 @@ def _gnupg(passphrase: str | None = "pw") -> GnuPG:
 def _gpg_mock(verify_ok: bool = True, sign_out: bytes = b"signed-bytes") -> MagicMock:
     gpg = MagicMock()
     verified = MagicMock()
-    verified.__bool__ = lambda self: verify_ok
-    verified.username = "signer@example.com"
+    verified.refusal.return_value = None if verify_ok else "BADSIG"
+    verified.good_signers.return_value = ["signer@example.com"]
     gpg.verify.return_value = verified
     gpg.verify_data.return_value = verified
     # python-gnupg's sign result: true once gpg created a signature, its output in `data`
@@ -122,10 +128,16 @@ def test_verify_detached_cleans_tempfile_on_failure() -> None:
     assert not Path(args[0]).exists()
 
 
-def test_verify_failure_logs_the_gpg_status_at_debug(caplog: pytest.LogCaptureFixture) -> None:
-    """The `gnupg` logger is held quiet at debug, so the failure carries gpg's status."""
-    mock_gpg = _gpg_mock(verify_ok=False)
-    mock_gpg.verify.return_value.status = "signature bad"
+def test_verify_failure_logs_every_refusing_status_at_debug(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Regression: the log read python-gnupg's last status, "signature valid" after a good
+    signature, though an earlier bad one refused the message."""
+    verified = _Verify(MagicMock())
+    for key, value in (_GOOD, _BAD, _GOOD, _VALID):
+        verified.handle_status(key, value)
+    mock_gpg = _gpg_mock()
+    mock_gpg.verify.return_value = verified
     with patch("debkit.repo.gnupg.gnupg.GPG", return_value=mock_gpg):
         gpg = _gnupg()
         with (
@@ -134,7 +146,95 @@ def test_verify_failure_logs_the_gpg_status_at_debug(caplog: pytest.LogCaptureFi
         ):
             gpg.verify(b"-----BEGIN PGP SIGNED MESSAGE-----\n")
 
-    assert "gpg verification failed: signature bad" in caplog.text
+    assert "gpg verification failed: BADSIG" in caplog.text
+
+
+_FIRST = "first <first@example.invalid>"
+_GOOD = ("GOODSIG", f"529DCD204B2E459C {_FIRST}")
+_UNKNOWN = ("ERRSIG", "71E8FAF06D7958C9 22 10 01 1796643853 9 6A16")
+_NO_PUBKEY = ("NO_PUBKEY", "71E8FAF06D7958C9")
+_BAD = ("BADSIG", "71E8FAF06D7958C9 second <second@example.invalid>")
+_EXPIRED_KEY = ("EXPKEYSIG", "71E8FAF06D7958C9 second <second@example.invalid>")
+_REVOKED_KEY = ("REVKEYSIG", "71E8FAF06D7958C9 second <second@example.invalid>")
+# gpg reports VALIDSIG for an expired- or revoked-key signature too
+_VALID = ("VALIDSIG", "2DC0AA658A34B889750D4B6D529DCD204B2E459C 2026-12-07 1796643853 0")
+
+
+_EXPIRED_SIG = ("EXPSIG", "71E8FAF06D7958C9 second <second@example.invalid>")
+_FAILURE = ("FAILURE", "gpg-exit 33554433")
+# python-gnupg cannot split a GOODSIG without a user ID
+_NO_USER_ID = ("GOODSIG", "529DCD204B2E459C")
+
+
+@pytest.mark.parametrize(
+    ("statuses", "verifies"),
+    [
+        ([_GOOD, _VALID], True),
+        ([_GOOD, _VALID, _UNKNOWN, _NO_PUBKEY, _FAILURE], True),
+        ([_UNKNOWN, _NO_PUBKEY, _GOOD, _VALID], True),
+        ([_GOOD, _VALID, _EXPIRED_KEY, _VALID], True),
+        ([_GOOD, _VALID, _EXPIRED_SIG], True),
+        ([_UNKNOWN, _NO_PUBKEY, _FAILURE], False),
+        ([_EXPIRED_KEY, _VALID], False),
+        ([_REVOKED_KEY, _VALID], False),
+        ([_EXPIRED_SIG], False),
+        ([_GOOD, _VALID, _BAD], False),
+        ([_BAD, _GOOD, _VALID], False),
+        ([("NODATA", "3"), _GOOD, _VALID, _FAILURE], False),
+        ([_GOOD, _VALID, ("UNEXPECTED", "0")], False),
+        ([_GOOD, _VALID, ("ERROR", "proc_pkt.plaintext 89_BAD_DATA")], False),
+        ([_NO_USER_ID, _VALID], False),
+        ([_NO_USER_ID, _BAD], False),
+        ([], False),
+    ],
+    ids=[
+        "good",
+        "good-then-unknown-key",
+        "unknown-key-then-good",
+        "good-then-expired-key",
+        "good-then-expired-signature",
+        "unknown-key",
+        "expired-key",
+        "revoked-key",
+        "expired-signature",
+        "good-then-bad",
+        "bad-then-good",
+        "unreadable-input-then-good",
+        "good-then-unexpected-input",
+        "good-then-error",
+        "good-without-user-id",
+        "good-without-user-id-then-bad",
+        "no-signature",
+    ],
+)
+def test_verify_result_trusts_any_good_signature_unless_one_is_refusing(
+    statuses: list[tuple[str, str]], verifies: bool
+) -> None:
+    """Regression: python-gnupg's `valid` is the last status line's verdict, so a trusted
+    signature followed by one from a key outside the keyring was refused."""
+    verified = _Verify(MagicMock())
+    for key, value in statuses:
+        verified.handle_status(key, value)
+
+    assert (verified.refusal() is None) is verifies
+
+
+def test_verify_result_names_the_good_signers_in_order() -> None:
+    verified = _Verify(MagicMock())
+    for key, value in (_UNKNOWN, _NO_PUBKEY, _GOOD, _VALID):
+        verified.handle_status(key, value)
+
+    assert verified.good_signers() == [_FIRST]
+
+
+def test_init_installs_the_verdict_recording_result_per_instance() -> None:
+    """The class-level `result_map` is python-gnupg's own, shared by every `GPG`."""
+    with patch("debkit.repo.gnupg.gnupg.GPG") as mock_gpg_class:
+        shared = {"verify": object, "sign": object}
+        mock_gpg_class.return_value.result_map = shared
+        gpg = _gnupg()
+    assert gpg.gnupg.result_map == {"verify": _Verify, "sign": object}
+    assert shared == {"verify": object, "sign": object}
 
 
 def test_verify_detached_returns_the_data() -> None:

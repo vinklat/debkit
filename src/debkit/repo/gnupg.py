@@ -10,6 +10,7 @@ import tempfile
 import gnupg
 
 from debkit._env import child_env
+from debkit._escape import quote_brief
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -25,6 +26,62 @@ GPG_OPTIONS = ("--no-auto-key-retrieve", "--no-auto-key-locate", "--no-auto-key-
 # Verify reads no gpg.conf, whose `keyring` lines would add keys that authenticate; signing still
 # reads it for `default-key` -> [CRYPTO.md](CRYPTO.md#gpg).
 VERIFY_ARGS = ("--no-options",)
+
+
+# gpg reports exactly one of these for each signature it checks
+_SIGNATURE_VERDICTS = frozenset({"GOODSIG", "BADSIG", "EXPSIG", "EXPKEYSIG", "REVKEYSIG", "ERRSIG"})
+# a bad signature, or signature input gpg could not read as it expected, refuses the message
+# even beside a good signature; not `FAILURE`, which gpg also reports for a missing key
+_REFUSING_STATUSES = frozenset({"BADSIG", "NODATA", "UNEXPECTED", "ERROR"})
+
+
+class _Verify(gnupg.Verify):  # type: ignore[misc]  # python-gnupg ships no types
+    """python-gnupg's verify result, also recording every status line gpg reported.
+
+    python-gnupg's `valid` keeps the verdict of the last status line only, so a good signature
+    followed by one from a key outside the keyring read as refused.
+
+    Attributes:
+        statuses: Each status keyword and its value, in gpg's order.
+        unparsed: The status lines python-gnupg could not parse.
+    """
+
+    def __init__(self, gpg: gnupg.GPG) -> None:
+        """Start a result with no status."""
+        super().__init__(gpg)
+        self.statuses: list[tuple[str, str]] = []
+        self.unparsed: list[str] = []
+
+    def handle_status(self, key: str, value: str) -> None:
+        """Record the status line, then let python-gnupg handle it."""
+        self.statuses.append((key, value))
+        # python-gnupg unpacks a verdict as `<key ID> <user ID>` and raises on one token, in its
+        # reader thread, which then drops every later line, a bad signature's included
+        try:
+            super().handle_status(key, value)
+        except ValueError:
+            self.unparsed.append(f"{key} {value}")
+
+    def good_signers(self) -> list[str]:
+        """The user IDs of the good signatures, in gpg's order."""
+        # a GOODSIG value is `<long key ID> <user ID>`
+        return [value.partition(" ")[2] for key, value in self.statuses if key == "GOODSIG"]
+
+    def refusal(self) -> str | None:
+        """Why gpg's report verifies nothing; None when it verifies.
+
+        A signature by a key outside the trusted keyring, by an expired or revoked key, or an
+        expired signature is not good, yet does not cancel a good one -> [CRYPTO.md](CRYPTO.md#gpg).
+        """
+        if self.unparsed:
+            return f"unparsed status {quote_brief(self.unparsed[0])}"
+        refusing = [key for key, _ in self.statuses if key in _REFUSING_STATUSES]
+        if refusing:
+            return ", ".join(refusing)
+        if not self.good_signers():
+            verdicts = [key for key, _ in self.statuses if key in _SIGNATURE_VERDICTS]
+            return f"no good signature among {', '.join(verdicts) or 'none'}"
+        return None
 
 
 class GPGVerifyException(Exception):
@@ -143,6 +200,8 @@ class GnuPG:
             raise GPGVerifyException(f"Keyring error. {exc}") from exc
         except OSError as exc:
             raise GPGVerifyException(f"Cannot run gpg; is GnuPG installed? {exc}") from exc
+        # per instance: the class attribute is python-gnupg's own, shared by every `GPG`
+        self.gnupg.result_map = {**self.gnupg.result_map, "verify": _Verify}
 
         # An empty string would make python-gnupg pass `--passphrase-fd 0` without writing a
         # passphrase, so gpg reads the first line of the signed data as one and drops it.
@@ -178,12 +237,14 @@ class GnuPG:
                 except AttributeError as exc:
                     raise GPGVerifyException("GPG gnupg_home data error.") from exc
 
-        if not verified:
+        # any good signature verifies, whichever order gpg reports them in
+        reason = verified.refusal()
+        if reason:
             # the `gnupg` logger is held quiet at debug, so the reason is logged here
-            logger.debug("gpg verification failed: %s", getattr(verified, "status", None))
+            logger.debug("gpg verification failed: %s", reason)
             raise GPGVerifyException("GPG not valid signature!")
 
-        logger.info("GPG verified. Signed by %s", verified.username)
+        logger.info("GPG verified. Signed by %s", ", ".join(verified.good_signers()))
 
         if detach_sign is None:
             return cleartext_body(data)

@@ -11,6 +11,7 @@ release steps → [SETUP.md](SETUP.md#release).
 | Components on save | `insert` or `remove` through a URL naming some components, as `URL DIST main`, now keeps every other component the root Release lists in `Components` instead of dropping it, which made apt skip it → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
 | Non-ASCII signed Release | A signed root Release with a non-ASCII field value, as `Description: Dépôt`, now gets an `InRelease` that verifies; before, its body was double-encoded, apt reported a bad signature, and every later `insert` or `remove` failed with `GPGVerifyException` (Read). `Release` and `Release.gpg` stayed valid, so delete such an `InRelease` and the next `insert` or `remove` writes a good one → [CRYPTO.md](CRYPTO.md#gpg). |
 | Malformed `.deb` header | A `.deb` whose ar member header holds a non-numeric field now fails with `DebFileException` (Read) instead of a Python traceback → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups). |
+| Several signatures | A signed Release with a good signature from the trusted keyring followed by one whose key is not in it now verifies, as apt accepts it, instead of failing with `GPGVerifyException` (Read); one bad signature, or signature input gpg cannot read, still refuses it, in any order → [CRYPTO.md](CRYPTO.md#gpg). |
 
 ## 0.1.2 - 2026-12-05
 
