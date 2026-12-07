@@ -10,6 +10,7 @@ import subprocess
 import threading
 import zlib
 from collections.abc import Buffer, Callable
+from contextlib import suppress
 from functools import partial
 from typing import IO, TYPE_CHECKING, NamedTuple, Protocol
 
@@ -182,12 +183,15 @@ CODECS: tuple[Codec, ...] = (
 
 
 def _feed(stdin: IO[bytes], data: bytes) -> None:
-    """Write `data` to a decoder's stdin, which closes early once the output passes its cap."""
-    try:
-        stdin.write(data)
-        stdin.close()
-    except BrokenPipeError:
-        pass
+    """Write `data` to a decoder's stdin, which closes early once the output passes its cap.
+
+    The pipe is closed whether the write finishes or breaks.
+    """
+    with suppress(BrokenPipeError):
+        try:
+            stdin.write(data)
+        finally:
+            stdin.close()
 
 
 def zstd_decompress(data: bytes, max_size: int) -> bytes:
@@ -218,20 +222,27 @@ def zstd_decompress(data: bytes, max_size: int) -> bytes:
         )
     except OSError as exc:
         raise CorruptStreamError(f"cannot run zstd: {exc}") from exc
-    assert proc.stdin is not None
-    assert proc.stdout is not None
-    writer = threading.Thread(target=_feed, args=(proc.stdin, data), daemon=True)
-    writer.start()
-    out = proc.stdout.read(max_size + 1)
-    if len(out) > max_size:
-        proc.kill()
-    proc.stdout.close()
-    returncode = proc.wait()
-    writer.join()
-    if len(out) > max_size:
+    # the context closes the pipes and reaps the decoder whatever is raised
+    with proc:
+        assert proc.stdin is not None
+        assert proc.stdout is not None
+        writer = threading.Thread(target=_feed, args=(proc.stdin, data), daemon=True)
+        writer.start()
+        overflow = True
+        try:
+            out = proc.stdout.read(max_size + 1)
+            overflow = len(out) > max_size
+        finally:
+            # past the cap or on a failed read, killed so the context's wait cannot hang; a
+            # decoder that reached its end is left to exit, or a kill could fail good data
+            if overflow:
+                proc.kill()
+            # the writer ends before the context closes its stdin
+            writer.join()
+    if overflow:
         raise SizeLimitError(f"zstd data decodes past {max_size} bytes")
-    if returncode != 0:
-        raise CorruptStreamError(f"zstd exited with status {returncode}")
+    if proc.returncode != 0:
+        raise CorruptStreamError(f"zstd exited with status {proc.returncode}")
     return out
 
 
