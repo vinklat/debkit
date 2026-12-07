@@ -4,7 +4,7 @@ Command-line tool for building, inspecting, and mirroring Debian package reposit
 filesystem, S3-compatible object storage, or HTTP(S) servers, with GPG-signed Release files,
 streamed checksum verification, and transactional writes you can revert.
 
-Current version: **0.1.2**. Changes → [CHANGELOG.md](CHANGELOG.md); planned work →
+Current version: **0.1.3**. Changes → [CHANGELOG.md](CHANGELOG.md); planned work →
 [ROADMAP.md](ROADMAP.md).
 
 ## Capabilities

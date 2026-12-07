@@ -5,6 +5,11 @@ release steps → [SETUP.md](SETUP.md#release).
 
 ## Unreleased
 
+## 0.1.3 - 2026-12-07
+
+A blank line before an `InRelease` signature, several signatures, non-ASCII signed Releases, and
+stricter input checks. Release → [v0.1.3](https://github.com/vinklat/debkit/releases/tag/v0.1.3).
+
 | Change | Migration |
 | -- | -- |
 | InRelease blank line | An `InRelease` with a blank line before its signature, as repo.dalibo.com publishes, now matches its `Release` instead of failing the load with `ChecksumException` (Distrustful) → [CRYPTO.md](CRYPTO.md#gpg). |
