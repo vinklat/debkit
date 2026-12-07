@@ -187,7 +187,9 @@ def test_load_matching_digest_parses(tmp_path: Path) -> None:
     assert "foo_1.0_amd64.deb" in changes.digests
 
 
-@pytest.mark.parametrize("name", ["../foo_1.0_amd64.deb", "sub/foo_1.0_amd64.deb", "/abs.deb"])
+@pytest.mark.parametrize(
+    "name", ["../foo_1.0_amd64.deb", "sub/foo_1.0_amd64.deb", "/abs.deb", ".", ".."]
+)
 def test_parse_refuses_a_listed_file_that_is_not_a_bare_name(name: str) -> None:
     blob = f"Format: 1.8\nChecksums-Sha256:\n deadbeef 1 {name}\n".encode()
     with pytest.raises(ChangesException, match="unsafe file name"):

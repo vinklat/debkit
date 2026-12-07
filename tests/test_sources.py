@@ -152,11 +152,22 @@ def test_sources_parse_rejects_a_directory_in_the_dists_tree() -> None:
         src._parse_indices(stanza)
 
 
-@pytest.mark.parametrize("name", ["sub/hello.dsc", "../hello.dsc"])
+@pytest.mark.parametrize("name", ["sub/hello.dsc", "../hello.dsc", ".", ".."])
 def test_sources_parse_rejects_an_unsafe_file_name(name: str) -> None:
-    """A payload name is a bare file name; a path segment could escape the pool."""
+    """A payload name is a bare file name; a path segment could escape the pool, and `.` keyed
+    the directory itself."""
     src = _new_sources()
     stanza = f"Package: hello\nDirectory: {_DIR}\nChecksums-Sha256:\n aaaa 1 {name}\n"
+
+    with pytest.raises(PackagesException, match="unsafe file name"):
+        src._parse_indices(stanza)
+
+
+def test_sources_parse_rejects_a_key_double_encoded_only_once_joined() -> None:
+    """The directory and the name each pass alone; only their joined key reads as an escape
+    that still decodes to a `%`."""
+    src = _new_sources()
+    stanza = "Package: hello\nDirectory: pool/50%\nChecksums-Sha256:\n aaaa 1 x%41.dsc\n"
 
     with pytest.raises(PackagesException, match="unsafe file name"):
         src._parse_indices(stanza)

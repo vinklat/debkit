@@ -105,7 +105,9 @@ class Sources(Packages):
 
             for hashstr, size, name in parse_hash_block(fields[field]):
                 filename = f"{directory}/{name}"
-                if "/" in name or is_unsafe_path(filename):
+                # a bare file name: `.` would key the directory itself; the joined key too, as a
+                # `%` in the directory and an escape in the name read as double encoding together
+                if "/" in name or not is_safe_name(name) or is_unsafe_path(filename):
                     raise PackagesException(f"unsafe file name in Sources stanza: {filename}")
 
                 record = records.setdefault(
