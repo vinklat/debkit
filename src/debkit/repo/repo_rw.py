@@ -86,9 +86,15 @@ class RepoRW(Repo):
 
         if saved:
             self.release.fields["Date"] = formatdate(localtime=False, usegmt=True)
-            # a flat Release lists no components; its single slot keeps whatever name it loaded
+            # a flat Release lists no components; its single slot keeps whatever name it loaded.
+            # A componented one keeps every listed token, read raw so one the load did not select
+            # survives, and appends a new one
+            # -> [VALIDATION.md](VALIDATION.md#repository-index-paths)
             if not self.params.is_flat:
-                self.release.fields["Components"] = " ".join(self.components)
+                listed = self.release.fields.get("Components", "").split()
+                self.release.fields["Components"] = " ".join(
+                    dict.fromkeys([*listed, *self.components])
+                )
             # the fields just changed, and so did the index digests the components recorded
             self.release.modified = True
             self.release.save()
