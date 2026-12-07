@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import gc
 import gzip
 import lzma
 import random
 import struct
 import subprocess
 import tracemalloc
+import warnings
 import zlib
 from collections.abc import Buffer, Callable
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -23,6 +26,7 @@ from debkit.repo.compress import (
     CorruptStreamError,
     SizeLimitError,
     _bounded,
+    _feed,
     codec_for,
     read_capped,
     zstd_decompress,
@@ -326,6 +330,58 @@ def test_zstd_decompress_feeds_a_killed_decoder_without_a_thread_traceback(
 
     with pytest.raises(SizeLimitError, match="past 1024 bytes"):
         zstd_decompress(b"x" * (4 << 20), 1024)
+
+
+def test_zstd_decompress_closes_the_pipe_of_a_killed_decoder(
+    fake_zstd: Callable[[str], None],
+) -> None:
+    """Regression: the writer swallowed the broken pipe without closing stdin, so every cap
+    refusal left an unclosed pipe behind."""
+    fake_zstd("exec /usr/bin/yes")
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", ResourceWarning)
+        with pytest.raises(SizeLimitError) as raised:
+            zstd_decompress(b"x" * (4 << 20), 1024)
+        # the traceback holds the decoder's frame, and with it the pipe
+        del raised
+        gc.collect()
+
+    assert [str(w.message) for w in caught if issubclass(w.category, ResourceWarning)] == []
+
+
+def test_feed_closes_the_pipe_the_decoder_broke() -> None:
+    """Regression: the writer swallowed the broken pipe without closing stdin."""
+    stdin = MagicMock()
+    stdin.write.side_effect = BrokenPipeError
+
+    _feed(stdin, b"x")
+
+    stdin.close.assert_called_once_with()
+
+
+def test_zstd_decompress_reaps_the_decoder_when_reading_fails(
+    fake_zstd: Callable[[str], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failure between start and wait killed nothing, so the decoder ran on unreaped."""
+    started: list[subprocess.Popen[bytes]] = []
+
+    class FailingRead(subprocess.Popen[bytes]):
+        """Starts the decoder, then fails the first read of its output."""
+
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self.stdout = MagicMock(wraps=self.stdout)
+            self.stdout.read.side_effect = OSError("read failed")
+            started.append(self)
+
+    monkeypatch.setattr("debkit.repo.compress.subprocess.Popen", FailingRead)
+    fake_zstd("exec /usr/bin/yes")
+
+    with pytest.raises(OSError, match="read failed"):
+        zstd_decompress(b"x" * (4 << 20), 1024)
+
+    assert started[0].returncode is not None
 
 
 def test_zstd_decompress_refuses_when_no_decoder_runs(
