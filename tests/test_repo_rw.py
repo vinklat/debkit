@@ -101,6 +101,47 @@ def test_save_stamps_and_writes_the_release_after_a_component_saved() -> None:
     release.save.assert_called_once_with()
 
 
+@pytest.mark.parametrize(
+    ("listed", "saved_components", "expected"),
+    [
+        ("main contrib", ["main"], "main contrib"),
+        ("main contrib", ["contrib", "main"], "main contrib"),
+        ("main contrib", ["main", "extra"], "main contrib extra"),
+        ("main ../bad", ["main"], "main ../bad"),
+        (None, ["main"], "main"),
+    ],
+    ids=["unselected-kept", "release-order", "new-appended", "dropped-token-kept", "no-field"],
+)
+def test_save_keeps_every_listed_component(
+    listed: str | None, saved_components: list[str], expected: str
+) -> None:
+    """Regression: a save rewrote `Components` from the components the run loaded, so a target
+    URL naming `main` dropped every other component the Release listed."""
+    repo, release = _repo()
+    if listed is not None:
+        release.fields["Components"] = listed
+    saved = MagicMock()
+    saved.save.return_value = True
+    repo.components = cast(dict[str, Component], dict.fromkeys(saved_components, saved))
+
+    repo.save()
+
+    assert release.fields["Components"] == expected
+
+
+def test_insert_into_one_named_component_keeps_the_others_listed(tmp_path: Path) -> None:
+    """The issue's reproduction: `fs://<root> bookworm main` over `Components: main contrib`."""
+    write_dist(tmp_path, "bookworm", release_components="main contrib")
+    storage = StorageFS(str(tmp_path))
+    repo = RepoRW(storage, RepoParams("bookworm", ["main"], ["amd64"], verify_gpg=False))
+    repo.load()
+
+    repo.insert_pkg("main", "amd64", make_package("pool/main/n/new/new_1_amd64.deb", Package="new"))
+    assert repo.save() is True
+
+    assert b"\nComponents: main contrib\n" in storage.get("dists/bookworm/Release")
+
+
 def test_save_leaves_the_release_when_no_component_saved() -> None:
     repo, release = _repo()
     untouched = MagicMock()

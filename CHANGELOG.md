@@ -8,6 +8,7 @@ release steps → [SETUP.md](SETUP.md#release).
 | Change | Migration |
 | -- | -- |
 | InRelease blank line | An `InRelease` with a blank line before its signature, as repo.dalibo.com publishes, now matches its `Release` instead of failing the load with `ChecksumException` (Distrustful) → [CRYPTO.md](CRYPTO.md#gpg). |
+| Components on save | `insert` or `remove` through a URL naming some components, as `URL DIST main`, now keeps every other component the root Release lists in `Components` instead of dropping it, which made apt skip it → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
 
 ## 0.1.2 - 2026-12-05
 
