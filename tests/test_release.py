@@ -892,16 +892,28 @@ def test_load_root_refuses_signed_forms_that_differ(files: dict[str, bytes]) -> 
         _RELEASE_BODY.replace(b"\n", b"\r\n"),
         _RELEASE_BODY.replace(b"detached\n", b"detached \t\n"),
         _RELEASE_BODY.rstrip(b"\n"),
+        _RELEASE_BODY + b"\n",
     ],
-    ids=["crlf", "trailing-whitespace", "no-final-newline"],
+    ids=["crlf", "trailing-whitespace", "no-final-newline", "trailing-blank-line"],
 )
-def test_load_root_accepts_signed_forms_that_differ_only_where_gpg_does_not_sign(
+def test_load_root_accepts_signed_forms_that_canonicalize_alike(
     release: bytes,
 ) -> None:
     files = {**_ROOT_FILES, "dists/bookworm/Release": release}
     r = RootRelease(_root_storage(files), _params(verify_gpg=True), gpg=_accepting_gpg())
 
     r.load()
+
+
+def test_load_root_accepts_an_inrelease_with_a_blank_line_before_the_signature() -> None:
+    """Regression #17: the signed text ends in one more empty line than the `Release`, which
+    carries nothing in deb822, yet the load refused the pair as carrying different content."""
+    files = {**_ROOT_FILES, "dists/bookworm/InRelease": make_clearsigned(_RELEASE_BODY + b"\n")}
+    r = RootRelease(_root_storage(files), _params(verify_gpg=True), gpg=_accepting_gpg())
+
+    r.load()
+
+    assert r.fields["Origin"] == "detached"
 
 
 def test_load_root_without_a_keyring_does_not_compare_the_signed_forms() -> None:
