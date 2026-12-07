@@ -53,7 +53,8 @@ def cleartext_body(data: bytes) -> bytes:
             armor headers, an unescaped dash line, or data after the signature.
 
     Returns:
-        The canonical signed body, dash-escaping undone, each line ending in a newline.
+        The canonical signed body, dash-escaping undone, trailing empty lines dropped, each
+        line ending in a newline.
     """
     # latin-1 maps every byte to one character and back, so no input fails to decode
     lines = [line.rstrip(" \t\r") for line in data.decode("latin-1").split("\n")]
@@ -78,9 +79,11 @@ def cleartext_body(data: bytes) -> bytes:
             line = line[2:]
         elif line.startswith("-"):
             raise GPGVerifyException("Signed message has an unescaped dash line.")
-        body.append(f"{line}\n")
+        body.append(line)
 
-    return "".join(body).encode("latin-1")
+    # gpg signs trailing empty lines too, but they carry nothing in a deb822 file, and
+    # `canonical_text` drops them so a signer that ends the body in one matches the `Release`
+    return canonical_text("".join(f"{line}\n" for line in body).encode("latin-1"))
 
 
 def canonical_text(data: bytes) -> bytes:
@@ -95,10 +98,11 @@ def canonical_text(data: bytes) -> bytes:
         data: Text to canonicalize.
 
     Returns:
-        The canonical text, each line ending in a newline.
+        The canonical text, trailing empty lines dropped, each line ending in a newline.
     """
     lines = [line.rstrip(b" \t\r") for line in data.split(b"\n")]
-    if lines[-1] == b"":
+    # trailing empty lines carry nothing in a deb822 file -> [CRYPTO.md](CRYPTO.md#gpg)
+    while lines and not lines[-1]:
         lines.pop()
     return b"".join(line + b"\n" for line in lines)
 

@@ -28,7 +28,7 @@ from helpers.gpg import (
 )
 from txstore import StorageFS
 
-from debkit.repo.gnupg import GnuPG, GPGVerifyException, cleartext_body
+from debkit.repo.gnupg import GnuPG, GPGVerifyException, canonical_text, cleartext_body
 from debkit.repo.params import RepoParams
 from debkit.repo.release import ReleaseWriteException, RootRelease
 
@@ -92,6 +92,19 @@ def test_gnupg_clearsigned_round_trip_returns_the_body(homes: dict[str, Path]) -
     signed = gpg.sign(_DATA).encode()
 
     assert gpg.verify(signed) == cleartext_body(signed) == _DATA
+
+
+def test_gnupg_verifies_a_blank_line_before_the_signature_as_the_release(
+    homes: dict[str, Path],
+) -> None:
+    """Regression #17: a Release ending in a blank line clearsigns into the repo.dalibo.com
+    layout, a blank line before the signature line, and verifies as that Release."""
+    gpg = _gnupg(homes["signer"], passphrase="")
+
+    signed = gpg.sign(_DATA + b"\n").encode()
+
+    assert b"\n\n-----BEGIN PGP SIGNATURE-----" in signed
+    assert gpg.verify(signed) == canonical_text(_DATA)
 
 
 def test_gnupg_detached_round_trip_covers_every_line(homes: dict[str, Path]) -> None:

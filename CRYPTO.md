@@ -26,6 +26,8 @@ Implemented by `GnuPG`, `cleartext_body`, and `canonical_text` in `repo/gnupg.py
 | Operation | Behavior |
 | -- | -- |
 | `cleartext_body(data)` | The signed body of one cleartext message as gpg canonicalizes it, without checking the signature: trailing spaces, tabs, and CR stripped from every line, each line newline-terminated, armor headers dropped, dash-escaping undone. gpg authenticates nothing else. |
+| Trailing empty lines | `canonical_text`, and so `cleartext_body`, drops them, though gpg signs them: they carry nothing in a deb822 file, so an `InRelease` whose signer left a blank line before `-----BEGIN PGP SIGNATURE-----` matches its `Release`. |
+| Trailing empty lines and trust | Dropping only removes text, so no unsigned byte is added. |
 | `cleartext_body` encoding | Works on bytes, so the body keeps its encoding. |
 | `canonical_text(data)` | `data` with the line canonicalization of `cleartext_body`, so a detached `Release` compares with an `InRelease` body. |
 | `verify(data)` | Inline `InRelease` verification; returns `cleartext_body(data)`. |

@@ -5,6 +5,10 @@ release steps → [SETUP.md](SETUP.md#release).
 
 ## Unreleased
 
+| Change | Migration |
+| -- | -- |
+| InRelease blank line | An `InRelease` with a blank line before its signature, as repo.dalibo.com publishes, now matches its `Release` instead of failing the load with `ChecksumException` (Distrustful) → [CRYPTO.md](CRYPTO.md#gpg). |
+
 ## 0.1.2 - 2026-12-05
 
 S3 CA bundle trust on txstore 0.1.4, nested component selection, and Release-listed per-arch indices

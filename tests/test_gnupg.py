@@ -17,7 +17,7 @@ from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
-from debkit.repo.gnupg import GnuPG, GPGVerifyException, cleartext_body
+from debkit.repo.gnupg import GnuPG, GPGVerifyException, canonical_text, cleartext_body
 
 # spelled out, not imported, so dropping an option from the code fails the tests below
 _GPG_OPTIONS = ["--no-auto-key-retrieve", "--no-auto-key-locate", "--no-auto-key-import"]
@@ -106,7 +106,7 @@ def test_verify_inrelease_returns_the_signed_body() -> None:
     with patch("debkit.repo.gnupg.gnupg.GPG", return_value=mock_gpg):
         gpg = _gnupg()
         out = gpg.verify(inrelease)
-    assert out == b"Origin: example\nCodename: bookworm\n\n"
+    assert out == b"Origin: example\nCodename: bookworm\n"
     mock_gpg.verify.assert_called_once_with(inrelease, extra_args=["--no-options"])
 
 
@@ -217,6 +217,32 @@ def test_cleartext_body_undoes_dash_escaping() -> None:
 def test_cleartext_body_canonicalizes_like_gpg(data: bytes) -> None:
     """gpg strips trailing spaces, tabs and CR before hashing, so they are not signed."""
     assert cleartext_body(data) == cleartext_body(_SIGNED)
+
+
+_BODY = b"Origin: example\nSHA256:\n " + b"a" * 64 + b" 1 main/binary-amd64/Packages\n"
+
+
+@pytest.mark.parametrize("blank", [b"\n", b"\n\n", b" \t\r\n"], ids=["one", "two", "whitespace"])
+def test_cleartext_body_drops_a_blank_line_before_the_signature(blank: bytes) -> None:
+    """Regression #17: a signer that leaves a blank line there signs one more empty line than
+    the `Release` holds, which carries nothing in deb822, yet the body grew a second newline."""
+    armor = b"-----BEGIN PGP SIGNATURE-----"
+    data = _SIGNED.replace(armor, blank + armor)
+
+    assert cleartext_body(data) == canonical_text(_BODY)
+    assert cleartext_body(_SIGNED) == canonical_text(_BODY)
+
+
+@pytest.mark.parametrize("release", [_BODY, _BODY + b"\n", _BODY.rstrip(b"\n")])
+def test_canonical_text_drops_trailing_empty_lines(release: bytes) -> None:
+    """A `Release` ending in a blank line still matches the body gpg clearsigns from it."""
+    assert canonical_text(release) == _BODY
+
+
+def test_cleartext_body_keeps_a_blank_line_inside_the_body() -> None:
+    """Only the trailing empty lines are dropped; a blank line between paragraphs is kept."""
+    data = _SIGNED.replace(b"Origin: example\n", b"Origin: example\n\nLabel: x\n")
+    assert cleartext_body(data).startswith(b"Origin: example\n\nLabel: x\n")
 
 
 def test_cleartext_body_keeps_a_body_that_is_not_utf_8() -> None:
