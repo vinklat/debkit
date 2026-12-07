@@ -13,6 +13,7 @@ release steps → [SETUP.md](SETUP.md#release).
 | Malformed `.deb` header | A `.deb` whose ar member header holds a non-numeric field now fails with `DebFileException` (Read) instead of a Python traceback → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups). |
 | Several signatures | A signed Release with a good signature from the trusted keyring followed by one whose key is not in it now verifies, as apt accepts it, instead of failing with `GPGVerifyException` (Read); one bad signature, or signature input gpg cannot read, still refuses it, in any order → [CRYPTO.md](CRYPTO.md#gpg). |
 | Release date tokens | A Release `Date` or `Valid-Until` with text between its fifth token and the last, as `… 08:47:46 CEST UTC`, is now refused as `VALIDATION.md` states; before, the named zone read silently as UTC → [VALIDATION.md](VALIDATION.md#release-dates). |
+| `.` as a listed file | A `Sources` stanza or a `.changes` that lists a file named `.` is now refused with `PackagesException` or `ChangesException` (Read); before, a `Sources` payload key named its directory → [VALIDATION.md](VALIDATION.md#filename-safety). |
 
 ## 0.1.2 - 2026-12-05
 

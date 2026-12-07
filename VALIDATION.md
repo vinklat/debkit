@@ -236,7 +236,7 @@ every file becomes one record keyed by `<directory>/<name>`.
 | -- | -- | -- |
 | Unreadable line | A stanza holds no line that would hide the fields after it → [Blank lines](#blank-lines). | → `PackagesException` (Read) |
 | Directory | Present, not `.`, and passes the unsafe-key rule below. | → `PackagesException` (Read) |
-| File name | A bare name: no `/` segment, and the joined key passes the unsafe-key rule. | → `PackagesException` (Read) |
+| File name | A bare name: no `/` segment, and passes `is_safe_name()`; the joined key passes the unsafe-key rule. | → `PackagesException` (Read) |
 | Size | Agrees across every hash block that lists the file. | → `PackagesException` (Read) |
 | Digests | At least one algorithm normalization keeps; `Files` alone is MD5, which it drops → [CRYPTO.md](CRYPTO.md#checksums). | → `PackagesException` (Read) |
 | Shared payload | A file named by several stanzas is kept once, last stanza wins; disagreeing digests are logged. | — |
@@ -257,14 +257,14 @@ checks below constrain both; unsafe names fail before any storage mutation.
 | `RepoSync` index set | Release-listed index key and path pass the unsafe-key rule. | Entry dropped from the index set and logged |
 | `Packages` index parse | Stanza `Filename`, POSIX-normalized, passes `is_safe_name()`: not empty, not `.`, and the unsafe-key rule. | Stanza dropped from the container and logged |
 | Index tree | In a componented layout, a stanza `Filename` or `Directory` is not `dists` nor under `dists/`, where every dist sharing the root keeps its Release and indices. | `Packages`: stanza dropped and logged; `Sources` → `PackagesException` (Read) |
-| `Sources` payload | Stanza `Directory` passes `is_safe_name()`, and the joined payload key the unsafe-key rule. | → `PackagesException` (Read) |
+| `Sources` payload | Stanza `Directory`, each listed file name, and the joined payload key → [Sources stanzas](#sources-stanzas). | → `PackagesException` (Read) |
 | Insert `Package` name | The `.deb` control `Package` field is present and a Debian Policy name, `^[a-z0-9][a-z0-9+.-]+$`, checked before the transfer. | → `DebFileException` (Read) |
 | Insert source name | The control `Source` field, a trailing ` (<version>)` stripped, else the `Package` field, is a Debian Policy name as above, checked before the transfer. | → `DebFileException` (Read) |
 | Insert version | The control `Version` field is present and a Debian Policy version, `^(?:[0-9]+:)?[A-Za-z0-9][A-Za-z0-9.+~-]*$` not ending in `-`, checked before the transfer. | → `DebFileException` (Read) |
 | Insert pool path | The Debian source pool key `pool/[<component>/]<prefix>/<source>/<upload file name>` from `pool_path()` in `repo/params.py` passes the unsafe-key rule, checked before the transfer. | → `DebFileException` (Read) |
 | Insert pool object | A pool key the target already holds is replaced only by identical bytes: every dist of the root and every arch index may list it, and their records name the bytes it holds. An identical upload passes. | Different bytes → `ActionException` (Generic), the staged transfer discarded |
 | Insert pool prefix | `lib` and the next letter for a source name longer than 3 starting with `lib`, else its first letter. | — |
-| `.changes` file list | Every `Checksums-Sha256` entry is a bare file name: no `/` segment, and it passes the unsafe-key rule. | → `ChangesException` (Read) |
+| `.changes` file list | Every `Checksums-Sha256` entry is a bare file name: no `/` segment, and it passes `is_safe_name()`. | → `ChangesException` (Read) |
 | Storage paths | Confinement, reserved names, and footmark reclaim → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.4/VALIDATION.md#filename-safety). | → `StorageException` (Generic) |
 
 ## Control file encoding
