@@ -198,7 +198,8 @@ class Component:
                     if not may_skip_unreadable:
                         raise ComponentException(f"Cannot load {self.name}: {arch}: {exc}") from exc
 
-                    logger.warning("Architecture %s not available.", arch)
+                    # the cause names a refused redirect's target, to allow it
+                    logger.warning("Architecture %s not available: %s", arch, exc)
                     continue
 
             try:

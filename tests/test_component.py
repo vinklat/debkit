@@ -72,12 +72,18 @@ def test_component_load_storage_exception_skips_when_unreadable_may_be_skipped(
     comp = _component()
     with patch("debkit.repo.component.Packages") as PackagesCls:
         pkgs_mock = MagicMock(spec=Packages(make_storage_mock(), make_params()))
-        pkgs_mock.release.load_component.side_effect = StorageException("not found")
+        pkgs_mock.release.load_component.side_effect = StorageException(
+            "HTTP GET https://repo.example/x: redirect 302 to https://cdn.example/x refused"
+        )
         PackagesCls.return_value = pkgs_mock
         with caplog.at_level(logging.WARNING):
             total = comp.load(["amd64"], IndexLoad.READ_ONLY)
     assert total == 0
-    assert "Architecture amd64 not available" in caplog.text
+    # the cause names a refused redirect's target, to allow it → STORAGE.md#construction
+    assert (
+        "Architecture amd64 not available: HTTP GET https://repo.example/x: redirect 302 to "
+        "https://cdn.example/x refused" in caplog.text
+    )
 
 
 def test_component_load_storage_exception_stops_a_load_that_may_save() -> None:

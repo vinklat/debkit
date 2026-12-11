@@ -6,7 +6,7 @@ import re
 from importlib import metadata
 
 import pytest
-from txstore import HISTORY_KEEP_DEFAULT, HISTORY_MAX_AGE_DAYS_DEFAULT
+from txstore import HISTORY_KEEP_DEFAULT, HISTORY_MAX_AGE_DAYS_DEFAULT, RedirectPolicy
 
 from debkit.action import OutputType
 from debkit.argparser import (
@@ -466,3 +466,81 @@ def test_gnupg_home_defaults_to_the_user_home_not_the_working_directory(
     ns = parse_cli(["--target-url", "/srv/repo bookworm main", "list"])
 
     assert ns.gnupg_home == "~/.gnupg"
+
+
+# --- Redirects → CONFIG.md#global-flags ---------------------------------------------------------
+
+_LIST = ("--target-url", "https://repo.example/debian bookworm main", "list")
+
+
+def test_parse_cli_redirects_are_off_by_default() -> None:
+    ns = parse_cli(list(_LIST))
+    assert ns.allow_redirects is False
+    assert ns.redirect_targets is None
+
+
+def test_parse_cli_allow_redirects_with_targets() -> None:
+    ns = parse_cli(
+        [
+            "--allow-redirects",
+            "--redirect-targets",
+            "https://cdn.example/debian, https://mirror.example/pool",
+            *_LIST,
+        ]
+    )
+    assert ns.allow_redirects is True
+    assert ns.redirect_targets == RedirectPolicy(
+        allow=("https://cdn.example/debian", "https://mirror.example/pool")
+    )
+
+
+def test_parse_cli_redirect_flags_fall_back_to_their_variables(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEBKIT_ALLOW_REDIRECTS", "yes")
+    monkeypatch.setenv("DEBKIT_REDIRECT_TARGETS", "https://cdn.example/debian")
+    ns = parse_cli(list(_LIST))
+    assert ns.allow_redirects is True
+    assert ns.redirect_targets == RedirectPolicy(allow=("https://cdn.example/debian",))
+    assert parse_cli(["--no-allow-redirects", *_LIST]).allow_redirects is False
+
+
+@pytest.mark.parametrize("skip", ["-n", "--skip-verify", "--skip-verify-ssl", "--skip-verify-gpg"])
+def test_parse_cli_refuses_allow_redirects_with_a_skip_switch(
+    skip: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A redirected body is safe only through the verification they turn off → CRYPTO.md."""
+    with pytest.raises(SystemExit) as excinfo:
+        parse_cli(["--allow-redirects", skip, *_LIST])
+    assert excinfo.value.code == 2
+    assert "--allow-redirects cannot be combined with --skip-verify" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "env", ["DEBKIT_SKIP_VERIFY", "DEBKIT_SKIP_VERIFY_SSL", "DEBKIT_SKIP_VERIFY_GPG"]
+)
+def test_parse_cli_refuses_redirect_variables_with_a_skip_variable(
+    env: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("DEBKIT_ALLOW_REDIRECTS", "1")
+    monkeypatch.setenv(env, "1")
+    with pytest.raises(SystemExit) as excinfo:
+        parse_cli(list(_LIST))
+    assert excinfo.value.code == 2
+    assert "cannot be combined" in capsys.readouterr().err
+
+
+def test_parse_cli_a_skip_switch_without_allow_redirects_is_accepted() -> None:
+    assert parse_cli(["--skip-verify-gpg", *_LIST]).allow_redirects is False
+
+
+def test_parse_cli_rejects_an_invalid_redirect_target_variable(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("DEBKIT_REDIRECT_TARGETS", "http://cdn.example/debian")
+    with pytest.raises(SystemExit) as excinfo:
+        parse_cli(list(_LIST))
+    assert excinfo.value.code == 2
+    err = capsys.readouterr().err
+    assert "DEBKIT_REDIRECT_TARGETS" in err
+    assert "not an https URL" in err

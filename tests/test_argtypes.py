@@ -7,6 +7,7 @@ import re
 from argparse import ArgumentTypeError
 
 import pytest
+from txstore import RedirectPolicy
 
 from debkit.argtypes import (
     HISTORY_MAX_AGE_LIMIT,
@@ -17,6 +18,7 @@ from debkit.argtypes import (
     object_acl_type,
     pkg_pattern_type,
     positive_int_type,
+    redirect_targets_type,
 )
 
 # ---------- history retention
@@ -141,3 +143,37 @@ def test_component_type_accepts_a_safe_name(value: str) -> None:
 def test_component_type_rejects_an_unsafe_name(value: str) -> None:
     with pytest.raises(ArgumentTypeError, match="unsafe component name"):
         component_type(value)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("https://cdn.example/debian", ("https://cdn.example/debian",)),
+        (" https://a.example/x ,https://b.example ", ("https://a.example/x", "https://b.example")),
+    ],
+)
+def test_redirect_targets_type_builds_the_policy(value: str, expected: tuple[str, ...]) -> None:
+    assert redirect_targets_type(value) == RedirectPolicy(allow=expected)
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("", "empty redirect target"),
+        ("https://a.example/,", "empty redirect target"),
+        ("https://a.example/,,https://b.example/", "empty redirect target"),
+        ("http://cdn.example/", "not an https URL"),
+        ("https://*.cdn.example/", "wildcards"),
+        ("https://10.0.0.1/", "IP address"),
+        ("https://cdn.example/?x=1", "query or fragment"),
+    ],
+)
+def test_redirect_targets_type_rejects_an_invalid_entry(value: str, message: str) -> None:
+    with pytest.raises(ArgumentTypeError, match=re.escape(message)):
+        redirect_targets_type(value)
+
+
+def test_redirect_targets_type_never_echoes_entry_credentials() -> None:
+    with pytest.raises(ArgumentTypeError) as excinfo:
+        redirect_targets_type("https://user:s3cr3t@cdn.example/")
+    assert "s3cr3t" not in str(excinfo.value)

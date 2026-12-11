@@ -19,7 +19,7 @@ in `argparser.py`, subcommand flags in the owning `Action*` module.
 | Lazy read | A variable is read only when its flag is absent, after argparse parses the command line. |
 | Reader | Only `src/debkit/_env.py` reads the environment. |
 | txstore | debkit passes every storage setting resolved, except S3 credentials left unset: txstore then reads `TXSTORE_S3_ACCESS` / `TXSTORE_S3_SECRET` → [STORAGE.md](STORAGE.md#construction). |
-| TLS trust | debkit adds no CA setting: with verification on, each backend keeps its library's CA lookup → [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.4/CONFIG.md#tls-trust). |
+| TLS trust | debkit adds no CA setting: with verification on, each backend keeps its library's CA lookup → [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.5/CONFIG.md#tls-trust). |
 
 ## Global flags
 
@@ -32,6 +32,8 @@ in `argparser.py`, subcommand flags in the owning `Action*` module.
 | `-n`, `--skip-verify` | `DEBKIT_SKIP_VERIFY` | off | Disables TLS, GPG, and digest verification → [CRYPTO.md](CRYPTO.md#verification-switches) |
 | `--skip-verify-ssl` | `DEBKIT_SKIP_VERIFY_SSL` | off | Disables TLS certificate verification |
 | `--skip-verify-gpg` | `DEBKIT_SKIP_VERIFY_GPG` | off | Disables GPG verification and Release signing → [CRYPTO.md](CRYPTO.md#verification-switches) |
+| `--allow-redirects` | `DEBKIT_ALLOW_REDIRECTS` | off | Follows the redirects txstore approves for a GPG-verified `http(s)` repository → [STORAGE.md](STORAGE.md#construction); with any `--skip-verify*` switch → usage error (Usage) → [CRYPTO.md](CRYPTO.md#verification-switches) |
+| `--redirect-targets` | `DEBKIT_REDIRECT_TARGETS` | none | Comma-separated `https://` URL prefixes a redirect may also lead to; inert without `--allow-redirects`; values → [VALIDATION.md](VALIDATION.md#redirect-targets) |
 | `--gnupg-home` | `DEBKIT_GNUPG_HOME` | `~/.gnupg` | GnuPG home directory, the trust root of every Release verification; a leading `~` is expanded → [CRYPTO.md](CRYPTO.md#gpg) |
 | `--gnupg-keyring` | `DEBKIT_GNUPG_KEYRING` | `trustedkeys.gpg` | Trusted keyring filename |
 | `--gnupg-sign-key` | `DEBKIT_GNUPG_SIGN_KEY` | none | Key that signs Release files: fingerprint, key ID, or user ID; unset leaves the choice to gpg → [CRYPTO.md](CRYPTO.md#gpg) |
@@ -152,10 +154,10 @@ Uses `--target-url`, whose dist and component fields are optional and ignored; a
   secret, but is never logged next to the secret.
 - Userinfo and query of a repository or storage URL are secrets: debkit logs and raises a URL only
   through txstore's `redact_url` →
-  [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.4/CONFIG.md#secrets).
+  [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.5/CONFIG.md#secrets).
 - A credentialed URL goes in its variable (`DEBKIT_TARGET_URL`, `DEBKIT_SOURCE_URL`,
   `DEBKIT_INCOMING_URL`) or, for `http(s)://`, in `~/.netrc` →
-  [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.4/CONFIG.md#secrets); the
+  [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.5/CONFIG.md#secrets); the
   `--*-url` flags take the same value but expose it on the command line like any flag.
 
 ## Maintenance

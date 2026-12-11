@@ -118,7 +118,11 @@ class ActionSync(Action):
         # the source, then the target, each with the selection applied
         logger.debug("Prepare source URL: %s", redact_url(pars.source_url))
         storage, params = attach_storage_repo(
-            pars, pars.source_url, archs=archs, indices_exclude=indices_exclude
+            pars,
+            pars.source_url,
+            archs=archs,
+            indices_exclude=indices_exclude,
+            gpg_verified=self.gpg is not None,
         )
         self.source_repo = RepoSync(storage, params, gpg=self.gpg)
         # a sync overwrites the target, so it gets no `GnuPG`: its Release is read

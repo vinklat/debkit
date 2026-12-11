@@ -22,6 +22,7 @@ from debkit.argtypes import (
     history_max_age_type,
     object_acl_type,
     positive_int_type,
+    redirect_targets_type,
 )
 
 LOG_LEVEL_DEFAULT = "INFO"
@@ -94,6 +95,23 @@ def add_common_args(parser: EnvArgumentParser) -> None:
         help="skip GPG signature verification and signing - INSECURE",
         action=BooleanOptionalAction,
         default=False,
+    )
+    parser.add_env_argument(
+        "--allow-redirects",
+        env="DEBKIT_ALLOW_REDIRECTS",
+        dest="allow_redirects",
+        help="follow http(s) repository redirects to the https form of the same URL, under the "
+        "repository URL, or under --redirect-targets; refused with any --skip-verify switch",
+        action=BooleanOptionalAction,
+        default=False,
+    )
+    parser.add_env_argument(
+        "--redirect-targets",
+        env="DEBKIT_REDIRECT_TARGETS",
+        dest="redirect_targets",
+        help="comma-separated https:// URL prefixes a redirect may also lead to; needs "
+        "--allow-redirects",
+        type=redirect_targets_type,
     )
     parser.add_env_argument(
         "--gnupg-home",
@@ -242,5 +260,17 @@ def parse_cli(argv: list[str] | None = None) -> Namespace:
 
     Returns:
         Parsed and resolved options.
+
+    Raises:
+        SystemExit: Status 2 when `--allow-redirects` meets a ``--skip-verify*`` switch: a
+            redirected body is safe only through the verification they turn off
+            → [CRYPTO.md](CRYPTO.md#verification-switches).
     """
-    return build_parser().parse_args(argv)
+    parser = build_parser()
+    pars = parser.parse_args(argv)
+    if pars.allow_redirects and (pars.skip_verify or pars.skip_verify_ssl or pars.skip_verify_gpg):
+        parser.error(
+            "--allow-redirects cannot be combined with --skip-verify, --skip-verify-ssl, or "
+            "--skip-verify-gpg"
+        )
+    return pars

@@ -17,6 +17,7 @@ from txstore import (
     NO_ACL,
     BucketCannedACL,
     ObjectCannedACL,
+    RedirectPolicy,
     is_unsafe_path,
     parse_bucket_acl,
     parse_object_acl,
@@ -66,6 +67,24 @@ def positive_int_type(value: str) -> int:
 def history_max_age_type(value: str) -> int:
     """Parse a history age in days: ``0..HISTORY_MAX_AGE_LIMIT``, ``0`` disables pruning."""
     return _int_type(value, 0, HISTORY_MAX_AGE_LIMIT)
+
+
+def redirect_targets_type(value: str) -> RedirectPolicy:
+    """Parse comma-separated ``https://`` URL prefixes into a txstore redirect policy.
+
+    txstore validates each entry → [VALIDATION.md](VALIDATION.md#redirect-targets).
+
+    Raises:
+        ArgumentTypeError: If an entry is empty or txstore refuses it; the message names the
+            entry redacted.
+    """
+    entries = tuple(entry.strip() for entry in str(value).split(","))
+    if "" in entries:
+        raise ArgumentTypeError("empty redirect target: separate URL prefixes with one comma")
+    try:
+        return RedirectPolicy(allow=entries)
+    except ValueError as exc:
+        raise ArgumentTypeError(str(exc)) from exc
 
 
 def component_type(value: str) -> str:

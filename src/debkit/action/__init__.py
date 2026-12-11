@@ -8,7 +8,13 @@ import os
 from enum import Enum
 from typing import TYPE_CHECKING, NamedTuple
 
-from txstore import HistoryRetention, StorageException, make_storage, redact_url
+from txstore import (
+    HistoryRetention,
+    RedirectPolicy,
+    StorageException,
+    make_storage,
+    redact_url,
+)
 
 from debkit.repo import RepoReadException
 from debkit.repo.gnupg import GnuPG
@@ -56,7 +62,13 @@ def storage_url(url: str) -> str:
     return f"fs://{os.path.abspath(url)}"
 
 
-def open_storage(pars: Namespace, url: str, create_path: bool = False) -> Storage:
+def open_storage(
+    pars: Namespace,
+    url: str,
+    create_path: bool = False,
+    *,
+    redirects: RedirectPolicy | None = None,
+) -> Storage:
     """Build the `Storage` for `url` from the resolved CLI options.
 
     The only `make_storage` call → [STORAGE.md](STORAGE.md#construction).
@@ -65,6 +77,7 @@ def open_storage(pars: Namespace, url: str, create_path: bool = False) -> Storag
         pars: Parsed CLI namespace.
         url: Storage URL or filesystem path.
         create_path: Create the destination bucket or directory if missing.
+        redirects: Redirects an ``http(s)://`` storage follows; None follows none.
 
     Raises:
         RepoParamsException: txstore rejects the URL → [VALIDATION.md](VALIDATION.md#storage-urls).
@@ -81,6 +94,7 @@ def open_storage(pars: Namespace, url: str, create_path: bool = False) -> Storag
             s3_secret=pars.s3_secret,
             s3_default_acl=pars.s3_default_acl,
             s3_bucket_acl=pars.s3_bucket_acl,
+            http_redirects=redirects,
         )
     except ValueError as exc:
         # the URL may carry credentials -> [CONFIG.md](CONFIG.md#secrets)
@@ -126,6 +140,25 @@ def verify_policy(pars: Namespace) -> VerifyPolicy:
     )
 
 
+def redirect_policy(pars: Namespace) -> RedirectPolicy | None:
+    """Resolve ``--allow-redirects`` and ``--redirect-targets``.
+
+    A redirected body is safe only through the GPG, Release, and digest chain, so no policy is
+    returned while any verification is off; `parse_cli` already refuses that combination
+    → [CRYPTO.md](CRYPTO.md#verification-switches).
+
+    Args:
+        pars: Parsed CLI namespace.
+
+    Returns:
+        The policy, or None when redirects stay refused.
+    """
+    if not pars.allow_redirects or not all(verify_policy(pars)):
+        return None
+    targets: RedirectPolicy | None = pars.redirect_targets
+    return targets if targets is not None else RedirectPolicy()
+
+
 def attach_storage_repo(
     pars: Namespace,
     url: str,
@@ -133,6 +166,7 @@ def attach_storage_repo(
     *,
     archs: list[str] | None = None,
     indices_exclude: list[str] | None = None,
+    gpg_verified: bool = False,
 ) -> tuple[Storage, RepoParams]:
     """Build a `Storage` and `RepoParams` pair from a deb-source URL.
 
@@ -142,6 +176,8 @@ def attach_storage_repo(
         create_path: Create the destination bucket/directory if missing.
         archs: The `--architectures` selection; None keeps the Release's.
         indices_exclude: The `--indices-exclude` globs; None mirrors every listed index.
+        gpg_verified: The repository's Release is verified with GPG, so its storage may follow
+            the redirects `redirect_policy` allows → [STORAGE.md](STORAGE.md#construction).
 
     Raises:
         RepoParamsException: If the deb source or its URL is invalid.
@@ -159,8 +195,9 @@ def attach_storage_repo(
     )
     source_url = repo_params.from_deb_source(url)
 
+    redirects = redirect_policy(pars) if gpg_verified else None
     try:
-        storage = open_storage(pars, source_url, create_path=create_path)
+        storage = open_storage(pars, source_url, create_path=create_path, redirects=redirects)
     except StorageException as exc:
         raise RepoReadException(str(exc)) from exc
     return storage, repo_params
@@ -220,6 +257,7 @@ def open_target_repo(
         create_path=create_path,
         archs=archs,
         indices_exclude=indices_exclude,
+        gpg_verified=gpg is not None,
     )
     return RepoRW(storage, params, gpg=gpg)
 

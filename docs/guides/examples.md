@@ -50,9 +50,9 @@ debkit list
 
 If the endpoint's certificate is signed by a private CA, keep TLS verification on and name the CA in
 `AWS_CA_BUNDLE` or the AWS profile's `ca_bundle` →
-[txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.4/CONFIG.md#tls-trust). An empty
+[txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.5/CONFIG.md#tls-trust). An empty
 value or an unknown AWS profile stops the run →
-[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.4/STORAGE.md#construction).
+[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#construction).
 `DEBKIT_SKIP_VERIFY_SSL=1` turns TLS verification off for every URL of the run, source and target
 alike, and is a last resort → [CRYPTO.md](../../CRYPTO.md#verification-switches).
 
@@ -239,8 +239,30 @@ debkit sync
 ```
 
 Private-CA endpoints →
-[txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.4/CONFIG.md#tls-trust); the full
+[txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.5/CONFIG.md#tls-trust); the full
 note follows the S3 example under [List packages](#list-packages).
+
+### From a repository that redirects
+
+Some public repositories serve part of their files through a redirect, often to a CDN. Redirects are
+refused by default, and the error and a warning name the target:
+
+```text
+WARNING HTTP GET https://repo.example.com/debian/dists/bookworm/Release: redirect 302 to
+https://cdn.example.net/debian/dists/bookworm/Release refused: redirects are not followed
+```
+
+Turn redirects on and allow the logged prefix:
+
+```bash
+debkit --allow-redirects --redirect-targets https://cdn.example.net/debian sync
+```
+
+A redirect to the `https` form of the same URL, or under the repository URL, needs no target. The
+`Release` is still verified against the trusted keyring, so `--allow-redirects` refuses every
+`--skip-verify*` switch → [CRYPTO.md](../../CRYPTO.md#verification-switches). Only verified
+repositories follow redirects, and never the `sync` target →
+[STORAGE.md](../../STORAGE.md#construction).
 
 ## Check consistency
 
@@ -313,7 +335,7 @@ A pruned transaction stays applied and stops being revertable; nothing in the re
 changes. `--orphans` additionally removes hidden footmark objects that belong to no recorded
 transaction, which is how residue of an interrupted write is reclaimed. Use `--history-max-age=0` to
 switch pruning off → [CONFIG.md](../../CONFIG.md#global-flags). The full rule →
-[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.4/STORAGE.md#retention).
+[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#retention).
 
 ## Further reading
 
@@ -322,5 +344,5 @@ switch pruning off → [CONFIG.md](../../CONFIG.md#global-flags). The full rule 
 - [STORAGE.md](../../STORAGE.md) for backends, transactions, and history.
 - [CRYPTO.md](../../CRYPTO.md) for GPG verification, signing, and checksum policy.
 - [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) for the exit messages you will see.
-- [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.4/CONFIG.md#tls-trust) for S3 and
+- [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.5/CONFIG.md#tls-trust) for S3 and
   HTTP CA trust.
