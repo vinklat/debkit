@@ -37,7 +37,7 @@ from txstore import (
     maybe_transaction,
 )
 
-from debkit.action import ActionException, OutputType
+from debkit.action import ROLLED_BACK_NOTE, ActionException, OutputType, recorded_write
 from debkit.action.action_sync import MAX_UPDATED_REPO_RETRIES, ActionCheck, ActionSync
 from debkit.repo.component import ComponentException, IndexLoad
 from debkit.repo.hashes import ChecksumException
@@ -128,12 +128,13 @@ def test_sync_discards_on_exception() -> None:
     action = _make_action(storage=txn)
     _source(action).sync.side_effect = RuntimeError("boom")
 
-    with pytest.raises(RuntimeError, match="boom"):
+    with pytest.raises(RuntimeError, match="boom") as excinfo:
         action.sync()
 
     assert txn.began
     assert not txn.committed
     assert txn.discarded
+    assert excinfo.value.__notes__ == [ROLLED_BACK_NOTE]
 
 
 def test_sync_discards_on_checksum_exception() -> None:
@@ -1226,16 +1227,15 @@ def test_sync_floors_against_a_peer_commit_that_lands_before_the_lock(tmp_path: 
     _write_tree(tmp_path / "src", "Tue, 15 Sep 2026 00:00:00 UTC", "1")
     _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt")
-    real_transaction = maybe_transaction
 
     @contextmanager
-    def peer_commits_first(storage: Storage, retention: HistoryRetention | None) -> Iterator[None]:
+    def peer_commits_first(storage: Storage, retention: HistoryRetention) -> Iterator[None]:
         _write_tree(tmp_path / "tgt", "Thu, 01 Oct 2026 00:00:00 UTC", "3")
-        with real_transaction(storage, retention):
+        with recorded_write(storage, retention):
             yield
 
     with (
-        patch("debkit.action.maybe_transaction", peer_commits_first),
+        patch("debkit.action.action_sync.recorded_write", peer_commits_first),
         pytest.raises(ReleaseFreshnessException, match="older than the target"),
     ):
         action.sync()
@@ -1521,11 +1521,10 @@ def test_check_fix_cannot_repair_a_missing_payload(tmp_path: Path) -> None:
 @pytest.mark.parametrize("fix", [False, True])
 def test_check_records_a_transaction_only_with_fix(tmp_path: Path, fix: bool) -> None:
     """`check --fix` deletes, so its writes are recorded like any other write."""
-
     _write_tree(tmp_path, "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     action = _check_action(StorageFS(str(tmp_path)), fix=fix)
 
-    with patch("debkit.action.maybe_transaction", wraps=maybe_transaction) as wiring:
+    with patch("debkit.action.action_sync.recorded_write", wraps=recorded_write) as wiring:
         action.check()
 
     assert wiring.call_count == int(fix)
@@ -1568,16 +1567,16 @@ def test_sync_no_txn_on_non_txn_storage() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Retention hand-off to maybe_transaction
+# Retention hand-off to recorded_write
 # ---------------------------------------------------------------------------
 
 
-def test_sync_hands_retention_to_maybe_transaction() -> None:
+def test_sync_hands_retention_to_recorded_write() -> None:
     txn = TxnStorageStub()
     action = _make_action(storage=txn)
     action.history_retention = HistoryRetention(keep=1, max_age_days=5)
 
-    with patch("debkit.action.maybe_transaction") as wiring:
+    with patch("debkit.action.action_sync.recorded_write") as wiring:
         action.sync()
 
     wiring.assert_called_once_with(txn, action.history_retention)

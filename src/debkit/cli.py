@@ -43,19 +43,20 @@ logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
 
 
-def err_exit(message: object, cause: BaseException | None = None) -> NoReturn:
-    """Log a critical message, then the notes of the failure, and exit with status 1.
+def err_exit(message: str | None = None, cause: BaseException | None = None) -> NoReturn:
+    """Log the failure, the exit message, then the failure's notes, and exit with status 1.
 
     A write leaves its transaction outcome as a note on the exception, so it is the last line
     → [STORAGE.md](STORAGE.md#transaction-outcome).
 
     Args:
-        message: Error message; coerced to ``str`` for logging. An exception is its own cause.
-        cause: The exception being reported, whose notes are logged as warnings.
+        message: The exit group's message; None when the cause's own message is the report.
+        cause: The exception being reported, logged first; its notes are logged as warnings.
     """
-    logger.critical(message)
-    if cause is None and isinstance(message, BaseException):
-        cause = message
+    if cause is not None:
+        logger.critical(cause)
+    if message is not None:
+        logger.critical(message)
     for note in getattr(cause, "__notes__", ()):
         logger.warning(note)
     sys.exit(1)
@@ -113,19 +114,15 @@ def main(argv: list[str] | None = None) -> None:
         PackagesException,
         ReleaseReadException,
     ) as exc:
-        logger.critical(exc)
         err_exit("Can't read repository.", exc)
 
     except (ChecksumException, ReleaseFreshnessException) as exc:
-        logger.critical(exc)
         err_exit("Distrustful object.", exc)
 
     except ReleaseWriteException as exc:
-        logger.critical(exc)
         err_exit("Can't write repository.", exc)
 
     except RepoSyncException as exc:
-        logger.critical(exc)
         err_exit("Sync failed.", exc)
 
     except (
@@ -133,4 +130,4 @@ def main(argv: list[str] | None = None) -> None:
         RepoParamsException,
         StorageException,
     ) as exc:
-        err_exit(exc)
+        err_exit(cause=exc)

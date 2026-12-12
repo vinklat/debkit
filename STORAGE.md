@@ -71,10 +71,9 @@ the exit group.
 | -- | -- |
 | Before the body: lock, history load, or begin | none; nothing was staged |
 | Body, transactional target | `The transaction was rolled back; the target is unchanged.` Holds when the discard itself fails: originals stay untouched, txstore logs the failure, and `prune --orphans` reclaims the footmarks left. |
-| Commit | `The commit failed; the target may be partially updated.` Repair → [Transactions](#transactions) `Failure`. |
-| Body, non-transactional target that wrote or deleted | `The target has no transactions; writes made before the failure were kept.` |
-| Body, non-transactional target that wrote nothing | none |
-| No failure, transactional target | `Transaction committed.` at INFO; the stdout report is unchanged. |
+| Commit or history record | `The commit or its history record failed; the target may be partially updated, and `revert` may not undo it.` Repair → [Transactions](#transactions) `Failure`. |
+| Body, non-transactional target | none |
+| No failure, transactional target | `Transaction closed.` at INFO, also for a body that staged nothing and so recorded no history; the stdout report is unchanged. |
 
 ## History commands
 

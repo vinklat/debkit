@@ -28,7 +28,7 @@ from txstore import (
     maybe_transaction,
 )
 
-from debkit.action import ROLLED_BACK_NOTE, ActionException, OutputType
+from debkit.action import ROLLED_BACK_NOTE, ActionException, OutputType, recorded_write
 from debkit.action.action_pkg import ActionPkg
 from debkit.argparser import parse_cli
 from debkit.repo.component import ComponentException
@@ -140,12 +140,13 @@ def test_txn_discards_on_exception(mock_debfile_cls: MagicMock, op: str) -> None
     else:
         _target(action).remove_pkg.side_effect = RuntimeError("fail")
 
-    with pytest.raises(RuntimeError, match="fail"):
+    with pytest.raises(RuntimeError, match="fail") as excinfo:
         getattr(action, op)()
 
     assert txn.began
     assert not txn.committed
     assert txn.discarded
+    assert excinfo.value.__notes__ == [ROLLED_BACK_NOTE]
 
 
 @pytest.mark.parametrize("op", _OPS)
@@ -176,7 +177,7 @@ def test_txn_gets_the_retention_policy(mock_debfile_cls: MagicMock, op: str) -> 
     action = _txn_action(op, txn, mock_debfile_cls)
     action.history_retention = HistoryRetention(keep=1, max_age_days=5)
 
-    with patch("debkit.action.maybe_transaction") as wiring:
+    with patch("debkit.action.action_pkg.recorded_write") as wiring:
         getattr(action, op)()
 
     wiring.assert_called_once_with(txn, action.history_retention)
@@ -1225,12 +1226,12 @@ def _peer_commits_before_the_lock(monkeypatch: pytest.MonkeyPatch, peer: object)
     """Run *peer* to completion as the next command waits for `history_lock`."""
     waiting = [peer]
 
-    def transaction(storage: object, retention: object = None) -> object:
+    def transaction(storage: object, retention: object) -> object:
         while waiting:
             waiting.pop()()  # type: ignore[operator]
-        return maybe_transaction(storage, retention)  # type: ignore[arg-type]
+        return recorded_write(storage, retention)  # type: ignore[arg-type]
 
-    monkeypatch.setattr("debkit.action.maybe_transaction", transaction)
+    monkeypatch.setattr("debkit.action.action_pkg.recorded_write", transaction)
 
 
 def _amd64_names(tmp_path: Path) -> set[str]:

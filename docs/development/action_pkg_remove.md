@@ -46,6 +46,8 @@ in [examples.md](../guides/examples.md#remove-packages).
   scope).
 - No match is an orchestration failure, not a write failure →
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics).
+- A failed write ends with what its transaction left on the target, and a closed one logs
+  `Transaction closed.` → [STORAGE.md](../../STORAGE.md#transaction-outcome).
 - A non-transactional target skips begin, commit, and discard →
   [STORAGE.md](../../STORAGE.md#transactions); `remove` is rarely useful there because such backends
   cannot persist the rewritten indices.

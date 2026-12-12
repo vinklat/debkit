@@ -120,8 +120,10 @@ def history_retention(pars: Namespace) -> HistoryRetention:
 # notes a failed write leaves on its exception, which cli.py logs last
 # -> [STORAGE.md](STORAGE.md#transaction-outcome)
 ROLLED_BACK_NOTE = "The transaction was rolled back; the target is unchanged."
-COMMIT_FAILED_NOTE = "The commit failed; the target may be partially updated."
-NOT_TRANSACTIONAL_NOTE = "The target has no transactions; writes made before the failure were kept."
+COMMIT_FAILED_NOTE = (
+    "The commit or its history record failed; the target may be partially updated, "
+    "and `revert` may not undo it."
+)
 
 
 @contextmanager
@@ -130,7 +132,8 @@ def recorded_write(storage: Storage, retention: HistoryRetention) -> Iterator[No
 
     The note goes on the propagating exception, so `cli.py` reports it after the exit message
     -> [STORAGE.md](STORAGE.md#transaction-outcome). A failure before the block runs (lock,
-    history load, begin) staged nothing and gets no note.
+    history load, begin) staged nothing and gets no note. A non-transactional target, or a block
+    that staged nothing, leaves no history record → [STORAGE.md](STORAGE.md#transactions).
 
     Args:
         storage: The write target's storage.
@@ -147,17 +150,15 @@ def recorded_write(storage: Storage, retention: HistoryRetention) -> Iterator[No
             yield
             body_done = True
     except BaseException as exc:
-        note = _failure_note(storage, transactional, entered=entered, body_done=body_done)
+        note = _failure_note(transactional, entered=entered, body_done=body_done)
         if note is not None:
             exc.add_note(note)
         raise
     if transactional:
-        logger.info("Transaction committed.")
+        logger.info("Transaction closed.")
 
 
-def _failure_note(
-    storage: Storage, transactional: bool, *, entered: bool, body_done: bool
-) -> str | None:
+def _failure_note(transactional: bool, *, entered: bool, body_done: bool) -> str | None:
     """The note for a write that failed after `maybe_transaction` was entered, if any.
 
     Returns:
@@ -169,9 +170,6 @@ def _failure_note(
         return COMMIT_FAILED_NOTE
     if transactional:
         return ROLLED_BACK_NOTE
-    metrics = storage.metrics
-    if metrics.write_objects_total or metrics.delete_objects_total:
-        return NOT_TRANSACTIONAL_NOTE
     return None
 
 

@@ -62,6 +62,8 @@ in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
   [VALIDATION.md](../../VALIDATION.md#index-loading).
 - Any in-loop failure (corrupt `.deb`, transport error, digest mismatch) discards every staged
   footmark and leaves the live repository untouched → [STORAGE.md](../../STORAGE.md#transactions).
+- A failed write ends with what its transaction left on the target, and a closed one logs
+  `Transaction closed.` → [STORAGE.md](../../STORAGE.md#transaction-outcome).
 - A non-transactional target skips begin, commit, and discard entirely →
   [STORAGE.md](../../STORAGE.md#transactions).
 - Which of its storages follow redirects → [STORAGE.md](../../STORAGE.md#construction) (Redirect

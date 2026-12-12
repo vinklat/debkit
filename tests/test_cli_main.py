@@ -231,7 +231,9 @@ def test_main_exception_group_maps_to_exit(
 @pytest.mark.parametrize(
     ("exc", "exit_message"),
     [
+        (RepoReadException("x"), "Can't read repository."),
         (ChecksumException("x"), "Distrustful object."),
+        (ReleaseWriteException("x"), "Can't write repository."),
         (RepoSyncException("x"), "Sync failed."),
         (ActionException("x"), "Action: x"),
     ],
@@ -285,8 +287,9 @@ def test_main_generic_group_exits_with_original_message(
         cli.main()
 
     assert excinfo.value.code == 1
-    # The Generic group passes `exc` itself to err_exit (no canned rewrite); the
-    # original payload string therefore appears in the critical log.
+    # the Generic group reports `exc` once, as its own message -> EXCEPTIONS.md#cli-exit-groups
+    critical = [r.getMessage() for r in caplog.records if r.levelno == logging.CRITICAL]
+    assert critical == [str(exc)]
     canned_messages = {
         "Can't read repository.",
         "Can't write repository.",
