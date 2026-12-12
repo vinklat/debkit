@@ -266,8 +266,8 @@ server that redirects plain `http` straight to a CDN is refused; use the reposit
 then. Keep each target as narrow as possible: the repository's server chooses any path under it.
 
 Why the checks are strict: a redirect lets whoever controls the repository's server send debkit to
-another host. Unchecked, it could reach an internal address (SSRF), hand the repository's
-credentials to that host, or fall back to plain `http`; txstore refuses each of these →
+another host. Unchecked, it could reach an internal IP address, hand the repository's credentials to
+that host, or fall back to plain `http`; txstore refuses each of these →
 [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#http-redirects).
 A CDN is a third party, so its files are trusted only because the `Release` signature and the
 digests check them against the trusted keyring. That is why `--allow-redirects` refuses every
@@ -364,4 +364,5 @@ switch pruning off → [CONFIG.md](../../CONFIG.md#global-flags). The full rule 
 - [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.5/CONFIG.md#tls-trust) for S3 and
   HTTP CA trust.
 - [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#http-redirects)
-  for which redirects are followed and their residual risks.
+  for which redirects are followed, and its
+  [residual risks](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#redirect-residual-risks).

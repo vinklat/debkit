@@ -42,7 +42,7 @@ storage → [STYLE.md](STYLE.md#layers).
 | Backend failure | → `StorageException` (Generic) |
 | Redirect refused | Handled as any storage failure → `StorageException` (Generic) |
 | Redirect refused, root `Release` | → `RepoReadException` (Read) |
-| Redirect refused, required index | → `ComponentException` (Read) |
+| Redirect refused, unskippable per-arch `Release` | → `ComponentException` (Read) |
 | Redirect refused, `sync` transfer | Logged and retried, then → `RepoSyncException` (Sync) |
 | Redirect refused, logging | An architecture skipped as unavailable logs it as its cause; txstore's message, warning, and remedy → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#http-redirects) |
 | Object missing on `get` or `get_stream` | → `StorageNotFoundException` (Generic), unless debkit re-raises it; a construction failure on `--target-url` or `--source-url` is re-raised → [Construction](#construction) |
