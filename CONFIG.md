@@ -33,7 +33,7 @@ in `argparser.py`, subcommand flags in the owning `Action*` module.
 | `--skip-verify-ssl` | `DEBKIT_SKIP_VERIFY_SSL` | off | Disables TLS certificate verification |
 | `--skip-verify-gpg` | `DEBKIT_SKIP_VERIFY_GPG` | off | Disables GPG verification and Release signing → [CRYPTO.md](CRYPTO.md#verification-switches) |
 | `--allow-redirects` | `DEBKIT_ALLOW_REDIRECTS` | off | Follows the redirects txstore approves for a GPG-verified `http(s)` repository → [STORAGE.md](STORAGE.md#construction); refused with any `--skip-verify*` switch → [CRYPTO.md](CRYPTO.md#verification-switches) |
-| `--redirect-targets` | `DEBKIT_REDIRECT_TARGETS` | none | Comma-separated `https://` URL prefixes added as redirect targets; inert without `--allow-redirects`; values → [VALIDATION.md](VALIDATION.md#redirect-targets) |
+| `--redirect-targets` | `DEBKIT_REDIRECT_TARGETS` | none | Comma-separated URL prefixes added as redirect targets; validated always, followed only with `--allow-redirects`; values → [VALIDATION.md](VALIDATION.md#redirect-targets) |
 | `--gnupg-home` | `DEBKIT_GNUPG_HOME` | `~/.gnupg` | GnuPG home directory, the trust root of every Release verification; a leading `~` is expanded → [CRYPTO.md](CRYPTO.md#gpg) |
 | `--gnupg-keyring` | `DEBKIT_GNUPG_KEYRING` | `trustedkeys.gpg` | Trusted keyring filename |
 | `--gnupg-sign-key` | `DEBKIT_GNUPG_SIGN_KEY` | none | Key that signs Release files: fingerprint, key ID, or user ID; unset leaves the choice to gpg → [CRYPTO.md](CRYPTO.md#gpg) |

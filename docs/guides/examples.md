@@ -273,10 +273,10 @@ A CDN is a third party, so its files are trusted only because the `Release` sign
 digests check them against the trusted keyring. That is why `--allow-redirects` refuses every
 `--skip-verify*` switch → [CRYPTO.md](../../CRYPTO.md#verification-switches), and why only
 GPG-verified repositories follow redirects, never the `sync` target, whose `Release` is read
-unverified, nor `--incoming-url` → [STORAGE.md](../../STORAGE.md#construction). For `sync`, the
-freshness check keeps a replayed older `Release` out, which `--allow-release-rollback` gives up;
-other commands do not check it → [CRYPTO.md](../../CRYPTO.md#release-freshness). What the checks
-leave open →
+unverified, nor `--incoming-url` → [STORAGE.md](../../STORAGE.md#construction). For `sync`, once the
+target holds a dated `Release`, the freshness check keeps a replayed older one out, which
+`--allow-release-rollback` gives up; other commands do not check it →
+[CRYPTO.md](../../CRYPTO.md#release-freshness). What the checks leave open →
 [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#redirect-residual-risks).
 
 ## Check consistency
