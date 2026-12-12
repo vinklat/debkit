@@ -48,7 +48,7 @@ def _int_type(value: str, minimum: int, maximum: int | None = None) -> int:
     Returns:
         The parsed value.
     """
-    stripped = str(value).strip()
+    stripped = value.strip()
     if not _DECIMAL.fullmatch(stripped):
         raise ArgumentTypeError(f"invalid value: not an integer: {value!r}")
     parsed = int(stripped, 10)
@@ -78,7 +78,7 @@ def redirect_targets_type(value: str) -> RedirectPolicy:
         ArgumentTypeError: If an entry is empty or txstore refuses it; the message names the
             entry redacted.
     """
-    entries = tuple(entry.strip() for entry in str(value).split(","))
+    entries = tuple(entry.strip() for entry in value.split(","))
     if "" in entries:
         raise ArgumentTypeError("empty redirect target: separate URL prefixes with one comma")
     try:

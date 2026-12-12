@@ -23,7 +23,7 @@ storage → [STYLE.md](STYLE.md#layers).
 | `s3_access`, `s3_secret` | The resolved `--s3-access` and `DEBKIT_S3_SECRET` values, unset ones left to txstore → [CONFIG.md](CONFIG.md#resolution); an `s3://` URL missing either key is a construction failure below. |
 | `s3_default_acl` | `--s3-default-acl` → [CONFIG.md](CONFIG.md#storage-flags); its default is public because an apt repository serves its objects anonymously. |
 | `s3_bucket_acl` | `--s3-bucket-acl`, else none; never derived from the object ACL, since a public bucket ACL lists every key. |
-| `http_redirects` | `redirect_policy()`: none unless `--allow-redirects` is set and every verification is on; then `--redirect-targets`, else an empty policy → [CONFIG.md](CONFIG.md#global-flags). |
+| `http_redirects` | `redirect_policy()`: none unless the repository has a `GnuPG`, `--allow-redirects` is set, and every verification is on; then `--redirect-targets`, else an empty policy → [CONFIG.md](CONFIG.md#global-flags). |
 | Redirect scope | Passed only for a repository opened with a `GnuPG`: `--source-url`, and the `--target-url` of `check`, `dump`, `list`, `stats`, `insert`, and `remove`. A `sync` target, `--incoming-url`, and a `log`, `revert`, or `prune` target follow none. |
 | Redirect rules | Which redirects a policy follows, and their residual risks → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#http-redirects). |
 | Rejected URL | → [VALIDATION.md](VALIDATION.md#storage-urls) |
@@ -36,7 +36,7 @@ storage → [STYLE.md](STYLE.md#layers).
 | Condition | Result |
 | -- | -- |
 | Backend failure | → `StorageException` (Generic) |
-| Redirect refused | → `StorageException` naming the redacted target; txstore also logs it as a warning, and an architecture skipped as unavailable logs it as its cause; allow it with `--redirect-targets` → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#http-redirects) |
+| Redirect refused | → `StorageException` naming the redacted target; txstore also logs it as a warning, and an architecture skipped as unavailable logs it as its cause; allow it with `--allow-redirects`, and a target outside the repository URL also with `--redirect-targets` → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#http-redirects) |
 | Object missing on `get` or `get_stream` | → `StorageNotFoundException` (Generic), unless debkit re-raises it; a construction failure on `--target-url` or `--source-url` is re-raised → [Construction](#construction) |
 
 ## Transactions

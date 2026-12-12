@@ -10,6 +10,7 @@ import json
 import logging
 from argparse import Namespace
 from pathlib import Path
+from typing import cast
 from unittest.mock import patch
 
 import pytest
@@ -37,6 +38,7 @@ from debkit.action import (
     verify_policy,
 )
 from debkit.repo import RepoReadException
+from debkit.repo.gnupg import GnuPG
 from debkit.repo.params import RepoParamsException
 
 # --- OutputType ---------------------------------------------------------------------------------
@@ -218,19 +220,21 @@ def test_action_init_reads_the_output_flag(tmp_path: Path) -> None:
 def test_attach_storage_repo_invalid_url() -> None:
     """A deb-source URL with only one field cannot become a valid RepoParams."""
     with pytest.raises(RepoParamsException):
-        attach_storage_repo(storage_namespace(), "https://example.com/debian")
+        attach_storage_repo(storage_namespace(), "https://example.com/debian", redirects=None)
 
 
 def test_attach_storage_repo_wraps_storage_url_errors() -> None:
     """Repository attachment preserves read-error CLI semantics."""
     with pytest.raises(RepoReadException) as exc_info:
-        attach_storage_repo(storage_namespace(), "http:///no-host bookworm main")
+        attach_storage_repo(storage_namespace(), "http:///no-host bookworm main", redirects=None)
 
     assert "Invalid HTTP URL" in str(exc_info.value)
 
 
 def test_attach_storage_repo_fs() -> None:
-    storage, params = attach_storage_repo(storage_namespace(), "fs:///tmp/repo bookworm main")
+    storage, params = attach_storage_repo(
+        storage_namespace(), "fs:///tmp/repo bookworm main", redirects=None
+    )
     assert isinstance(storage, StorageFS)
     assert params.dist == "bookworm"
     assert params.components == ["main"]
@@ -238,7 +242,7 @@ def test_attach_storage_repo_fs() -> None:
 
 def test_attach_storage_repo_raises_on_empty_url() -> None:
     with pytest.raises(RepoParamsException, match="no dist/components fields"):
-        attach_storage_repo(storage_namespace(), "    ")
+        attach_storage_repo(storage_namespace(), "    ", redirects=None)
 
 
 def test_open_storage_skips_deb_source_parsing() -> None:
@@ -369,7 +373,7 @@ def test_s3_construction_refusing_the_aws_environment_maps_like_any_construction
     with pytest.raises(StorageException):
         open_storage(pars, "s3://endpoint/bucket")
     with pytest.raises(RepoReadException) as excinfo:
-        attach_storage_repo(pars, "s3://endpoint/bucket bookworm main")
+        attach_storage_repo(pars, "s3://endpoint/bucket bookworm main", redirects=None)
     assert isinstance(excinfo.value.__cause__, StorageException)
 
 
@@ -404,6 +408,7 @@ def test_verify_policy_resolves_the_skip_switches(
 
 _CDN = RedirectPolicy(allow=("https://cdn.example/debian",))
 _VERIFIED = {"skip_verify": False, "skip_verify_ssl": False, "skip_verify_gpg": False}
+_GPG = cast("GnuPG", object())
 
 
 @pytest.mark.parametrize(
@@ -418,14 +423,27 @@ _VERIFIED = {"skip_verify": False, "skip_verify_ssl": False, "skip_verify_gpg": 
 def test_redirect_policy_resolves_the_flags(
     flags: dict[str, object], expected: RedirectPolicy | None
 ) -> None:
-    assert redirect_policy(storage_namespace(**_VERIFIED, **flags)) == expected
+    assert redirect_policy(storage_namespace(**_VERIFIED, **flags), gpg=_GPG) == expected
 
 
 @pytest.mark.parametrize("skip", ["skip_verify", "skip_verify_ssl", "skip_verify_gpg"])
 def test_redirect_policy_is_none_with_any_verification_off(skip: str) -> None:
     """The second guard behind `parse_cli`: a namespace built without it never follows."""
     pars = storage_namespace(**{**_VERIFIED, skip: True}, allow_redirects=True)
-    assert redirect_policy(pars) is None
+    assert redirect_policy(pars, gpg=_GPG) is None
+
+
+def test_redirect_policy_is_none_without_a_gnupg() -> None:
+    """An unverified Release cannot authenticate a redirected body → STORAGE.md#construction."""
+    pars = storage_namespace(**_VERIFIED, allow_redirects=True, redirect_targets=_CDN)
+    assert redirect_policy(pars, gpg=None) is None
+
+
+@pytest.mark.parametrize("off", ["verify_ssl", "verify_gpg", "verify_digests"])
+def test_verify_policy_all_on_is_false_with_any_check_off(off: str) -> None:
+    policy = VerifyPolicy(verify_ssl=True, verify_gpg=True, verify_digests=True)
+    assert policy.all_on
+    assert not policy._replace(**{off: False}).all_on
 
 
 def _record_redirects(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
@@ -440,20 +458,19 @@ def _record_redirects(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
     return seen
 
 
-@pytest.mark.parametrize(("gpg_verified", "expected"), [(True, _CDN), (False, None)])
-def test_attach_storage_repo_passes_the_policy_only_to_a_gpg_verified_repo(
-    monkeypatch: pytest.MonkeyPatch, gpg_verified: bool, expected: RedirectPolicy | None
+@pytest.mark.parametrize("redirects", [_CDN, None])
+def test_attach_storage_repo_passes_its_redirect_policy_to_storage(
+    monkeypatch: pytest.MonkeyPatch, redirects: RedirectPolicy | None
 ) -> None:
     seen = _record_redirects(monkeypatch)
-    pars = storage_namespace(**_VERIFIED, allow_redirects=True, redirect_targets=_CDN)
     url = "https://repo.example/debian bookworm main"
-    attach_storage_repo(pars, url, gpg_verified=gpg_verified)
-    assert seen == {"https://repo.example/debian": expected}
+    attach_storage_repo(storage_namespace(**_VERIFIED), url, redirects=redirects)
+    assert seen == {"https://repo.example/debian": redirects}
 
 
-@pytest.mark.parametrize(("gpg", "expected"), [(object(), _CDN), (None, None)])
+@pytest.mark.parametrize(("gpg", "expected"), [(_GPG, _CDN), (None, None)])
 def test_open_target_repo_follows_redirects_only_with_gpg(
-    monkeypatch: pytest.MonkeyPatch, gpg: object, expected: RedirectPolicy | None
+    monkeypatch: pytest.MonkeyPatch, gpg: GnuPG | None, expected: RedirectPolicy | None
 ) -> None:
     seen = _record_redirects(monkeypatch)
     pars = storage_namespace(
@@ -462,7 +479,7 @@ def test_open_target_repo_follows_redirects_only_with_gpg(
         redirect_targets=_CDN,
         target_url="https://repo.example/debian bookworm main",
     )
-    open_target_repo(pars, gpg=gpg)  # type: ignore[arg-type]
+    open_target_repo(pars, gpg=gpg)
     assert seen == {"https://repo.example/debian": expected}
 
 

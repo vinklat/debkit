@@ -494,7 +494,7 @@ def test_parse_cli_allow_redirects_with_targets() -> None:
     )
 
 
-def test_parse_cli_redirect_flags_fall_back_to_their_variables(
+def test_parse_cli_redirect_variables_switch_on_and_the_flag_switches_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("DEBKIT_ALLOW_REDIRECTS", "yes")
@@ -530,7 +530,7 @@ def test_parse_cli_refuses_redirect_variables_with_a_skip_variable(
     assert "cannot be combined" in capsys.readouterr().err
 
 
-def test_parse_cli_a_skip_switch_without_allow_redirects_is_accepted() -> None:
+def test_parse_cli_accepts_a_skip_switch_without_allow_redirects() -> None:
     assert parse_cli(["--skip-verify-gpg", *_LIST]).allow_redirects is False
 
 

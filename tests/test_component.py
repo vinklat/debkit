@@ -79,7 +79,7 @@ def test_component_load_storage_exception_skips_when_unreadable_may_be_skipped(
         with caplog.at_level(logging.WARNING):
             total = comp.load(["amd64"], IndexLoad.READ_ONLY)
     assert total == 0
-    # the cause names a refused redirect's target, to allow it → STORAGE.md#construction
+    # the cause says why the arch is skipped → STORAGE.md#storage-errors
     assert (
         "Architecture amd64 not available: HTTP GET https://repo.example/x: redirect 302 to "
         "https://cdn.example/x refused" in caplog.text

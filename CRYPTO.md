@@ -15,7 +15,7 @@ Verification is on by default; skipping is explicit through the switches below.
 | `--skip-verify-gpg`, writing | Release signing is off too: `insert` and `remove` save the root `Release` unsigned and delete its old `InRelease` and `Release.gpg`, logging each, since both sign the previous content. |
 | `--skip-verify` or `--skip-verify-gpg` | Every command that reads a repository logs a warning once per run; `log`, `revert`, and `prune` verify nothing and do not. |
 | `--skip-verify-ssl` | `verify=False` on HTTP and S3 clients → [STORAGE.md](STORAGE.md#construction). |
-| `--allow-redirects` | Only with every verification on: the GPG, Release, and digest chain is what authenticates a body a redirect served, so any `--skip-verify*` switch with it → usage error (Usage), and `redirect_policy()` returns none while one is set → [STORAGE.md](STORAGE.md#construction). |
+| `--allow-redirects` | Only with every verification on: the GPG, Release, and digest chain is what authenticates a body a redirect served, so any `--skip-verify*` switch with it → usage error (Usage), and `redirect_policy()` returns none while one is set, as `VerifyPolicy.all_on` decides for both → [STORAGE.md](STORAGE.md#construction). |
 
 Flag names and variables → [CONFIG.md](CONFIG.md#global-flags).
 

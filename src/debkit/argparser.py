@@ -13,7 +13,7 @@ from txstore import HISTORY_KEEP_DEFAULT, HISTORY_MAX_AGE_DAYS_DEFAULT, get_supp
 from debkit import __version__
 from debkit._logging import LOG_LEVELS, LogFormat
 from debkit._options import EnvArgumentParser
-from debkit.action import add_output_cli_args
+from debkit.action import add_output_cli_args, verify_policy
 from debkit.action.action_history import ActionHistory
 from debkit.action.action_pkg import ActionPkg
 from debkit.action.action_sync import ActionCheck, ActionSync
@@ -109,7 +109,7 @@ def add_common_args(parser: EnvArgumentParser) -> None:
         "--redirect-targets",
         env="DEBKIT_REDIRECT_TARGETS",
         dest="redirect_targets",
-        help="comma-separated https:// URL prefixes a redirect may also lead to; needs "
+        help="comma-separated https:// URL prefixes a redirect may also lead to; inert without "
         "--allow-redirects",
         type=redirect_targets_type,
     )
@@ -268,7 +268,7 @@ def parse_cli(argv: list[str] | None = None) -> Namespace:
     """
     parser = build_parser()
     pars = parser.parse_args(argv)
-    if pars.allow_redirects and (pars.skip_verify or pars.skip_verify_ssl or pars.skip_verify_gpg):
+    if pars.allow_redirects and not verify_policy(pars).all_on:
         parser.error(
             "--allow-redirects cannot be combined with --skip-verify, --skip-verify-ssl, or "
             "--skip-verify-gpg"

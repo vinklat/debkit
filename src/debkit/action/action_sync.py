@@ -18,6 +18,7 @@ from debkit.action import (
     attach_storage_repo,
     dump_json,
     open_target_repo,
+    redirect_policy,
 )
 from debkit.repo.component import IndexLoad
 from debkit.repo.hashes import ChecksumException
@@ -122,7 +123,7 @@ class ActionSync(Action):
             pars.source_url,
             archs=archs,
             indices_exclude=indices_exclude,
-            gpg_verified=self.gpg is not None,
+            redirects=redirect_policy(pars, gpg=self.gpg),
         )
         self.source_repo = RepoSync(storage, params, gpg=self.gpg)
         # a sync overwrites the target, so it gets no `GnuPG`: its Release is read
