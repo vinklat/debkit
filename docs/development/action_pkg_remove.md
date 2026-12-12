@@ -60,7 +60,9 @@ run waited for the lock, and a removal that leaves an unlisted per-arch `Release
 and without digest verification; `tests/test_packages.py` covers `Packages.remove()` and its
 filename-safety check; `tests/test_repo_rw.py` removes an `all` payload from a real `StorageFS` and
 keeps a payload another dist lists; `tests/test_action.py` covers that only a target opened with a
-`GnuPG` follows redirects → [TESTING.md](../../TESTING.md#required-coverage).
+`GnuPG` follows redirects; `tests/test_action.py` covers the note `recorded_write` leaves for each
+transaction outcome and the `Transaction closed.` log, and `tests/test_cli_main.py` covers that
+`cli.py` logs the notes after the exit message → [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 

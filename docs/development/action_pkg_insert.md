@@ -86,7 +86,9 @@ uncapped; `tests/test_action_pkg.py` leaves an unlisted per-arch `Release` untou
 one when the insert starts the arch's index; `tests/test_debfile.py` covers the capped whole-file
 read of a backend that cannot seek; `tests/test_repo_rw.py` covers `transfer_from` forwarding the
 cap; `tests/test_action_pkg.py` covers that the target follows redirects and the incoming upload
-never does → [TESTING.md](../../TESTING.md#required-coverage).
+never does; `tests/test_action.py` covers the note `recorded_write` leaves for each transaction
+outcome and the `Transaction closed.` log, and `tests/test_cli_main.py` covers that `cli.py` logs
+the notes after the exit message → [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 

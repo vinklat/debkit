@@ -85,7 +85,9 @@ their recorded `Size` on a real tree; `tests/test_release.py` covers each freshn
 `tests/test_repo_sync.py` covers list building and transfer, including the recorded-`Size` cap and
 its refusal without retry; `tests/test_repo.py` covers `max_recorded_size`;
 `tests/test_action_sync.py` also covers that the source follows redirects and the sync target never
-does → [TESTING.md](../../TESTING.md#required-coverage).
+does; `tests/test_action.py` covers the note `recorded_write` leaves for each transaction outcome
+and the `Transaction closed.` log, and `tests/test_cli_main.py` covers that `cli.py` logs the notes
+after the exit message → [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 

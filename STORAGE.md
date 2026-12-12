@@ -63,15 +63,14 @@ storage → [STYLE.md](STYLE.md#layers).
 ## Transaction outcome
 
 `recorded_write()` notes on the propagating exception (`add_note`) what a failed write left on the
-target; `cli.py` logs each note at WARNING after the exit message →
-[EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups). The outcome follows where the write failed, never
-the exit group.
+target; the CLI reports them → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups). The outcome follows
+where the write failed, never the exit group.
 
 | Where the write failed | Note |
 | -- | -- |
 | Before the body: lock, history load, or begin | none; nothing was staged |
-| Body, transactional target | `The transaction was rolled back; the target is unchanged.` Holds when the discard itself fails: originals stay untouched, txstore logs the failure, and `prune --orphans` reclaims the footmarks left. |
-| Commit or history record | `The commit or its history record failed; the target may be partially updated, and `revert` may not undo it.` Repair → [Transactions](#transactions) `Failure`. |
+| Body, transactional target | `The transaction was rolled back; the target is unchanged.` Also when the discard fails → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#failure-semantics); `prune --orphans` reclaims the footmarks left. |
+| Commit or history record | `` The commit or its history record failed; the target may be partially updated, and `revert` may not undo it. `` Repair → [Transactions](#transactions) `Failure`. |
 | Body, non-transactional target | none |
 | No failure, transactional target | `Transaction closed.` at INFO, also for a body that staged nothing and so recorded no history; the stdout report is unchanged. |
 
