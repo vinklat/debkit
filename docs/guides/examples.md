@@ -14,8 +14,7 @@ the storage backend:
 
 - a filesystem path, or `fs://` with an absolute path, for a local directory,
 - `s3://` for an S3-compatible bucket,
-- `https://` or `http://` for a served repository, read only; if it redirects, as to a CDN →
-  [From a repository that redirects](#from-a-repository-that-redirects).
+- `https://` or `http://` for a served repository, read only.
 
 Details → [VALIDATION.md](../../VALIDATION.md#debian-source-strings) and
 [VALIDATION.md](../../VALIDATION.md#storage-urls).
