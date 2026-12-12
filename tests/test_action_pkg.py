@@ -12,7 +12,13 @@ from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
 from helpers.factories import make_deb, make_package, make_params
-from helpers.storage import TxnStorageStub, iso_timestamp, seed_history
+from helpers.storage import (
+    CDN_POLICY,
+    TxnStorageStub,
+    iso_timestamp,
+    record_redirects,
+    seed_history,
+)
 from txstore import (
     HistoryRetention,
     StorageFS,
@@ -1256,3 +1262,28 @@ def test_remove_keeps_a_removal_a_peer_committed_while_it_waited_for_the_lock(
     removing.remove()
 
     assert _amd64_names(tmp_path) == {"base"}
+
+
+# ---------------------------------------------------------------------------
+# Redirects: the target follows them, the incoming upload never → STORAGE.md#construction
+# ---------------------------------------------------------------------------
+
+
+def test_insert_follows_redirects_for_the_target_and_never_for_the_incoming_upload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = record_redirects(monkeypatch)
+    (tmp_path / "in").mkdir()
+    pars = parse_cli(
+        [
+            *("--target-url", f"fs://{tmp_path / 'repo'} bookworm main"),
+            *("--allow-redirects", "--redirect-targets", "https://cdn.example/debian"),
+            *("insert", "--deb-filename", "foo.deb", "--incoming-url", f"fs://{tmp_path / 'in'}"),
+        ]
+    )
+    with patch("debkit.action.GnuPG"):
+        ActionPkg(pars, create_path=True)
+    assert seen == {
+        f"fs://{tmp_path / 'repo'}": CDN_POLICY,
+        f"fs://{tmp_path / 'in'}": None,
+    }

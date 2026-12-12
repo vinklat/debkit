@@ -8,9 +8,15 @@ import os
 from enum import Enum
 from typing import TYPE_CHECKING, NamedTuple
 
-from txstore import HistoryRetention, StorageException, make_storage, redact_url
+from txstore import (
+    HistoryRetention,
+    RedirectPolicy,
+    StorageException,
+    make_storage,
+    redact_url,
+)
 
-from debkit.repo import RepoReadException
+from debkit.repo import Repo, RepoReadException
 from debkit.repo.gnupg import GnuPG
 from debkit.repo.params import RepoParams, RepoParamsException
 from debkit.repo.repo_rw import RepoRW
@@ -56,7 +62,13 @@ def storage_url(url: str) -> str:
     return f"fs://{os.path.abspath(url)}"
 
 
-def open_storage(pars: Namespace, url: str, create_path: bool = False) -> Storage:
+def open_storage(
+    pars: Namespace,
+    url: str,
+    create_path: bool = False,
+    *,
+    redirects: RedirectPolicy | None = None,
+) -> Storage:
     """Build the `Storage` for `url` from the resolved CLI options.
 
     The only `make_storage` call → [STORAGE.md](STORAGE.md#construction).
@@ -65,6 +77,7 @@ def open_storage(pars: Namespace, url: str, create_path: bool = False) -> Storag
         pars: Parsed CLI namespace.
         url: Storage URL or filesystem path.
         create_path: Create the destination bucket or directory if missing.
+        redirects: Redirects an ``http(s)://`` storage follows; None follows none.
 
     Raises:
         RepoParamsException: txstore rejects the URL → [VALIDATION.md](VALIDATION.md#storage-urls).
@@ -81,6 +94,7 @@ def open_storage(pars: Namespace, url: str, create_path: bool = False) -> Storag
             s3_secret=pars.s3_secret,
             s3_default_acl=pars.s3_default_acl,
             s3_bucket_acl=pars.s3_bucket_acl,
+            http_redirects=redirects,
         )
     except ValueError as exc:
         # the URL may carry credentials -> [CONFIG.md](CONFIG.md#secrets)
@@ -109,6 +123,14 @@ class VerifyPolicy(NamedTuple):
     verify_gpg: bool
     verify_digests: bool
 
+    @property
+    def all_on(self) -> bool:
+        """Every verification is on, which `--allow-redirects` needs.
+
+        → [CRYPTO.md](CRYPTO.md#verification-switches).
+        """
+        return self.verify_ssl and self.verify_gpg and self.verify_digests
+
 
 def verify_policy(pars: Namespace) -> VerifyPolicy:
     """Resolve ``--skip-verify``, ``--skip-verify-ssl``, and ``--skip-verify-gpg``.
@@ -126,6 +148,27 @@ def verify_policy(pars: Namespace) -> VerifyPolicy:
     )
 
 
+def redirect_policy(pars: Namespace, *, gpg: GnuPG | None) -> RedirectPolicy | None:
+    """Resolve ``--allow-redirects`` and ``--redirect-targets`` for one repository.
+
+    A redirected body is safe only through the GPG, Release, and digest chain, so no policy is
+    returned while any verification is off, which `parse_cli` already refuses
+    → [CRYPTO.md](CRYPTO.md#verification-switches), nor for a repository read without a
+    `GnuPG` → [STORAGE.md](STORAGE.md#construction).
+
+    Args:
+        pars: Parsed CLI namespace.
+        gpg: Verifies the repository's Release; None reads it unverified.
+
+    Returns:
+        The policy, or None when redirects stay refused.
+    """
+    if gpg is None or not pars.allow_redirects or not verify_policy(pars).all_on:
+        return None
+    targets: RedirectPolicy | None = pars.redirect_targets
+    return targets if targets is not None else RedirectPolicy()
+
+
 def attach_storage_repo(
     pars: Namespace,
     url: str,
@@ -133,6 +176,7 @@ def attach_storage_repo(
     *,
     archs: list[str] | None = None,
     indices_exclude: list[str] | None = None,
+    redirects: RedirectPolicy | None,
 ) -> tuple[Storage, RepoParams]:
     """Build a `Storage` and `RepoParams` pair from a deb-source URL.
 
@@ -142,6 +186,7 @@ def attach_storage_repo(
         create_path: Create the destination bucket/directory if missing.
         archs: The `--architectures` selection; None keeps the Release's.
         indices_exclude: The `--indices-exclude` globs; None mirrors every listed index.
+        redirects: The `redirect_policy` of the repository; None follows no redirect.
 
     Raises:
         RepoParamsException: If the deb source or its URL is invalid.
@@ -160,7 +205,7 @@ def attach_storage_repo(
     source_url = repo_params.from_deb_source(url)
 
     try:
-        storage = open_storage(pars, source_url, create_path=create_path)
+        storage = open_storage(pars, source_url, create_path=create_path, redirects=redirects)
     except StorageException as exc:
         raise RepoReadException(str(exc)) from exc
     return storage, repo_params
@@ -186,6 +231,48 @@ def attach_storage_root(pars: Namespace, url: str, create_path: bool = False) ->
     if not url.strip():
         raise StorageException("Empty storage URL.")
     return open_storage(pars, url.split()[0], create_path=create_path)
+
+
+def open_repo[R: Repo](
+    pars: Namespace,
+    url: str,
+    repo_type: type[R],
+    *,
+    gpg: GnuPG | None,
+    create_path: bool = False,
+    archs: list[str] | None = None,
+    indices_exclude: list[str] | None = None,
+) -> R:
+    """Open the repository at `url`, its redirects and its Release decided by one `gpg`.
+
+    A storage follows redirects only for a repository that verifies its Release
+    → [STORAGE.md](STORAGE.md#construction).
+
+    Args:
+        pars: Parsed CLI namespace.
+        url: Deb-source string.
+        repo_type: The `Repo` subclass to build.
+        gpg: Verifies its Release; None reads it unverified and follows no redirect.
+        create_path: Create the path or bucket if missing.
+        archs: The `--architectures` selection; None keeps the Release's.
+        indices_exclude: The `--indices-exclude` globs; None excludes nothing.
+
+    Raises:
+        RepoParamsException: If the deb source or its URL is invalid.
+        RepoReadException: If the storage cannot be constructed.
+
+    Returns:
+        The repository, not yet loaded.
+    """
+    storage, params = attach_storage_repo(
+        pars,
+        url,
+        create_path=create_path,
+        archs=archs,
+        indices_exclude=indices_exclude,
+        redirects=redirect_policy(pars, gpg=gpg),
+    )
+    return repo_type(storage, params, gpg=gpg)
 
 
 def open_target_repo(
@@ -214,14 +301,15 @@ def open_target_repo(
     """
     # `--target-url` is required, so every action has a target
     logger.debug("Prepare target URL: %s", redact_url(pars.target_url))
-    storage, params = attach_storage_repo(
+    return open_repo(
         pars,
         pars.target_url,
+        RepoRW,
+        gpg=gpg,
         create_path=create_path,
         archs=archs,
         indices_exclude=indices_exclude,
     )
-    return RepoRW(storage, params, gpg=gpg)
 
 
 class ActionException(Exception):
@@ -286,7 +374,7 @@ class Action:
         """Read the output, verification, and history settings every action shares.
 
         No storage is opened here: each subcommand opens its repositories after this
-        returns, through `open_target_repo` or `attach_storage_repo`, so it can refuse its
+        returns, through `open_repo` or `open_target_repo`, so it can refuse its
         own flags first and set every attribute before a repository exists.
 
         Args:

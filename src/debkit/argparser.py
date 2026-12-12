@@ -13,7 +13,7 @@ from txstore import HISTORY_KEEP_DEFAULT, HISTORY_MAX_AGE_DAYS_DEFAULT, get_supp
 from debkit import __version__
 from debkit._logging import LOG_LEVELS, LogFormat
 from debkit._options import EnvArgumentParser
-from debkit.action import add_output_cli_args
+from debkit.action import add_output_cli_args, verify_policy
 from debkit.action.action_history import ActionHistory
 from debkit.action.action_pkg import ActionPkg
 from debkit.action.action_sync import ActionCheck, ActionSync
@@ -22,6 +22,7 @@ from debkit.argtypes import (
     history_max_age_type,
     object_acl_type,
     positive_int_type,
+    redirect_targets_type,
 )
 
 LOG_LEVEL_DEFAULT = "INFO"
@@ -94,6 +95,23 @@ def add_common_args(parser: EnvArgumentParser) -> None:
         help="skip GPG signature verification and signing - INSECURE",
         action=BooleanOptionalAction,
         default=False,
+    )
+    parser.add_env_argument(
+        "--allow-redirects",
+        env="DEBKIT_ALLOW_REDIRECTS",
+        dest="allow_redirects",
+        help="follow the redirects txstore approves for a GPG-verified http(s) repository; "
+        "refused with any --skip-verify switch",
+        action=BooleanOptionalAction,
+        default=False,
+    )
+    parser.add_env_argument(
+        "--redirect-targets",
+        env="DEBKIT_REDIRECT_TARGETS",
+        dest="redirect_targets",
+        help="comma-separated https:// URL prefixes added as redirect targets; validated always, "
+        "followed only with --allow-redirects",
+        type=redirect_targets_type,
     )
     parser.add_env_argument(
         "--gnupg-home",
@@ -242,5 +260,19 @@ def parse_cli(argv: list[str] | None = None) -> Namespace:
 
     Returns:
         Parsed and resolved options.
+
+    Raises:
+        SystemExit: Status 2 when `--allow-redirects` meets a ``--skip-verify*`` switch: a
+            redirected body is safe only through the verification they turn off
+            → [CRYPTO.md](CRYPTO.md#verification-switches).
     """
-    return build_parser().parse_args(argv)
+    parser = build_parser()
+    pars = parser.parse_args(argv)
+    if pars.allow_redirects and not verify_policy(pars).all_on:
+        # either side may come from a variable, so name both spellings
+        parser.error(
+            "--allow-redirects (DEBKIT_ALLOW_REDIRECTS) cannot be combined with --skip-verify "
+            "(DEBKIT_SKIP_VERIFY), --skip-verify-ssl (DEBKIT_SKIP_VERIFY_SSL), or "
+            "--skip-verify-gpg (DEBKIT_SKIP_VERIFY_GPG)"
+        )
+    return pars

@@ -10,7 +10,8 @@ together. Rules are owned by [STYLE.md](../../STYLE.md#layers) (action layer),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which index files load),
 [CRYPTO.md](../../CRYPTO.md#verification-failures) (`.changes` and payload digests),
 [VALIDATION.md](../../VALIDATION.md#object-sizes) (payload size caps),
-[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) (exit groups), and
+[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) (exit groups),
+[STORAGE.md](../../STORAGE.md#construction) (redirect scope), and
 [STORAGE.md](../../STORAGE.md#transactions) (transaction behavior). The user-facing walkthrough is
 in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
 
@@ -38,7 +39,7 @@ in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics).
 - `maybe_transaction` holds `history_lock` for the whole body, bulk transfers included, so a
   concurrent writer on the same root waits and — on S3 — fails after txstore's lock acquire timeout
-  → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.4/STORAGE.md#locking). A
+  → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#locking). A
   malformed `.transactions.json` aborts the run before `transaction_begin` →
   [STORAGE.md](../../STORAGE.md#transactions).
 - The target is loaded and copied for the diff only after `history_lock` is granted, so a peer that
@@ -63,9 +64,12 @@ in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
   footmark and leaves the live repository untouched → [STORAGE.md](../../STORAGE.md#transactions).
 - A non-transactional target skips begin, commit, and discard entirely →
   [STORAGE.md](../../STORAGE.md#transactions).
+- Which of its storages follow redirects → [STORAGE.md](../../STORAGE.md#construction) (Redirect
+  scope).
 - A refused `.deb` or `.changes`, a digest mismatch, and an orchestration failure each exit through
   their group; a builtin `ValueError` is in no group and surfaces as a traceback →
-  [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups).
+  [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); a refused redirect on `--incoming-url` →
+  [STORAGE.md](../../STORAGE.md#storage-errors).
 
 ## Testing notes
 
@@ -79,7 +83,8 @@ waited for the lock; `tests/test_action_pkg.py` also refuses a `.deb` past the `
 uncapped; `tests/test_action_pkg.py` leaves an unlisted per-arch `Release` untouched and replaces
 one when the insert starts the arch's index; `tests/test_debfile.py` covers the capped whole-file
 read of a backend that cannot seek; `tests/test_repo_rw.py` covers `transfer_from` forwarding the
-cap → [TESTING.md](../../TESTING.md#required-coverage).
+cap; `tests/test_action_pkg.py` covers that the target follows redirects and the incoming upload
+never does → [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 
@@ -89,7 +94,8 @@ cap → [TESTING.md](../../TESTING.md#required-coverage).
   [VALIDATION.md](../../VALIDATION.md#index-loading),
   [CRYPTO.md](../../CRYPTO.md#verification-failures),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),
-  [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STORAGE.md](../../STORAGE.md#transactions).
+  [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STORAGE.md](../../STORAGE.md#construction),
+  [STORAGE.md](../../STORAGE.md#transactions).
 - Sibling pages: [action_pkg_remove.md](action_pkg_remove.md), [action_sync.md](action_sync.md),
   [repo_sync_indices.md](repo_sync_indices.md),
-  [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.4/docs/development/class.md).
+  [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.5/docs/development/class.md).

@@ -7,7 +7,8 @@ one transaction. Rules are owned by [STYLE.md](../../STYLE.md#layers) (action la
 [CONFIG.md](../../CONFIG.md#remove) (flags),
 [VALIDATION.md](../../VALIDATION.md#package-pattern-matching) (pattern rules),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which index files load),
-[EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics) (no-match semantics), and
+[EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics) (no-match semantics),
+[STORAGE.md](../../STORAGE.md#construction) (redirect scope), and
 [STORAGE.md](../../STORAGE.md#transactions) (transaction behavior). The user-facing walkthrough is
 in [examples.md](../guides/examples.md#remove-packages).
 
@@ -23,7 +24,7 @@ in [examples.md](../guides/examples.md#remove-packages).
 
 - `maybe_transaction` holds `history_lock` for the whole body, bulk transfers included, so a
   concurrent writer on the same root waits and — on S3 — fails after txstore's lock acquire timeout
-  → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.4/STORAGE.md#locking). A
+  → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#locking). A
   malformed `.transactions.json` aborts the run before `transaction_begin` →
   [STORAGE.md](../../STORAGE.md#transactions).
 - The target is loaded and copied for the diff only after `history_lock` is granted, so a peer that
@@ -41,6 +42,8 @@ in [examples.md](../guides/examples.md#remove-packages).
   [VALIDATION.md](../../VALIDATION.md#index-selection).
 - An unlisted per-arch `Release` is never read, so it cannot stop a removal →
   [VALIDATION.md](../../VALIDATION.md#index-loading).
+- Which of its storages follow redirects → [STORAGE.md](../../STORAGE.md#construction) (Redirect
+  scope).
 - No match is an orchestration failure, not a write failure →
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics).
 - A non-transactional target skips begin, commit, and discard →
@@ -54,7 +57,8 @@ covers the no-match `ActionException`, the transaction wiring, a peer's removal 
 run waited for the lock, and a removal that leaves an unlisted per-arch `Release` untouched, with
 and without digest verification; `tests/test_packages.py` covers `Packages.remove()` and its
 filename-safety check; `tests/test_repo_rw.py` removes an `all` payload from a real `StorageFS` and
-keeps a payload another dist lists → [TESTING.md](../../TESTING.md#required-coverage).
+keeps a payload another dist lists; `tests/test_action.py` covers that only a target opened with a
+`GnuPG` follows redirects → [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 
@@ -62,7 +66,7 @@ keeps a payload another dist lists → [TESTING.md](../../TESTING.md#required-co
   [VALIDATION.md](../../VALIDATION.md#package-pattern-matching),
   [VALIDATION.md](../../VALIDATION.md#index-loading),
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics),
-  [STORAGE.md](../../STORAGE.md#transactions).
+  [STORAGE.md](../../STORAGE.md#construction), [STORAGE.md](../../STORAGE.md#transactions).
 - Sibling pages: [action_pkg_insert.md](action_pkg_insert.md), [action_sync.md](action_sync.md),
   [repo_sync_indices.md](repo_sync_indices.md),
-  [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.4/docs/development/class.md).
+  [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.5/docs/development/class.md).

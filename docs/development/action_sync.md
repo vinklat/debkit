@@ -7,7 +7,8 @@ target commits every change or discards them all. Rules are owned by
 [CRYPTO.md](../../CRYPTO.md#release-freshness) (source Release freshness),
 [CRYPTO.md](../../CRYPTO.md#verification-failures) (checksum abort),
 [VALIDATION.md](../../VALIDATION.md#object-sizes) (transfer size caps),
-[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) (exit groups), and
+[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) (exit groups),
+[STORAGE.md](../../STORAGE.md#construction) (redirect scope), and
 [STORAGE.md](../../STORAGE.md#transactions) (transaction behavior). The user-facing walkthrough is
 in [examples.md](../guides/examples.md#mirror-a-repository).
 
@@ -32,7 +33,7 @@ in [examples.md](../guides/examples.md#mirror-a-repository).
 
 - `maybe_transaction` holds `history_lock` for the whole body, bulk transfers included, so a
   concurrent writer on the same root waits and — on S3 — fails after txstore's lock acquire timeout
-  → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.4/STORAGE.md#locking). A
+  → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#locking). A
   malformed `.transactions.json` aborts the run before `transaction_begin` →
   [STORAGE.md](../../STORAGE.md#transactions).
 - The target is loaded inside that body, so a peer that commits while this run waits for the lock is
@@ -67,8 +68,12 @@ in [examples.md](../guides/examples.md#mirror-a-repository).
   best-effort → [STORAGE.md](../../STORAGE.md#transactions).
 - Which index files `build_sync_lists` copies is decided from the root Release digest block →
   [repo_sync_indices.md](repo_sync_indices.md).
-- Exit groups: `RepoSyncException` is Sync; a digest mismatch and a refused source Release are
-  Distrustful → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups).
+- Which of its storages follow redirects → [STORAGE.md](../../STORAGE.md#construction) (Redirect
+  scope).
+- Exit groups: `RepoSyncException` is Sync; a digest mismatch and a source Release that fails
+  freshness checks are Distrustful → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups). A refused
+  redirect exits through its read path's group, and a transfer whose redirect is refused is retried
+  first → [STORAGE.md](../../STORAGE.md#storage-errors).
 
 ## Testing notes
 
@@ -76,8 +81,9 @@ in [examples.md](../guides/examples.md#mirror-a-repository).
 its skips, transaction wiring, `--verify-existing`, and the refusal of a payload and an index past
 their recorded `Size` on a real tree; `tests/test_release.py` covers each freshness rule;
 `tests/test_repo_sync.py` covers list building and transfer, including the recorded-`Size` cap and
-its refusal without retry; `tests/test_repo.py` covers `max_recorded_size` →
-[TESTING.md](../../TESTING.md#required-coverage).
+its refusal without retry; `tests/test_repo.py` covers `max_recorded_size`;
+`tests/test_action_sync.py` also covers that the source follows redirects and the sync target never
+does → [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 
@@ -85,7 +91,8 @@ its refusal without retry; `tests/test_repo.py` covers `max_recorded_size` →
   [CRYPTO.md](../../CRYPTO.md#release-freshness),
   [CRYPTO.md](../../CRYPTO.md#verification-failures),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),
-  [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STORAGE.md](../../STORAGE.md#transactions).
+  [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STORAGE.md](../../STORAGE.md#construction),
+  [STORAGE.md](../../STORAGE.md#transactions).
 - Sibling pages: [repo_sync_indices.md](repo_sync_indices.md),
   [action_pkg_insert.md](action_pkg_insert.md), [action_pkg_remove.md](action_pkg_remove.md),
-  [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.4/docs/development/class.md).
+  [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.5/docs/development/class.md).

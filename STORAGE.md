@@ -6,7 +6,7 @@ commands. Routing → [AGENTS.md](AGENTS.md#canonical-sources).
 Storage is the [txstore](https://github.com/vinklat/txstore) package; its contracts own the
 `Storage` interface, backends, transactions, footmarks, history files, retention rules, locking, S3
 ACL handling, and digests →
-[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.4/STORAGE.md). This file states
+[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md). This file states
 only what debkit chooses.
 
 ## Construction
@@ -23,9 +23,16 @@ storage → [STYLE.md](STYLE.md#layers).
 | `s3_access`, `s3_secret` | The resolved `--s3-access` and `DEBKIT_S3_SECRET` values, unset ones left to txstore → [CONFIG.md](CONFIG.md#resolution); an `s3://` URL missing either key is a construction failure below. |
 | `s3_default_acl` | `--s3-default-acl` → [CONFIG.md](CONFIG.md#storage-flags); its default is public because an apt repository serves its objects anonymously. |
 | `s3_bucket_acl` | `--s3-bucket-acl`, else none; never derived from the object ACL, since a public bucket ACL lists every key. |
+| `http_redirects` | `redirect_policy()`: none unless the repository is in the Redirect scope, `--allow-redirects` is set, and every verification is on → [CRYPTO.md](CRYPTO.md#verification-switches); then `--redirect-targets`, else an empty policy → [CONFIG.md](CONFIG.md#global-flags). |
+| Redirect scope | Passed only for a repository opened with a `GnuPG`: `--source-url`, and the `--target-url` of `check`, `dump`, `list`, `stats`, `insert`, and `remove`. |
+| Redirect scope, excluded | A `sync` target, `--incoming-url`, and a `log`, `revert`, or `prune` target follow none. |
+| Redirect scope reads | Every body a decision rests on is checked by GPG or a digest before use → [CRYPTO.md](CRYPTO.md#verification-order). |
+| Redirect scope, other dists | A root's other dists load unverified only from a storage that lists → [VALIDATION.md](VALIDATION.md#index-selection); `http(s)` cannot → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#storage-abi). |
+| Redirect rules | Which redirects a policy follows → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#http-redirects). |
+| Redirect risks | What the rules leave open → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#redirect-residual-risks). |
 | Rejected URL | → [VALIDATION.md](VALIDATION.md#storage-urls) |
 | Construction failure | `make_storage` raising `StorageException` (empty URL, no host, unresolved S3 key, uncreatable path, refused AWS environment, an empty S3 CA bundle with TLS verification on, an unresolvable S3 CA bundle path on a created target): `--target-url` or `--source-url` → `RepoReadException` (Read). |
-| Construction refusals | Which AWS settings txstore or botocore refuse → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.4/STORAGE.md#construction). |
+| Construction refusals | Which AWS settings txstore or botocore refuse → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#construction). |
 | Construction failure, plain URL | The same on `--incoming-url` or a `log`, `revert`, or `prune` target → `StorageException` (Generic). |
 
 ## Storage errors
@@ -33,6 +40,13 @@ storage → [STYLE.md](STYLE.md#layers).
 | Condition | Result |
 | -- | -- |
 | Backend failure | → `StorageException` (Generic) |
+| Redirect refused, `--incoming-url` `.changes` read or `.deb` control read | → `ChangesException` or `DebFileException` (Read) |
+| Redirect refused, any other read | → `StorageException` (Generic) |
+| Redirect refused, root `Release` | → `RepoReadException` (Read) |
+| Redirect refused, unskippable per-arch `Release` | → `ComponentException` (Read); which loads cannot skip → [VALIDATION.md](VALIDATION.md#index-loading) |
+| Redirect refused, `sync` transfer | Logged and retried, then → `RepoSyncException` (Sync) |
+| Redirect refused, `check` payload | Logged and counted as failed; `check` then reports the repository inconsistent → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups) |
+| Redirect refused, logging | A skipped architecture logs it as its cause → [VALIDATION.md](VALIDATION.md#index-loading); txstore's message, warning, and remedy → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#http-redirects) |
 | Object missing on `get` or `get_stream` | → `StorageNotFoundException` (Generic), unless debkit re-raises it; a construction failure on `--target-url` or `--source-url` is re-raised → [Construction](#construction) |
 
 ## Transactions

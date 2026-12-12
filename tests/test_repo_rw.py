@@ -15,16 +15,18 @@ from datetime import UTC
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import IO, cast
-from unittest.mock import MagicMock, call
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 import txstore
 from helpers import trees
 from helpers.factories import make_package, make_params, make_storage_mock
+from helpers.storage import CDN_POLICY
 from helpers.trees import payload_path, write_dist
 from txstore import (
     StorageException,
     StorageFS,
+    StorageHTTP,
     StorageNotSupportedException,
     StorageTooLargeException,
 )
@@ -353,6 +355,18 @@ def test_shared_root_of_a_storage_that_cannot_list_keeps_all_but_the_own_tree() 
     assert not shared.complete
     assert not shared.deletable("pool/main/f/foo/foo_1_amd64.deb")
     assert shared.deletable("dists/bookworm/main/binary-amd64/Packages.gz")
+
+
+def test_shared_root_never_loads_other_dists_from_a_storage_that_follows_redirects() -> None:
+    """Other dists load unverified, so a redirected body must never reach them; an `http(s)`
+    storage cannot list today → STORAGE.md#construction."""
+    storage = StorageHTTP("https://repo.example/debian", redirects=CDN_POLICY)
+
+    with patch("debkit.repo.shared_root._claims_of") as claims_of:
+        shared = shared_root_claims(storage, make_params())
+
+    claims_of.assert_not_called()
+    assert not shared.complete
 
 
 def test_shared_root_propagates_a_programming_not_implemented_error() -> None:
