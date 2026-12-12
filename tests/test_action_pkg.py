@@ -12,15 +12,19 @@ from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
 from helpers.factories import make_deb, make_package, make_params
-from helpers.storage import TxnStorageStub, iso_timestamp, seed_history
+from helpers.storage import (
+    CDN_POLICY,
+    TxnStorageStub,
+    iso_timestamp,
+    record_redirects,
+    seed_history,
+)
 from txstore import (
     HistoryRetention,
-    RedirectPolicy,
     StorageFS,
     StorageNull,
     StorageTooLargeException,
     TransactionHistory,
-    make_storage,
     maybe_transaction,
 )
 
@@ -1268,13 +1272,7 @@ def test_remove_keeps_a_removal_a_peer_committed_while_it_waited_for_the_lock(
 def test_insert_follows_redirects_for_the_target_and_never_for_the_incoming_upload(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seen: dict[str, object] = {}
-
-    def recording(url: str, **kwargs: object) -> object:
-        seen[url] = kwargs["http_redirects"]
-        return make_storage(url, **kwargs)  # type: ignore[arg-type]
-
-    monkeypatch.setattr("debkit.action.make_storage", recording)
+    seen = record_redirects(monkeypatch)
     (tmp_path / "in").mkdir()
     pars = parse_cli(
         [
@@ -1286,6 +1284,6 @@ def test_insert_follows_redirects_for_the_target_and_never_for_the_incoming_uplo
     with patch("debkit.action.GnuPG"):
         ActionPkg(pars, create_path=True)
     assert seen == {
-        f"fs://{tmp_path / 'repo'}": RedirectPolicy(allow=("https://cdn.example/debian",)),
+        f"fs://{tmp_path / 'repo'}": CDN_POLICY,
         f"fs://{tmp_path / 'in'}": None,
     }

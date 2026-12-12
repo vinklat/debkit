@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 import pytest
 from helpers.factories import make_action_namespace
-from helpers.storage import storage_namespace
+from helpers.storage import CDN_POLICY, record_redirects, storage_namespace
 from txstore import HistoryRetention, RedirectPolicy, StorageException, StorageFS, StorageHTTP
 
 from debkit._options import EnvArgumentParser
@@ -406,7 +406,6 @@ def test_verify_policy_resolves_the_skip_switches(
 # Redirects → CRYPTO.md#verification-switches, STORAGE.md#construction
 # --------------------------------------------------------------------------- #
 
-_CDN = RedirectPolicy(allow=("https://cdn.example/debian",))
 _VERIFIED = {"skip_verify": False, "skip_verify_ssl": False, "skip_verify_gpg": False}
 _GPG = cast("GnuPG", object())
 
@@ -416,8 +415,10 @@ _GPG = cast("GnuPG", object())
     [
         pytest.param({"allow_redirects": False}, None, id="not-allowed"),
         pytest.param({"allow_redirects": True}, RedirectPolicy(), id="no-targets"),
-        pytest.param({"allow_redirects": True, "redirect_targets": _CDN}, _CDN, id="targets"),
-        pytest.param({"allow_redirects": False, "redirect_targets": _CDN}, None, id="inert"),
+        pytest.param(
+            {"allow_redirects": True, "redirect_targets": CDN_POLICY}, CDN_POLICY, id="targets"
+        ),
+        pytest.param({"allow_redirects": False, "redirect_targets": CDN_POLICY}, None, id="inert"),
     ],
 )
 def test_redirect_policy_resolves_the_flags(
@@ -435,7 +436,7 @@ def test_redirect_policy_is_none_with_any_verification_off(skip: str) -> None:
 
 def test_redirect_policy_is_none_without_a_gnupg() -> None:
     """An unverified Release cannot authenticate a redirected body → STORAGE.md#construction."""
-    pars = storage_namespace(**_VERIFIED, allow_redirects=True, redirect_targets=_CDN)
+    pars = storage_namespace(**_VERIFIED, allow_redirects=True, redirect_targets=CDN_POLICY)
     assert redirect_policy(pars, gpg=None) is None
 
 
@@ -446,37 +447,15 @@ def test_verify_policy_all_on_is_false_with_any_check_off(off: str) -> None:
     assert not policy._replace(**{off: False}).all_on
 
 
-def _record_redirects(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
-    """Record the `http_redirects` each `make_storage` call gets, by URL."""
-    seen: dict[str, object] = {}
-
-    def fake_make_storage(url: str, **kwargs: object) -> StorageHTTP:
-        seen[url] = kwargs["http_redirects"]
-        return StorageHTTP("https://repo.example/debian")
-
-    monkeypatch.setattr("debkit.action.make_storage", fake_make_storage)
-    return seen
-
-
-@pytest.mark.parametrize("redirects", [_CDN, None])
-def test_attach_storage_repo_passes_its_redirect_policy_to_storage(
-    monkeypatch: pytest.MonkeyPatch, redirects: RedirectPolicy | None
-) -> None:
-    seen = _record_redirects(monkeypatch)
-    url = "https://repo.example/debian bookworm main"
-    attach_storage_repo(storage_namespace(**_VERIFIED), url, redirects=redirects)
-    assert seen == {"https://repo.example/debian": redirects}
-
-
-@pytest.mark.parametrize(("gpg", "expected"), [(_GPG, _CDN), (None, None)])
+@pytest.mark.parametrize(("gpg", "expected"), [(_GPG, CDN_POLICY), (None, None)])
 def test_open_target_repo_follows_redirects_only_with_gpg(
     monkeypatch: pytest.MonkeyPatch, gpg: GnuPG | None, expected: RedirectPolicy | None
 ) -> None:
-    seen = _record_redirects(monkeypatch)
+    seen = record_redirects(monkeypatch)
     pars = storage_namespace(
         **_VERIFIED,
         allow_redirects=True,
-        redirect_targets=_CDN,
+        redirect_targets=CDN_POLICY,
         target_url="https://repo.example/debian bookworm main",
     )
     open_target_repo(pars, gpg=gpg)
@@ -485,7 +464,7 @@ def test_open_target_repo_follows_redirects_only_with_gpg(
 
 def test_attach_storage_root_never_follows_redirects(monkeypatch: pytest.MonkeyPatch) -> None:
     """`log`, `revert`, and `prune` verify nothing they read → STORAGE.md#construction."""
-    seen = _record_redirects(monkeypatch)
-    pars = storage_namespace(**_VERIFIED, allow_redirects=True, redirect_targets=_CDN)
+    seen = record_redirects(monkeypatch)
+    pars = storage_namespace(**_VERIFIED, allow_redirects=True, redirect_targets=CDN_POLICY)
     attach_storage_root(pars, "https://repo.example/debian bookworm main")
     assert seen == {"https://repo.example/debian": None}

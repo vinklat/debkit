@@ -16,7 +16,7 @@ from txstore import (
     redact_url,
 )
 
-from debkit.repo import RepoReadException
+from debkit.repo import Repo, RepoReadException
 from debkit.repo.gnupg import GnuPG
 from debkit.repo.params import RepoParams, RepoParamsException
 from debkit.repo.repo_rw import RepoRW
@@ -233,6 +233,48 @@ def attach_storage_root(pars: Namespace, url: str, create_path: bool = False) ->
     return open_storage(pars, url.split()[0], create_path=create_path)
 
 
+def open_repo[R: Repo](
+    pars: Namespace,
+    url: str,
+    repo_type: type[R],
+    *,
+    gpg: GnuPG | None,
+    create_path: bool = False,
+    archs: list[str] | None = None,
+    indices_exclude: list[str] | None = None,
+) -> R:
+    """Open the repository at `url`, its redirects and its Release decided by one `gpg`.
+
+    A storage follows redirects only for a repository that verifies its Release
+    → [STORAGE.md](STORAGE.md#construction).
+
+    Args:
+        pars: Parsed CLI namespace.
+        url: Deb-source string.
+        repo_type: The `Repo` subclass to build.
+        gpg: Verifies its Release; None reads it unverified and follows no redirect.
+        create_path: Create the path or bucket if missing.
+        archs: The `--architectures` selection; None keeps the Release's.
+        indices_exclude: The `--indices-exclude` globs; None excludes nothing.
+
+    Raises:
+        RepoParamsException: If the deb source or its URL is invalid.
+        RepoReadException: If the storage cannot be constructed.
+
+    Returns:
+        The repository, not yet loaded.
+    """
+    storage, params = attach_storage_repo(
+        pars,
+        url,
+        create_path=create_path,
+        archs=archs,
+        indices_exclude=indices_exclude,
+        redirects=redirect_policy(pars, gpg=gpg),
+    )
+    return repo_type(storage, params, gpg=gpg)
+
+
 def open_target_repo(
     pars: Namespace,
     *,
@@ -259,15 +301,15 @@ def open_target_repo(
     """
     # `--target-url` is required, so every action has a target
     logger.debug("Prepare target URL: %s", redact_url(pars.target_url))
-    storage, params = attach_storage_repo(
+    return open_repo(
         pars,
         pars.target_url,
+        RepoRW,
+        gpg=gpg,
         create_path=create_path,
         archs=archs,
         indices_exclude=indices_exclude,
-        redirects=redirect_policy(pars, gpg=gpg),
     )
-    return RepoRW(storage, params, gpg=gpg)
 
 
 class ActionException(Exception):

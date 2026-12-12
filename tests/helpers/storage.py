@@ -13,13 +13,21 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Protocol
 from unittest.mock import MagicMock
 
-from txstore import FootmarkMixin, StorageNotFoundException, TransactionHistory, TransactionModel
+from txstore import (
+    FootmarkMixin,
+    RedirectPolicy,
+    StorageNotFoundException,
+    TransactionHistory,
+    TransactionModel,
+    make_storage,
+)
 
 from debkit.argparser import parse_cli
 
 if TYPE_CHECKING:
     from collections.abc import Hashable
 
+    import pytest
     from txstore import Storage
 
 
@@ -31,6 +39,25 @@ class TransactionalStorage(Protocol):
     def transaction_begin(self, transaction_id: int = 0) -> TransactionModel: ...
 
     def transaction_commit(self) -> bool: ...
+
+
+CDN_POLICY = RedirectPolicy(allow=("https://cdn.example/debian",))
+"""A `--redirect-targets` policy allowing one CDN prefix."""
+
+
+def record_redirects(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
+    """Record the `http_redirects` each storage is built with, by URL.
+
+    Wraps the real `make_storage`, so the action under test gets working storages.
+    """
+    seen: dict[str, object] = {}
+
+    def recording(url: str, **kwargs: Any) -> Storage:
+        seen[url] = kwargs["http_redirects"]
+        return make_storage(url, **kwargs)
+
+    monkeypatch.setattr("debkit.action.make_storage", recording)
+    return seen
 
 
 def seed_history(storage: Storage | FootmarkMixin, records: list[dict[str, object]]) -> None:

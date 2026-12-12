@@ -16,7 +16,7 @@ Owns: directories, module ownership, internal import directions, and the txstore
 | `src/debkit/_env.py` | Environment access → [CONFIG.md](CONFIG.md#resolution); value rules → [VALIDATION.md](VALIDATION.md#environment-values); the environment of a child process → [CONFIG.md](CONFIG.md#secrets). |
 | `src/debkit/_logging.py` | `configure_logging()`: root handler, plain or JSON lines → [CONFIG.md](CONFIG.md#global-flags). |
 | `src/debkit/_escape.py` | `escape_control()`: control characters in untrusted text bound for a terminal, as `\xNN` → [CONFIG.md](CONFIG.md#output-flag); `quote_brief()`: an untrusted token quoted and cut for a message → [STYLE.md](STYLE.md#logging). |
-| `src/debkit/action/__init__.py` | `ActionException`, `open_storage()`, `storage_url()`, `history_retention()`, `verify_policy()`, `redirect_policy()`, the `attach_storage_*` helpers, `open_target_repo()`, `Action` base → [STORAGE.md](STORAGE.md#construction). |
+| `src/debkit/action/__init__.py` | `ActionException`, `open_storage()`, `storage_url()`, `history_retention()`, `verify_policy()`, `redirect_policy()`, the `attach_storage_*` helpers, `open_repo()`, `open_target_repo()`, `Action` base → [STORAGE.md](STORAGE.md#construction). |
 | `src/debkit/action/action_pkg.py` | `ActionPkg`: list (`list_packages()`), dump, stats, insert, remove. |
 | `src/debkit/action/action_sync.py` | `ActionSync`: sync; `ActionCheck`: check; the selection both read → [CONFIG.md](CONFIG.md#check). |
 | `src/debkit/action/action_history.py` | `ActionHistory`: log, revert, prune → [STORAGE.md](STORAGE.md#history-commands). |

@@ -15,10 +15,9 @@ from debkit.action import (
     Action,
     ActionException,
     OutputType,
-    attach_storage_repo,
     dump_json,
+    open_repo,
     open_target_repo,
-    redirect_policy,
 )
 from debkit.repo.component import IndexLoad
 from debkit.repo.hashes import ChecksumException
@@ -118,14 +117,14 @@ class ActionSync(Action):
 
         # the source, then the target, each with the selection applied
         logger.debug("Prepare source URL: %s", redact_url(pars.source_url))
-        storage, params = attach_storage_repo(
+        self.source_repo = open_repo(
             pars,
             pars.source_url,
+            RepoSync,
+            gpg=self.gpg,
             archs=archs,
             indices_exclude=indices_exclude,
-            redirects=redirect_policy(pars, gpg=self.gpg),
         )
-        self.source_repo = RepoSync(storage, params, gpg=self.gpg)
         # a sync overwrites the target, so it gets no `GnuPG`: its Release is read
         # unverified and never signed -> [CRYPTO.md](CRYPTO.md#gpg)
         self.target_repo = open_target_repo(

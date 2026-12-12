@@ -18,17 +18,22 @@ from unittest.mock import MagicMock, create_autospec, patch
 import pytest
 from helpers import trees
 from helpers.factories import make_params
-from helpers.storage import TxnStorageStub, iso_timestamp, seed_history, storage_namespace
+from helpers.storage import (
+    CDN_POLICY,
+    TxnStorageStub,
+    iso_timestamp,
+    record_redirects,
+    seed_history,
+    storage_namespace,
+)
 from helpers.trees import payload_path, write_dist
 from txstore import (
     HistoryRetention,
-    RedirectPolicy,
     Storage,
     StorageException,
     StorageFS,
     StorageNull,
     TransactionHistory,
-    make_storage,
     maybe_transaction,
 )
 
@@ -1749,7 +1754,7 @@ def test_init_refuses_an_architecture_token_that_is_not_an_architecture() -> Non
 def test_init_refuses_an_architecture_before_opening_any_storage() -> None:
     """Regression: the refusal came after `create_path` had made the target path or bucket."""
     with (
-        patch("debkit.action.action_sync.attach_storage_repo") as attach,
+        patch("debkit.action.action_sync.open_repo") as attach,
         patch("debkit.action.action_sync.Action.__init__") as base_init,
         pytest.raises(ActionException, match="Invalid architecture"),
     ):
@@ -1763,40 +1768,33 @@ def test_init_refuses_an_architecture_before_opening_any_storage() -> None:
 # Redirects: only a GPG-verified repository follows them → STORAGE.md#construction
 # ---------------------------------------------------------------------------
 
-_CDN = RedirectPolicy(allow=("https://cdn.example/debian",))
+_SOURCE_ROOT = "fs:///tmp/src"
+_TARGET_ROOT = "fs:///tmp/repo"
 _VERIFIED_REDIRECTS: dict[str, object] = {
     "skip_verify": False,
     "skip_verify_ssl": False,
     "skip_verify_gpg": False,
     "allow_redirects": True,
-    "redirect_targets": _CDN,
+    "redirect_targets": CDN_POLICY,
 }
-
-
-def _record_redirects(monkeypatch: pytest.MonkeyPatch) -> list[object]:
-    """Record, in call order, the `http_redirects` each storage is built with."""
-    seen: list[object] = []
-
-    def recording(url: str, **kwargs: Any) -> Any:
-        seen.append(kwargs["http_redirects"])
-        return make_storage(url, **kwargs)
-
-    monkeypatch.setattr("debkit.action.make_storage", recording)
-    return seen
 
 
 def test_init_follows_redirects_for_the_source_and_never_for_the_sync_target(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The target gets no `GnuPG`, so its Release is read unverified → CRYPTO.md#gpg."""
-    seen = _record_redirects(monkeypatch)
+    seen = record_redirects(monkeypatch)
     with patch("debkit.action.GnuPG"):
-        ActionSync(_sync_pars(**_VERIFIED_REDIRECTS))
-    assert seen == [_CDN, None]
+        action = ActionSync(_sync_pars(**_VERIFIED_REDIRECTS))
+    assert seen == {_SOURCE_ROOT: CDN_POLICY, _TARGET_ROOT: None}
+    # a storage that follows redirects belongs to the repository that verifies it
+    assert action.source_repo.gpg is not None
+    assert action.target_repo.gpg is None
 
 
 def test_check_follows_redirects_for_its_verified_target(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen = _record_redirects(monkeypatch)
+    seen = record_redirects(monkeypatch)
     with patch("debkit.action.GnuPG"):
-        ActionCheck(_sync_pars(command="check", fix=False, **_VERIFIED_REDIRECTS))
-    assert seen == [_CDN]
+        action = ActionCheck(_sync_pars(command="check", fix=False, **_VERIFIED_REDIRECTS))
+    assert seen == {_TARGET_ROOT: CDN_POLICY}
+    assert action.target_repo.gpg is not None
