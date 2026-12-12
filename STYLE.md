@@ -31,7 +31,7 @@ style conflicts. Routing → [AGENTS.md](AGENTS.md#canonical-sources).
 | -- | -- |
 | `cli.py` | Parses args, configures logging, dispatches actions, maps exceptions to exit groups → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups). The only `sys.exit` caller. |
 | `argparser.py` | Builds the parser through `_options.EnvArgumentParser`; its type converters live in `argtypes.py`, and a bad value → `ArgumentTypeError` (Usage) → [VALIDATION.md](VALIDATION.md#principles). |
-| `Action*` | Orchestrates `Repo*` objects and output. Reaches storage only through `open_storage` and the `attach_storage_*` helpers; never instantiates a backend or implements repo logic. Wraps writes in `maybe_transaction` → [STORAGE.md](STORAGE.md#transactions). |
+| `Action*` | Orchestrates `Repo*` objects and output. Opens a repository through `open_repo()` or `open_target_repo()`, which tie its redirect policy to its `GnuPG` → [STORAGE.md](STORAGE.md#construction), and other storage through `open_storage` or `attach_storage_root`; never instantiates a backend or implements repo logic. Wraps writes in `maybe_transaction` → [STORAGE.md](STORAGE.md#transactions). |
 | `Repo*` | Operates on a txstore `Storage` plus `RepoParams`, never on raw URLs or backend SDKs. |
 
 Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).

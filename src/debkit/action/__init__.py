@@ -374,7 +374,7 @@ class Action:
         """Read the output, verification, and history settings every action shares.
 
         No storage is opened here: each subcommand opens its repositories after this
-        returns, through `open_target_repo` or `attach_storage_repo`, so it can refuse its
+        returns, through `open_repo` or `open_target_repo`, so it can refuse its
         own flags first and set every attribute before a repository exists.
 
         Args:

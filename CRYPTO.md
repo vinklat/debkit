@@ -15,7 +15,8 @@ Verification is on by default; skipping is explicit through the switches below.
 | `--skip-verify-gpg`, writing | Release signing is off too: `insert` and `remove` save the root `Release` unsigned and delete its old `InRelease` and `Release.gpg`, logging each, since both sign the previous content. |
 | `--skip-verify` or `--skip-verify-gpg` | Every command that reads a repository logs a warning once per run; `log`, `revert`, and `prune` verify nothing and do not. |
 | `--skip-verify-ssl` | `verify=False` on HTTP and S3 clients → [STORAGE.md](STORAGE.md#construction). |
-| `--allow-redirects` | Only with every verification on, TLS included: the GPG, Release, and digest chain is what authenticates a body a redirect served, so any `--skip-verify*` switch with it → usage error (Usage); the policy each storage gets → [STORAGE.md](STORAGE.md#construction). |
+| `--allow-redirects` | Only with every verification on, TLS included: the GPG, Release, and digest chain authenticates what a redirect served; the policy each storage gets → [STORAGE.md](STORAGE.md#construction). |
+| `--allow-redirects` with any `--skip-verify*` | → usage error (Usage) |
 
 Flag names and variables → [CONFIG.md](CONFIG.md#global-flags).
 
@@ -120,7 +121,7 @@ what an older Release no longer lists.
 | Source `Valid-Until` missing, target not loaded, or target without `Date` | Not compared |
 | Target `Date` malformed | Logged, not compared |
 | `--allow-release-rollback` → [CONFIG.md](CONFIG.md#sync) | Checks skipped; a warning is logged once per run |
-| `--allow-release-rollback` with `--allow-redirects` | Any host a redirect reaches, such as a `--redirect-targets` CDN, can serve an older Release that still carries a valid signature, and `Valid-Until` goes unchecked too. |
+| Redirects where freshness goes unchecked | Allowed: on every command but `sync`, and on `sync` with `--allow-release-rollback`, any host a redirect reaches, such as a `--redirect-targets` CDN, can serve an older or expired Release that still carries a valid signature. |
 
 ## Verification failures
 

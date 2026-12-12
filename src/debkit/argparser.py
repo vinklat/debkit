@@ -109,7 +109,7 @@ def add_common_args(parser: EnvArgumentParser) -> None:
         "--redirect-targets",
         env="DEBKIT_REDIRECT_TARGETS",
         dest="redirect_targets",
-        help="comma-separated https:// URL prefixes a redirect may also lead to; inert without "
+        help="comma-separated https:// URL prefixes added as redirect targets; inert without "
         "--allow-redirects",
         type=redirect_targets_type,
     )

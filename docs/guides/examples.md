@@ -245,7 +245,7 @@ note follows the S3 example under [List packages](#list-packages).
 ### From a repository that redirects
 
 Some public repositories serve part of their files through a redirect, often to a CDN. Redirects are
-refused by default, and the error and a warning name the target:
+refused by default, and the error and a warning name the target (one log line, wrapped here):
 
 ```text
 WARNING HTTP HEAD https://repo.example.com/debian/dists/bookworm/Release: redirect 302 to
@@ -261,9 +261,9 @@ debkit --allow-redirects --redirect-targets https://cdn.example.net/debian sync
 A redirect to the `https` form of the same URL, or to an `https` URL under the repository URL, needs
 no target →
 [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#http-redirects).
-From an `http://` repository only that `https` hop is followed, so use its `https://` URL if a CDN
-hop is refused. Keep each target as narrow as possible: the repository's server chooses any path
-under it.
+From an `http://` repository the first hop is followed only to the same URL over `https`, so a
+server that redirects plain `http` straight to a CDN is refused; use the repository's `https://` URL
+then. Keep each target as narrow as possible: the repository's server chooses any path under it.
 
 Why the checks are strict: a redirect lets whoever controls the repository's server send debkit to
 another host. Unchecked, it could reach an internal address (SSRF), hand the repository's
@@ -273,9 +273,10 @@ A CDN is a third party, so its files are trusted only because the `Release` sign
 digests check them against the trusted keyring. That is why `--allow-redirects` refuses every
 `--skip-verify*` switch → [CRYPTO.md](../../CRYPTO.md#verification-switches), and why only
 GPG-verified repositories follow redirects, never the `sync` target, whose `Release` is read
-unverified, nor `--incoming-url` → [STORAGE.md](../../STORAGE.md#construction). The freshness check
-keeps a replayed older `Release` out, which `--allow-release-rollback` gives up →
-[CRYPTO.md](../../CRYPTO.md#release-freshness). What the checks leave open →
+unverified, nor `--incoming-url` → [STORAGE.md](../../STORAGE.md#construction). For `sync`, the
+freshness check keeps a replayed older `Release` out, which `--allow-release-rollback` gives up;
+other commands do not check it → [CRYPTO.md](../../CRYPTO.md#release-freshness). What the checks
+leave open →
 [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#redirect-residual-risks).
 
 ## Check consistency

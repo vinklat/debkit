@@ -57,7 +57,8 @@ covers the no-match `ActionException`, the transaction wiring, a peer's removal 
 run waited for the lock, and a removal that leaves an unlisted per-arch `Release` untouched, with
 and without digest verification; `tests/test_packages.py` covers `Packages.remove()` and its
 filename-safety check; `tests/test_repo_rw.py` removes an `all` payload from a real `StorageFS` and
-keeps a payload another dist lists → [TESTING.md](../../TESTING.md#required-coverage).
+keeps a payload another dist lists; `tests/test_action.py` follows redirects for a target opened
+with a `GnuPG` only → [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 

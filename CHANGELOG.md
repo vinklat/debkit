@@ -9,7 +9,7 @@ release steps → [SETUP.md](SETUP.md#release).
 | -- | -- |
 | Redirects | `--allow-redirects` follows the redirects txstore approves for a GPG-verified `http(s)` repository, as to a CDN; `--redirect-targets` adds prefixes → [STORAGE.md](STORAGE.md#construction). |
 | Refused redirect | A refused redirect names its target in the error and in a warning, and an architecture skipped as unavailable logs its cause; allow the target with `--redirect-targets` → [STORAGE.md](STORAGE.md#storage-errors). |
-| txstore | Requires txstore 0.1.5 or later, for `RedirectPolicy` → [STORAGE.md](STORAGE.md#construction). |
+| txstore | Requires txstore 0.1.5 or later, for `RedirectPolicy` → [Dependency policy](SETUP.md#dependency-policy). |
 
 ## 0.1.3 - 2026-12-07
 
