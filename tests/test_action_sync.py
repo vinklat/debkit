@@ -1518,6 +1518,24 @@ def test_check_fix_cannot_repair_a_missing_payload(tmp_path: Path) -> None:
     assert _check_action(StorageFS(str(tmp_path)), fix=True).check() is False
 
 
+@pytest.mark.parametrize("missing_payload", [False, True], ids=["empty-target", "unfixable"])
+def test_check_fix_that_stays_inconsistent_still_closes_its_transaction(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, missing_payload: bool
+) -> None:
+    """The write commits and the check fails afterwards, so it leaves no note.
+
+    -> [STORAGE.md](STORAGE.md#transaction-outcome)
+    """
+    if missing_payload:
+        _write_tree(tmp_path, "Tue, 01 Sep 2026 00:00:00 UTC", "2")
+        (tmp_path / "pool/main/f/foo/foo_2_amd64.deb").unlink()
+
+    with caplog.at_level(logging.INFO, logger="debkit.action"):
+        assert _check_action(StorageFS(str(tmp_path)), fix=True).check() is False
+
+    assert "Transaction closed." in caplog.messages
+
+
 @pytest.mark.parametrize("fix", [False, True])
 def test_check_records_a_transaction_only_with_fix(tmp_path: Path, fix: bool) -> None:
     """`check --fix` deletes, so its writes are recorded like any other write."""

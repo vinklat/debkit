@@ -63,8 +63,8 @@ is in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
   [VALIDATION.md](../../VALIDATION.md#index-loading).
 - Any in-loop failure (corrupt `.deb`, transport error, digest mismatch) discards every staged
   footmark and leaves the live repository untouched → [STORAGE.md](../../STORAGE.md#transactions).
-- A failed write ends with what its transaction left on the target, and a closed one logs
-  `Transaction closed.` → [STORAGE.md](../../STORAGE.md#transaction-outcome).
+- A write that fails inside its transaction ends with a note on what it left on the target, and a
+  closed one logs `Transaction closed.` → [STORAGE.md](../../STORAGE.md#transaction-outcome).
 - A non-transactional target skips begin, commit, and discard entirely →
   [STORAGE.md](../../STORAGE.md#transactions).
 - Which of its storages follow redirects → [STORAGE.md](../../STORAGE.md#construction) (Redirect
@@ -88,8 +88,9 @@ one when the insert starts the arch's index; `tests/test_debfile.py` covers the 
 read of a backend that cannot seek; `tests/test_repo_rw.py` covers `transfer_from` forwarding the
 cap; `tests/test_action_pkg.py` covers that the target follows redirects and the incoming upload
 never does; `tests/test_action.py` covers the note `recorded_write` leaves for each transaction
-outcome and the `Transaction closed.` log, and `tests/test_cli_main.py` covers that `cli.py` logs
-the notes after the exit message → [TESTING.md](../../TESTING.md#required-coverage).
+outcome and the `Transaction closed.` log; `tests/test_cli_main.py` covers how the CLI reports the
+notes → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
+[TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 

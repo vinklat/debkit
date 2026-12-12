@@ -10,15 +10,16 @@ import json
 import logging
 from argparse import Namespace
 from pathlib import Path
-from typing import cast
+from typing import NoReturn, cast
 from unittest.mock import patch
 
 import pytest
 from helpers.factories import make_action_namespace
-from helpers.storage import CDN_POLICY, record_redirects, storage_namespace
+from helpers.storage import CDN_POLICY, TxnStorageStub, record_redirects, storage_namespace
 from txstore import (
     HistoryRetention,
     RedirectPolicy,
+    Storage,
     StorageException,
     StorageFS,
     StorageHTTP,
@@ -538,6 +539,24 @@ def test_recorded_write_discard_failure_still_notes_the_rollback(
     assert storage.list() == ["a"]
     assert (tmp_path / "a").read_bytes() == b"old"
     assert "Failed to discard transaction during rollback" in caplog.messages
+
+
+class _CommitFailsStub(TxnStorageStub):
+    """A transactional stub whose commit hook raises."""
+
+    def _commit_listed(self) -> NoReturn:
+        raise StorageException("commit lost")
+
+
+def test_recorded_write_commit_failure_notes_the_commit() -> None:
+    """A raising commit is abandoned, not rolled back; the note must say so."""
+    with (
+        pytest.raises(StorageException) as excinfo,
+        recorded_write(cast(Storage, _CommitFailsStub()), _RETENTION),
+    ):
+        pass
+
+    assert excinfo.value.__notes__ == [COMMIT_FAILED_NOTE]
 
 
 def test_recorded_write_history_record_failure_notes_the_commit(

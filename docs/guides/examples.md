@@ -313,7 +313,8 @@ Deletes orphan files not referenced by any index and files with invalid checksum
 sync does, so pass it the same `--architectures` and `--indices-exclude` the mirror was synced with:
 anything outside them counts as an orphan and is deleted → [CONFIG.md](../../CONFIG.md#check). The
 deletions are recorded, so `revert` can undo them → [Transaction history](#transaction-history). A
-mirror synced with `source` needs:
+fix that leaves errors behind still commits its deletions and exits 1 →
+[STORAGE.md](../../STORAGE.md#transaction-outcome). A mirror synced with `source` needs:
 
 ```bash
 debkit check --fix --architectures amd64,arm64,source

@@ -47,8 +47,8 @@ is in [examples.md](../guides/examples.md#remove-packages).
   scope).
 - No match is an orchestration failure, not a write failure →
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics).
-- A failed write ends with what its transaction left on the target, and a closed one logs
-  `Transaction closed.` → [STORAGE.md](../../STORAGE.md#transaction-outcome).
+- A write that fails inside its transaction ends with a note on what it left on the target, and a
+  closed one logs `Transaction closed.` → [STORAGE.md](../../STORAGE.md#transaction-outcome).
 - A non-transactional target skips begin, commit, and discard →
   [STORAGE.md](../../STORAGE.md#transactions); `remove` is rarely useful there because such backends
   cannot persist the rewritten indices.
@@ -61,9 +61,10 @@ run waited for the lock, and a removal that leaves an unlisted per-arch `Release
 and without digest verification; `tests/test_packages.py` covers `Packages.remove()` and its
 filename-safety check; `tests/test_repo_rw.py` removes an `all` payload from a real `StorageFS` and
 keeps a payload another dist lists; `tests/test_action.py` covers that only a target opened with a
-`GnuPG` follows redirects; `tests/test_action.py` covers the note `recorded_write` leaves for each
-transaction outcome and the `Transaction closed.` log, and `tests/test_cli_main.py` covers that
-`cli.py` logs the notes after the exit message → [TESTING.md](../../TESTING.md#required-coverage).
+`GnuPG` follows redirects, the note `recorded_write` leaves for each transaction outcome, and the
+`Transaction closed.` log; `tests/test_cli_main.py` covers how the CLI reports the notes →
+[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
+[TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 

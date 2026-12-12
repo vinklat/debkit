@@ -65,8 +65,8 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
 - A later pass reloads the target inside the transaction, so it plans against what the previous pass
   staged. The printed package counts compare against a copy of the target taken before the first
   pass.
-- A failed write ends with what its transaction left on the target, and a closed one logs
-  `Transaction closed.` → [STORAGE.md](../../STORAGE.md#transaction-outcome).
+- A write that fails inside its transaction ends with a note on what it left on the target, and a
+  closed one logs `Transaction closed.` → [STORAGE.md](../../STORAGE.md#transaction-outcome).
 - A non-transactional target skips begin, commit, and discard; atomicity on a failing backend is
   best-effort → [STORAGE.md](../../STORAGE.md#transactions).
 - Which index files `build_sync_lists` copies is decided from the root Release digest block →
@@ -87,8 +87,10 @@ their recorded `Size` on a real tree; `tests/test_release.py` covers each freshn
 its refusal without retry; `tests/test_repo.py` covers `max_recorded_size`;
 `tests/test_action_sync.py` also covers that the source follows redirects and the sync target never
 does; `tests/test_action.py` covers the note `recorded_write` leaves for each transaction outcome
-and the `Transaction closed.` log, and `tests/test_cli_main.py` covers that `cli.py` logs the notes
-after the exit message → [TESTING.md](../../TESTING.md#required-coverage).
+and the `Transaction closed.` log; `tests/test_action_sync.py` covers a `check --fix` that commits
+and still fails; `tests/test_cli_main.py` covers how the CLI reports the notes →
+[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
+[TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 
