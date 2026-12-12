@@ -121,7 +121,7 @@ what an older Release no longer lists.
 | Source `Valid-Until` missing, target not loaded, or target without `Date` | Not compared |
 | Target `Date` malformed | Logged, not compared |
 | `--allow-release-rollback` → [CONFIG.md](CONFIG.md#sync) | Checks skipped; a warning is logged once per run |
-| Redirects where freshness goes unchecked | Allowed: on every command but `sync`, and on `sync` with `--allow-release-rollback`, any host a redirect reaches, such as a `--redirect-targets` CDN, can serve an older or expired Release that still carries a valid signature. |
+| Redirects where freshness goes unchecked | Allowed: on every command but `sync`, and on `sync` wherever the rows above skip the comparison, any host a redirect reaches, such as a `--redirect-targets` CDN, can serve an older or expired Release that still carries a valid signature. |
 
 ## Verification failures
 
