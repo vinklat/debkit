@@ -268,7 +268,7 @@ server that redirects plain `http` straight to a CDN is refused; use the reposit
 then. Keep each target as narrow as possible: the repository's server chooses any path under it.
 
 Why the checks are strict: a redirect lets whoever controls the repository's server send debkit to
-another host. Unchecked, it could reach an internal IP address, hand the repository's credentials to
+another host. Unchecked, it could name an internal IP address, hand the repository's credentials to
 that host, or fall back to plain `http`; txstore prevents each of these →
 [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#http-redirects).
 A CDN is a third party, so its files are trusted only because the `Release` signature and the
@@ -278,7 +278,8 @@ GPG-verified repositories follow redirects, never the `sync` target, whose `Rele
 unverified, nor `--incoming-url` → [STORAGE.md](../../STORAGE.md#construction). For `sync`, once the
 target holds a dated `Release`, the freshness check keeps a replayed older one out, which
 `--allow-release-rollback` gives up; other commands do not check `Release` freshness →
-[CRYPTO.md](../../CRYPTO.md#release-freshness). What the checks leave open →
+[CRYPTO.md](../../CRYPTO.md#release-freshness). Allow only hosts whose DNS you trust: txstore never
+checks what a name resolves to, so an allowed host pointing inside your network is followed; more →
 [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#redirect-residual-risks).
 
 ## Check consistency
