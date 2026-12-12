@@ -53,7 +53,7 @@ storage → [STYLE.md](STYLE.md#layers).
 
 | Rule | Behavior |
 | -- | -- |
-| Scope | `insert`, `remove`, `sync`, and `check --fix` run their writes inside one `recorded_write()` (`action/__init__.py`), which wraps `maybe_transaction`; `sync --verify-existing` deletes inside the sync's transaction. The read-only commands record nothing. |
+| Scope | `insert`, `remove`, `sync`, and `check --fix` run their writes inside one `recorded_write()`, which wraps `maybe_transaction`; `sync --verify-existing` deletes inside the sync's transaction. The read-only commands record nothing. |
 | Load | Every write command reads its target inside the transaction, after `history_lock` is granted, so a peer's commit is never saved over from a stale read. |
 | Retention | `Action.__init__` builds `HistoryRetention.from_env(keep=..., max_age_days=...)` from `--history-keep` and `--history-max-age` and passes it through `recorded_write()` to `maybe_transaction`, so a recorded write prunes expired history → [CONFIG.md](CONFIG.md#global-flags). |
 | Non-transactional target | An HTTP target runs the body without a transaction or history. |
@@ -72,6 +72,7 @@ where the write failed, never the exit group.
 | Body, transactional target | `The transaction was rolled back; the target is unchanged.` Also when the discard fails → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#failure-semantics); `prune --orphans` reclaims the footmarks left. |
 | Commit or history record | `` The commit or its history record failed; the target may be partially updated, and `revert` may not undo it. `` Repair → [Transactions](#transactions) `Failure`. |
 | Body, non-transactional target | none |
+| Write committed, command still fails | `check --fix` that leaves errors unfixed or finds the target empty: `Transaction closed.` at INFO, then the exit message; no note. |
 | No failure, transactional target | `Transaction closed.` at INFO, also for a body that staged nothing and so recorded no history; the stdout report is unchanged. |
 
 ## History commands

@@ -8,9 +8,10 @@ one transaction. Rules are owned by [STYLE.md](../../STYLE.md#layers) (action la
 [VALIDATION.md](../../VALIDATION.md#package-pattern-matching) (pattern rules),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which index files load),
 [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics) (no-match semantics),
-[STORAGE.md](../../STORAGE.md#construction) (redirect scope), and
-[STORAGE.md](../../STORAGE.md#transactions) (transaction behavior). The user-facing walkthrough is
-in [examples.md](../guides/examples.md#remove-packages).
+[STORAGE.md](../../STORAGE.md#construction) (redirect scope),
+[STORAGE.md](../../STORAGE.md#transactions) (transaction behavior), and
+[STORAGE.md](../../STORAGE.md#transaction-outcome) (failed-write notes). The user-facing walkthrough
+is in [examples.md](../guides/examples.md#remove-packages).
 
 ## Activity diagram
 
@@ -70,7 +71,8 @@ transaction outcome and the `Transaction closed.` log, and `tests/test_cli_main.
   [VALIDATION.md](../../VALIDATION.md#package-pattern-matching),
   [VALIDATION.md](../../VALIDATION.md#index-loading),
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics),
-  [STORAGE.md](../../STORAGE.md#construction), [STORAGE.md](../../STORAGE.md#transactions).
+  [STORAGE.md](../../STORAGE.md#construction), [STORAGE.md](../../STORAGE.md#transactions),
+  [STORAGE.md](../../STORAGE.md#transaction-outcome).
 - Sibling pages: [action_pkg_insert.md](action_pkg_insert.md), [action_sync.md](action_sync.md),
   [repo_sync_indices.md](repo_sync_indices.md),
   [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.5/docs/development/class.md).

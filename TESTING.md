@@ -52,7 +52,7 @@ not copied here.
 | Actions | Orchestration, argument combinations, and error propagation. |
 | Action transactions | Begin and commit on success, discard on failure, and no-op on a non-transactional storage. |
 | Action retention | The retention policy built by `Action.__init__` reaches `maybe_transaction` through `recorded_write`. |
-| Transaction outcome | Each row of [STORAGE.md](STORAGE.md#transaction-outcome) leaves its note, or none, and `cli.py` logs the notes after the exit message. |
+| Transaction outcome | Each row of [STORAGE.md](STORAGE.md#transaction-outcome) leaves its note, or none, and the CLI reports it → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups). |
 | Storage construction | A bare path becomes an absolute `fs://` URL; the resolved flags reach `make_storage` → [VALIDATION.md](VALIDATION.md#storage-urls), [STORAGE.md](STORAGE.md#construction). |
 | Storage redirects | The redirect policy reaches `make_storage` for each repository in its Redirect scope and for no other storage; none with a skip switch → [STORAGE.md](STORAGE.md#construction). |
 | Redirect switch conflict | Each skip switch with `--allow-redirects`, as flag or variable → usage error (Usage) → [CRYPTO.md](CRYPTO.md#verification-switches). |

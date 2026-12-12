@@ -132,8 +132,9 @@ def recorded_write(storage: Storage, retention: HistoryRetention) -> Iterator[No
 
     The note goes on the propagating exception, so `cli.py` reports it after the exit message
     -> [STORAGE.md](STORAGE.md#transaction-outcome). A failure before the block runs (lock,
-    history load, begin) staged nothing and gets no note. A non-transactional target, or a block
-    that staged nothing, leaves no history record → [STORAGE.md](STORAGE.md#transactions).
+    history load, begin) staged nothing and gets no note. A non-transactional target leaves no
+    history record -> [STORAGE.md](STORAGE.md#transactions); neither does a block that staged
+    nothing -> [STORAGE.md](STORAGE.md#transaction-outcome).
 
     Args:
         storage: The write target's storage.
