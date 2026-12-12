@@ -259,9 +259,11 @@ debkit --allow-redirects --redirect-targets https://cdn.example.net/debian sync
 ```
 
 A redirect to the `https` form of the same URL, or to an `https` URL under the repository URL, needs
-no target. From an `http://` repository only that `https` hop is followed, so use its `https://` URL
-if a CDN hop is refused. Keep each target as narrow as possible: the repository's server chooses any
-path under it.
+no target →
+[txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#http-redirects).
+From an `http://` repository only that `https` hop is followed, so use its `https://` URL if a CDN
+hop is refused. Keep each target as narrow as possible: the repository's server chooses any path
+under it.
 
 Why the checks are strict: a redirect lets whoever controls the repository's server send debkit to
 another host. Unchecked, it could reach an internal address (SSRF), hand the repository's
