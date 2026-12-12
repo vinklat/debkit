@@ -120,6 +120,7 @@ what an older Release no longer lists.
 | Source `Valid-Until` missing, target not loaded, or target without `Date` | Not compared |
 | Target `Date` malformed | Logged, not compared |
 | `--allow-release-rollback` → [CONFIG.md](CONFIG.md#sync) | Checks skipped; a warning is logged once per run |
+| `--allow-release-rollback` with `--allow-redirects` | Any host a redirect reaches, such as a `--redirect-targets` CDN, can serve an older Release that still carries a valid signature, and `Valid-Until` goes unchecked too. |
 
 ## Verification failures
 
