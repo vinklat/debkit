@@ -7,7 +7,8 @@ target commits every change or discards them all. Rules are owned by
 [CRYPTO.md](../../CRYPTO.md#release-freshness) (source Release freshness),
 [CRYPTO.md](../../CRYPTO.md#verification-failures) (checksum abort),
 [VALIDATION.md](../../VALIDATION.md#object-sizes) (transfer size caps),
-[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) (exit groups), and
+[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) (exit groups),
+[STORAGE.md](../../STORAGE.md#construction) (redirect scope), and
 [STORAGE.md](../../STORAGE.md#transactions) (transaction behavior). The user-facing walkthrough is
 in [examples.md](../guides/examples.md#mirror-a-repository).
 
@@ -67,8 +68,8 @@ in [examples.md](../guides/examples.md#mirror-a-repository).
   best-effort → [STORAGE.md](../../STORAGE.md#transactions).
 - Which index files `build_sync_lists` copies is decided from the root Release digest block →
   [repo_sync_indices.md](repo_sync_indices.md).
-- The source follows redirects through `redirect_policy`; the target, opened without a `GnuPG`,
-  never does → [STORAGE.md](../../STORAGE.md#construction).
+- Which of its storages follow redirects → [STORAGE.md](../../STORAGE.md#construction) (Redirect
+  scope).
 - Exit groups: `RepoSyncException` is Sync; a digest mismatch and a refused source Release are
   Distrustful → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups).
 

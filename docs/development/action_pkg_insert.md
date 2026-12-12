@@ -10,7 +10,8 @@ together. Rules are owned by [STYLE.md](../../STYLE.md#layers) (action layer),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which index files load),
 [CRYPTO.md](../../CRYPTO.md#verification-failures) (`.changes` and payload digests),
 [VALIDATION.md](../../VALIDATION.md#object-sizes) (payload size caps),
-[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) (exit groups), and
+[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) (exit groups),
+[STORAGE.md](../../STORAGE.md#construction) (redirect scope), and
 [STORAGE.md](../../STORAGE.md#transactions) (transaction behavior). The user-facing walkthrough is
 in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
 
@@ -63,8 +64,8 @@ in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
   footmark and leaves the live repository untouched → [STORAGE.md](../../STORAGE.md#transactions).
 - A non-transactional target skips begin, commit, and discard entirely →
   [STORAGE.md](../../STORAGE.md#transactions).
-- The target follows redirects through `redirect_policy`; the `--incoming-url` upload, read without
-  a `GnuPG`, never does → [STORAGE.md](../../STORAGE.md#construction).
+- Which of its storages follow redirects → [STORAGE.md](../../STORAGE.md#construction) (Redirect
+  scope).
 - A refused `.deb` or `.changes`, a digest mismatch, and an orchestration failure each exit through
   their group; a builtin `ValueError` is in no group and surfaces as a traceback →
   [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups).

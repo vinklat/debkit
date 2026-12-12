@@ -7,7 +7,8 @@ one transaction. Rules are owned by [STYLE.md](../../STYLE.md#layers) (action la
 [CONFIG.md](../../CONFIG.md#remove) (flags),
 [VALIDATION.md](../../VALIDATION.md#package-pattern-matching) (pattern rules),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which index files load),
-[EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics) (no-match semantics), and
+[EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics) (no-match semantics),
+[STORAGE.md](../../STORAGE.md#construction) (redirect scope), and
 [STORAGE.md](../../STORAGE.md#transactions) (transaction behavior). The user-facing walkthrough is
 in [examples.md](../guides/examples.md#remove-packages).
 
@@ -41,6 +42,8 @@ in [examples.md](../guides/examples.md#remove-packages).
   [VALIDATION.md](../../VALIDATION.md#index-selection).
 - An unlisted per-arch `Release` is never read, so it cannot stop a removal →
   [VALIDATION.md](../../VALIDATION.md#index-loading).
+- Which of its storages follow redirects → [STORAGE.md](../../STORAGE.md#construction) (Redirect
+  scope).
 - No match is an orchestration failure, not a write failure →
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics).
 - A non-transactional target skips begin, commit, and discard →
@@ -62,7 +65,7 @@ keeps a payload another dist lists → [TESTING.md](../../TESTING.md#required-co
   [VALIDATION.md](../../VALIDATION.md#package-pattern-matching),
   [VALIDATION.md](../../VALIDATION.md#index-loading),
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics),
-  [STORAGE.md](../../STORAGE.md#transactions).
+  [STORAGE.md](../../STORAGE.md#transactions), [STORAGE.md](../../STORAGE.md#construction).
 - Sibling pages: [action_pkg_insert.md](action_pkg_insert.md), [action_sync.md](action_sync.md),
   [repo_sync_indices.md](repo_sync_indices.md),
   [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.5/docs/development/class.md).

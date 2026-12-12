@@ -54,7 +54,7 @@ not copied here.
 | Action retention | The retention policy built by `Action.__init__` reaches `maybe_transaction`. |
 | Storage construction | A bare path becomes an absolute `fs://` URL; the resolved flags reach `make_storage` → [VALIDATION.md](VALIDATION.md#storage-urls), [STORAGE.md](STORAGE.md#construction). |
 | Storage redirects | The redirect policy reaches `make_storage` for each repository in its Redirect scope and for no other storage; none with a skip switch → [STORAGE.md](STORAGE.md#construction). |
-| Redirect switch conflict | Each skip switch with `--allow-redirects`, as flag or variable → usage error → [CRYPTO.md](CRYPTO.md#verification-switches). |
+| Redirect switch conflict | Each skip switch with `--allow-redirects`, as flag or variable → usage error (Usage) → [CRYPTO.md](CRYPTO.md#verification-switches). |
 | History commands | `log`, `revert`, and `prune` output in brief and JSON, dry run, the guards → [STORAGE.md](STORAGE.md#history-commands). |
 | Repo classes | Parse and serialize round-trips, mutation invariants, checksum decisions, sync/diff behavior; the `Sources` expansion into one record per payload file and its refusal to write. |
 | Sync index set | A Release-listed index present at the source is copied, one absent there is skipped, and one already in the target is not purged. |
