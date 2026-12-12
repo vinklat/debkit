@@ -163,13 +163,17 @@ def test_sources_parse_rejects_an_unsafe_file_name(name: str) -> None:
         src._parse_indices(stanza)
 
 
-def test_sources_parse_rejects_a_key_double_encoded_only_once_joined() -> None:
-    """The directory and the name each pass alone; only their joined key reads as an escape
-    that still decodes to a `%`."""
+def test_sources_parse_checks_the_joined_key() -> None:
+    """The directory and the name each pass alone; the joined key is checked as storage holds
+    it. No real pair fails only once joined under txstore 0.1.5, so the rule is patched."""
     src = _new_sources()
-    stanza = "Package: hello\nDirectory: pool/50%\nChecksums-Sha256:\n aaaa 1 x%41.dsc\n"
+    stanza = f"Package: hello\nDirectory: {_DIR}\nChecksums-Sha256:\n aaaa 1 hello.dsc\n"
+    joined = f"{_DIR}/hello.dsc"
 
-    with pytest.raises(PackagesException, match="unsafe file name"):
+    with (
+        patch("debkit.repo.sources.is_unsafe_path", side_effect=lambda key: key == joined),
+        pytest.raises(PackagesException, match="unsafe file name"),
+    ):
         src._parse_indices(stanza)
 
 
