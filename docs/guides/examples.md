@@ -246,7 +246,9 @@ note follows the S3 example under [List packages](#list-packages).
 ### From a repository that redirects
 
 Some public repositories serve part of their files through a redirect, often to a CDN. Redirects are
-refused by default, and the error and a warning name the target (one log line, wrapped here):
+refused by default, and a warning names the target (one log line, wrapped here); `sync` then stops
+with an error, while `list`, `dump`, `stats`, and `check` may skip the architecture and go on, so
+read the warnings:
 
 ```text
 WARNING HTTP HEAD https://repo.example.com/debian/dists/bookworm/Release: redirect 302 to
