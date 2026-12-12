@@ -57,8 +57,8 @@ covers the no-match `ActionException`, the transaction wiring, a peer's removal 
 run waited for the lock, and a removal that leaves an unlisted per-arch `Release` untouched, with
 and without digest verification; `tests/test_packages.py` covers `Packages.remove()` and its
 filename-safety check; `tests/test_repo_rw.py` removes an `all` payload from a real `StorageFS` and
-keeps a payload another dist lists; `tests/test_action.py` follows redirects for a target opened
-with a `GnuPG` only → [TESTING.md](../../TESTING.md#required-coverage).
+keeps a payload another dist lists; `tests/test_action.py` covers that only a target opened with a
+`GnuPG` follows redirects → [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 
@@ -66,7 +66,7 @@ with a `GnuPG` only → [TESTING.md](../../TESTING.md#required-coverage).
   [VALIDATION.md](../../VALIDATION.md#package-pattern-matching),
   [VALIDATION.md](../../VALIDATION.md#index-loading),
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics),
-  [STORAGE.md](../../STORAGE.md#transactions), [STORAGE.md](../../STORAGE.md#construction).
+  [STORAGE.md](../../STORAGE.md#construction), [STORAGE.md](../../STORAGE.md#transactions).
 - Sibling pages: [action_pkg_insert.md](action_pkg_insert.md), [action_sync.md](action_sync.md),
   [repo_sync_indices.md](repo_sync_indices.md),
   [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.5/docs/development/class.md).

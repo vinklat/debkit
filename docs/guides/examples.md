@@ -14,7 +14,8 @@ the storage backend:
 
 - a filesystem path, or `fs://` with an absolute path, for a local directory,
 - `s3://` for an S3-compatible bucket,
-- `https://` or `http://` for a served repository, read only.
+- `https://` or `http://` for a served repository, read only; if it redirects, as to a CDN →
+  [From a repository that redirects](#from-a-repository-that-redirects).
 
 Details → [VALIDATION.md](../../VALIDATION.md#debian-source-strings) and
 [VALIDATION.md](../../VALIDATION.md#storage-urls).
@@ -275,7 +276,7 @@ digests check them against the trusted keyring. That is why `--allow-redirects` 
 GPG-verified repositories follow redirects, never the `sync` target, whose `Release` is read
 unverified, nor `--incoming-url` → [STORAGE.md](../../STORAGE.md#construction). For `sync`, once the
 target holds a dated `Release`, the freshness check keeps a replayed older one out, which
-`--allow-release-rollback` gives up; other commands do not check it →
+`--allow-release-rollback` gives up; other commands do not check `Release` freshness →
 [CRYPTO.md](../../CRYPTO.md#release-freshness). What the checks leave open →
 [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#redirect-residual-risks).
 

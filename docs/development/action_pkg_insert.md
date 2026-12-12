@@ -82,8 +82,8 @@ waited for the lock; `tests/test_action_pkg.py` also refuses a `.deb` past the `
 uncapped; `tests/test_action_pkg.py` leaves an unlisted per-arch `Release` untouched and replaces
 one when the insert starts the arch's index; `tests/test_debfile.py` covers the capped whole-file
 read of a backend that cannot seek; `tests/test_repo_rw.py` covers `transfer_from` forwarding the
-cap; `tests/test_action_pkg.py` follows redirects for the target and never for the incoming upload →
-[TESTING.md](../../TESTING.md#required-coverage).
+cap; `tests/test_action_pkg.py` covers that the target follows redirects and the incoming upload
+never does → [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 
@@ -93,8 +93,8 @@ cap; `tests/test_action_pkg.py` follows redirects for the target and never for t
   [VALIDATION.md](../../VALIDATION.md#index-loading),
   [CRYPTO.md](../../CRYPTO.md#verification-failures),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),
-  [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STORAGE.md](../../STORAGE.md#transactions),
-  [STORAGE.md](../../STORAGE.md#construction).
+  [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STORAGE.md](../../STORAGE.md#construction),
+  [STORAGE.md](../../STORAGE.md#transactions).
 - Sibling pages: [action_pkg_remove.md](action_pkg_remove.md), [action_sync.md](action_sync.md),
   [repo_sync_indices.md](repo_sync_indices.md),
   [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.5/docs/development/class.md).

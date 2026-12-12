@@ -80,8 +80,8 @@ its skips, transaction wiring, `--verify-existing`, and the refusal of a payload
 their recorded `Size` on a real tree; `tests/test_release.py` covers each freshness rule;
 `tests/test_repo_sync.py` covers list building and transfer, including the recorded-`Size` cap and
 its refusal without retry; `tests/test_repo.py` covers `max_recorded_size`;
-`tests/test_action_sync.py` also follows redirects for the source and never for the sync target →
-[TESTING.md](../../TESTING.md#required-coverage).
+`tests/test_action_sync.py` also covers that the source follows redirects and the sync target never
+does → [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 
@@ -89,8 +89,8 @@ its refusal without retry; `tests/test_repo.py` covers `max_recorded_size`;
   [CRYPTO.md](../../CRYPTO.md#release-freshness),
   [CRYPTO.md](../../CRYPTO.md#verification-failures),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),
-  [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STORAGE.md](../../STORAGE.md#transactions),
-  [STORAGE.md](../../STORAGE.md#construction).
+  [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STORAGE.md](../../STORAGE.md#construction),
+  [STORAGE.md](../../STORAGE.md#transactions).
 - Sibling pages: [repo_sync_indices.md](repo_sync_indices.md),
   [action_pkg_insert.md](action_pkg_insert.md), [action_pkg_remove.md](action_pkg_remove.md),
   [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.5/docs/development/class.md).
