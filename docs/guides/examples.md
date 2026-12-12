@@ -324,7 +324,9 @@ debkit check --fix --architectures amd64,arm64,source
 
 Every `insert`, `remove`, `sync`, and `check --fix` that changed something is recorded, on `fs://`
 and `s3://` targets, so the latest change can be undone. These commands address only the storage
-root, so the URL needs no dist or components → [STORAGE.md](../../STORAGE.md#history-commands).
+root, so the URL needs no dist or components → [STORAGE.md](../../STORAGE.md#history-commands). A
+write that fails ends with a warning saying whether it was rolled back or may have left the target
+partially updated → [STORAGE.md](../../STORAGE.md#transaction-outcome).
 
 ```bash
 debkit --target-url="debian" log
