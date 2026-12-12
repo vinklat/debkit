@@ -100,8 +100,9 @@ def add_common_args(parser: EnvArgumentParser) -> None:
         "--allow-redirects",
         env="DEBKIT_ALLOW_REDIRECTS",
         dest="allow_redirects",
-        help="follow http(s) repository redirects to the https form of the same URL, under the "
-        "repository URL, or under --redirect-targets; refused with any --skip-verify switch",
+        help="follow http(s) repository redirects to the https form of the same URL, an https URL "
+        "under the repository URL, or one under --redirect-targets; refused with any --skip-verify "
+        "switch",
         action=BooleanOptionalAction,
         default=False,
     )

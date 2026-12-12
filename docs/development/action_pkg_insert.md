@@ -63,6 +63,8 @@ in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
   footmark and leaves the live repository untouched → [STORAGE.md](../../STORAGE.md#transactions).
 - A non-transactional target skips begin, commit, and discard entirely →
   [STORAGE.md](../../STORAGE.md#transactions).
+- The target follows redirects through `redirect_policy`; the `--incoming-url` upload, read without
+  a `GnuPG`, never does → [STORAGE.md](../../STORAGE.md#construction).
 - A refused `.deb` or `.changes`, a digest mismatch, and an orchestration failure each exit through
   their group; a builtin `ValueError` is in no group and surfaces as a traceback →
   [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups).
@@ -79,7 +81,8 @@ waited for the lock; `tests/test_action_pkg.py` also refuses a `.deb` past the `
 uncapped; `tests/test_action_pkg.py` leaves an unlisted per-arch `Release` untouched and replaces
 one when the insert starts the arch's index; `tests/test_debfile.py` covers the capped whole-file
 read of a backend that cannot seek; `tests/test_repo_rw.py` covers `transfer_from` forwarding the
-cap → [TESTING.md](../../TESTING.md#required-coverage).
+cap; `tests/test_action_pkg.py` follows redirects for the target and never for the incoming upload →
+[TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 
@@ -89,7 +92,8 @@ cap → [TESTING.md](../../TESTING.md#required-coverage).
   [VALIDATION.md](../../VALIDATION.md#index-loading),
   [CRYPTO.md](../../CRYPTO.md#verification-failures),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),
-  [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STORAGE.md](../../STORAGE.md#transactions).
+  [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STORAGE.md](../../STORAGE.md#transactions),
+  [STORAGE.md](../../STORAGE.md#construction).
 - Sibling pages: [action_pkg_remove.md](action_pkg_remove.md), [action_sync.md](action_sync.md),
   [repo_sync_indices.md](repo_sync_indices.md),
   [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.5/docs/development/class.md).

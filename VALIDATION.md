@@ -36,8 +36,7 @@ validates each entry →
 | Rule | Constraint | Failure |
 | -- | -- | -- |
 | List | Comma-separated, spaces around an entry dropped; a comma in a prefix is written `%2C`. | Empty entry → `ArgumentTypeError` (Usage) |
-| Entry | An `https://host[:port][/path]` prefix naming a DNS host, with no IP literal, wildcard, userinfo, query, or fragment. | → `ArgumentTypeError` (Usage) naming the redacted entry |
-| Match | Same host and port, and the path under the entry's path on a segment boundary: `https://cdn.example/debian` allows `/debian/pool/x`, not `/debian-evil/x`. | — |
+| Entry | Validated and matched by txstore → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#redirect-allow-list-entries) | → `ArgumentTypeError` (Usage) naming the redacted entry |
 
 ## Debian source strings
 

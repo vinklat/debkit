@@ -36,7 +36,9 @@ storage → [STYLE.md](STYLE.md#layers).
 | Condition | Result |
 | -- | -- |
 | Backend failure | → `StorageException` (Generic) |
-| Redirect refused | → `StorageException` naming the redacted target; txstore also logs it as a warning, and an architecture skipped as unavailable logs it as its cause; allow it with `--allow-redirects`, and a target outside the repository URL also with `--redirect-targets` → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#http-redirects) |
+| Redirect refused | txstore's `StorageException` naming the redacted target, handled as any storage failure: on a root `Release` read → `RepoReadException` (Read) |
+| Redirect refused, logging | txstore warns on the first refusal per target origin; an architecture skipped as unavailable logs it as its cause |
+| Redirect refused, remedy | Which targets need `--allow-redirects` or `--redirect-targets` → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#http-redirects) |
 | Object missing on `get` or `get_stream` | → `StorageNotFoundException` (Generic), unless debkit re-raises it; a construction failure on `--target-url` or `--source-url` is re-raised → [Construction](#construction) |
 
 ## Transactions

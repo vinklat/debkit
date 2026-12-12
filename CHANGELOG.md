@@ -7,7 +7,7 @@ release steps → [SETUP.md](SETUP.md#release).
 
 | Change | Migration |
 | -- | -- |
-| Redirects | `--allow-redirects` follows the redirects of a GPG-verified `http(s)` repository, as to a CDN: the `https` form of the same URL, under the repository URL, or under `--redirect-targets` → [CONFIG.md](CONFIG.md#global-flags). |
+| Redirects | `--allow-redirects` follows the redirects of a GPG-verified `http(s)` repository, as to a CDN: the `https` form of the same URL, an `https` URL under the repository URL, or one under `--redirect-targets` → [CONFIG.md](CONFIG.md#global-flags). |
 | Refused redirect | A refused redirect names its target in the error and in a warning, and an architecture skipped as unavailable logs its cause; allow the target with `--redirect-targets` → [STORAGE.md](STORAGE.md#storage-errors). |
 | txstore | Requires txstore 0.1.5 or later, for `RedirectPolicy` → [STORAGE.md](STORAGE.md#construction). |
 

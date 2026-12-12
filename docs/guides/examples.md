@@ -248,7 +248,7 @@ Some public repositories serve part of their files through a redirect, often to 
 refused by default, and the error and a warning name the target:
 
 ```text
-WARNING HTTP GET https://repo.example.com/debian/dists/bookworm/Release: redirect 302 to
+WARNING HTTP HEAD https://repo.example.com/debian/dists/bookworm/Release: redirect 302 to
 https://cdn.example.net/debian/dists/bookworm/Release refused: redirects are not followed
 ```
 
@@ -258,8 +258,10 @@ Turn redirects on and allow the logged prefix:
 debkit --allow-redirects --redirect-targets https://cdn.example.net/debian sync
 ```
 
-A redirect to the `https` form of the same URL, or under the repository URL, needs no target. Keep
-each target as narrow as the logged prefix: the repository's server chooses any path under it.
+A redirect to the `https` form of the same URL, or to an `https` URL under the repository URL, needs
+no target. From an `http://` repository only that `https` hop is followed, so use its `https://` URL
+if a CDN hop is refused. Keep each target as narrow as the logged prefix: the repository's server
+chooses any path under it.
 
 Why the checks are strict: a redirect lets whoever controls the repository's server send debkit to
 another host. Unchecked, it could reach an internal address (SSRF), hand the repository's
@@ -355,3 +357,5 @@ switch pruning off → [CONFIG.md](../../CONFIG.md#global-flags). The full rule 
 - [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) for the exit messages you will see.
 - [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.5/CONFIG.md#tls-trust) for S3 and
   HTTP CA trust.
+- [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#http-redirects)
+  for which redirects are followed and their residual risks.

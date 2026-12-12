@@ -67,6 +67,8 @@ in [examples.md](../guides/examples.md#mirror-a-repository).
   best-effort → [STORAGE.md](../../STORAGE.md#transactions).
 - Which index files `build_sync_lists` copies is decided from the root Release digest block →
   [repo_sync_indices.md](repo_sync_indices.md).
+- The source follows redirects through `redirect_policy`; the target, opened without a `GnuPG`,
+  never does → [STORAGE.md](../../STORAGE.md#construction).
 - Exit groups: `RepoSyncException` is Sync; a digest mismatch and a refused source Release are
   Distrustful → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups).
 
@@ -76,7 +78,8 @@ in [examples.md](../guides/examples.md#mirror-a-repository).
 its skips, transaction wiring, `--verify-existing`, and the refusal of a payload and an index past
 their recorded `Size` on a real tree; `tests/test_release.py` covers each freshness rule;
 `tests/test_repo_sync.py` covers list building and transfer, including the recorded-`Size` cap and
-its refusal without retry; `tests/test_repo.py` covers `max_recorded_size` →
+its refusal without retry; `tests/test_repo.py` covers `max_recorded_size`;
+`tests/test_action_sync.py` also follows redirects for the source and never for the sync target →
 [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
@@ -85,7 +88,8 @@ its refusal without retry; `tests/test_repo.py` covers `max_recorded_size` →
   [CRYPTO.md](../../CRYPTO.md#release-freshness),
   [CRYPTO.md](../../CRYPTO.md#verification-failures),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),
-  [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STORAGE.md](../../STORAGE.md#transactions).
+  [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STORAGE.md](../../STORAGE.md#transactions),
+  [STORAGE.md](../../STORAGE.md#construction).
 - Sibling pages: [repo_sync_indices.md](repo_sync_indices.md),
   [action_pkg_insert.md](action_pkg_insert.md), [action_pkg_remove.md](action_pkg_remove.md),
   [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.5/docs/development/class.md).
