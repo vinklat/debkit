@@ -258,11 +258,20 @@ Turn redirects on and allow the logged prefix:
 debkit --allow-redirects --redirect-targets https://cdn.example.net/debian sync
 ```
 
-A redirect to the `https` form of the same URL, or under the repository URL, needs no target. The
-`Release` is still verified against the trusted keyring, so `--allow-redirects` refuses every
-`--skip-verify*` switch → [CRYPTO.md](../../CRYPTO.md#verification-switches). Only verified
-repositories follow redirects, and never the `sync` target →
-[STORAGE.md](../../STORAGE.md#construction).
+A redirect to the `https` form of the same URL, or under the repository URL, needs no target. Keep
+each target as narrow as the logged prefix: the repository's server chooses any path under it.
+
+Why the checks are strict: a redirect lets whoever controls the repository's server send debkit to
+another host. Unchecked, it could reach an internal address (SSRF), hand the repository's
+credentials to that host, or fall back to plain `http`; txstore refuses each of these →
+[txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#http-redirects).
+A CDN is a third party, so its files are trusted only because the `Release` signature and the
+digests check them against the trusted keyring. That is why `--allow-redirects` refuses every
+`--skip-verify*` switch → [CRYPTO.md](../../CRYPTO.md#verification-switches), and why only
+GPG-verified repositories follow redirects, never the `sync` target, whose `Release` is read
+unverified, nor `--incoming-url` → [STORAGE.md](../../STORAGE.md#construction). What the checks
+leave open →
+[txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#redirect-residual-risks).
 
 ## Check consistency
 
