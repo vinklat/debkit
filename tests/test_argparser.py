@@ -505,6 +505,13 @@ def test_parse_cli_redirect_variables_switch_on_and_the_flag_switches_off(
     assert parse_cli(["--no-allow-redirects", *_LIST]).allow_redirects is False
 
 
+_REDIRECT_CONFLICT = (
+    "--allow-redirects (DEBKIT_ALLOW_REDIRECTS) cannot be combined with --skip-verify "
+    "(DEBKIT_SKIP_VERIFY), --skip-verify-ssl (DEBKIT_SKIP_VERIFY_SSL), or "
+    "--skip-verify-gpg (DEBKIT_SKIP_VERIFY_GPG)"
+)
+
+
 @pytest.mark.parametrize("skip", ["-n", "--skip-verify", "--skip-verify-ssl", "--skip-verify-gpg"])
 def test_parse_cli_refuses_allow_redirects_with_a_skip_switch(
     skip: str, capsys: pytest.CaptureFixture[str]
@@ -513,7 +520,7 @@ def test_parse_cli_refuses_allow_redirects_with_a_skip_switch(
     with pytest.raises(SystemExit) as excinfo:
         parse_cli(["--allow-redirects", skip, *_LIST])
     assert excinfo.value.code == 2
-    assert "--allow-redirects cannot be combined with --skip-verify" in capsys.readouterr().err
+    assert _REDIRECT_CONFLICT in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -527,7 +534,43 @@ def test_parse_cli_refuses_redirect_variables_with_a_skip_variable(
     with pytest.raises(SystemExit) as excinfo:
         parse_cli(list(_LIST))
     assert excinfo.value.code == 2
-    assert "cannot be combined" in capsys.readouterr().err
+    assert _REDIRECT_CONFLICT in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("env", "argv"),
+    [
+        pytest.param(
+            {"DEBKIT_SKIP_VERIFY": "1"}, ["--allow-redirects"], id="flag-and-skip-variable"
+        ),
+        pytest.param(
+            {"DEBKIT_ALLOW_REDIRECTS": "1"}, ["--skip-verify-gpg"], id="variable-and-skip-flag"
+        ),
+    ],
+)
+def test_parse_cli_refuses_a_redirect_conflict_split_between_flag_and_variable(
+    env: dict[str, str],
+    argv: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Variables resolve into the same namespace before the check → TESTING.md#required-coverage."""
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(SystemExit) as excinfo:
+        parse_cli([*argv, *_LIST])
+    assert excinfo.value.code == 2
+    assert _REDIRECT_CONFLICT in capsys.readouterr().err
+
+
+def test_parse_cli_a_flag_lifts_a_redirect_conflict_set_by_variables(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEBKIT_ALLOW_REDIRECTS", "1")
+    monkeypatch.setenv("DEBKIT_SKIP_VERIFY", "1")
+    ns = parse_cli(["--no-skip-verify", *_LIST])
+    assert ns.allow_redirects is True
+    assert ns.skip_verify is False
 
 
 def test_parse_cli_accepts_a_skip_switch_without_allow_redirects() -> None:

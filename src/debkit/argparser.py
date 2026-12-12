@@ -269,8 +269,10 @@ def parse_cli(argv: list[str] | None = None) -> Namespace:
     parser = build_parser()
     pars = parser.parse_args(argv)
     if pars.allow_redirects and not verify_policy(pars).all_on:
+        # either side may come from a variable, so name both spellings
         parser.error(
-            "--allow-redirects cannot be combined with --skip-verify, --skip-verify-ssl, or "
-            "--skip-verify-gpg"
+            "--allow-redirects (DEBKIT_ALLOW_REDIRECTS) cannot be combined with --skip-verify "
+            "(DEBKIT_SKIP_VERIFY), --skip-verify-ssl (DEBKIT_SKIP_VERIFY_SSL), or "
+            "--skip-verify-gpg (DEBKIT_SKIP_VERIFY_GPG)"
         )
     return pars
