@@ -8,7 +8,7 @@ release steps → [SETUP.md](SETUP.md#release).
 | Change | Migration |
 | -- | -- |
 | Redirects | `--allow-redirects` follows the redirects txstore approves for a GPG-verified `http(s)` repository, as to a CDN; `--redirect-targets` adds prefixes → [STORAGE.md](STORAGE.md#construction). |
-| Refused redirect | A refused redirect names its target in the error and in a warning; follow it with `--allow-redirects`, adding the target with `--redirect-targets` → [STORAGE.md](STORAGE.md#storage-errors). |
+| Refused redirect | A refused redirect names its target in the error and in a warning; on a storage in the Redirect scope, follow it with `--allow-redirects`, adding the target with `--redirect-targets` → [STORAGE.md](STORAGE.md#construction). |
 | Skipped architecture cause | An architecture skipped as unavailable logs its cause, such as a refused redirect → [VALIDATION.md](VALIDATION.md#index-loading). |
 | txstore | Requires txstore 0.1.5 or later, for `RedirectPolicy` → [Dependency policy](SETUP.md#dependency-policy). |
 | `%25` in names | A file, dist, or component name holding `%25`, as `100%25.dsc`, is no longer refused as an unsafe key; one still holding a `%XX` escape after one decode is → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#filename-safety). |

@@ -68,7 +68,8 @@ in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
   scope).
 - A refused `.deb` or `.changes`, a digest mismatch, and an orchestration failure each exit through
   their group; a builtin `ValueError` is in no group and surfaces as a traceback →
-  [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups).
+  [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); a refused redirect on `--incoming-url` →
+  [STORAGE.md](../../STORAGE.md#storage-errors).
 
 ## Testing notes
 

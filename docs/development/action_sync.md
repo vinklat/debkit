@@ -70,10 +70,10 @@ in [examples.md](../guides/examples.md#mirror-a-repository).
   [repo_sync_indices.md](repo_sync_indices.md).
 - Which of its storages follow redirects → [STORAGE.md](../../STORAGE.md#construction) (Redirect
   scope).
-- Exit groups: `RepoSyncException` is Sync; a digest mismatch and a refused source Release are
-  Distrustful → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups). A refused redirect exits
-  through its read path's group, and a refused transfer is retried first →
-  [STORAGE.md](../../STORAGE.md#storage-errors).
+- Exit groups: `RepoSyncException` is Sync; a digest mismatch and a source Release that fails GPG or
+  freshness checks are Distrustful → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups). A refused
+  redirect exits through its read path's group, and a transfer whose redirect is refused is retried
+  first → [STORAGE.md](../../STORAGE.md#storage-errors).
 
 ## Testing notes
 

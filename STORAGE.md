@@ -40,7 +40,7 @@ storage → [STYLE.md](STYLE.md#layers).
 | Condition | Result |
 | -- | -- |
 | Backend failure | → `StorageException` (Generic) |
-| Redirect refused, `--incoming-url` `.changes` or `.deb` | → `ChangesException` or `DebFileException` (Read) |
+| Redirect refused, `--incoming-url` `.changes` read or `.deb` control read | → `ChangesException` or `DebFileException` (Read) |
 | Redirect refused, any other read | → `StorageException` (Generic) |
 | Redirect refused, root `Release` | → `RepoReadException` (Read) |
 | Redirect refused, unskippable per-arch `Release` | → `ComponentException` (Read); which loads cannot skip → [VALIDATION.md](VALIDATION.md#index-loading) |
