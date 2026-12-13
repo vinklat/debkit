@@ -13,6 +13,7 @@ from debian.deb822 import Deb822
 from helpers.factories import capped_get, make_clearsigned, make_storage_mock
 from txstore import StorageFS, calc_digests
 
+from debkit._escape import quote_brief
 from debkit.repo import release as release_module
 from debkit.repo.gnupg import cleartext_body
 from debkit.repo.hashes import ChecksumException, HexDigests
@@ -1247,16 +1248,10 @@ def test_release_reload_of_an_empty_file_drops_the_previous_parse() -> None:
     assert r.filename == "dists/bookworm/main/binary-amd64/Release"
 
 
-def _root_with(fields: dict[str, str]) -> RootRelease:
-    release = RootRelease(make_storage_mock(), _params())
-    release.fields = dict(fields)
-    return release
-
-
 def test_components_keeps_safe_tokens_and_drops_each_unsafe_one_with_why() -> None:
     """Each token names a storage directory → VALIDATION.md#index-selection."""
     too_deep = "/".join(["a"] * (MAX_COMPONENT_SEGMENTS + 1))
-    release = _root_with({"Components": f"main ../x main/source {too_deep} contrib"})
+    release = _dated({"Components": f"main ../x main/source {too_deep} contrib"})
 
     assert release.components() == ReleaseTokens(
         "Components",
@@ -1282,39 +1277,54 @@ def test_components_keeps_safe_tokens_and_drops_each_unsafe_one_with_why() -> No
             ),
         ),
         ({"Architecture": "i386"}, ReleaseTokens("Architecture", ["i386"], [])),
+        (
+            {"Architecture": "Bad!"},
+            ReleaseTokens("Architecture", [], [DroppedToken("Bad!", DropReason.NOT_ARCH)]),
+        ),
+        ({"Architectures": "", "Architecture": "i386"}, ReleaseTokens("Architectures", [], [])),
     ],
-    ids=["no-field", "plural-wins-all-skipped", "singular-fallback"],
+    ids=[
+        "no-field",
+        "plural-wins-all-skipped",
+        "singular-fallback",
+        "singular-malformed",
+        "empty-plural-still-wins",
+    ],
 )
 def test_architectures_reads_the_plural_field_first_and_drops_malformed_tokens(
     fields: dict[str, str], expected: ReleaseTokens
 ) -> None:
-    assert _root_with(fields).architectures() == expected
+    assert _dated(fields).architectures() == expected
 
 
 def test_merge_components_keeps_every_raw_token_and_appends_new_names() -> None:
     """A dropped or unselected token survives the save → VALIDATION.md#repository-index-paths."""
-    release = _root_with({"Components": "main ../bad contrib"})
+    release = _dated({"Components": "main ../bad contrib"})
     release.merge_components(["contrib", "extra", "main"])
     assert release.fields["Components"] == "main ../bad contrib extra"
 
 
 @pytest.mark.parametrize(
-    ("fields", "target_date"),
+    ("fields", "padded", "target_date"),
     [
-        ({"Date": OLD_DATE.replace(" ", " " * 10_000, 1)}, NEW_DATE),
-        ({"Date": NEW_DATE, "Valid-Until": NEW_DATE.replace(" ", " " * 10_000, 1)}, OLD_DATE),
+        ({"Date": OLD_DATE.replace(" ", " " * 10_000, 1)}, "Date", NEW_DATE),
+        (
+            {"Date": NEW_DATE, "Valid-Until": NEW_DATE.replace(" ", " " * 10_000, 1)},
+            "Valid-Until",
+            OLD_DATE,
+        ),
     ],
     ids=["older", "expired"],
 )
 def test_fresh_quotes_a_padded_date_cut_to_the_brief_limit(
-    fields: dict[str, str], target_date: str
+    fields: dict[str, str], padded: str, target_date: str
 ) -> None:
     """A padded date still parses, so the message quotes it cut → STYLE.md#logging."""
     with pytest.raises(ReleaseFreshnessException) as excinfo:
         _dated(fields).check_fresh_against(target_date, NOW)
-    assert "...(+" in str(excinfo.value)
-    assert len(str(excinfo.value)) < 400
+    assert quote_brief(fields[padded]) in str(excinfo.value)
+    assert fields[padded] not in str(excinfo.value)
 
 
 def test_components_without_the_field_reads_nothing() -> None:
-    assert _root_with({}).components() == ReleaseTokens(None, [], [])
+    assert _dated({}).components() == ReleaseTokens(None, [], [])

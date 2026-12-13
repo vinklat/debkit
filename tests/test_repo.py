@@ -12,12 +12,13 @@ import pytest
 from helpers.factories import make_package, make_packages, make_params, make_storage_mock
 
 from debkit._escape import BRIEF_MAX
-from debkit.repo import IndexTarget, Repo, RepoReadException
+from debkit.repo import _DROP_REASONS, IndexTarget, Repo, RepoReadException
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
 from debkit.repo.log_cap import LINES_MAX
 from debkit.repo.package import PackageException
 from debkit.repo.params import RepoParams
+from debkit.repo.release import DropReason
 
 _DIGEST = {"SHA256": "a" * 64}
 _OTHER_DIGEST = {"SHA256": "b" * 64}
@@ -944,29 +945,38 @@ def test_release_tokens_cut_to_one_line_still_count_as_two(
     assert caplog.messages[-1] == "2 more invalid tokens in Release Architectures not logged."
 
 
+_TEN = [f"Bad{i}!" for i in range(10)]
+
+
 @pytest.mark.parametrize(
-    ("tokens", "count"),
+    ("tokens", "logged", "overflow"),
     [
-        ([f"Bad{i}!" for i in range(LINES_MAX)], 0),
-        ([f"Bad{i}!" for i in range(LINES_MAX + 1)], 1),
-        ([f"Bad{i % (LINES_MAX + 1)}!" for i in range(40)], 1),
+        (_TEN, 10, []),
+        ([*_TEN, "Bad10!"], 10, ["1 more invalid tokens in Release Architectures not logged."]),
+        (
+            [*_TEN, "Bad10!"] * 4,
+            10,
+            ["1 more invalid tokens in Release Architectures not logged."],
+        ),
     ],
     ids=["exactly-the-cap", "one-past-the-cap", "repeated-tokens-count-once"],
 )
 def test_release_token_warning_count_counts_distinct_tokens_past_the_cap(
-    tokens: list[str], count: int, caplog: pytest.LogCaptureFixture
+    tokens: list[str], logged: int, overflow: list[str], caplog: pytest.LogCaptureFixture
 ) -> None:
+    assert LINES_MAX == 10
     repo = _repo(RepoParams("bookworm", None, None))
     repo.release.fields = {"Architectures": " ".join(tokens)}
 
     with caplog.at_level(logging.WARNING):
         repo.warn_release_selection()
 
-    assert caplog.text.count("is not an architecture") == min(len(set(tokens)), LINES_MAX)
-    if count:
-        assert f"{count} more invalid tokens in Release Architectures not logged." in caplog.text
-    else:
-        assert "more invalid tokens" not in caplog.text
+    assert caplog.text.count("is not an architecture") == logged
+    assert [m for m in caplog.messages if "more invalid tokens" in m] == overflow
+
+
+def test_every_drop_reason_has_a_warning_wording() -> None:
+    assert set(_DROP_REASONS) == set(DropReason)
 
 
 def test_each_overflowing_field_logs_its_own_count(caplog: pytest.LogCaptureFixture) -> None:

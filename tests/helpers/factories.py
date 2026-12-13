@@ -245,7 +245,8 @@ def _attach_state(
     repo.release.listed_indices.side_effect = lambda: list(listed)
     repo.release.digests = {entry.key: entry.digests for entry in listed}
     repo.release.fields = dict(release_fields or {})
-    # the real token readers over the stubbed fields, so a stub cannot disagree with them
+    # the real token readers over the stubbed fields, so a stub cannot disagree with them; they
+    # read only `fields`, and any other class member would come back as a silent mock
     repo.release.components.side_effect = partial(RootRelease.components, release)
     repo.release.architectures.side_effect = partial(RootRelease.architectures, release)
     repo.release.merge_components.side_effect = partial(RootRelease.merge_components, release)
