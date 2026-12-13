@@ -52,8 +52,8 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
 - The CLI handler (`_logging.configure_logging`) cuts each message at `_logging.MESSAGE_MAX` (4096)
   characters, then escapes its control and format characters (`_escape.escape_control`), in `plain`
   and `json` alike; the cut bounds a line that embeds text a call site cannot quote, such as a
-  storage error's message, under the CLI only. A traceback is escaped, keeping its newlines, but not
-  cut.
+  storage error's message, under the CLI only. A traceback a record carries (`exc_info`) is escaped,
+  keeping its newlines, but not cut; an uncaught exception's traceback bypasses the handler.
 - One walk over untrusted records that warns per record (root Release tokens and listed index paths,
   index stanzas, source digests) logs at most `repo/log_cap.LINES_MAX` (10) lines through
   `CappedLines`, then one line counting the rest.
