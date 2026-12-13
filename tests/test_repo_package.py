@@ -12,10 +12,18 @@ from debkit._escape import BRIEF_MAX
 from debkit.repo.package import Package, PackageException
 
 
-def test_package_parse_missing_mandatory_raises() -> None:
-    pkg = Package()
-    with pytest.raises(PackageException, match="mandatory field"):
-        pkg.parse("Package: foo\nSize: 1\n")
+@pytest.mark.parametrize(
+    ("stanza", "message"),
+    [
+        ("Package: foo\nSize: 1\n", "mandatory field 'Filename' is missing (Package: 'foo')"),
+        ("Filename: pool/a.deb\nSize: 1\n", "mandatory field 'Package' is missing (Package: None)"),
+    ],
+    ids=["named-package", "no-package-field"],
+)
+def test_package_parse_missing_mandatory_raises(stanza: str, message: str) -> None:
+    with pytest.raises(PackageException) as caught:
+        Package().parse(stanza)
+    assert str(caught.value) == f"Package: {message}"
 
 
 @pytest.mark.parametrize("filename", ["pool/main/./foo.deb", "pool/main/foo.deb"])

@@ -143,6 +143,14 @@ def test_sources_parse_missing_directory_raises() -> None:
         src._parse_indices(stanza)
 
 
+def test_sources_parse_missing_directory_names_a_missing_package_as_none() -> None:
+    src = _new_sources()
+    stanza = "Checksums-Sha256:\n aaaa 1 hello.dsc\n"
+
+    with pytest.raises(PackagesException, match="no usable Directory in Sources stanza: None$"):
+        src._parse_indices(stanza)
+
+
 def test_sources_parse_rejects_a_directory_in_the_dists_tree() -> None:
     """Every dist sharing a componented root keeps its metadata under `dists/`."""
     src = _new_sources()

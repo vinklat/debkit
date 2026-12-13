@@ -90,7 +90,7 @@ class Sources(Packages):
         directory = posixpath.normpath(fields.get("Directory", "").strip())
         if not is_safe_name(directory):
             raise PackagesException(
-                f"no usable Directory in Sources stanza: {quote_brief(fields.get('Package', ''))}"
+                f"no usable Directory in Sources stanza: {quote_brief(fields.get('Package'))}"
             )
         # a payload under `dists/` would overwrite the metadata of any dist sharing the root
         # -> [VALIDATION.md](VALIDATION.md#filename-safety)

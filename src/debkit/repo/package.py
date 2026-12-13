@@ -81,7 +81,7 @@ class Package:
             if test_field not in self.fields:
                 named = quote_brief(self.fields.get("Package"))
                 raise PackageException(
-                    f"mandatory field '{test_field}' is missing in package {named}"
+                    f"mandatory field '{test_field}' is missing (Package: {named})"
                 )
 
         # a storage key is a POSIX path whatever the host OS; a relative segment does not
