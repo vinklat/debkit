@@ -25,8 +25,9 @@ LOG_LEVELS = ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG")
 # gpg command line and status line there, and `GnuPG.verify` logs the status of a failure itself
 QUIET_LOGGERS = ("urllib3", "botocore", "boto3", "s3transfer", "gnupg")
 
-# Longest log message written; a storage error or a joined list can embed remote names of any
-# length, so the handler cuts what a call site did not → [STYLE.md](STYLE.md#logging)
+# Longest log message kept, counted before escaping, so a shown line can be up to ten times as
+# long (`\UNNNNNNNN`); a storage error or a joined list can embed remote names of any length, so
+# the handler cuts what a call site did not → [STYLE.md](STYLE.md#logging)
 MESSAGE_MAX = 4096
 
 # Traceback lines shown before and after the count of those dropped; an exception message can

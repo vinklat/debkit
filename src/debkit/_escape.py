@@ -33,6 +33,7 @@ _FORMAT_ESCAPES = {
         *range(0x200B, 0x2010),
         *range(0x2028, 0x202F),
         *range(0x2060, 0x2065),
+        # U+2065 is unassigned (Cn), so not a format character
         *range(0x2066, 0x2070),
         0xFEFF,
         *range(0xFFF9, 0xFFFC),

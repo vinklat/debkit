@@ -54,7 +54,11 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
 - A cut in a message is counted after the kept text as `...(+N chars)`.
 - The CLI handler (`_logging.configure_logging`) cuts each message at `_logging.MESSAGE_MAX` (4096)
   characters, then escapes it (`_escape.escape_control`), in `plain` and `json` alike; the cut
-  bounds a line embedding text a call site cannot quote, such as a storage error's message.
+  bounds a line embedding text a call site cannot quote, such as a storage error's message. It
+  counts characters before escaping, so a shown line can reach ten times that (`\UNNNNNNNN`).
+- The handler is the one safety layer: it escapes and bounds every message, so a call site never
+  quotes or cuts for terminal safety. `quote_brief` delimits a token and bounds its share of a line,
+  `brief_error` bounds a per-item line's volume, and `LINES_MAX` bounds a walk's line count.
 - Escaping turns control characters except tab into `\xNN`, and Unicode format characters (bidi,
   zero-width, tag) and U+2028/U+2029 into `\uNNNN` (`\UNNNNNNNN` above U+FFFF).
 - A record's traceback or stack is escaped with its newlines kept, each line cut at `MESSAGE_MAX`
