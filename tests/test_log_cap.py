@@ -34,8 +34,10 @@ def test_capped_lines_log_to_the_cap_then_count_the_rest(
 
 
 def test_capped_lines_name_the_walking_function(caplog: pytest.LogCaptureFixture) -> None:
-    """A DEBUG line names the caller, not `CappedLines`."""
-    with caplog.at_level(logging.WARNING), CappedLines(_LOGGER, logging.WARNING, "x", 0) as w:
-        w.add("line")
+    """Every line, the count line too, names the caller, not `CappedLines`."""
+    with caplog.at_level(logging.WARNING), CappedLines(_LOGGER, logging.WARNING, "x") as w:
+        for _ in range(LINES_MAX + 1):
+            w.add("line")
 
-    assert [r.funcName for r in caplog.records] == ["test_capped_lines_name_the_walking_function"]
+    assert len(caplog.records) == LINES_MAX + 1
+    assert {r.funcName for r in caplog.records} == {"test_capped_lines_name_the_walking_function"}
