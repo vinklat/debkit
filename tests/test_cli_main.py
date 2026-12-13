@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 from argparse import Namespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -19,7 +20,7 @@ import pytest
 from txstore import StorageException, StorageNotSupportedException
 
 import debkit.cli as cli
-from debkit._logging import _log_uncaught
+from debkit._logging import _log_uncaught, _log_uncaught_in_thread
 from debkit.action import ROLLED_BACK_NOTE, ActionException
 from debkit.repo import RepoReadException
 from debkit.repo.changes import ChangesException
@@ -339,27 +340,26 @@ def test_main_generic_group_logs_original_payload(
     assert _payload_for(exc) in caplog.text
 
 
+@pytest.mark.usefixtures("restore_logging")
 def test_main_routes_an_uncaught_exception_through_the_log_handler(
     monkeypatch: pytest.MonkeyPatch,
     fake_pars: Namespace,
 ) -> None:
-    """The real `configure_logging` installs the escaping hook → EXCEPTIONS.md#cli-exit-groups."""
-    root = logging.getLogger()
-    handlers, level = root.handlers[:], root.level
+    """The real `configure_logging` installs the escaping hooks → EXCEPTIONS.md#cli-exit-groups.
+
+    What each hook logs → `test_logging`.
+    """
     monkeypatch.setattr(cli, "urllib3", MagicMock())
     mock_pkg, _, _ = _install_actions(monkeypatch)
     mock_pkg.return_value.list_packages.side_effect = ValueError("boom-value")
     fake_pars.command = "list"
     _install_pars(monkeypatch, fake_pars)
 
-    try:
-        with pytest.raises(ValueError, match="boom-value"):
-            cli.main()
-        assert sys.excepthook is _log_uncaught
-    finally:
-        root.handlers[:] = handlers
-        root.setLevel(level)
-        logging.captureWarnings(False)
+    with pytest.raises(ValueError, match="boom-value"):
+        cli.main()
+
+    assert sys.excepthook is _log_uncaught
+    assert threading.excepthook is _log_uncaught_in_thread
 
 
 def test_main_lets_a_stray_value_error_surface(

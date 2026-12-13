@@ -22,16 +22,14 @@ class CappedLines:
     Use it as a context manager around the walk; the count line is logged on exit.
     """
 
-    def __init__(self, logger: logging.Logger, level: int, what: str):
-        """Start a walk.
+    def __init__(self, logger: logging.Logger, what: str):
+        """Start a walk, each line a warning.
 
         Args:
             logger: The logger of the module walking.
-            level: The level of every line.
             what: What the count line counts, as ``unsafe package paths in an index``.
         """
         self._logger = logger
-        self._level = level
         self._what = what
         self._seen = 0
 
@@ -43,7 +41,7 @@ class CappedLines:
             *args: The format arguments; an untrusted token passes through `quote_brief`.
         """
         if self._seen < LINES_MAX:
-            self._logger.log(self._level, msg, *args, stacklevel=2)
+            self._logger.warning(msg, *args, stacklevel=2)
         self._seen += 1
 
     def __enter__(self) -> Self:
@@ -62,8 +60,7 @@ class CappedLines:
     ) -> None:
         """Log the line counting what the walk did not log, if anything, even on an exception."""
         if self._seen > LINES_MAX:
-            self._logger.log(
-                self._level,
+            self._logger.warning(
                 "%d more %s not logged.",
                 self._seen - LINES_MAX,
                 self._what,

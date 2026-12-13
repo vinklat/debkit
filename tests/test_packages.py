@@ -16,6 +16,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from helpers.factories import make_package, make_packages_block, make_params, make_storage_mock
+from helpers.logs import not_logged
 from txstore import StorageFS, calc_digests
 
 from debkit._escape import BRIEF_MAX
@@ -112,7 +113,7 @@ def test_packages_parse_indices_caps_the_skipped_stanza_warnings(
         assert pkgs._parse_indices(data) == 0
 
     assert caplog.text.count("unsafe package path") == LINES_MAX
-    assert caplog.messages[-1] == f"{15 - LINES_MAX} more skipped stanzas in an index not logged."
+    assert caplog.messages[-1] == not_logged(15 - LINES_MAX, "skipped stanzas in an index")
 
 
 def test_packages_parse_indices_drops_an_empty_filename(caplog: pytest.LogCaptureFixture) -> None:
@@ -437,7 +438,8 @@ def test_packages_load_refuses_bytes_the_release_does_not_list(
     storage.put(_INDEX_PATH, stored)
     pkgs = Packages(storage, params)
 
-    with pytest.raises(ChecksumException, match="Mismatch"):
+    # a longer body is refused by its recorded size before it is hashed
+    with pytest.raises(ChecksumException, match="Mismatch|larger than"):
         pkgs.load(root, "main", "amd64")
 
     assert pkgs.packages == {}
@@ -453,8 +455,10 @@ def test_packages_load_refuses_an_index_larger_than_the_release_records(tmp_path
     storage.put("dists/bookworm/main/binary-amd64/Packages", stored + b"\n" * 4096)
     pkgs = Packages(storage, params)
 
-    with pytest.raises(ChecksumException, match="larger than"):
+    with pytest.raises(ChecksumException, match="larger than") as caught:
         pkgs.load(root, "main", "amd64")
+
+    assert str(caught.value).count("dists/bookworm/main/binary-amd64/Packages") == 1
 
 
 def test_packages_load_reads_an_index_a_release_without_a_size_verifies(tmp_path: Path) -> None:

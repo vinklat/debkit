@@ -1,16 +1,17 @@
 """Root logger configuration for the CLI.
 
 Only `cli.main` calls `configure_logging`; every other module logs through its own logger and
-never configures handlers → [STYLE.md](STYLE.md#logging). It also sets `sys.excepthook`, so an
-uncaught exception reaches the same handler. It imports only the `_escape` leaf.
+never configures handlers → [STYLE.md](STYLE.md#logging). It also sets `sys.excepthook` and
+`threading.excepthook`, so an uncaught exception reaches the same handler. It imports only the
+`_escape` leaf.
 """
 
 from __future__ import annotations
 
-import copy
 import json
 import logging
 import sys
+import threading
 from enum import StrEnum
 from types import TracebackType
 
@@ -75,7 +76,8 @@ def _shown_traceback(text: str) -> str:
     """A traceback or stack as either format shows it: each line cut, then escaped.
 
     A chained exception prints its cause's whole message, which may embed a remote key of any
-    length; each line is cut at `MESSAGE_MAX`, so every frame and cause stays → STYLE.md#logging.
+    length; each line is cut at `MESSAGE_MAX`, so every frame and cause stays →
+    [STYLE.md](STYLE.md#logging).
 
     Args:
         text: A formatted traceback or stack.
@@ -96,46 +98,23 @@ class _PlainFormatter(logging.Formatter):
     """
 
     def format(self, record: logging.LogRecord) -> str:
-        """Format a copy of `record`, so the record every handler shares is never changed.
+        """Format `record` without the traceback cache (`exc_text`) every handler shares.
 
-        `logging.Formatter.format` caches a traceback on the record (`exc_text`) and reuses it;
-        the copy drops the cache, so a traceback another handler formatted is never shown
+        `logging.Formatter.format` caches a traceback on the record and reuses it; this formatter
+        neither reads nor sets that cache, so a traceback another handler formatted is never shown
         unescaped here, and this formatter's escaped one never reaches that handler.
 
         Returns:
-            The formatted line, then the escaped traceback and stack when the record has them.
-        """
-        shown = copy.copy(record)
-        shown.exc_text = None
-        return super().format(shown)
-
-    def formatMessage(self, record: logging.LogRecord) -> str:
-        """Format the line with the message of `record` as `_shown_message` shows it.
-
-        Args:
-            record: The copy `format` made, so setting its message changes no shared record.
-
-        Returns:
-            The formatted line; the level, module, and function prefix is never cut.
+            The formatted line, whose level, module, and function prefix is never cut, then the
+            escaped traceback and stack, each line indented, when the record has them.
         """
         record.message = _shown_message(record)
-        return super().formatMessage(record)
-
-    def formatException(self, ei: _ExcInfo) -> str:
-        """Format a traceback as `_shown_traceback` shows it, each line indented.
-
-        Returns:
-            The traceback.
-        """
-        return _indented(_shown_traceback(super().formatException(ei)))
-
-    def formatStack(self, stack_info: str) -> str:
-        """Format a stack as `_shown_traceback` shows it, each line indented.
-
-        Returns:
-            The stack.
-        """
-        return _indented(_shown_traceback(super().formatStack(stack_info)))
+        lines = [self.formatMessage(record)]
+        if record.exc_info:
+            lines.append(_indented(_shown_traceback(self.formatException(record.exc_info))))
+        if record.stack_info:
+            lines.append(_indented(_shown_traceback(self.formatStack(record.stack_info))))
+        return "\n".join(lines)
 
 
 class _JsonFormatter(logging.Formatter):
@@ -188,11 +167,27 @@ def _log_uncaught(
     )
 
 
+def _log_uncaught_in_thread(args: threading.ExceptHookArgs) -> None:
+    """Log an exception that ended a thread as `_log_uncaught` does.
+
+    The default `threading.excepthook` prints the message unescaped; a thread exiting through
+    `SystemExit` stays silent, as by default.
+
+    Args:
+        args: The exception, its class, and its traceback.
+    """
+    if issubclass(args.exc_type, SystemExit):
+        return
+    exc = args.exc_value if args.exc_value is not None else args.exc_type()
+    _log_uncaught(args.exc_type, exc, args.exc_traceback)
+
+
 def configure_logging(level: str, log_format: LogFormat = LogFormat.plain) -> None:
     """Configure the root logger on stderr, replacing any handler already installed.
 
     Python warnings are captured into the ``py.warnings`` logger, so they reach the same handler,
-    and `sys.excepthook` logs an uncaught exception there too; the process still exits 1.
+    and `sys.excepthook` and `threading.excepthook` log an uncaught exception there too; the
+    process still exits 1.
 
     Args:
         level: One of `LOG_LEVELS`.
@@ -200,6 +195,7 @@ def configure_logging(level: str, log_format: LogFormat = LogFormat.plain) -> No
     """
     logging.captureWarnings(True)
     sys.excepthook = _log_uncaught
+    threading.excepthook = _log_uncaught_in_thread
     numeric = logging.getLevelNamesMapping()[level]
     handler = logging.StreamHandler()
     if log_format is LogFormat.json:

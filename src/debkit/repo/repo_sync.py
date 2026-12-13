@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from txstore import StorageException, StorageNotFoundException, compare_digests
 
-from debkit._escape import quote_brief
+from debkit._escape import brief_error, quote_brief
 from debkit.repo import IndexTarget, Repo
 from debkit.repo.hashes import ChecksumException, refuse_past_recorded_size
 from debkit.repo.log_cap import CappedLines
@@ -234,7 +234,7 @@ class RepoSync(Repo):
         """
         seen: dict[str, dict[str, str]] = {}
         with CappedLines(
-            logger, logging.WARNING, "payloads with inconsistent digests in source repo"
+            logger, "payloads with inconsistent digests in source repo"
         ) as inconsistent:
             for package in packages:
                 path = str(package)
@@ -397,10 +397,10 @@ class RepoSync(Repo):
                     "%s listed in Release but missing in source. Skipped.", quote_brief(file)
                 )
                 return True
-            logger.error("Error transfer file %s: %s", quote_brief(file), exc)
+            logger.error("Error transfer file %s: %s", quote_brief(file), brief_error(exc))
             return False
         except StorageException as exc:
-            logger.error("Error transfer file %s: %s", quote_brief(file), exc)
+            logger.error("Error transfer file %s: %s", quote_brief(file), brief_error(exc))
             return False
 
         if self.params.verify_digests and not self.verify_checksum(file, digests):

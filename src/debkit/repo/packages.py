@@ -188,7 +188,7 @@ class Packages:
             The number of packages parsed.
         """
         # one hostile index can hold millions of refused stanzas
-        with CappedLines(logger, logging.WARNING, "skipped stanzas in an index") as skipped:
+        with CappedLines(logger, "skipped stanzas in an index") as skipped:
             for block in self._stanzas(data):
                 package = Package()
                 pkg_name = package.parse(block)
@@ -310,7 +310,8 @@ class Packages:
         except SizeLimitError as exc:
             if recorded is None or recorded > MAX_INDICES_BYTES:
                 raise PackagesException(f"Stored indices {exc}.") from exc
-            raise ChecksumException(f"Mismatch for {quote_brief(path)}: {exc}.") from exc
+            # the refusal already quotes the path
+            raise ChecksumException(f"{exc}.") from exc
 
     def _verify_indices_checksum(
         self, root_release: RootRelease, path: str, digests: dict[str, str]

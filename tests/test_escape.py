@@ -8,8 +8,10 @@ import unicodedata
 import pytest
 
 from debkit._escape import (
+    _FORMAT_ESCAPES,
     BRIEF_MAX,
-    FORMAT_ESCAPES,
+    ERROR_MAX,
+    brief_error,
     cut_text,
     escape_control,
     escape_traceback,
@@ -58,6 +60,11 @@ def test_cut_text_keeps_text_to_the_limit_and_counts_the_cut(text: str, cut: str
     assert cut_text(text, 5) == cut
 
 
+def test_brief_error_keeps_a_message_to_the_limit_and_counts_the_cut() -> None:
+    assert brief_error(OSError("x" * ERROR_MAX)) == "x" * ERROR_MAX
+    assert brief_error(OSError("x" * (ERROR_MAX + 1))) == "x" * ERROR_MAX + "...(+1 chars)"
+
+
 @pytest.mark.parametrize(
     ("char", "shown"),
     [
@@ -98,7 +105,7 @@ def test_format_escapes_cover_every_format_and_separator_character() -> None:
         for code in range(sys.maxunicode + 1)
         if unicodedata.category(chr(code)) in {"Cf", "Zl", "Zp"}
     }
-    assert listed - FORMAT_ESCAPES.keys() == set()
+    assert listed - _FORMAT_ESCAPES.keys() == set()
 
 
 def test_escape_traceback_keeps_newlines_only() -> None:

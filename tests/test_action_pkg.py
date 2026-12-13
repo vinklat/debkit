@@ -630,16 +630,17 @@ def test_insert_refuses_a_deb_whose_control_arch_is_not_an_architecture(
     _target(action).transfer_from.assert_not_called()
 
 
+@pytest.mark.parametrize("arch", ["x/../..", "a" * (ARCH_MAX + 1)], ids=["steering", "too-long"])
 @patch("debkit.action.action_pkg.Changes")
 def test_insert_refuses_a_changes_whose_arch_is_not_an_architecture(
-    mock_changes_cls: MagicMock,
+    mock_changes_cls: MagicMock, arch: str
 ) -> None:
     """Every `.changes` token is checked, not only the first."""
     action = _make_pkg_action(storage=TxnStorageStub())
     action.deb_filename = None
     action.changes_filename = "hello_1.0_amd64.changes"
     changes = mock_changes_cls.return_value
-    changes.get_archs.return_value = ["amd64", "x/../.."]
+    changes.get_archs.return_value = ["amd64", arch]
     changes.names_source_arch.return_value = False
 
     with pytest.raises(ActionException, match="Invalid architecture"):

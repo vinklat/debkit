@@ -20,6 +20,7 @@ from helpers.factories import (
     make_repo_sync,
     make_storage_mock,
 )
+from helpers.logs import not_logged
 from txstore import (
     StorageException,
     StorageNotFoundException,
@@ -27,6 +28,7 @@ from txstore import (
     StorageTooLargeException,
 )
 
+from debkit._escape import BRIEF_MAX, ERROR_MAX, quote_brief
 from debkit.repo.hashes import ChecksumException
 from debkit.repo.log_cap import LINES_MAX
 from debkit.repo.package import Package
@@ -34,7 +36,14 @@ from debkit.repo.packages import Packages
 from debkit.repo.params import RepoParams
 from debkit.repo.release import IndexEntry
 from debkit.repo.repo_rw import RepoRW
-from debkit.repo.repo_sync import TRANSFER_MAX_ERR_RETRIES, RepoSync, RepoSyncException, SyncPlan
+from debkit.repo.repo_sync import (
+    TRANSFER_MAX_ERR_RETRIES,
+    RepoSync,
+    RepoSyncException,
+    SyncPlan,
+    _settle_overwrites,
+)
+from debkit.repo.shared_root import SharedRoot
 
 INDICES = ["dists/bookworm/Release", "dists/bookworm/main/binary-amd64/Packages"]
 FLAT_INDICES = ["bookworm/Release"]
@@ -478,9 +487,7 @@ def test_build_sync_lists_caps_the_inconsistent_digest_warnings(
         src.build_sync_lists(tgt)
 
     assert caplog.text.count("inconsistent digests") == LINES_MAX + 1
-    assert caplog.messages[-1] == (
-        "2 more payloads with inconsistent digests in source repo not logged."
-    )
+    assert caplog.messages[-1] == not_logged(2, "payloads with inconsistent digests in source repo")
 
 
 def test_build_sync_lists_remove_pkg_reduced_when_not_in_target_existing() -> None:
@@ -895,6 +902,22 @@ def test_transfer_storage_exception_is_retried_then_fails_the_sync() -> None:
     tgt_storage.add_metadata.assert_not_called()
 
 
+def test_transfer_failure_line_cuts_the_storage_error_naming_a_long_key(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A storage error names its whole key; the line already quotes the key, cut."""
+    key = "pool/main/" + "x" * 4000 + ".deb"
+    src, tgt = _transfer_setup()
+    _mock_storage(src).transfer.side_effect = StorageException(f"Error opening {key}: too long")
+
+    with pytest.raises(RepoSyncException, match="Max retries reached"):
+        src.sync(tgt, SyncPlan([key], [], set()))
+
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Error transfer")]
+    assert len(lines) == TRANSFER_MAX_ERR_RETRIES
+    assert all(len(line) < 2 * ERROR_MAX for line in lines)
+
+
 @pytest.mark.parametrize(("verify_digests", "expected"), [(True, 42), (False, None)])
 def test_transfer_is_capped_at_the_recorded_size_only_when_digests_are_checked(
     verify_digests: bool, expected: int | None
@@ -1066,7 +1089,7 @@ def test_build_sync_lists_caps_the_unsafe_index_path_warnings(
         src.build_sync_lists(tgt)
 
     assert caplog.text.count("is an unsafe index path") == LINES_MAX
-    assert "2 more unsafe index paths in Release not logged." in caplog.messages
+    assert not_logged(2, "unsafe index paths in Release") in caplog.messages
 
 
 def test_build_sync_lists_logs_an_unsafe_index_path_once_per_repository(
@@ -1899,3 +1922,20 @@ def test_payload_the_release_owns_is_reported_once_per_run(
 
     reports = [r for r in caplog.records if "named by a Release digest block" in r.message]
     assert len(reports) == 1
+
+
+def test_settle_overwrites_quotes_each_held_payload_cut_and_escaped() -> None:
+    """Every conflicting `Filename` is remote and of any length → STYLE.md#logging."""
+    # the escape falls within the kept part, so the quote must escape it
+    names = [f"pool/main/\x1b[2J{c}" + "x" * BRIEF_MAX + ".deb" for c in "ab"]
+    shared = SharedRoot("dists/bookworm/", frozenset(), complete=False)
+    target = MagicMock(spec=RepoRW)
+    target.held_digests.return_value = None
+
+    with pytest.raises(RepoSyncException) as caught:
+        _settle_overwrites(shared, {name: {"SHA256": "0" * 64} for name in names}, target)
+
+    message = str(caught.value)
+    assert all(quote_brief(name) in message for name in names)
+    assert all(name not in message for name in names)
+    assert "\x1b" not in message

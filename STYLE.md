@@ -46,7 +46,11 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   [CONFIG.md](CONFIG.md#global-flags).
 - Keep messages factual and low-noise; secrets never appear → [CONFIG.md](CONFIG.md#secrets).
 - Quote a token read from a Release or another stored file through `_escape.quote_brief`, which cuts
-  it at `BRIEF_MAX` (80) characters, in a log line or exception message.
+  it at `BRIEF_MAX` (80) characters, in a log line or exception message. The quote delimits and
+  bounds the token; the CLI handler escapes every record, so an operator's value (a flag, a
+  variable, a deb source string) needs no quote.
+- A per-item log line shows a caught error through `_escape.brief_error`, which cuts its message at
+  `ERROR_MAX` (256) characters: a storage error names the whole key the line already quotes.
 - A cut in a message is counted after the kept text as `...(+N chars)`, spelled once in
   `_escape._cut_mark`.
 - The CLI handler (`_logging.configure_logging`) cuts each message at `_logging.MESSAGE_MAX` (4096)
@@ -54,8 +58,9 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   bounds a line embedding text a call site cannot quote, such as a storage error's message.
 - A record's traceback or stack is escaped with its newlines kept, each line cut at `MESSAGE_MAX`
   first and, in `plain`, indented so only a record's first line starts at column 0.
-  `configure_logging` sets `sys.excepthook`, so an uncaught exception is logged at CRITICAL through
-  the handler; a KeyboardInterrupt keeps Python's default.
+  `configure_logging` sets `sys.excepthook` and `threading.excepthook`, so an uncaught exception is
+  logged at CRITICAL through the handler; a KeyboardInterrupt keeps Python's default, and a thread
+  ending through `SystemExit` stays silent.
 - One walk over untrusted records that warns per record before any work (root Release tokens and
   listed index paths, index stanzas, source digests) logs at most `repo/log_cap.LINES_MAX` (10)
   lines through `CappedLines`, then one line counting the rest. A per-item line of the work itself

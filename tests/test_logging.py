@@ -5,24 +5,14 @@ from __future__ import annotations
 import json
 import logging
 import sys
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable
 
 import pytest
 
 from debkit._logging import MESSAGE_MAX, QUIET_LOGGERS, LogFormat, configure_logging
 
-
-@pytest.fixture(autouse=True)
-def _restore_logging() -> Iterator[None]:
-    root = logging.getLogger()
-    handlers, level = root.handlers[:], root.level
-    quiet = {name: logging.getLogger(name).level for name in QUIET_LOGGERS}
-    yield
-    root.handlers[:] = handlers
-    root.setLevel(level)
-    for name, level in quiet.items():
-        logging.getLogger(name).setLevel(level)
-    logging.captureWarnings(False)
+pytestmark = pytest.mark.usefixtures("restore_logging")
 
 
 def _format(record_message: str, level: int = logging.INFO) -> str:
@@ -89,25 +79,36 @@ def _exc_record(message: str) -> logging.LogRecord:
     return logging.LogRecord("debkit.x", logging.ERROR, __file__, 1, "failed", None, info)
 
 
-@pytest.mark.parametrize("log_format", [LogFormat.plain, LogFormat.json])
-def test_a_traceback_is_escaped_and_each_line_cut(log_format: LogFormat) -> None:
-    configure_logging("ERROR", log_format)
-    head = "ValueError: evil\x1b[2J "
-    tail = "k" * (MESSAGE_MAX * 2)
-    line = logging.getLogger().handlers[0].format(_exc_record(f"evil\x1b[2J {tail}"))
-    if log_format is LogFormat.json:
-        traceback = json.loads(line)["exception"]
-        assert traceback.startswith("Traceback (most recent call last):\n")
-    else:
-        traceback = line
-        assert traceback.startswith("ERROR failed\n  Traceback (most recent call last):\n")
-    kept = "k" * (MESSAGE_MAX - len(head))
-    cut = len(head) + len(tail) - MESSAGE_MAX
-    assert traceback.endswith(f"ValueError: evil\\x1b[2J {kept}...(+{cut} chars)")
+_EVIL_HEAD = "ValueError: evil\x1b[2J "
+_EVIL_TAIL = "k" * (MESSAGE_MAX * 2)
+# the last traceback line, cut at the cap before it is escaped
+_EVIL_SHOWN = (
+    f"ValueError: evil\\x1b[2J {'k' * (MESSAGE_MAX - len(_EVIL_HEAD))}"
+    f"...(+{len(_EVIL_HEAD) + len(_EVIL_TAIL) - MESSAGE_MAX} chars)"
+)
+
+
+def _format_evil_traceback() -> str:
+    return logging.getLogger().handlers[0].format(_exc_record(f"evil\x1b[2J {_EVIL_TAIL}"))
+
+
+def test_plain_traceback_is_escaped_and_each_line_cut() -> None:
+    configure_logging("ERROR")
+    line = _format_evil_traceback()
+    assert line.startswith("ERROR failed\n  Traceback (most recent call last):\n")
+    assert line.endswith(_EVIL_SHOWN)
+    assert "\x1b" not in line
+
+
+def test_json_traceback_is_escaped_and_each_line_cut() -> None:
+    configure_logging("ERROR", LogFormat.json)
+    traceback = json.loads(_format_evil_traceback())["exception"]
+    assert traceback.startswith("Traceback (most recent call last):\n")
+    assert traceback.endswith(_EVIL_SHOWN)
     assert "\x1b" not in traceback
 
 
-def test_a_chained_cause_keeps_its_frames_with_each_line_cut() -> None:
+def test_traceback_keeps_a_chained_cause_with_each_line_cut() -> None:
     """A bug raised while handling a storage error prints the cause's whole message."""
     configure_logging("ERROR", LogFormat.json)
     try:
@@ -121,13 +122,15 @@ def test_a_chained_cause_keeps_its_frames_with_each_line_cut() -> None:
 
     traceback = json.loads(logging.getLogger().handlers[0].format(record))["exception"]
 
+    head = "OSError: "
+    cause = f"{head}{'k' * (MESSAGE_MAX - len(head))}...(+{len(head) + MESSAGE_MAX * 2} chars)"
     assert "direct cause of the following exception" in traceback
     assert traceback.endswith("ValueError: bug")
-    assert max(len(part) for part in traceback.split("\n")) <= MESSAGE_MAX + 20
+    assert cause in traceback.split("\n")
 
 
 @pytest.mark.parametrize("log_format", [LogFormat.plain, LogFormat.json])
-def test_a_traceback_cached_by_another_handler_is_still_escaped(log_format: LogFormat) -> None:
+def test_traceback_cached_by_another_handler_is_still_escaped(log_format: LogFormat) -> None:
     """`logging.Formatter` caches a traceback on the record that every handler shares."""
     record = _exc_record("x\x1b[2J\nWARNING forged")
     logging.Formatter().format(record)
@@ -141,7 +144,7 @@ def test_a_traceback_cached_by_another_handler_is_still_escaped(log_format: LogF
     assert record.message == "failed"
 
 
-def test_a_plain_traceback_starts_no_line_at_column_zero() -> None:
+def test_plain_traceback_starts_no_line_at_column_zero() -> None:
     """An exception message's newline cannot forge a record → STYLE.md#logging."""
     configure_logging("ERROR")
     line = logging.getLogger().handlers[0].format(_exc_record("x\nWARNING forged"))
@@ -152,17 +155,22 @@ def test_a_plain_traceback_starts_no_line_at_column_zero() -> None:
     assert "\n  WARNING forged" in line
 
 
-@pytest.mark.parametrize("log_format", [LogFormat.plain, LogFormat.json])
-def test_a_stack_is_escaped_keeping_its_lines(log_format: LogFormat) -> None:
-    configure_logging("ERROR", log_format)
+def _format_evil_stack() -> str:
     record = logging.LogRecord("debkit.x", logging.ERROR, __file__, 1, "failed", None, None)
     record.stack_info = "Stack (most recent call last):\n  evil\x1b[2J\u202e"
-    line = logging.getLogger().handlers[0].format(record)
-    if log_format is LogFormat.json:
-        shown = json.loads(line)["stack"]
-        assert shown == "Stack (most recent call last):\n  evil\\x1b[2J\\u202e"
-    else:
-        assert line == "ERROR failed\n  Stack (most recent call last):\n    evil\\x1b[2J\\u202e"
+    return logging.getLogger().handlers[0].format(record)
+
+
+def test_plain_stack_is_escaped_keeping_its_lines() -> None:
+    configure_logging("ERROR")
+    line = _format_evil_stack()
+    assert line == "ERROR failed\n  Stack (most recent call last):\n    evil\\x1b[2J\\u202e"
+
+
+def test_json_stack_is_escaped_keeping_its_lines() -> None:
+    configure_logging("ERROR", LogFormat.json)
+    shown = json.loads(_format_evil_stack())["stack"]
+    assert shown == "Stack (most recent call last):\n  evil\\x1b[2J\\u202e"
 
 
 def _raise_uncaught(exc: BaseException) -> None:
@@ -172,30 +180,38 @@ def _raise_uncaught(exc: BaseException) -> None:
         sys.excepthook(type(caught), caught, caught.__traceback__)
 
 
-@pytest.mark.parametrize("log_format", [LogFormat.plain, LogFormat.json])
-def test_an_uncaught_exception_is_logged_through_the_handler(
-    log_format: LogFormat, capsys: pytest.CaptureFixture[str]
+_UNCAUGHT = "Uncaught exception: a debkit bug, not bad input."
+
+
+def test_excepthook_logs_an_uncaught_exception_as_a_plain_record(
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A bug's traceback is escaped like every record → EXCEPTIONS.md#cli-exit-groups."""
-    configure_logging("ERROR", log_format)
+    configure_logging("ERROR")
     _raise_uncaught(ValueError("a\x1b[2J\nWARNING forged"))
 
     err = capsys.readouterr().err
+    first, *rest = err.rstrip("\n").split("\n")
+    assert first == f"CRITICAL {_UNCAUGHT}"
+    assert all(part.startswith("  ") for part in rest)
+    assert "  ValueError: a\\x1b[2J\n  WARNING forged" in err
     assert "\x1b" not in err
-    if log_format is LogFormat.json:
-        (line,) = err.splitlines()
-        payload = json.loads(line)
-        assert payload["level"] == "CRITICAL"
-        assert payload["message"] == "Uncaught exception: a debkit bug, not bad input."
-        assert "ValueError: a\\x1b[2J\nWARNING forged" in payload["exception"]
-    else:
-        first, *rest = err.rstrip("\n").split("\n")
-        assert first == "CRITICAL Uncaught exception: a debkit bug, not bad input."
-        assert all(part.startswith("  ") for part in rest)
-        assert "  ValueError: a\\x1b[2J\n  WARNING forged" in err
 
 
-def test_a_keyboard_interrupt_keeps_the_default_report(
+def test_excepthook_logs_an_uncaught_exception_as_a_json_record(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging("ERROR", LogFormat.json)
+    _raise_uncaught(ValueError("a\x1b[2J\nWARNING forged"))
+
+    (line,) = capsys.readouterr().err.splitlines()
+    payload = json.loads(line)
+    assert payload["level"] == "CRITICAL"
+    assert payload["message"] == _UNCAUGHT
+    assert "ValueError: a\\x1b[2J\nWARNING forged" in payload["exception"]
+
+
+def test_excepthook_keeps_the_default_report_of_a_keyboard_interrupt(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     seen: list[type[BaseException]] = []
@@ -204,6 +220,42 @@ def test_a_keyboard_interrupt_keeps_the_default_report(
     _raise_uncaught(KeyboardInterrupt())
 
     assert seen == [KeyboardInterrupt]
+    assert capsys.readouterr().err == ""
+
+
+def _run_thread(target: Callable[[], None]) -> None:
+    thread = threading.Thread(target=target)
+    thread.start()
+    thread.join()
+
+
+def test_thread_excepthook_logs_an_exception_ending_a_thread(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A worker thread's bug is escaped like every record → EXCEPTIONS.md#cli-exit-groups."""
+    configure_logging("ERROR")
+
+    def fail() -> None:
+        raise ValueError("a\x1b[2J\nWARNING forged")
+
+    _run_thread(fail)
+
+    err = capsys.readouterr().err
+    assert err.startswith(f"CRITICAL {_UNCAUGHT}\n")
+    assert "\x1b" not in err
+    assert "  ValueError: a\\x1b[2J\n  WARNING forged" in err
+
+
+def test_thread_excepthook_logs_nothing_for_system_exit(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging("ERROR")
+
+    def leave() -> None:
+        raise SystemExit(3)
+
+    _run_thread(leave)
+
     assert capsys.readouterr().err == ""
 
 
@@ -227,13 +279,13 @@ def test_unknown_level_is_a_programming_error() -> None:
     ],
     ids=["at-the-cap", "one-past-the-cap", "escape-straddling-the-cap"],
 )
-def test_a_plain_message_is_cut_at_the_cap_before_it_is_escaped(message: str, shown: str) -> None:
+def test_plain_message_is_cut_at_the_cap_before_it_is_escaped(message: str, shown: str) -> None:
     """A storage error can carry a remote key of any length → STYLE.md#logging."""
     configure_logging("INFO")
     assert _format(message) == "INFO " + shown
 
 
-def test_a_plain_debug_line_keeps_as_much_message_as_a_json_line() -> None:
+def test_plain_debug_line_keeps_as_much_message_as_a_json_line() -> None:
     """Both formats cut and escape a message alike; the prefix is never counted against the cap."""
     message = "\x1b\u202e\U000e0041" + "k" * (MESSAGE_MAX * 10)
     configure_logging("DEBUG")
@@ -244,6 +296,6 @@ def test_a_plain_debug_line_keeps_as_much_message_as_a_json_line() -> None:
     assert plain == f"\\x1b\\u202e\\U000e0041{kept}...(+{MESSAGE_MAX * 9 + 3} chars)"
 
 
-def test_a_message_within_the_cap_is_kept_whole() -> None:
+def test_message_within_the_cap_is_kept_whole() -> None:
     configure_logging("INFO")
     assert _format("x" * 100) == "INFO " + "x" * 100

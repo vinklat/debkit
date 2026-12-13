@@ -32,7 +32,7 @@ from txstore import (
 )
 
 import debkit.repo as repo_package
-from debkit._escape import BRIEF_MAX
+from debkit._escape import BRIEF_MAX, ERROR_MAX
 from debkit.repo import Repo
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
@@ -952,6 +952,20 @@ def test_check_logs_an_orphan_it_cannot_delete_and_counts_it_unfixed(
 
     assert repo.check(fix=True).fixed == 0
     assert f"Error deleting file: {key!r}" in caplog.text
+
+
+def test_check_cuts_the_storage_error_of_an_orphan_with_a_long_key(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A storage error names its whole key; the line already quotes the key, cut."""
+    key = "pool/main/z/" + "/".join(["y" * 200] * 3) + "/zz_1_amd64.deb"
+    repo = _checked(tmp_path, _FaultyFS(str(tmp_path), undeletable=key))
+    (tmp_path / key).parent.mkdir(parents=True)
+    (tmp_path / key).write_bytes(b"orphan")
+
+    assert repo.check(fix=True).fixed == 0
+    [line] = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Error deleting")]
+    assert len(line) < 2 * ERROR_MAX
 
 
 def test_check_counts_a_payload_it_cannot_read_as_failed(tmp_path: Path) -> None:

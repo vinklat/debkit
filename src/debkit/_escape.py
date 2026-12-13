@@ -19,7 +19,7 @@ _CONTROL_ESCAPES = {
 # break a terminal line: bidi marks and overrides, zero-width characters, the byte order mark, tag
 # characters, and the rest of Unicode 15.1's Cf. Each becomes ``\uNNNN``, or ``\UNNNNNNNN``
 # above U+FFFF so a following digit never reads as part of the code.
-FORMAT_ESCAPES = {
+_FORMAT_ESCAPES = {
     code: f"\\u{code:04x}" if code <= 0xFFFF else f"\\U{code:08x}"
     for code in (
         0x00AD,
@@ -46,13 +46,17 @@ FORMAT_ESCAPES = {
     )
 }
 
-_ESCAPES = _CONTROL_ESCAPES | FORMAT_ESCAPES
+_ESCAPES = _CONTROL_ESCAPES | _FORMAT_ESCAPES
 
 # a traceback spans lines by design, so it keeps its newlines
 _TRACEBACK_ESCAPES = {code: text for code, text in _ESCAPES.items() if code != ord("\n")}
 
 # longest untrusted token a message quotes whole
 BRIEF_MAX = 80
+
+# longest caught error message a per-item log line shows whole; a storage error names its key,
+# yet a short one still reads with its cause
+ERROR_MAX = 256
 
 
 def _cut_mark(extra: int) -> str:
@@ -100,6 +104,18 @@ def cut_text(text: str, limit: int) -> str:
     return f"{text[:limit]}{_cut_mark(len(text) - limit)}"
 
 
+def brief_error(exc: BaseException) -> str:
+    """Show a caught error in a per-item log line that already quotes its item.
+
+    Args:
+        exc: An error whose message may embed the whole untrusted key, as a storage error does.
+
+    Returns:
+        The error's message, cut to its first `ERROR_MAX` characters.
+    """
+    return cut_text(str(exc), ERROR_MAX)
+
+
 def escape_control(text: str) -> str:
     r"""Replace each control and format character in `text` with a visible escape.
 
@@ -107,7 +123,7 @@ def escape_control(text: str) -> str:
         text: Untrusted text.
 
     Returns:
-        The text with each C0/C1 control but tab as ``\xNN`` and each `FORMAT_ESCAPES` character as
+        The text with each C0/C1 control but tab as ``\xNN`` and each `_FORMAT_ESCAPES` character as
         ``\uNNNN`` or ``\UNNNNNNNN``, safe to write to a terminal on one line.
     """
     return text.translate(_ESCAPES)

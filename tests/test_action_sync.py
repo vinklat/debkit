@@ -394,7 +394,7 @@ def test_sync_logs_each_release_token_warning_once(
         action.sync()
 
     assert (tmp_path / "tgt" / "pool/main/f/foo/foo_3_amd64.deb").exists()
-    assert caplog.text.count("'../evil' in Release Components is not a safe name") == 1
+    assert caplog.text.count("'../evil' in Release Components") == 1
 
 
 @pytest.mark.parametrize("tail", [b"x", b" and an endless tail"], ids=["one-byte-over", "endless"])

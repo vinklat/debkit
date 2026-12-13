@@ -26,7 +26,7 @@ _LOGGER = logging.getLogger("debkit.test_log_cap")
 def test_capped_lines_log_to_the_cap_then_count_the_rest(
     added: int, messages: list[str], caplog: pytest.LogCaptureFixture
 ) -> None:
-    with caplog.at_level(logging.WARNING), CappedLines(_LOGGER, logging.WARNING, "test lines") as w:
+    with caplog.at_level(logging.WARNING), CappedLines(_LOGGER, "test lines") as w:
         for i in range(added):
             w.add("line %d", i)
 
@@ -35,7 +35,7 @@ def test_capped_lines_log_to_the_cap_then_count_the_rest(
 
 def test_capped_lines_name_the_walking_function(caplog: pytest.LogCaptureFixture) -> None:
     """Every line, the count line too, names the caller, not `CappedLines`."""
-    with caplog.at_level(logging.WARNING), CappedLines(_LOGGER, logging.WARNING, "x") as w:
+    with caplog.at_level(logging.WARNING), CappedLines(_LOGGER, "x") as w:
         for _ in range(LINES_MAX + 1):
             w.add("line")
 
@@ -44,7 +44,7 @@ def test_capped_lines_name_the_walking_function(caplog: pytest.LogCaptureFixture
 
 
 def _failing_walk(lines: int) -> None:
-    with CappedLines(_LOGGER, logging.WARNING, "test lines") as w:
+    with CappedLines(_LOGGER, "test lines") as w:
         for i in range(lines):
             w.add("line %d", i)
         raise RuntimeError

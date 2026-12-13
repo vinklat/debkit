@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from txstore import StorageException
 
-from debkit._escape import quote_brief
+from debkit._escape import brief_error, quote_brief
 from debkit.repo.packages import Packages, PackagesException, PackagesNotFoundException
 from debkit.repo.params import ARCH_ANY, SOURCE_ARCH, is_valid_arch
 from debkit.repo.release import RootRelease
@@ -202,7 +202,9 @@ class Component:
                         ) from exc
 
                     # the cause says why it is skipped -> [STORAGE.md](STORAGE.md#storage-errors)
-                    logger.warning("Architecture %s not available: %s", quote_brief(arch), exc)
+                    logger.warning(
+                        "Architecture %s not available: %s", quote_brief(arch), brief_error(exc)
+                    )
                     continue
 
             try:
@@ -214,7 +216,7 @@ class Component:
                         f"Cannot load {quote_brief(self.name)}: {quote_brief(arch)}: {exc}"
                     ) from exc
 
-                logger.warning("Packages for %s failed: %s", quote_brief(arch), exc)
+                logger.warning("Packages for %s failed: %s", quote_brief(arch), brief_error(exc))
                 continue
 
             # a per-arch Release names its own arch in `Architecture`, read first so a copied

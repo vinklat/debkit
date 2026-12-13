@@ -1251,11 +1251,11 @@ def test_release_reload_of_an_empty_file_drops_the_previous_parse() -> None:
 def test_components_keeps_safe_tokens_and_drops_each_unsafe_one_with_why() -> None:
     """Each token names a storage directory → VALIDATION.md#index-selection."""
     too_deep = "/".join(["a"] * (MAX_COMPONENT_SEGMENTS + 1))
-    release = _dated({"Components": f"main ../x main/source {too_deep} contrib"})
+    release = _dated({"Components": f"main ../x main/source {too_deep} main/debug contrib"})
 
     assert release.components() == ReleaseTokens(
         "Components",
-        ["main", "contrib"],
+        ["main", "main/debug", "contrib"],
         [
             DroppedToken("../x", DropReason.UNSAFE_NAME),
             DroppedToken("main/source", DropReason.INDEX_DIR),
@@ -1295,6 +1295,24 @@ def test_architectures_reads_the_plural_field_first_and_drops_malformed_tokens(
     fields: dict[str, str], expected: ReleaseTokens
 ) -> None:
     assert _dated(fields).architectures() == expected
+
+
+def test_listed_architectures_reads_selected_components_and_drops_bad_dirs() -> None:
+    """A listed directory names an arch or nothing → VALIDATION.md#architectures."""
+    release = _dated({})
+    for key in (
+        "main/binary-amd64/Packages",
+        "main/binary-all/Packages",
+        "main/binary-Bad!/Packages.xz",
+        "main/binary-arm64/Packages.gz",
+        "contrib/binary-i386/Packages",
+        "main/source/Sources",
+    ):
+        release.update_digests(key, calc_digests(b""))
+
+    assert release.listed_architectures(["main"]) == ReleaseTokens(
+        None, ["amd64", "arm64"], [DroppedToken("Bad!", DropReason.NOT_ARCH)]
+    )
 
 
 def test_merge_components_keeps_every_raw_token_and_appends_new_names() -> None:

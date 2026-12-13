@@ -17,7 +17,7 @@ from txstore import (
     normalize_digests,
 )
 
-from debkit._escape import quote_brief
+from debkit._escape import brief_error, quote_brief
 from debkit.repo import Repo
 from debkit.repo.component import Component
 from debkit.repo.params import FLAT_COMPONENT, SOURCE_ARCH
@@ -382,7 +382,7 @@ class RepoRW(Repo):
                         quote_brief(file),
                     )
             except StorageException as exc:
-                logger.error("Error checking file: %s: %s", quote_brief(file), exc)
+                logger.error("Error checking file: %s: %s", quote_brief(file), brief_error(exc))
                 failed += 1
 
         return CheckReport(missing, orphans, failed, fixed)
@@ -402,7 +402,7 @@ class RepoRW(Repo):
                 self.delete(file)
                 fixed += 1
             except StorageException as exc:
-                logger.error("Error deleting file: %s: %s", quote_brief(file), exc)
+                logger.error("Error deleting file: %s: %s", quote_brief(file), brief_error(exc))
         return fixed
 
     def held_paths(self) -> set[str] | None:

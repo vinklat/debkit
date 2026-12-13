@@ -24,6 +24,7 @@ from debkit.repo.hashes import (
 from debkit.repo.index_selection import (
     cut_to_component_depth,
     ends_in_index_dir,
+    parse_listed_index,
 )
 from debkit.repo.params import ARCH_ANY, is_safe_name, is_valid_arch
 from debkit.repo.stanza import parse_stanza
@@ -145,7 +146,8 @@ class ReleaseTokens(NamedTuple):
     """The tokens of one root Release selection field.
 
     Attributes:
-        field: The field read, or None when the Release has none of the fields asked for.
+        field: The field read; None when no field names the tokens, as for listed index paths,
+            or when the Release has none of the fields asked for.
         kept: The safe tokens, in Release order.
         dropped: The refused tokens, in Release order.
     """
@@ -760,6 +762,26 @@ class RootRelease(Release):
         if field is None:
             return ReleaseTokens(None, [], [])
         return ReleaseTokens(field, *arch_tokens(self.fields[field].split()))
+
+    def listed_architectures(self, components: Iterable[str]) -> ReleaseTokens:
+        """Read the binary architectures this Release lists a `Packages` index for.
+
+        Only the given components count; a directory name that is not an architecture token, or
+        `all`, is dropped like a field token -> [VALIDATION.md](VALIDATION.md#architectures).
+
+        Args:
+            components: The selected components.
+
+        Returns:
+            The kept and dropped names, in index order; `field` is None, since no field names them.
+        """
+        selected = set(components)
+        listed_archs: list[str] = []
+        for key in self.digests:
+            listed = parse_listed_index(key)
+            if listed is not None and listed.head in selected and listed.arch is not None:
+                listed_archs.append(listed.arch)
+        return ReleaseTokens(None, *arch_tokens(listed_archs))
 
     def merge_components(self, names: Iterable[str]) -> None:
         """Append `names` to the raw `Components` field, keeping every token already listed.
