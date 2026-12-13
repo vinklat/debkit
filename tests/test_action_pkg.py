@@ -706,6 +706,32 @@ def test_dump_brief_escapes_control_characters_in_release_fields(
     assert "  X-Note: ok\\x1b]0;pwned\\x07\n" in out
 
 
+def test_brief_output_escapes_remote_component_and_file_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`is_safe_name` passes C1 controls and bidi marks, so brief output escapes them."""
+    storage = StorageFS(str(tmp_path))
+    component = "ma\u202ein"
+    filename = "pool/main/h/hello/he\x9bllo_1.0_amd64.deb"
+    params = RepoParams(dist="bookworm", components=None, verify_gpg=False, verify_digests=False)
+    built = RepoRW(storage, params)
+    built.setup({"Architectures": "amd64", "Components": component})
+    built.insert_pkg(component, "amd64", make_package(filename, Version="1.0"))
+    built.save()
+    action = _make_pkg_action()
+    action.target_repo = RepoRW(storage, params)
+
+    action.list_packages()
+    action.stats()
+    action.dump()
+
+    out = capsys.readouterr().out
+    assert "\x9b" not in out
+    assert "\u202e" not in out
+    assert "pool/main/h/hello/he\\x9bllo_1.0_amd64.deb\n" in out
+    assert out.count("  ma\\u202ein:\n") == 2
+
+
 def test_dump_brief_marks_an_arch_without_its_own_release(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

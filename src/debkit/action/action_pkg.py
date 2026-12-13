@@ -110,7 +110,7 @@ class ActionPkg(Action):
 
         print("Components:")
         for component_name, component in self.target_repo.components.items():
-            print(f"  {component_name}:")
+            print(escape_control(f"  {component_name}:"))
             for arch_name, packages in component.packages.items():
                 # a per-arch Release is optional, so an empty one is reported as absent
                 if packages.release.is_empty():
@@ -138,9 +138,11 @@ class ActionPkg(Action):
         Args:
             stats: A dictionary containing the stats data.
         """
+        # a component name and a Filename come from remote indices, so they are escaped as the
+        # Release fields are -> [CONFIG.md](CONFIG.md#output-flag)
         print("Packages:")
         for component, arch in stats.items():
-            print(f"  {component}:")
+            print(escape_control(f"  {component}:"))
             for arch_name, arch_data in arch.items():
                 print(
                     f"    {arch_name}: {naturalsize(arch_data['packages_bytes'])}, "
@@ -174,7 +176,7 @@ class ActionPkg(Action):
         self.target_repo.load(IndexLoad.READ_ONLY)
 
         if self.output == OutputType.brief:
-            print("\n".join(str(package) for package in self.target_repo.get_packages()))
+            print("\n".join(escape_control(str(pkg)) for pkg in self.target_repo.get_packages()))
         else:
             json_formatted_str = dump_json(list(self.target_repo.get_packages()))
             print(json_formatted_str)
