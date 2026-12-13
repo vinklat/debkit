@@ -864,25 +864,28 @@ _MANY = range(RELEASE_TOKEN_WARNINGS_MAX + _EXTRA)
 
 
 @pytest.mark.parametrize(
-    ("fields", "digests", "reader", "line"),
+    ("fields", "digests", "reader", "line", "source"),
     [
         (
             {"Components": " ".join(["main", *(f"../bad{i}" for i in _MANY)])},
             {},
             Repo.release_components,
             "is not a safe name",
+            "Components",
         ),
         (
             {"Architectures": " ".join(["amd64", *(f"Bad{i}!" for i in _MANY)])},
             {},
             Repo.release_archs,
-            "is not an architecture",
+            "in Release Architectures is not an architecture",
+            "Architectures",
         ),
         (
             {"Components": "main"},
             {f"main/binary-Bad{i}!/Packages": dict(_DIGEST) for i in _MANY},
             lambda repo: list(repo.get_archs()),
             "in a Release index path is not an architecture",
+            "index paths",
         ),
     ],
     ids=["components", "architectures", "index-paths"],
@@ -892,6 +895,7 @@ def test_release_token_warnings_are_capped_with_one_line_counting_the_rest(
     digests: dict[str, dict[str, str]],
     reader: Callable[[Repo], list[str]],
     line: str,
+    source: str,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Many distinct invalid tokens log a bounded number of lines → STYLE.md#logging."""
@@ -904,7 +908,64 @@ def test_release_token_warnings_are_capped_with_one_line_counting_the_rest(
         reader(repo)
 
     assert caplog.text.count(line) == RELEASE_TOKEN_WARNINGS_MAX
-    assert caplog.text.count(f"{_EXTRA} more invalid Release tokens not logged.") == 1
+    assert caplog.text.count(f"{_EXTRA} more invalid tokens in Release {source} not logged.") == 1
+
+
+@pytest.mark.parametrize(
+    ("tokens", "count"),
+    [
+        ([f"Bad{i}!" for i in range(RELEASE_TOKEN_WARNINGS_MAX)], 0),
+        ([f"Bad{i}!" for i in range(RELEASE_TOKEN_WARNINGS_MAX + 1)], 1),
+        ([f"Bad{i % (RELEASE_TOKEN_WARNINGS_MAX + 1)}!" for i in range(40)], 1),
+    ],
+    ids=["exactly-the-cap", "one-past-the-cap", "repeated-tokens-count-once"],
+)
+def test_release_token_warning_count_counts_distinct_tokens_past_the_cap(
+    tokens: list[str], count: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    repo = _repo(RepoParams("bookworm", None, None))
+    repo.release.fields = {"Architectures": " ".join(tokens)}
+
+    with caplog.at_level(logging.WARNING):
+        repo.release_archs()
+
+    assert caplog.text.count("is not an architecture") == min(
+        len(set(tokens)), RELEASE_TOKEN_WARNINGS_MAX
+    )
+    if count:
+        assert f"{count} more invalid tokens in Release Architectures not logged." in caplog.text
+    else:
+        assert "more invalid tokens" not in caplog.text
+
+
+def test_each_overflowing_field_logs_its_own_count(caplog: pytest.LogCaptureFixture) -> None:
+    """Regression: two walks over by the same count logged one count line, deduplicated."""
+    repo = _repo(RepoParams("bookworm", None, None))
+    repo.release.fields = {
+        "Components": " ".join(f"../bad{i}" for i in _MANY),
+        "Architectures": " ".join(f"Bad{i}!" for i in _MANY),
+    }
+
+    with caplog.at_level(logging.WARNING):
+        repo.release_components()
+        repo.release_archs()
+
+    assert f"{_EXTRA} more invalid tokens in Release Components not logged." in caplog.text
+    assert f"{_EXTRA} more invalid tokens in Release Architectures not logged." in caplog.text
+
+
+def test_a_singular_architecture_warning_names_its_field_and_falls_back_to_index_paths(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A singular `Architecture` with no valid token still defers → VALIDATION.md#architectures."""
+    repo = _repo(RepoParams("bookworm", ["main"], None))
+    repo.release.fields = {"Components": "main", "Architecture": "Bad!"}
+    repo.release.digests = {"main/binary-amd64/Packages": dict(_DIGEST)}
+
+    with caplog.at_level(logging.WARNING):
+        assert list(repo.get_archs()) == ["amd64"]
+
+    assert "'Bad!' in Release Architecture is not an architecture. Skipped." in caplog.text
 
 
 def test_index_path_arch_warning_shortens_a_long_directory(

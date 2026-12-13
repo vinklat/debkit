@@ -17,7 +17,7 @@ release steps → [SETUP.md](SETUP.md#release).
 | Closed-write log | A successful write on a transactional target logs `Transaction closed.` at INFO → [STORAGE.md](STORAGE.md#transaction-outcome). |
 | Quoted names in messages | A file name, path, Release key, or field value debkit reads from a `.changes`, a `.deb`, an index, or a Release is quoted and cut at 80 characters where debkit names it in a log line or error message, as `Copy (1/3): 'pool/main/f/foo/foo_1_amd64.deb'`; update log filters matching the bare name → [STYLE.md](STYLE.md#logging). |
 | Log message cap | Each log message, in `plain` and `json` format, is cut at 4096 characters with `...(+N chars)`, so a storage error naming a long remote key no longer makes a line as long; a traceback is not cut → [STYLE.md](STYLE.md#logging). |
-| Capped token warnings | A Release with many distinct invalid `Components` or `Architectures` tokens, or index paths naming no architecture, logs the first 10 and then `N more invalid Release tokens not logged.` instead of one line per token → [STYLE.md](STYLE.md#logging). |
+| Capped token warnings | A Release with many distinct invalid `Components` or `Architectures` tokens, or index paths naming no architecture, logs the first 10 of each and then one line counting the rest, as `5 more invalid tokens in Release Architectures not logged.`, instead of one line per token → [STYLE.md](STYLE.md#logging). |
 
 ## 0.1.3 - 2026-12-07
 

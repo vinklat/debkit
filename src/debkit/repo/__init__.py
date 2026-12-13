@@ -16,6 +16,7 @@ from debkit._escape import quote_brief
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.hashes import largest_recorded_size, parse_size
 from debkit.repo.index_selection import (
+    MAX_COMPONENT_SEGMENTS,
     ComponentNames,
     parse_listed_index,
     select_index_entry,
@@ -28,7 +29,7 @@ from debkit.repo.params import (
     RepoParams,
     is_valid_arch,
 )
-from debkit.repo.release import ROOT_RELEASE_KEYS, Release, RootRelease
+from debkit.repo.release import ROOT_RELEASE_KEYS, DropReason, Release, RootRelease
 from debkit.repo.repo_diff import RepoDiff
 
 if TYPE_CHECKING:
@@ -44,6 +45,14 @@ logger.addHandler(logging.NullHandler())
 # Most dropped-token lines one walk over the root Release logs; one more counts the rest, so a
 # Release of many distinct invalid tokens cannot flood the log -> [STYLE.md](STYLE.md#logging)
 RELEASE_TOKEN_WARNINGS_MAX = 10
+
+# Why a dropped Release token was refused, as its warning line words it
+_DROP_REASONS = {
+    DropReason.UNSAFE_NAME: "is not a safe name",
+    DropReason.INDEX_DIR: "names an index directory",
+    DropReason.TOO_DEEP: f"is deeper than {MAX_COMPONENT_SEGMENTS} segments",
+    DropReason.NOT_ARCH: "is not an architecture",
+}
 
 # each component and arch slot -> its package map, by `Filename`, as `Repo.snapshot` takes it
 type RepoSnapshot = dict[tuple[str, str], dict[str, Package]]
@@ -154,12 +163,14 @@ class Repo:
             self._release_lines_logged.add(line)
             logger.log(level, line)
 
-    def _log_dropped(self, lines: Iterable[str]) -> None:
+    def _log_dropped(self, source: str, lines: Iterable[str]) -> None:
         """Log the dropped-token lines of one Release walk, capped at `RELEASE_TOKEN_WARNINGS_MAX`.
 
-        Lines past the cap are counted in one more line instead -> [STYLE.md](STYLE.md#logging).
+        Lines past the cap are counted in one more line naming `source`, so the count of one walk
+        never reads as, or is deduplicated against, another's -> [STYLE.md](STYLE.md#logging).
 
         Args:
+            source: What the walk read, as ``Components`` or ``index paths``.
             lines: The formatted WARNING lines, each token through `quote_brief`.
         """
         distinct = list(dict.fromkeys(lines))
@@ -168,8 +179,9 @@ class Repo:
         if len(distinct) > RELEASE_TOKEN_WARNINGS_MAX:
             self._log_once(
                 logging.WARNING,
-                "%d more invalid Release tokens not logged.",
+                "%d more invalid tokens in Release %s not logged.",
                 len(distinct) - RELEASE_TOKEN_WARNINGS_MAX,
+                source,
             )
 
     def get_components(self) -> Generator[str]:
@@ -213,8 +225,12 @@ class Repo:
         """
         tokens = self.release.components()
         self._log_dropped(
-            f"Release component {quote_brief(dropped.token)} {dropped.reason}. Skipped."
-            for dropped in tokens.dropped
+            "Components",
+            (
+                f"Release component {quote_brief(dropped.token)} "
+                f"{_DROP_REASONS[dropped.reason]}. Skipped."
+                for dropped in tokens.dropped
+            ),
         )
         return tokens.kept
 
@@ -265,11 +281,12 @@ class Repo:
                 continue
             if not is_valid_arch(arch):
                 dropped.append(
-                    f"{quote_brief(arch)} in a Release index path is not an architecture."
+                    f"{quote_brief(arch)} in a Release index path "
+                    f"{_DROP_REASONS[DropReason.NOT_ARCH]}."
                 )
                 continue
             archs.add(arch)
-        self._log_dropped(dropped)
+        self._log_dropped("index paths", dropped)
         if archs:
             self._log_once(
                 logging.INFO,
@@ -288,8 +305,12 @@ class Repo:
         """
         tokens = self.release.architectures()
         self._log_dropped(
-            f"{quote_brief(dropped.token)} in Release {tokens.field} {dropped.reason}. Skipped."
-            for dropped in tokens.dropped
+            str(tokens.field),
+            (
+                f"{quote_brief(dropped.token)} in Release {tokens.field} "
+                f"{_DROP_REASONS[dropped.reason]}. Skipped."
+                for dropped in tokens.dropped
+            ),
         )
         return tokens.kept
 

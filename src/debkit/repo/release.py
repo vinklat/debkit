@@ -22,7 +22,6 @@ from debkit.repo.hashes import (
     parse_hash_block,
 )
 from debkit.repo.index_selection import (
-    MAX_COMPONENT_SEGMENTS,
     cut_to_component_depth,
     ends_in_index_dir,
 )
@@ -121,16 +120,25 @@ class IndexEntry(NamedTuple):
     digests: dict[str, str]
 
 
+class DropReason(Enum):
+    """Why a Release token reader refused a token; `Repo` owns the wording it logs."""
+
+    UNSAFE_NAME = "unsafe-name"
+    INDEX_DIR = "index-dir"
+    TOO_DEEP = "too-deep"
+    NOT_ARCH = "not-arch"
+
+
 class DroppedToken(NamedTuple):
     """A Release token the reader refused, with why, for the caller to log.
 
     Attributes:
         token: The token as the Release spells it.
-        reason: Why it was dropped, a predicate phrase such as ``is not a safe name``.
+        reason: Why it was dropped.
     """
 
     token: str
-    reason: str
+    reason: DropReason
 
 
 class ReleaseTokens(NamedTuple):
@@ -704,13 +712,11 @@ class RootRelease(Release):
         dropped: list[DroppedToken] = []
         for name in self.fields["Components"].split():
             if not is_safe_name(name):
-                dropped.append(DroppedToken(name, "is not a safe name"))
+                dropped.append(DroppedToken(name, DropReason.UNSAFE_NAME))
             elif ends_in_index_dir(name):
-                dropped.append(DroppedToken(name, "names an index directory"))
+                dropped.append(DroppedToken(name, DropReason.INDEX_DIR))
             elif cut_to_component_depth(name) != name:
-                dropped.append(
-                    DroppedToken(name, f"is deeper than {MAX_COMPONENT_SEGMENTS} segments")
-                )
+                dropped.append(DroppedToken(name, DropReason.TOO_DEEP))
             else:
                 kept.append(name)
         return ReleaseTokens("Components", kept, dropped)
@@ -737,7 +743,7 @@ class RootRelease(Release):
             if is_valid_arch(arch):
                 kept.append(arch)
             else:
-                dropped.append(DroppedToken(arch, "is not an architecture"))
+                dropped.append(DroppedToken(arch, DropReason.NOT_ARCH))
         return ReleaseTokens(field, kept, dropped)
 
     def merge_components(self, names: Iterable[str]) -> None:

@@ -21,6 +21,7 @@ from debkit.repo.params import RepoParams
 from debkit.repo.release import (
     ROOT_RELEASE_KEYS,
     DroppedToken,
+    DropReason,
     IndexEntry,
     Release,
     ReleaseFreshnessException,
@@ -1261,9 +1262,9 @@ def test_components_keeps_safe_tokens_and_drops_each_unsafe_one_with_why() -> No
         "Components",
         ["main", "contrib"],
         [
-            DroppedToken("../x", "is not a safe name"),
-            DroppedToken("main/source", "names an index directory"),
-            DroppedToken(too_deep, f"is deeper than {MAX_COMPONENT_SEGMENTS} segments"),
+            DroppedToken("../x", DropReason.UNSAFE_NAME),
+            DroppedToken("main/source", DropReason.INDEX_DIR),
+            DroppedToken(too_deep, DropReason.TOO_DEEP),
         ],
     )
 
@@ -1277,7 +1278,7 @@ def test_components_keeps_safe_tokens_and_drops_each_unsafe_one_with_why() -> No
             ReleaseTokens(
                 "Architectures",
                 ["amd64", "arm64"],
-                [DroppedToken("Bad!", "is not an architecture")],
+                [DroppedToken("Bad!", DropReason.NOT_ARCH)],
             ),
         ),
         ({"Architecture": "i386"}, ReleaseTokens("Architecture", ["i386"], [])),
@@ -1313,3 +1314,7 @@ def test_fresh_quotes_a_padded_date_cut_to_the_brief_limit(
         _dated(fields).check_fresh_against(target_date, NOW)
     assert "...(+" in str(excinfo.value)
     assert len(str(excinfo.value)) < 400
+
+
+def test_components_without_the_field_reads_nothing() -> None:
+    assert _root_with({}).components() == ReleaseTokens(None, [], [])
