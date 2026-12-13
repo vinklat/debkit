@@ -79,15 +79,31 @@ class _PlainFormatter(logging.Formatter):
     on one.
     """
 
+    def format(self, record: logging.LogRecord) -> str:
+        """Format a copy of `record`, so the record every handler shares is never changed.
+
+        `logging.Formatter.format` caches a traceback on the record (`exc_text`) and reuses it;
+        the copy drops the cache, so a traceback another handler formatted is never shown
+        unescaped here, and this formatter's escaped one never reaches that handler.
+
+        Returns:
+            The formatted line, then the escaped traceback and stack when the record has them.
+        """
+        shown = copy.copy(record)
+        shown.exc_text = None
+        return super().format(shown)
+
     def formatMessage(self, record: logging.LogRecord) -> str:
         """Format the line with the message of `record` as `_shown_message` shows it.
+
+        Args:
+            record: The copy `format` made, so setting its message changes no shared record.
 
         Returns:
             The formatted line; the level, module, and function prefix is never cut.
         """
-        shown = copy.copy(record)
-        shown.message = _shown_message(record)
-        return super().formatMessage(shown)
+        record.message = _shown_message(record)
+        return super().formatMessage(record)
 
     def formatException(self, ei: _ExcInfo) -> str:
         """Format a traceback with its control characters escaped and each line indented.

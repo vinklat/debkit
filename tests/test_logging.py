@@ -100,6 +100,21 @@ def test_a_traceback_is_escaped_but_not_cut(log_format: LogFormat) -> None:
     assert "\n  Traceback" in traceback or traceback.startswith("Traceback")
 
 
+@pytest.mark.parametrize("log_format", [LogFormat.plain, LogFormat.json])
+def test_a_traceback_cached_by_another_handler_is_still_escaped(log_format: LogFormat) -> None:
+    """`logging.Formatter` caches a traceback on the record that every handler shares."""
+    record = _exc_record("x\x1b[2J\nWARNING forged")
+    logging.Formatter().format(record)
+    cached = record.exc_text
+    configure_logging("ERROR", log_format)
+
+    line = logging.getLogger().handlers[0].format(record)
+
+    assert "\x1b" not in line
+    assert record.exc_text == cached
+    assert record.message == "failed"
+
+
 def test_a_plain_traceback_starts_no_line_at_column_zero() -> None:
     """An exception message's newline cannot forge a record → STYLE.md#logging."""
     configure_logging("ERROR")
