@@ -48,7 +48,7 @@ not copied here.
 | Option precedence | Flag over variable over default; a switch's `--no-` form overrides its variable; an empty variable counts as unset. |
 | Option failures | An invalid variable or one outside the choices → usage error naming it (Usage); a required option resolves from its variable or → usage error naming both (Usage). |
 | Secrets | A secret resolves from its variable and has no flag; no secret value appears in `--help`; a stand-in `zstd` and `gpg` on `PATH` see no `DEBKIT_*` or `TXSTORE_*` variable → [CONFIG.md](CONFIG.md#secrets). |
-| Logging | Plain and JSON lines; the DEBUG format, the quiet third-party loggers, and the message cap. |
+| Logging | Plain and JSON lines; the DEBUG format, the quiet third-party loggers, the message cap, control- and format-character escaping of messages and tracebacks, the excepthook, and the per-walk line cap → [STYLE.md](STYLE.md#logging). |
 | Actions | Orchestration, argument combinations, and error propagation. |
 | Action transactions | Begin and commit on success, discard on failure, and no-op on a non-transactional storage. |
 | Action retention | The retention policy built by `Action.__init__` reaches `maybe_transaction` through `recorded_write()`. |
@@ -109,7 +109,7 @@ surface rather than a single module:
 | `test_repo_package.py` | `repo/package.py`. |
 | `test_hashes.py` | `repo/hashes.py`: hash-block parsing and `HexDigests`. |
 | `test_repo_rw.py` | `repo/repo_rw.py`, and `repo/shared_root.py`, whose claims and reconciliation lists `RepoRW` exposes. |
-| `test_logging.py` | `_logging.py`, and the control-character escaping of `_escape.py` through the plain log lines. |
+| `test_logging.py` | `_logging.py`, and the escaping of `_escape.py` through plain and JSON log lines. |
 | `test_action_history.py` | `log` / `revert` / `prune` wiring: brief and JSON output, dry run, guards. |
 | `test_check_docs.py` | Contract-doc checker, loaded from `scripts/check_docs.py` by path. |
 | `test_render_diagrams.py` | Diagram renderer and freshness check, loaded from `scripts/render_diagrams.py` by path. |

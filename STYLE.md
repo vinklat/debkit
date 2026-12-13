@@ -50,17 +50,17 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
 - A cut in a message is counted after the kept text as `...(+N chars)`, spelled once in
   `_escape._cut_mark`.
 - The CLI handler (`_logging.configure_logging`) cuts each message at `_logging.MESSAGE_MAX` (4096)
-  characters, then escapes its control and format characters (`_escape.escape_control`), in `plain`
-  and `json` alike; the cut bounds a line that embeds text a call site cannot quote, such as a
-  storage error's message, under the CLI only. A traceback a record carries (`exc_info`) is escaped,
-  keeping its newlines, each line indented in `plain` so only a record's first line starts at column
-  0, and each of its lines cut at `MESSAGE_MAX` before escaping, so a chained cause's long message
-  stays bounded while every frame stays. `configure_logging` sets `sys.excepthook`, so an uncaught
-  exception is logged at CRITICAL with its traceback through the handler too; a KeyboardInterrupt
-  keeps Python's default.
-- One walk over untrusted records that warns per record (root Release tokens and listed index paths,
-  index stanzas, source digests) logs at most `repo/log_cap.LINES_MAX` (10) lines through
-  `CappedLines`, then one line counting the rest.
+  characters, then escapes it (`_escape.escape_control`), in `plain` and `json` alike; the cut
+  bounds a line embedding text a call site cannot quote, such as a storage error's message.
+- A record's traceback or stack is escaped with its newlines kept, each line cut at `MESSAGE_MAX`
+  first and, in `plain`, indented so only a record's first line starts at column 0.
+  `configure_logging` sets `sys.excepthook`, so an uncaught exception is logged at CRITICAL through
+  the handler; a KeyboardInterrupt keeps Python's default.
+- One walk over untrusted records that warns per record before any work (root Release tokens and
+  listed index paths, index stanzas, source digests) logs at most `repo/log_cap.LINES_MAX` (10)
+  lines through `CappedLines`, then one line counting the rest. A per-item line of the work itself
+  (a verify, copy, or check failure, a `check` listing) is not capped: it is the only record of
+  which item failed.
 - `Repo.load` logs the root Release token walks through `Repo.warn_release_selection`, each line
   once per repository; the selection accessors (`get_components`, `get_archs`, `release_archs`) log
   nothing. An unsafe index path the root Release lists is likewise logged once per repository.
