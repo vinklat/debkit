@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from debkit._escape import BRIEF_MAX, cut_text, quote_brief
+from debkit._escape import BRIEF_MAX, cut_text, escape_control, escape_traceback, quote_brief
 
 
 @pytest.mark.parametrize(
@@ -46,3 +46,26 @@ def test_quote_brief_keeps_a_token_to_the_limit_and_counts_the_cut(
 )
 def test_cut_text_keeps_text_to_the_limit_and_counts_the_cut(text: str, cut: str) -> None:
     assert cut_text(text, 5) == cut
+
+
+@pytest.mark.parametrize(
+    ("char", "shown"),
+    [
+        ("\u202e", "\\u202e"),
+        ("\u2066", "\\u2066"),
+        ("\u2028", "\\u2028"),
+        ("\u200b", "\\u200b"),
+        ("\ufeff", "\\ufeff"),
+        ("\x9b", "\\x9b"),
+        ("\n", "\\x0a"),
+        ("\t", "\t"),
+        ("é", "é"),
+    ],
+    ids=["rlo", "lri", "line-sep", "zero-width", "bom", "csi", "newline", "tab", "letter"],
+)
+def test_escape_control_shows_control_and_format_characters(char: str, shown: str) -> None:
+    assert escape_control(f"a{char}b") == f"a{shown}b"
+
+
+def test_escape_traceback_keeps_newlines_only() -> None:
+    assert escape_traceback("line\x1b[2J\u202e\nnext\r") == "line\\x1b[2J\\u202e\nnext\\x0d"

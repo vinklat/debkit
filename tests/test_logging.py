@@ -59,7 +59,7 @@ def test_json_lines_escape_forged_entries() -> None:
     assert "\n" not in line
     payload = json.loads(line)
     assert payload["level"] == "WARNING"
-    assert payload["message"] == "pkg\nINFO forged"
+    assert payload["message"] == "pkg\\x0aINFO forged"
     assert payload["name"] == "debkit.x"
 
 
@@ -72,6 +72,32 @@ def test_json_lines_carry_the_exception() -> None:
     handler = logging.getLogger().handlers[0]
     record = logging.LogRecord("debkit.x", logging.ERROR, __file__, 1, "failed", None, info)
     assert "ValueError: boom" in json.loads(handler.format(record))["exception"]
+
+
+def test_json_lines_escape_c1_and_format_characters() -> None:
+    """`json.dumps` escapes only C0, so a CSI or a bidi override would reach the terminal."""
+    configure_logging("WARNING", LogFormat.json)
+    payload = json.loads(_format("a\x9b2Jb\u202ec", logging.WARNING))
+    assert payload["message"] == "a\\x9b2Jb\\u202ec"
+
+
+def _exc_record(message: str) -> logging.LogRecord:
+    try:
+        raise ValueError(message)
+    except ValueError:
+        info = sys.exc_info()
+    return logging.LogRecord("debkit.x", logging.ERROR, __file__, 1, "failed", None, info)
+
+
+@pytest.mark.parametrize("log_format", [LogFormat.plain, LogFormat.json])
+def test_a_traceback_is_escaped_but_not_cut(log_format: LogFormat) -> None:
+    configure_logging("ERROR", log_format)
+    tail = "k" * (MESSAGE_MAX * 2)
+    line = logging.getLogger().handlers[0].format(_exc_record(f"evil\x1b[2J {tail}"))
+    traceback = json.loads(line)["exception"] if log_format is LogFormat.json else line
+    assert f"ValueError: evil\\x1b[2J {tail}" in traceback
+    assert "\x1b" not in traceback
+    assert "\nTraceback" in traceback or traceback.startswith("Traceback")
 
 
 def test_configure_replaces_existing_handlers() -> None:

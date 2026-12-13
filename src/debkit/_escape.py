@@ -1,11 +1,11 @@
 """Control-character escaping and quoting for untrusted text bound for a terminal.
 
 Repository content (Release fields, storage keys) could carry an ANSI escape that rewrites the
-terminal, or a newline that forges a line (CWE-117); log lines and brief output escape it the
-same way → [CONFIG.md](CONFIG.md#output-flag). A remote token can also be megabytes long, so a
-message quotes it through `quote_brief`, and the log handler cuts a whole message through
-`cut_text`; both count the cut as ``...(+N chars)`` → [STYLE.md](STYLE.md#logging). A leaf: it
-imports no `debkit` module.
+terminal, a newline that forges a line (CWE-117), or a bidi override that reorders it; log lines
+and brief output escape it the same way → [CONFIG.md](CONFIG.md#output-flag). A remote token can
+also be megabytes long, so a message quotes it through `quote_brief`, and the log handler cuts a
+whole message through `cut_text`; both count the cut as ``...(+N chars)`` →
+[STYLE.md](STYLE.md#logging). A leaf: it imports no `debkit` module.
 """
 
 from __future__ import annotations
@@ -14,6 +14,28 @@ from __future__ import annotations
 CONTROL_ESCAPES = {
     code: f"\\x{code:02x}" for code in (*range(0x20), *range(0x7F, 0xA0)) if code != ord("\t")
 }
+
+# Unicode format and separator characters that reorder, hide, or break a terminal line: bidi
+# marks, embeddings, overrides, and isolates, zero-width characters, the line and paragraph
+# separators, the byte order mark, and interlinear annotation marks. Each becomes ``\uNNNN``.
+FORMAT_ESCAPES = {
+    code: f"\\u{code:04x}"
+    for code in (
+        0x061C,
+        0x180E,
+        *range(0x200B, 0x2010),
+        *range(0x2028, 0x202F),
+        *range(0x2060, 0x2065),
+        *range(0x2066, 0x2070),
+        0xFEFF,
+        *range(0xFFF9, 0xFFFC),
+    )
+}
+
+_ESCAPES = CONTROL_ESCAPES | FORMAT_ESCAPES
+
+# a traceback spans lines by design, so it keeps its newlines
+_TRACEBACK_ESCAPES = {code: text for code, text in _ESCAPES.items() if code != ord("\n")}
 
 # longest untrusted token a message quotes whole
 BRIEF_MAX = 80
@@ -65,12 +87,25 @@ def cut_text(text: str, limit: int) -> str:
 
 
 def escape_control(text: str) -> str:
-    r"""Replace each C0/C1 control character but tab in `text` with ``\xNN``.
+    r"""Replace each control and format character in `text` with a visible escape.
 
     Args:
         text: Untrusted text.
 
     Returns:
-        The text, safe to write to a terminal on one line.
+        The text with each C0/C1 control but tab as ``\xNN`` and each `FORMAT_ESCAPES` character as
+        ``\uNNNN``, safe to write to a terminal on one line.
     """
-    return text.translate(CONTROL_ESCAPES)
+    return text.translate(_ESCAPES)
+
+
+def escape_traceback(text: str) -> str:
+    """Escape a traceback as `escape_control` does, keeping its newlines.
+
+    Args:
+        text: A formatted traceback or stack, whose exception message may carry untrusted text.
+
+    Returns:
+        The traceback, still one line per frame.
+    """
+    return text.translate(_TRACEBACK_ESCAPES)

@@ -50,9 +50,10 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
 - A cut in a message is counted after the kept text as `...(+N chars)`, spelled once in
   `_escape._cut_mark`.
 - The CLI handler (`_logging.configure_logging`) cuts each message at `_logging.MESSAGE_MAX` (4096)
-  characters, then escapes its control characters, in `plain` and `json` alike; the cut bounds a
-  line that embeds text a call site cannot quote, such as a storage error's message, under the CLI
-  only. A traceback is not cut.
+  characters, then escapes its control and format characters (`_escape.escape_control`), in `plain`
+  and `json` alike; the cut bounds a line that embeds text a call site cannot quote, such as a
+  storage error's message, under the CLI only. A traceback is escaped, keeping its newlines, but not
+  cut.
 - One walk over the root Release tokens logs at most `RELEASE_TOKEN_WARNINGS_MAX` (10) distinct
   dropped-token lines (`repo/__init__.py`), then one line counting the rest.
 - Log only a Release's identifying, date, and selection fields on load (`release.py`

@@ -10,8 +10,9 @@ import copy
 import json
 import logging
 from enum import StrEnum
+from types import TracebackType
 
-from debkit._escape import cut_text, escape_control
+from debkit._escape import cut_text, escape_control, escape_traceback
 
 LOG_LEVELS = ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG")
 
@@ -22,6 +23,11 @@ QUIET_LOGGERS = ("urllib3", "botocore", "boto3", "s3transfer", "gnupg")
 # Longest log message written; a storage error or a joined list can embed remote names of any
 # length, so the handler cuts what a call site did not → [STYLE.md](STYLE.md#logging)
 MESSAGE_MAX = 4096
+
+# what `logging.Formatter.formatException` takes, as `sys.exc_info()` returns it
+type _ExcInfo = (
+    tuple[type[BaseException], BaseException, TracebackType | None] | tuple[None, None, None]
+)
 
 _PLAIN_FORMAT = "%(levelname)s %(message)s"
 _DEBUG_FORMAT = "%(levelname)s %(module)s %(funcName)s %(message)s"
@@ -39,7 +45,8 @@ class _PlainFormatter(logging.Formatter):
 
     Repository content in a message (package names, Release fields, URLs) could otherwise carry a
     newline or carriage return that forges an extra entry, or an ANSI escape that rewrites the
-    terminal (CWE-117). A traceback still spans several lines; `LogFormat.json` keeps it on one.
+    terminal (CWE-117). A traceback is escaped too but keeps its lines; `LogFormat.json` keeps it
+    on one.
     """
 
     def formatMessage(self, record: logging.LogRecord) -> str:
@@ -55,6 +62,22 @@ class _PlainFormatter(logging.Formatter):
         shown = copy.copy(record)
         shown.message = escape_control(cut_text(record.message, MESSAGE_MAX))
         return super().formatMessage(shown)
+
+    def formatException(self, ei: _ExcInfo) -> str:
+        """Format a traceback with its control characters escaped and its lines kept.
+
+        Returns:
+            The traceback, not cut.
+        """
+        return escape_traceback(super().formatException(ei))
+
+    def formatStack(self, stack_info: str) -> str:
+        """Format a stack with its control characters escaped and its lines kept.
+
+        Returns:
+            The stack, not cut.
+        """
+        return escape_traceback(super().formatStack(stack_info))
 
 
 class _JsonFormatter(logging.Formatter):
@@ -76,12 +99,12 @@ class _JsonFormatter(logging.Formatter):
             "time": self.formatTime(record),
             "name": record.name,
             "level": record.levelname,
-            "message": cut_text(record.getMessage(), MESSAGE_MAX),
+            "message": escape_control(cut_text(record.getMessage(), MESSAGE_MAX)),
         }
         if record.exc_info:
-            payload["exception"] = self.formatException(record.exc_info)
+            payload["exception"] = escape_traceback(self.formatException(record.exc_info))
         if record.stack_info:
-            payload["stack"] = self.formatStack(record.stack_info)
+            payload["stack"] = escape_traceback(self.formatStack(record.stack_info))
         return json.dumps(payload, ensure_ascii=False)
 
 
