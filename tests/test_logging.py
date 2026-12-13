@@ -134,8 +134,22 @@ def test_traceback_keeps_a_chained_cause_with_each_line_cut() -> None:
     assert cause in traceback.split("\n")
 
 
-@pytest.mark.parametrize("log_format", [LogFormat.plain, LogFormat.json])
-def test_traceback_counts_the_lines_past_head_and_tail(log_format: LogFormat) -> None:
+def _plain_traceback_lines(shown: str) -> list[str]:
+    return [line.removeprefix("  ") for line in shown.split("\n")[1:]]
+
+
+def _json_traceback_lines(shown: str) -> list[str]:
+    return str(json.loads(shown)["exception"]).split("\n")
+
+
+@pytest.mark.parametrize(
+    ("log_format", "traceback_lines"),
+    [(LogFormat.plain, _plain_traceback_lines), (LogFormat.json, _json_traceback_lines)],
+    ids=["plain", "json"],
+)
+def test_traceback_counts_the_lines_past_head_and_tail(
+    log_format: LogFormat, traceback_lines: Callable[[str], list[str]]
+) -> None:
     """A message with many newlines keeps the head, the count, and the tail with its last line."""
     configure_logging("ERROR", log_format)
     try:
@@ -143,11 +157,7 @@ def test_traceback_counts_the_lines_past_head_and_tail(log_format: LogFormat) ->
     except ValueError as exc:
         record = _exc_record(exc)
 
-    shown = logging.getLogger().handlers[0].format(record)
-    if log_format is LogFormat.json:
-        lines = json.loads(shown)["exception"].split("\n")
-    else:
-        lines = [line.removeprefix("  ") for line in shown.split("\n")[1:]]
+    lines = traceback_lines(logging.getLogger().handlers[0].format(record))
 
     assert len(lines) == TRACEBACK_HEAD + 1 + TRACEBACK_TAIL
     assert lines[0] == "Traceback (most recent call last):"

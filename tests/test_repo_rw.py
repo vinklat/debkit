@@ -581,16 +581,18 @@ class _FaultyFS(StorageFS):
         unreadable: str = "",
         undeletable: str = "",
         unwritable: str = "",
+        read_error: StorageException | None = None,
     ) -> None:
         super().__init__(base_dir)
         self.unreadable = unreadable
+        self.read_error = read_error
         self.undeletable = undeletable
         self.unwritable = unwritable
         self.metadata_writes: list[tuple[str, dict[str, str], str | None]] = []
 
     def get_digests(self, path: str, *, max_size: int | None = None) -> dict[str, str]:
         if path == self.unreadable:
-            raise StorageException(f"backend down reading {path}")
+            raise self.read_error or StorageException(f"backend down reading {path}")
         return super().get_digests(path, max_size=max_size)
 
     def delete(self, path: str) -> None:
@@ -977,14 +979,7 @@ def test_check_cuts_the_storage_error_of_a_payload_it_cannot_read(
     """A storage error can name a remote key of any length; the line cuts it at `ERROR_MAX`."""
 
     error = StorageException("backend down reading " + "k" * (ERROR_MAX * 4))
-
-    class _LongErrorFS(StorageFS):
-        def get_digests(self, path: str, *, max_size: int | None = None) -> dict[str, str]:
-            if path == _FOO:
-                raise error
-            return super().get_digests(path, max_size=max_size)
-
-    repo = _checked(tmp_path, _LongErrorFS(str(tmp_path)))
+    repo = _checked(tmp_path, _FaultyFS(str(tmp_path), unreadable=_FOO, read_error=error))
 
     assert repo.check().failed == 1
     [line] = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Error checking")]

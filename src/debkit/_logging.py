@@ -241,12 +241,11 @@ def _log_unraisable(args: sys.UnraisableHookArgs) -> None:
         (args.exc_type, args.exc_value, args.exc_traceback) if args.exc_value is not None else None
     )
     # worded as the default hook: `err_msg` or "Exception ignored in", then the object
-    params: tuple[object, ...]
     if args.object is None:
-        template, params = "%s: %s", (args.err_msg or "Exception ignored",)
+        log.error("%s: %s", args.err_msg or "Exception ignored", _BUG_NOTE, exc_info=exc_info)
     else:
-        template, params = "%s: %r: %s", (args.err_msg or "Exception ignored in", args.object)
-    log.error(template, *params, _BUG_NOTE, exc_info=exc_info)
+        what = args.err_msg or "Exception ignored in"
+        log.error("%s: %r: %s", what, args.object, _BUG_NOTE, exc_info=exc_info)
 
 
 def configure_logging(level: str, log_format: LogFormat = LogFormat.plain) -> None:
