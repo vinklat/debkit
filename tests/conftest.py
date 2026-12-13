@@ -36,7 +36,8 @@ def _isolated_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     Unsets every ``DEBKIT_*`` and ``TXSTORE_*`` variable and the AWS profile and CA bundle
     variables, and points the AWS config files at ``os.devnull``: each ``StorageS3`` reads them at
     construction, so an unknown profile or an empty CA bundle there would fail every S3 test.
-    Restores ``sys.excepthook`` and ``threading.excepthook`` after the test.
+    Restores ``sys.excepthook``, ``threading.excepthook``, and ``sys.unraisablehook`` after the
+    test.
     """
     for name in list(os.environ):
         if name.startswith(("DEBKIT_", "TXSTORE_")):
@@ -48,6 +49,7 @@ def _isolated_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     # `configure_logging` replaces them; `test_logging` and the `cli.main` wiring test call it
     monkeypatch.setattr(sys, "excepthook", sys.excepthook)
     monkeypatch.setattr(threading, "excepthook", threading.excepthook)
+    monkeypatch.setattr(sys, "unraisablehook", sys.unraisablehook)
 
 
 @pytest.fixture

@@ -1,9 +1,9 @@
 """Root logger configuration for the CLI.
 
 Only `cli.main` calls `configure_logging`; every other module logs through its own logger and
-never configures handlers → [STYLE.md](STYLE.md#logging). It also sets `sys.excepthook` and
-`threading.excepthook`, so an uncaught exception reaches the same handler. It imports only the
-`_escape` leaf.
+never configures handlers → [STYLE.md](STYLE.md#logging). It also sets `sys.excepthook`,
+`threading.excepthook`, and `sys.unraisablehook`, so an uncaught or ignored exception reaches the
+same handler. It imports only the `_escape` leaf.
 """
 
 from __future__ import annotations
@@ -105,6 +105,8 @@ class _PlainFormatter(logging.Formatter):
             escaped traceback and stack, each line indented, when the record has them.
         """
         record.message = _shown_message(record)
+        if self.usesTime():
+            record.asctime = self.formatTime(record, self.datefmt)
         lines = [self.formatMessage(record)]
         if record.exc_info:
             lines.append(_indented(_shown_traceback(self.formatException(record.exc_info))))
@@ -182,12 +184,41 @@ def _log_uncaught_in_thread(args: threading.ExceptHookArgs) -> None:
     _log_uncaught(args.exc_type, args.exc_value, args.exc_traceback)
 
 
+def _log_unraisable(args: sys.UnraisableHookArgs) -> None:
+    """Log an exception Python ignored, as one raised in a finalizer, through the CLI handler.
+
+    The default `sys.unraisablehook` prints the message unescaped; such an exception is a bug, so
+    it is logged at ERROR with its traceback, and the run goes on as by default.
+
+    Args:
+        args: The exception, its class and traceback, what was running, and why it was ignored.
+    """
+    log = logging.getLogger("debkit")
+    exc_info = (
+        (args.exc_type, args.exc_value, args.exc_traceback) if args.exc_value is not None else None
+    )
+    # worded as the default hook: `err_msg` or "Exception ignored in", then the object
+    if args.object is None:
+        log.error(
+            "%s: a debkit bug, not bad input.",
+            args.err_msg or "Exception ignored",
+            exc_info=exc_info,
+        )
+    else:
+        log.error(
+            "%s: %r: a debkit bug, not bad input.",
+            args.err_msg or "Exception ignored in",
+            args.object,
+            exc_info=exc_info,
+        )
+
+
 def configure_logging(level: str, log_format: LogFormat = LogFormat.plain) -> None:
     """Configure the root logger on stderr, replacing any handler already installed.
 
     Python warnings are captured into the ``py.warnings`` logger, so they reach the same handler,
     and `sys.excepthook` and `threading.excepthook` log an uncaught exception there too; one in
-    the main thread still exits 1.
+    the main thread still exits 1. `sys.unraisablehook` logs an ignored exception there.
 
     Args:
         level: One of `LOG_LEVELS`.
@@ -196,6 +227,7 @@ def configure_logging(level: str, log_format: LogFormat = LogFormat.plain) -> No
     logging.captureWarnings(True)
     sys.excepthook = _log_uncaught
     threading.excepthook = _log_uncaught_in_thread
+    sys.unraisablehook = _log_unraisable
     numeric = logging.getLevelNamesMapping()[level]
     handler = logging.StreamHandler()
     if log_format is LogFormat.json:

@@ -99,13 +99,14 @@ def test_escape_control_shows_control_and_format_characters(char: str, shown: st
 
 
 def test_format_escapes_cover_every_format_and_separator_character() -> None:
-    """A Python whose Unicode adds a format character fails here until the table lists it."""
+    """A Python whose Unicode adds or retires a format character fails here until the table
+    lists exactly them."""
     listed = {
         code
         for code in range(sys.maxunicode + 1)
         if unicodedata.category(chr(code)) in {"Cf", "Zl", "Zp"}
     }
-    assert listed - _FORMAT_ESCAPES.keys() == set()
+    assert listed == _FORMAT_ESCAPES.keys()
 
 
 def test_escape_traceback_keeps_newlines_only() -> None:

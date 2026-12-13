@@ -18,8 +18,8 @@ _CONTROL_ESCAPES = {
 
 # Unicode format (Cf) and line and paragraph separator (Zl, Zp) characters, which reorder, hide, or
 # break a terminal line: bidi marks and overrides, zero-width characters, the byte order mark, tag
-# characters, and the rest of Unicode 15.1's Cf. Each becomes ``\uNNNN``, or ``\UNNNNNNNN``
-# above U+FFFF so a following digit never reads as part of the code.
+# characters, and the rest of Cf as of Unicode 15.1 to 17.0. Each becomes ``\uNNNN``, or
+# ``\UNNNNNNNN`` above U+FFFF so a following digit never reads as part of the code.
 _FORMAT_ESCAPES = {
     code: f"\\u{code:04x}" if code <= 0xFFFF else f"\\U{code:08x}"
     for code in (

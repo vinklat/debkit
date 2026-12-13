@@ -625,12 +625,13 @@ def test_check_finds_a_clean_tree_clean(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("fix", [False, True])
 def test_check_counts_a_corrupt_payload_and_deletes_it_only_with_fix(
-    tmp_path: Path, fix: bool
+    tmp_path: Path, fix: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
     repo = _checked(tmp_path)
     (tmp_path / _FOO).write_bytes(b"corrupt")
 
     assert repo.check(fix=fix) == CheckReport([], [], 1, 1 if fix else 0)
+    assert f"Checksum verify failed: {_FOO!r}" in caplog.messages
     assert (tmp_path / _FOO).exists() is not fix
     assert (tmp_path / _BAR).exists()
 
@@ -965,6 +966,24 @@ def test_check_cuts_the_storage_error_of_an_orphan_with_a_long_key(
 
     assert repo.check(fix=True).fixed == 0
     [line] = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Error deleting")]
+    assert len(line) < 2 * ERROR_MAX
+
+
+def test_check_cuts_the_storage_error_of_a_payload_it_cannot_read(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A storage error can name a remote key of any length; the line cuts it at `ERROR_MAX`."""
+
+    class _LongErrorFS(StorageFS):
+        def get_digests(self, path: str, *, max_size: int | None = None) -> dict[str, str]:
+            if path == _FOO:
+                raise StorageException("backend down reading " + "k" * (ERROR_MAX * 4))
+            return super().get_digests(path, max_size=max_size)
+
+    repo = _checked(tmp_path, _LongErrorFS(str(tmp_path)))
+
+    assert repo.check().failed == 1
+    [line] = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Error checking")]
     assert len(line) < 2 * ERROR_MAX
 
 

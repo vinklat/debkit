@@ -14,7 +14,8 @@ not copied here.
   tests use `fake_pars`, both from `tests/conftest.py`.
 - `tests/conftest.py` clears every `DEBKIT_*` and `TXSTORE_*` variable and the AWS profile and CA
   bundle variables, and points the AWS config files at `os.devnull`, before each test; a test sets
-  one with `monkeypatch.setenv`.
+  one with `monkeypatch.setenv`. It restores the exception hooks `configure_logging` sets after each
+  test.
 - Factory helpers and storage stubs live in `tests/helpers/`; prefer them over ad-hoc setup. A real
   repository tree on disk comes from `tests/helpers/trees.py`.
 - Import txstore through its façade only; a storage need its public names do not meet goes to

@@ -334,7 +334,10 @@ def test_build_sync_lists_existing_target_pkg_with_bad_digest_is_kept_and_warns(
         copy_list, _, _ = src.build_sync_lists(tgt)
 
     assert "p1.deb" in copy_list
-    assert any("have not valid checksums" in r.message for r in caplog.records)
+    assert (
+        "'p1.deb' have not valid checksums in target repo. It will be copied again."
+        in caplog.messages
+    )
 
 
 def test_build_sync_lists_existing_target_pkg_dropped_without_metadata_when_verify_off() -> None:
@@ -902,13 +905,16 @@ def test_transfer_storage_exception_is_retried_then_fails_the_sync() -> None:
     tgt_storage.add_metadata.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "error", [StorageException, StorageNotFoundException], ids=["failed", "missing"]
+)
 def test_transfer_failure_line_cuts_the_storage_error_naming_a_long_key(
-    caplog: pytest.LogCaptureFixture,
+    caplog: pytest.LogCaptureFixture, error: type[StorageException]
 ) -> None:
     """A storage error names its whole key; the line already quotes the key, cut."""
     key = "pool/main/" + "x" * 4000 + ".deb"
     src, tgt = _transfer_setup()
-    _mock_storage(src).transfer.side_effect = StorageException(f"Error opening {key}: too long")
+    _mock_storage(src).transfer.side_effect = error(f"Error opening {key}: too long")
 
     with pytest.raises(RepoSyncException, match="Max retries reached"):
         src.sync(tgt, SyncPlan([key], [], set()))

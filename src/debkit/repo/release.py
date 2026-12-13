@@ -146,15 +146,16 @@ class ReleaseTokens(NamedTuple):
     """The tokens of one root Release selection field.
 
     Attributes:
-        field: The field read; None when no field names the tokens, as for listed index paths,
-            or when the Release has none of the fields asked for.
+        field: The field read; None when no field was read.
         kept: The safe tokens, in Release order.
         dropped: The refused tokens, in Release order.
+        from_index_paths: True when the tokens come from the listed index paths, not a field.
     """
 
     field: str | None
     kept: list[str]
     dropped: list[DroppedToken]
+    from_index_paths: bool = False
 
 
 def arch_tokens(names: Iterable[str]) -> tuple[list[str], list[DroppedToken]]:
@@ -327,9 +328,9 @@ class Release(HexDigests):
 
         Python's ``email.parser.Parser`` treats ``arm64`` as a new (invalid) field name and
         consumes ``Components: main`` as its value, silently dropping ``Components`` from the
-        parsed result.  Without ``Components``, ``get_components()`` falls through to the
-        flat-repo fallback (``yield "/"``), which then raises
-        ``ComponentException: Cannot load /: <arch>``.
+        parsed result.  Without ``Components``, ``get_components()`` falls back to the flat
+        slot (``[FLAT_COMPONENT]``, ``/``), which then fails to load with a
+        ``ComponentException``.
 
         This method detects such lines — non-blank, no leading whitespace, no ``:`` — and folds
         them back onto the previous line as space-separated tokens before the parser runs,
@@ -774,7 +775,7 @@ class RootRelease(Release):
             components: The selected components.
 
         Returns:
-            The kept and dropped names, in index order; `field` is None, since no field names them.
+            The kept and dropped names, in index order, marked `from_index_paths`.
         """
         selected = set(components)
         listed_archs: list[str] = []
@@ -782,7 +783,8 @@ class RootRelease(Release):
             listed = parse_listed_index(key)
             if listed is not None and listed.head in selected and listed.arch is not None:
                 listed_archs.append(listed.arch)
-        return ReleaseTokens(None, *arch_tokens(listed_archs))
+        kept, dropped = arch_tokens(listed_archs)
+        return ReleaseTokens(None, kept, dropped, from_index_paths=True)
 
     def merge_components(self, names: Iterable[str]) -> None:
         """Append `names` to the raw `Components` field, keeping every token already listed.

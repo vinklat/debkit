@@ -341,7 +341,7 @@ def test_main_generic_group_logs_original_payload(
 
 
 @pytest.mark.usefixtures("restore_logging")
-def test_main_routes_an_uncaught_exception_through_the_log_handler(
+def test_main_installs_the_escaping_excepthooks(
     monkeypatch: pytest.MonkeyPatch,
     fake_pars: Namespace,
 ) -> None:

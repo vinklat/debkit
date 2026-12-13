@@ -782,6 +782,33 @@ def test_listed_architectures_line_fires_exactly_when_index_paths_select(
     assert ("using its indices" in caplog.text) is listed
 
 
+def test_warn_release_selection_reads_each_release_field_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One Release read selects once: the warnings and the load share one walk per field."""
+    repo = _repo(RepoParams("bookworm", None, None))
+    repo.release.fields = {"Components": "main"}
+    repo.release.digests = dict(_LISTED)
+    calls: list[str] = []
+
+    def counted(name: str) -> Callable[..., object]:
+        read = getattr(repo.release, name)
+
+        def call(*args: object) -> object:
+            calls.append(name)
+            return read(*args)
+
+        return call
+
+    for name in ("components", "architectures", "listed_architectures"):
+        monkeypatch.setattr(repo.release, name, counted(name))
+
+    selection = repo.warn_release_selection()
+
+    assert selection.archs == ["amd64", "arm64"]
+    assert sorted(calls) == ["architectures", "components", "listed_architectures"]
+
+
 def test_get_components_drops_and_logs_a_token_too_deep_to_split(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

@@ -7,10 +7,17 @@ import logging
 import sys
 import threading
 from collections.abc import Callable
+from types import SimpleNamespace
 
 import pytest
 
-from debkit._logging import MESSAGE_MAX, QUIET_LOGGERS, LogFormat, configure_logging
+from debkit._logging import (
+    MESSAGE_MAX,
+    QUIET_LOGGERS,
+    LogFormat,
+    _PlainFormatter,
+    configure_logging,
+)
 
 pytestmark = pytest.mark.usefixtures("restore_logging")
 
@@ -311,3 +318,51 @@ def test_plain_debug_line_keeps_as_much_message_as_a_json_line() -> None:
 def test_message_within_the_cap_is_kept_whole() -> None:
     configure_logging("INFO")
     assert _format("x" * 100) == "INFO " + "x" * 100
+
+
+def test_plain_formatter_fills_asctime_for_a_template_that_uses_it() -> None:
+    """The plain formatter replaces `logging.Formatter.format`, so it fills what that would."""
+    formatter = logging.Formatter("%(asctime)s %(message)s")
+    record = logging.LogRecord("debkit.x", logging.INFO, __file__, 1, "a\x1bb", None, None, "fn")
+
+    shown = _PlainFormatter("%(asctime)s %(message)s").format(record)
+
+    assert shown == f"{formatter.formatTime(record)} a\\x1bb"
+
+
+def test_unraisablehook_logs_an_exception_a_finalizer_raised(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An exception in a finalizer is a bug, escaped like every record → STYLE.md#logging."""
+    configure_logging("ERROR")
+
+    class Finalized:
+        def __del__(self) -> None:
+            raise ValueError("a\x1b[2J\nWARNING forged")
+
+    Finalized()
+
+    err = capsys.readouterr().err
+    first, *rest = err.rstrip("\n").split("\n")
+    assert first.startswith("ERROR Exception ignored ")
+    assert first.endswith(": a debkit bug, not bad input.")
+    assert all(part.startswith("  ") for part in rest)
+    assert "  ValueError: a\\x1b[2J\n  WARNING forged" in err
+    assert "\x1b" not in err
+
+
+def test_unraisablehook_escapes_the_object_it_names(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging("ERROR")
+
+    class Named:
+        def __repr__(self) -> str:
+            return "<Named \x1b[2J>"
+
+    hook_args = SimpleNamespace(
+        exc_type=None, exc_value=None, exc_traceback=None, err_msg=None, object=Named()
+    )
+    sys.unraisablehook(hook_args)
+
+    assert capsys.readouterr().err == (
+        "ERROR Exception ignored in: <Named \\x1b[2J>: a debkit bug, not bad input.\n"
+    )

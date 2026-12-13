@@ -62,7 +62,8 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   first and, in `plain`, indented so only a record's first line starts at column 0.
 - `configure_logging` sets `sys.excepthook` and `threading.excepthook`, so an uncaught exception is
   logged at CRITICAL through the handler; a KeyboardInterrupt keeps Python's default, and a thread
-  ending through `SystemExit` stays silent.
+  ending through `SystemExit` stays silent. It sets `sys.unraisablehook` too, so an exception Python
+  ignores, as one raised in a finalizer, is logged at ERROR through the handler.
 - One walk over untrusted records that warns per record before any work (root Release tokens and
   listed index paths, index stanzas, source digests) logs at most `log_cap.LINES_MAX` (10) lines
   through `CappedLines`, then one line counting the rest. A per-item line of the work itself (a
