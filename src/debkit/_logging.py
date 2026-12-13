@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import sys
 from enum import StrEnum
 from types import TracebackType
 
@@ -133,16 +134,40 @@ class _JsonFormatter(logging.Formatter):
         return json.dumps(payload, ensure_ascii=False)
 
 
+def _log_uncaught(
+    exc_type: type[BaseException], exc: BaseException, tb: TracebackType | None
+) -> None:
+    """Log an exception no exit group caught, with its traceback, through the CLI handler.
+
+    Such an exception is a bug, not bad input → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups);
+    its message may still carry repository text, so it is escaped like every record. A
+    KeyboardInterrupt keeps Python's default report.
+
+    Args:
+        exc_type: The exception class.
+        exc: The exception.
+        tb: Its traceback.
+    """
+    if issubclass(exc_type, KeyboardInterrupt):
+        sys.__excepthook__(exc_type, exc, tb)
+        return
+    logging.getLogger("debkit").critical(
+        "Uncaught exception: a debkit bug, not bad input.", exc_info=(exc_type, exc, tb)
+    )
+
+
 def configure_logging(level: str, log_format: LogFormat = LogFormat.plain) -> None:
     """Configure the root logger on stderr, replacing any handler already installed.
 
-    Python warnings are captured into the ``py.warnings`` logger, so they reach the same handler.
+    Python warnings are captured into the ``py.warnings`` logger, so they reach the same handler,
+    and `sys.excepthook` logs an uncaught exception there too; the process still exits 1.
 
     Args:
         level: One of `LOG_LEVELS`.
         log_format: Plain lines (module and function added at DEBUG) or one JSON object per line.
     """
     logging.captureWarnings(True)
+    sys.excepthook = _log_uncaught
     numeric = logging.getLevelNamesMapping()[level]
     handler = logging.StreamHandler()
     if log_format is LogFormat.json:

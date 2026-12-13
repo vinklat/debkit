@@ -124,6 +124,48 @@ def test_a_stack_is_escaped_keeping_its_lines(log_format: LogFormat) -> None:
         assert line == "ERROR failed\n  Stack (most recent call last):\n    evil\\x1b[2J\\u202e"
 
 
+def _raise_uncaught(exc: BaseException) -> None:
+    try:
+        raise exc
+    except BaseException as caught:
+        sys.excepthook(type(caught), caught, caught.__traceback__)
+
+
+@pytest.mark.parametrize("log_format", [LogFormat.plain, LogFormat.json])
+def test_an_uncaught_exception_is_logged_through_the_handler(
+    log_format: LogFormat, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A bug's traceback is escaped like every record → EXCEPTIONS.md#cli-exit-groups."""
+    configure_logging("ERROR", log_format)
+    _raise_uncaught(ValueError("a\x1b[2J\nWARNING forged"))
+
+    err = capsys.readouterr().err
+    assert "\x1b" not in err
+    if log_format is LogFormat.json:
+        (line,) = err.splitlines()
+        payload = json.loads(line)
+        assert payload["level"] == "CRITICAL"
+        assert payload["message"] == "Uncaught exception: a debkit bug, not bad input."
+        assert "ValueError: a\\x1b[2J\nWARNING forged" in payload["exception"]
+    else:
+        first, *rest = err.rstrip("\n").split("\n")
+        assert first == "CRITICAL Uncaught exception: a debkit bug, not bad input."
+        assert all(part.startswith("  ") for part in rest)
+        assert "  ValueError: a\\x1b[2J\n  WARNING forged" in err
+
+
+def test_a_keyboard_interrupt_keeps_the_default_report(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[type[BaseException]] = []
+    monkeypatch.setattr(sys, "__excepthook__", lambda exc_type, *_: seen.append(exc_type))
+    configure_logging("ERROR")
+    _raise_uncaught(KeyboardInterrupt())
+
+    assert seen == [KeyboardInterrupt]
+    assert capsys.readouterr().err == ""
+
+
 def test_configure_replaces_existing_handlers() -> None:
     configure_logging("INFO")
     configure_logging("INFO")

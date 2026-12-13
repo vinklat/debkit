@@ -6,6 +6,7 @@ See TESTING.md for the test matrix and conventions.
 from __future__ import annotations
 
 import os
+import sys
 from argparse import Namespace
 from collections.abc import Iterator
 
@@ -32,6 +33,7 @@ def _isolated_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     Unsets every ``DEBKIT_*`` and ``TXSTORE_*`` variable and the AWS profile and CA bundle
     variables, and points the AWS config files at ``os.devnull``: each ``StorageS3`` reads them at
     construction, so an unknown profile or an empty CA bundle there would fail every S3 test.
+    Restores ``sys.excepthook`` after the test.
     """
     for name in list(os.environ):
         if name.startswith(("DEBKIT_", "TXSTORE_")):
@@ -40,6 +42,8 @@ def _isolated_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
     for name in _AWS_FILE_VARS:
         monkeypatch.setenv(name, os.devnull)
+    # `configure_logging`, which every `cli.main` test reaches, replaces it
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)
 
 
 @pytest.fixture(scope="session")

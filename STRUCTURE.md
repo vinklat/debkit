@@ -14,7 +14,7 @@ Owns: directories, module ownership, internal import directions, and the txstore
 | `src/debkit/argtypes.py` | CLI type converters for flags and their variables → [VALIDATION.md](VALIDATION.md#principles). |
 | `src/debkit/_options.py` | `EnvArgumentParser`: options that fall back to a `DEBKIT_*` variable, then a default → [CONFIG.md](CONFIG.md#resolution). |
 | `src/debkit/_env.py` | Environment access → [CONFIG.md](CONFIG.md#resolution); value rules → [VALIDATION.md](VALIDATION.md#environment-values); the environment of a child process → [CONFIG.md](CONFIG.md#secrets). |
-| `src/debkit/_logging.py` | `configure_logging()`: root handler, plain or JSON lines, each message cut at `MESSAGE_MAX` → [CONFIG.md](CONFIG.md#global-flags). |
+| `src/debkit/_logging.py` | `configure_logging()`: root handler, plain or JSON lines, each message cut at `MESSAGE_MAX`, and an escaping `sys.excepthook` → [CONFIG.md](CONFIG.md#global-flags). |
 | `src/debkit/_escape.py` | `escape_control()`: control and format characters in untrusted text bound for a terminal, as `\xNN` or `\uNNNN`, and `escape_traceback()`, which keeps newlines → [CONFIG.md](CONFIG.md#output-flag); `quote_brief()`: an untrusted token quoted and cut for a message; `cut_text()`: text cut at a length with the cut counted → [STYLE.md](STYLE.md#logging). |
 | `src/debkit/action/__init__.py` | `ActionException`, `open_storage()`, `storage_url()`, `history_retention()`, `verify_policy()`, `redirect_policy()`, the `attach_storage_*` helpers, `open_repo()`, `open_target_repo()`, `Action` base → [STORAGE.md](STORAGE.md#construction). |
 | `src/debkit/action/__init__.py` writes | `recorded_write()` and its outcome notes → [STORAGE.md](STORAGE.md#transaction-outcome). |
