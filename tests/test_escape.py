@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
+import sys
+import unicodedata
+
 import pytest
 
-from debkit._escape import BRIEF_MAX, cut_text, escape_control, escape_traceback, quote_brief
+from debkit._escape import (
+    BRIEF_MAX,
+    FORMAT_ESCAPES,
+    cut_text,
+    escape_control,
+    escape_traceback,
+    quote_brief,
+)
 
 
 @pytest.mark.parametrize(
@@ -56,15 +66,39 @@ def test_cut_text_keeps_text_to_the_limit_and_counts_the_cut(text: str, cut: str
         ("\u2028", "\\u2028"),
         ("\u200b", "\\u200b"),
         ("\ufeff", "\\ufeff"),
+        ("\xad", "\\u00ad"),
+        ("\U000e0041", "\\U000e0041"),
         ("\x9b", "\\x9b"),
         ("\n", "\\x0a"),
         ("\t", "\t"),
         ("é", "é"),
     ],
-    ids=["rlo", "lri", "line-sep", "zero-width", "bom", "csi", "newline", "tab", "letter"],
+    ids=[
+        "rlo",
+        "lri",
+        "line-sep",
+        "zero-width",
+        "bom",
+        "soft-hyphen",
+        "tag",
+        "csi",
+        "newline",
+        "tab",
+        "letter",
+    ],
 )
 def test_escape_control_shows_control_and_format_characters(char: str, shown: str) -> None:
     assert escape_control(f"a{char}b") == f"a{shown}b"
+
+
+def test_format_escapes_cover_every_format_and_separator_character() -> None:
+    """A Python whose Unicode adds a format character fails here until the table lists it."""
+    listed = {
+        code
+        for code in range(sys.maxunicode + 1)
+        if unicodedata.category(chr(code)) in {"Cf", "Zl", "Zp"}
+    }
+    assert listed - FORMAT_ESCAPES.keys() == set()
 
 
 def test_escape_traceback_keeps_newlines_only() -> None:

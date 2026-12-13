@@ -15,13 +15,20 @@ CONTROL_ESCAPES = {
     code: f"\\x{code:02x}" for code in (*range(0x20), *range(0x7F, 0xA0)) if code != ord("\t")
 }
 
-# Unicode format and separator characters that reorder, hide, or break a terminal line: bidi
-# marks, embeddings, overrides, and isolates, zero-width characters, the line and paragraph
-# separators, the byte order mark, and interlinear annotation marks. Each becomes ``\uNNNN``.
+# Unicode format (Cf) and line and paragraph separator (Zl, Zp) characters, which reorder, hide, or
+# break a terminal line: bidi marks and overrides, zero-width characters, the byte order mark, tag
+# characters, and the rest of Unicode 15.1's Cf. Each becomes ``\uNNNN``, or ``\UNNNNNNNN``
+# above U+FFFF so a following digit never reads as part of the code.
 FORMAT_ESCAPES = {
-    code: f"\\u{code:04x}"
+    code: f"\\u{code:04x}" if code <= 0xFFFF else f"\\U{code:08x}"
     for code in (
+        0x00AD,
+        *range(0x0600, 0x0606),
         0x061C,
+        0x06DD,
+        0x070F,
+        *range(0x0890, 0x0892),
+        0x08E2,
         0x180E,
         *range(0x200B, 0x2010),
         *range(0x2028, 0x202F),
@@ -29,6 +36,13 @@ FORMAT_ESCAPES = {
         *range(0x2066, 0x2070),
         0xFEFF,
         *range(0xFFF9, 0xFFFC),
+        0x110BD,
+        0x110CD,
+        *range(0x13430, 0x13440),
+        *range(0x1BCA0, 0x1BCA4),
+        *range(0x1D173, 0x1D17B),
+        0xE0001,
+        *range(0xE0020, 0xE0080),
     )
 }
 
@@ -94,7 +108,7 @@ def escape_control(text: str) -> str:
 
     Returns:
         The text with each C0/C1 control but tab as ``\xNN`` and each `FORMAT_ESCAPES` character as
-        ``\uNNNN``, safe to write to a terminal on one line.
+        ``\uNNNN`` or ``\UNNNNNNNN``, safe to write to a terminal on one line.
     """
     return text.translate(_ESCAPES)
 
