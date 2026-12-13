@@ -45,7 +45,9 @@ partition "release.listed_indices()" {
           so icons-64x64 is not one
         end note
       elseif (unsafe key or path?) then (yes)
-        :skip, log warning;
+        :skip, log warning
+        (capped at LINES_MAX, then counted,
+        once per repository);
         note right
           a hostile Release cannot
           name a key outside the repo
