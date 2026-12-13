@@ -107,13 +107,15 @@ def test_packages_parse_indices_caps_the_skipped_stanza_warnings(
 ) -> None:
     """A hostile index of many unsafe stanzas logs a bounded number of lines → STYLE.md#logging."""
     pkgs = _new_packages()
-    data = "\n".join(make_packages_block(f"e{i}", filename=f"../e{i}.deb") for i in range(15))
+    data = "\n".join(
+        make_packages_block(f"e{i}", filename=f"../e{i}.deb") for i in range(LINES_MAX + 5)
+    )
 
     with caplog.at_level(logging.WARNING):
         assert pkgs._parse_indices(data) == 0
 
     assert caplog.text.count("unsafe package path") == LINES_MAX
-    assert caplog.messages[-1] == not_logged(15 - LINES_MAX, "skipped stanzas in an index")
+    assert caplog.messages[-1] == not_logged(5, "skipped stanzas in an index")
 
 
 def test_packages_parse_indices_drops_an_empty_filename(caplog: pytest.LogCaptureFixture) -> None:
@@ -423,7 +425,8 @@ _INDEX_PATH = "dists/bookworm/main/binary-amd64/Packages.gz"
 
 @pytest.mark.parametrize(
     "stored",
-    [gzip.compress(make_packages_block("evil").encode(), mtime=0), b"", b"x"],
+    # each body is no longer than the listed one, so its digest refuses it, not its size
+    [gzip.compress(make_packages_block("bar").encode(), mtime=0), b"", b"x"],
     ids=["tampered-gzip", "truncated", "garbage"],
 )
 def test_packages_load_refuses_bytes_the_release_does_not_list(
@@ -438,8 +441,8 @@ def test_packages_load_refuses_bytes_the_release_does_not_list(
     storage.put(_INDEX_PATH, stored)
     pkgs = Packages(storage, params)
 
-    # a longer body is refused by its recorded size before it is hashed
-    with pytest.raises(ChecksumException, match="Mismatch|larger than"):
+    assert len(stored) <= len(listed)
+    with pytest.raises(ChecksumException, match="Mismatch"):
         pkgs.load(root, "main", "amd64")
 
     assert pkgs.packages == {}

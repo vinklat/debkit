@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from txstore import StorageException, StorageNotSupportedException, compare_digests
 
-from debkit._escape import quote_brief
+from debkit._escape import brief_error, quote_brief
 from debkit.repo import Repo, RepoReadException
 from debkit.repo.component import ComponentException, IndexLoad
 from debkit.repo.gnupg import GPGVerifyException
@@ -295,7 +295,7 @@ def shared_root_claims(
                 "Dist %s shares the target root but did not load (%s); "
                 "nothing outside %s is deleted or overwritten.",
                 quote_brief(dist),
-                exc,
+                brief_error(exc),
                 prefix,
             )
             complete = False

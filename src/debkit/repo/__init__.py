@@ -202,9 +202,22 @@ class Repo:
             msg: The message format.
             *args: The format arguments; a Release token passes through `quote_brief`.
         """
-        if key not in self._release_lines_logged:
-            self._release_lines_logged.add(key)
+        if self._first_report(key):
             logger.log(level, msg, *args, stacklevel=2)
+
+    def _first_report(self, key: tuple[object, ...]) -> bool:
+        """Record that this repository reports a Release line `key`.
+
+        Args:
+            key: What the line reports, as `_log_once` takes it.
+
+        Returns:
+            True when this repository has not reported `key` before.
+        """
+        if key in self._release_lines_logged:
+            return False
+        self._release_lines_logged.add(key)
+        return True
 
     def _log_dropped(self, source: str, dropped: Iterable[DroppedToken]) -> None:
         """Log the dropped tokens of one Release walk, capped at `LINES_MAX` lines.
@@ -386,7 +399,7 @@ class Repo:
         self.warn_release_selection()
 
         # the arch set reads only the selection and the root Release, so it is resolved once
-        archs = list(self.get_archs())
+        archs = self.get_archs()
         # a strict load that selects no architecture loads nothing, and a sync would plan
         # every target index and payload away -> [VALIDATION.md](VALIDATION.md#architectures)
         if mode is IndexLoad.STRICT and not archs:
@@ -727,15 +740,16 @@ class Repo:
         # one walk of the Release blocks, not one per package
         owned_keys = self._release_keys()
 
-        for path in paths:
-            if self.params.release_key(path) in owned_keys:
-                self._log_once(
-                    logging.WARNING,
-                    ("Release-owned", path),
-                    "%s is named by a Release digest block, not mirrored as a package",
-                    quote_brief(path),
-                )
-                continue
-            ret.add(path)
+        # a hostile index can name many Release-owned paths
+        with CappedLines(logger, "Release-owned paths in indices") as owned:
+            for path in paths:
+                if self.params.release_key(path) in owned_keys:
+                    if self._first_report(("Release-owned", path)):
+                        owned.add(
+                            "%s is named by a Release digest block, not mirrored as a package",
+                            quote_brief(path),
+                        )
+                    continue
+                ret.add(path)
 
         return ret

@@ -243,6 +243,21 @@ def test_thread_excepthook_logs_an_exception_ending_a_thread(
     assert "  ValueError: a\\x1b[2J\n  WARNING forged" in err
 
 
+def test_thread_excepthook_logs_a_call_without_an_exception_value(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The hook never raises, even for a class it cannot build without arguments."""
+    configure_logging("ERROR")
+
+    class NeedsArgs(Exception):
+        def __init__(self, a: int, b: int) -> None:
+            super().__init__(a, b)
+
+    threading.excepthook(threading.ExceptHookArgs([NeedsArgs, None, None, None]))
+
+    assert capsys.readouterr().err == f"CRITICAL {_UNCAUGHT}\n"
+
+
 def test_thread_excepthook_logs_nothing_for_system_exit(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

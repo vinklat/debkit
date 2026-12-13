@@ -27,11 +27,6 @@ QUIET_LOGGERS = ("urllib3", "botocore", "boto3", "s3transfer", "gnupg")
 # length, so the handler cuts what a call site did not → [STYLE.md](STYLE.md#logging)
 MESSAGE_MAX = 4096
 
-# what `logging.Formatter.formatException` takes, as `sys.exc_info()` returns it
-type _ExcInfo = (
-    tuple[type[BaseException], BaseException, TracebackType | None] | tuple[None, None, None]
-)
-
 _PLAIN_FORMAT = "%(levelname)s %(message)s"
 _DEBUG_FORMAT = "%(levelname)s %(module)s %(funcName)s %(message)s"
 
@@ -102,7 +97,8 @@ class _PlainFormatter(logging.Formatter):
 
         `logging.Formatter.format` caches a traceback on the record and reuses it; this formatter
         neither reads nor sets that cache, so a traceback another handler formatted is never shown
-        unescaped here, and this formatter's escaped one never reaches that handler.
+        unescaped here, and this formatter's escaped one never reaches that handler. It sets
+        `record.message` to the shown text, as `logging.Formatter.format` sets the raw one.
 
         Returns:
             The formatted line, whose level, module, and function prefix is never cut, then the
@@ -178,8 +174,12 @@ def _log_uncaught_in_thread(args: threading.ExceptHookArgs) -> None:
     """
     if issubclass(args.exc_type, SystemExit):
         return
-    exc = args.exc_value if args.exc_value is not None else args.exc_type()
-    _log_uncaught(args.exc_type, exc, args.exc_traceback)
+    if args.exc_value is None:
+        # threading always passes the exception; a call without one is logged without a
+        # traceback rather than raising from the hook
+        logging.getLogger("debkit").critical("Uncaught exception: a debkit bug, not bad input.")
+        return
+    _log_uncaught(args.exc_type, args.exc_value, args.exc_traceback)
 
 
 def configure_logging(level: str, log_format: LogFormat = LogFormat.plain) -> None:

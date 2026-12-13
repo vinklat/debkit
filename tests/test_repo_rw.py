@@ -32,7 +32,7 @@ from txstore import (
 )
 
 import debkit.repo as repo_package
-from debkit._escape import BRIEF_MAX, ERROR_MAX
+from debkit._escape import BRIEF_MAX, ERROR_MAX, brief_error
 from debkit.repo import Repo
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
@@ -1098,6 +1098,25 @@ def test_shared_root_is_unknown_while_another_dist_does_not_load(
     assert not shared.deletable(payload_path("baz", "1"))
     assert "Dist 'bullseye' shares the target root but did not load" in caplog.text
     assert reason in caplog.text
+
+
+def test_shared_root_cuts_the_error_of_a_neighbour_that_does_not_load(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A per-dist line shows its caught error cut at `ERROR_MAX` → STYLE.md#logging."""
+    write_dist(tmp_path, "bookworm", {"foo": "2"})
+    write_dist(tmp_path, "bullseye", {"bar": "1"})
+    error = txstore.StorageException("pool/" + "y" * 4000)
+
+    with (
+        patch("debkit.repo.shared_root._claims_of", side_effect=error),
+        caplog.at_level(logging.WARNING),
+    ):
+        RepoRW(StorageFS(str(tmp_path)), make_params()).shared_root()
+
+    [line] = [r.getMessage() for r in caplog.records if "did not load" in r.getMessage()]
+    assert brief_error(error) in line
+    assert len(line) < 2 * ERROR_MAX
 
 
 def test_shared_root_is_unknown_while_another_dist_lists_an_unsafe_component(

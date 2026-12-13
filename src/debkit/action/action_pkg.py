@@ -138,8 +138,8 @@ class ActionPkg(Action):
         Args:
             stats: A dictionary containing the stats data.
         """
-        # a component name and a Filename come from remote indices, so they are escaped as the
-        # Release fields are -> [CONFIG.md](CONFIG.md#output-flag)
+        # a component name comes from the remote Release, so it is escaped as the Release fields
+        # are -> [CONFIG.md](CONFIG.md#output-flag)
         print("Packages:")
         for component, arch in stats.items():
             print(escape_control(f"  {component}:"))

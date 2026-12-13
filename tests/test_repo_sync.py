@@ -1924,6 +1924,27 @@ def test_payload_the_release_owns_is_reported_once_per_run(
     assert len(reports) == 1
 
 
+def test_build_sync_lists_caps_the_release_owned_payload_warnings(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A hostile index can name many Release-owned paths → STYLE.md#logging."""
+    owned = [_entry(f"main/i18n/Translation-x{i:02}.bz2") for i in range(LINES_MAX + 2)]
+    rogues = [make_package(entry.path) for entry in owned]
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": rogues}},
+        tgt_components={"main": {"amd64": rogues}},
+        tgt_list=[*(entry.path for entry in owned), *INDICES],
+        listed=owned,
+        same_hash=True,
+    )
+
+    with caplog.at_level(logging.WARNING):
+        src.build_sync_lists(tgt)
+
+    assert caplog.text.count("named by a Release digest block") == LINES_MAX
+    assert not_logged(2, "Release-owned paths in indices") in caplog.messages
+
+
 def test_settle_overwrites_quotes_each_held_payload_cut_and_escaped() -> None:
     """Every conflicting `Filename` is remote and of any length → STYLE.md#logging."""
     # the escape falls within the kept part, so the quote must escape it
