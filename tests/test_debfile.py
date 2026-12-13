@@ -16,6 +16,7 @@ from helpers.binaries import requires_binary
 from helpers.factories import make_deb, make_tar_gz
 from txstore import StorageFS, StorageTooLargeException
 
+from debkit._escape import BRIEF_MAX
 from debkit.repo import debfile as debfile_module
 from debkit.repo.compress import codec_for
 from debkit.repo.debfile import DebFile, DebFileException
@@ -470,5 +471,5 @@ def test_get_package_quotes_an_invalid_control_name_cut_to_the_brief_limit() -> 
     deb = DebFile(_streaming(f"Package: {name}\nVersion: 1.0\n".encode()), _PATH, comp="main")
     with pytest.raises(DebFileException) as excinfo:
         deb.get_package()
-    assert "...(+120 chars)" in str(excinfo.value)
+    assert f"...(+{len(name) - BRIEF_MAX} chars)" in str(excinfo.value)
     assert name not in str(excinfo.value)

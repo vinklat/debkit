@@ -232,7 +232,7 @@ def test_parse_quotes_an_unsafe_listed_name_cut_to_the_brief_limit() -> None:
     blob = f"Format: 1.8\nChecksums-Sha256:\n deadbeef 1 {name}\n".encode()
     with pytest.raises(ChangesException) as excinfo:
         Changes(_storage_with(blob)).parse(blob)
-    assert "...(+123 chars)" in str(excinfo.value)
+    assert f"...(+{len(name) - BRIEF_MAX} chars)" in str(excinfo.value)
     assert name not in str(excinfo.value)
 
 

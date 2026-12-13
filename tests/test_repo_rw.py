@@ -13,7 +13,6 @@ import re
 from collections.abc import Callable
 from datetime import UTC
 from email.utils import parsedate_to_datetime
-from functools import partial
 from pathlib import Path
 from typing import IO, cast
 from unittest.mock import MagicMock, call, patch
@@ -21,7 +20,7 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 import txstore
 from helpers import trees
-from helpers.factories import make_package, make_params, make_storage_mock
+from helpers.factories import make_package, make_params, make_repo_rw, make_storage_mock
 from helpers.storage import CDN_POLICY
 from helpers.trees import payload_path, write_dist
 from txstore import (
@@ -51,15 +50,8 @@ from debkit.repo.shared_root import (
 
 
 def _repo() -> tuple[RepoRW, MagicMock]:
-    storage = make_storage_mock()
-    repo = RepoRW(storage, make_params())
-    release = MagicMock(name="Release")
-    release.fields = {}
-    # the real writer over the stubbed fields
-    release.merge_components.side_effect = partial(RootRelease.merge_components, release)
-    repo.release = release
-    repo.components = {}
-    return repo, release
+    repo = make_repo_rw(storage=make_storage_mock(), params=make_params())
+    return repo, cast(MagicMock, repo.release)
 
 
 def test_setup_starts_the_root_release() -> None:

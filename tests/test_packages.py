@@ -18,6 +18,7 @@ import pytest
 from helpers.factories import make_package, make_packages_block, make_params, make_storage_mock
 from txstore import StorageFS, calc_digests
 
+from debkit._escape import BRIEF_MAX
 from debkit.repo import packages as packages_module
 from debkit.repo.compress import codec_for, read_capped
 from debkit.repo.hashes import ChecksumException
@@ -797,5 +798,8 @@ def test_packages_parse_indices_quotes_an_unsafe_filename_cut_to_the_brief_limit
     with caplog.at_level(logging.WARNING):
         _new_packages()._parse_indices(make_packages_block("evil", filename=filename))
 
-    assert "...(+123 chars) named in an index is an unsafe package path" in caplog.text
+    assert (
+        f"...(+{len(filename) - BRIEF_MAX} chars) named in an index is an unsafe package path"
+        in caplog.text
+    )
     assert filename not in caplog.text
