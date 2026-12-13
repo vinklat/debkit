@@ -32,10 +32,11 @@ from txstore import (
 )
 
 import debkit.repo as repo_package
-from debkit._escape import BRIEF_MAX, ERROR_MAX, brief_error
+from debkit._escape import BRIEF_MAX, ERROR_MAX, brief_error, quote_brief
 from debkit.repo import Repo
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
+from debkit.repo.log_cap import LINES_MAX
 from debkit.repo.params import RepoParams
 from debkit.repo.release import RootRelease
 from debkit.repo.repo_rw import CheckReport, RepoRW
@@ -1190,6 +1191,24 @@ def test_shared_root_lines_shorten_a_long_unsafe_dist(caplog: pytest.LogCaptureF
     assert f"...(+{len(dist) - BRIEF_MAX} chars)" in caplog.text
     assert "keeping what dists '\\x1b" in caplog.text
     assert "y" * (BRIEF_MAX + 1) not in caplog.text
+
+
+def test_shared_root_caps_the_lines_of_many_unsafe_dists(caplog: pytest.LogCaptureFixture) -> None:
+    """The dist names come from the storage listing, so their walk logs `LINES_MAX` lines, one
+    count line, and a summary naming the first `LINES_MAX` → STYLE.md#logging."""
+    dists = [f"\x1bdist{i:02}" for i in range(LINES_MAX + 3)]
+
+    with caplog.at_level(logging.INFO):
+        shared_root_claims(
+            make_storage_mock(), make_params(), existing={f"dists/{d}/Release" for d in dists}
+        )
+
+    refusals = [m for m in caplog.messages if "is not a safe name" in m]
+    assert len(refusals) == LINES_MAX
+    assert "3 more shared root dists not logged." in caplog.messages
+    [summary] = [m for m in caplog.messages if m.startswith("Shared root: keeping")]
+    assert summary.endswith(f"{quote_brief(dists[LINES_MAX - 1])}, and 3 more claim")
+    assert quote_brief(dists[LINES_MAX]) not in summary
 
 
 def test_consistency_lists_of_a_flat_layout_on_an_unlisted_storage_share_no_root() -> None:

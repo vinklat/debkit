@@ -12,6 +12,7 @@ import json
 import logging
 import sys
 import threading
+import traceback
 from enum import StrEnum
 from types import TracebackType
 
@@ -26,6 +27,11 @@ QUIET_LOGGERS = ("urllib3", "botocore", "boto3", "s3transfer", "gnupg")
 # Longest log message written; a storage error or a joined list can embed remote names of any
 # length, so the handler cuts what a call site did not → [STYLE.md](STYLE.md#logging)
 MESSAGE_MAX = 4096
+
+# Traceback lines shown before and after the count of those dropped; an exception message can
+# embed remote text with any number of newlines, and the tail keeps the exception line itself
+TRACEBACK_HEAD = 200
+TRACEBACK_TAIL = 20
 
 # what every hook says of an exception it logs → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups)
 _BUG_NOTE = "a debkit bug, not bad input."
@@ -71,19 +77,25 @@ def _indented(text: str) -> str:
 
 
 def _shown_traceback(text: str) -> str:
-    """A traceback or stack as either format shows it: each line cut, then escaped.
+    """A traceback or stack as either format shows it: lines bounded, each cut, then escaped.
 
     A chained exception prints its cause's whole message, which may embed a remote key of any
-    length; each line is cut at `MESSAGE_MAX`, so every frame and cause stays →
+    length and any number of newlines; past `TRACEBACK_HEAD` + `TRACEBACK_TAIL` lines the middle
+    is counted as ``...(+N lines)``, and each line is cut at `MESSAGE_MAX` →
     [STYLE.md](STYLE.md#logging).
 
     Args:
         text: A formatted traceback or stack.
 
     Returns:
-        The text with each line cut at `MESSAGE_MAX` characters, then escaped keeping newlines.
+        The text with its middle lines counted, each line cut at `MESSAGE_MAX` characters, then
+        escaped keeping newlines.
     """
-    return escape_traceback("\n".join(cut_text(line, MESSAGE_MAX) for line in text.split("\n")))
+    lines = text.split("\n")
+    dropped = len(lines) - TRACEBACK_HEAD - TRACEBACK_TAIL
+    if dropped > 0:
+        lines = [*lines[:TRACEBACK_HEAD], f"...(+{dropped} lines)", *lines[-TRACEBACK_TAIL:]]
+    return escape_traceback("\n".join(cut_text(line, MESSAGE_MAX) for line in lines))
 
 
 class _PlainFormatter(logging.Formatter):
@@ -153,7 +165,8 @@ def _log_uncaught(
 
     Such an exception is a bug, not bad input → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups);
     its message may still carry repository text, so it is escaped like every record. A
-    KeyboardInterrupt keeps Python's default report.
+    KeyboardInterrupt keeps Python's default report on stderr, escaped like a plain traceback: an
+    exception it interrupted may carry repository text in its context.
 
     Args:
         exc_type: The exception class.
@@ -161,7 +174,8 @@ def _log_uncaught(
         tb: Its traceback.
     """
     if issubclass(exc_type, KeyboardInterrupt):
-        sys.__excepthook__(exc_type, exc, tb)
+        report = _shown_traceback("".join(traceback.format_exception(exc_type, exc, tb)))
+        sys.stderr.write(report.rstrip("\n").replace("\n", "\n  ") + "\n")
         return
     logging.getLogger("debkit").critical(
         "Uncaught exception: %s", _BUG_NOTE, exc_info=(exc_type, exc, tb)
@@ -180,8 +194,9 @@ def _log_uncaught_in_thread(args: threading.ExceptHookArgs) -> None:
     if issubclass(args.exc_type, SystemExit):
         return
     if args.exc_value is None:
-        # threading always passes the exception; a call without one is logged without a
-        # traceback rather than raising from the hook
+        # typeshed types `exc_value` Optional, though threading always passes one; a call
+        # without it is logged without a traceback, since a hook that raises falls back to
+        # threading's unescaped report
         logging.getLogger("debkit").critical("Uncaught exception: %s", _BUG_NOTE)
         return
     _log_uncaught(args.exc_type, args.exc_value, args.exc_traceback)
@@ -201,21 +216,12 @@ def _log_unraisable(args: sys.UnraisableHookArgs) -> None:
         (args.exc_type, args.exc_value, args.exc_traceback) if args.exc_value is not None else None
     )
     # worded as the default hook: `err_msg` or "Exception ignored in", then the object
+    params: tuple[object, ...]
     if args.object is None:
-        log.error(
-            "%s: %s",
-            args.err_msg or "Exception ignored",
-            _BUG_NOTE,
-            exc_info=exc_info,
-        )
+        template, params = "%s: %s", (args.err_msg or "Exception ignored",)
     else:
-        log.error(
-            "%s: %r: %s",
-            args.err_msg or "Exception ignored in",
-            args.object,
-            _BUG_NOTE,
-            exc_info=exc_info,
-        )
+        template, params = "%s: %r: %s", (args.err_msg or "Exception ignored in", args.object)
+    log.error(template, *params, _BUG_NOTE, exc_info=exc_info)
 
 
 def configure_logging(level: str, log_format: LogFormat = LogFormat.plain) -> None:

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Self
 
 if TYPE_CHECKING:
     import logging
+    from collections.abc import Hashable
     from types import TracebackType
 
 # Most lines one walk logs; one more counts the rest
@@ -22,24 +23,35 @@ class CappedLines:
     Use it as a context manager around the walk; the count line is logged on exit.
     """
 
-    def __init__(self, logger: logging.Logger, what: str):
+    def __init__(
+        self, logger: logging.Logger, what: str, seen: set[Hashable] | None = None
+    ) -> None:
         """Start a walk, each line a warning.
 
         Args:
             logger: The logger of the module walking.
             what: What the count line counts, as ``unsafe package paths in an index``.
+            seen: The keys of lines already logged or counted, shared across walks that log each
+                line once; a line whose `key` is in it is skipped, neither logged nor counted.
         """
         self._logger = logger
         self._what = what
+        self._seen_keys = seen
         self._seen = 0
 
-    def add(self, msg: str, *args: object) -> None:
+    def add(self, msg: str, *args: object, key: Hashable | None = None) -> None:
         """Log one line, or count it once the walk has logged `LINES_MAX` lines.
 
         Args:
             msg: The message format.
             *args: The format arguments; an untrusted token passes through `quote_brief`.
+            key: What the line reports, with each token whole, when the walk has `seen` keys; a
+                key already seen skips the line, and a new one is recorded, past the cap too.
         """
+        if key is not None and self._seen_keys is not None:
+            if key in self._seen_keys:
+                return
+            self._seen_keys.add(key)
         if self._seen < LINES_MAX:
             self._logger.warning(msg, *args, stacklevel=2)
         self._seen += 1

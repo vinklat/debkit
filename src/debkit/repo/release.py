@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from enum import Enum, auto
@@ -26,7 +27,7 @@ from debkit.repo.index_selection import (
     ends_in_index_dir,
     parse_listed_index,
 )
-from debkit.repo.params import ARCH_ANY, is_safe_name, is_valid_arch
+from debkit.repo.params import ARCH_ANY, FLAT_COMPONENT, is_safe_name, is_valid_arch
 from debkit.repo.stanza import parse_stanza
 
 if TYPE_CHECKING:
@@ -326,7 +327,7 @@ class Release(HexDigests):
 
         Python's ``email.parser.Parser`` treats ``arm64`` as a new (invalid) field name and
         consumes ``Components: main`` as its value, silently dropping ``Components`` from the
-        parsed result.  Without ``Components``, ``get_components()`` falls back to the flat
+        parsed result.  Without ``Components``, component selection falls back to the flat
         slot (``[FLAT_COMPONENT]``, ``/``), which then fails to load with a
         ``ComponentException``.
 
@@ -568,7 +569,7 @@ class Release(HexDigests):
             return None
 
         if not self.modified:
-            logger.debug("%s not modified.", self.filename)
+            logger.debug("%s not modified.", quote_brief(self.filename))
             return None
 
         return calc_digests(self._put())
@@ -581,7 +582,7 @@ class Release(HexDigests):
         """
         assert self.filename is not None, "put without a file"
         enc_data = self.serialize().encode("utf-8")
-        logger.info("Save %s...", self.filename)
+        logger.info("Save %s...", quote_brief(self.filename))
         self.storage.put(self.filename, enc_data)
         return enc_data
 
@@ -1071,3 +1072,83 @@ class RootRelease(Release):
                 f"source Release dated {quote_brief(self.fields['Date'])} is older than the "
                 f"target Release dated {quote_brief(target_date)}"
             )
+
+
+@dataclass(frozen=True)
+class ReleaseSelection:
+    """The components and architectures one read of the root Release selects.
+
+    `Repo.get_archs`, `Repo.load`, and the mirror index set each take one from
+    `select_from_release`, so the lines `Repo.load` logs name what the selection used
+    -> [VALIDATION.md](VALIDATION.md#architectures).
+
+    Attributes:
+        components: The component names selected.
+        archs: The architecture names selected.
+        component_tokens: The `Components` tokens read; None when the source string lists the
+            components or the Release has no such field.
+        declared: The root Release's own architecture tokens, read whatever selects.
+        listed: The listed index paths' architectures; None unless they select.
+    """
+
+    components: list[str]
+    archs: list[str]
+    component_tokens: ReleaseTokens | None
+    declared: ReleaseTokens
+    listed: ReleaseTokens | None
+
+
+def _select_components(
+    release: RootRelease, params: RepoParams
+) -> tuple[list[str], ReleaseTokens | None]:
+    """Select the components, reading the Release `Components` field only when it decides.
+
+    Args:
+        release: The loaded root Release.
+        params: The repository parameters.
+
+    Returns:
+        The component names, and the `Components` tokens read, or None when none were.
+    """
+    if isinstance(params.components, list):
+        return list(params.components), None
+    if "Components" not in release.fields:
+        return [FLAT_COMPONENT], None
+    tokens = release.components()
+    # a flat layout names one index file whatever the component, so a second slot over it
+    # would save last and drop what the first one changed
+    # -> [VALIDATION.md](VALIDATION.md#repository-index-paths)
+    if params.is_flat:
+        return tokens.kept[:1] or [FLAT_COMPONENT], tokens
+    return tokens.kept, tokens
+
+
+def select_from_release(release: RootRelease, params: RepoParams) -> ReleaseSelection:
+    """Select the components and architectures, reading each Release field once; logs nothing.
+
+    The source string's components win, else the Release `Components` field, else the flat slot.
+    The `--architectures` selection wins; without one the Release tokens decide. A Release whose
+    `Architectures` field keeps no token selects none; one without it selects the empty arch of a
+    flat repo, or the binary architectures a componented one lists indices for
+    -> [VALIDATION.md](VALIDATION.md#architectures).
+
+    Args:
+        release: The loaded root Release.
+        params: The repository parameters.
+
+    Returns:
+        The selection and the tokens read for it.
+    """
+    components, component_tokens = _select_components(release, params)
+    declared = release.architectures()
+    listed = None
+    if isinstance(params.archs, list) and params.archs:
+        archs = list(params.archs)
+    elif declared.kept or declared.field == "Architectures":
+        archs = list(declared.kept)
+    elif params.is_flat:
+        archs = [""]
+    else:
+        listed = release.listed_architectures(components)
+        archs = sorted(set(listed.kept))
+    return ReleaseSelection(components, archs, component_tokens, declared, listed)

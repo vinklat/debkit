@@ -58,20 +58,26 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
 - Escaping turns control characters except tab into `\xNN`, and Unicode format characters (bidi,
   zero-width, tag) and U+2028/U+2029 into `\uNNNN` (`\UNNNNNNNN` above U+FFFF).
 - A record's traceback or stack is escaped with its newlines kept, each line cut at `MESSAGE_MAX`
-  first and, in `plain`, indented so only a record's first line starts at column 0.
+  first and, in `plain`, indented so only a record's first line starts at column 0. Past
+  `_logging.TRACEBACK_HEAD` (200) + `TRACEBACK_TAIL` (20) lines, the middle is counted as
+  `...(+N lines)`.
 - `configure_logging` sets `sys.excepthook` and `threading.excepthook`, so an uncaught exception is
-  logged at CRITICAL through the handler; a KeyboardInterrupt keeps Python's default, and a thread
-  ending through `SystemExit` stays silent. It sets `sys.unraisablehook` too, so an exception Python
-  ignores, as one raised in a finalizer, is logged at ERROR through the handler.
+  logged at CRITICAL through the handler; a KeyboardInterrupt keeps Python's default report on
+  stderr, escaped and indented as a `plain` traceback, and a thread ending through `SystemExit`
+  stays silent. It sets `sys.unraisablehook` too, so an exception Python ignores, as one raised in a
+  finalizer, is logged at ERROR through the handler.
 - One walk over untrusted records that warns per record before any work (root Release tokens and
-  listed index paths, index stanzas, source digests) logs at most `log_cap.LINES_MAX` (10) lines
-  through `CappedLines`, then one line counting the rest; an error naming such records (held
-  payloads a sync would overwrite) names the first `LINES_MAX` and counts the rest. A per-item line
-  of the work itself (a verify, copy, or check failure, a `check` listing) is not capped: it is the
-  only record of which item failed.
+  listed index paths, index stanzas, source digests, shared-root dists) logs at most
+  `log_cap.LINES_MAX` (10) lines through `CappedLines`, then one line counting the rest; an error or
+  summary naming such records (held payloads a sync would overwrite, the shared-root dists kept)
+  names the first `LINES_MAX` and counts the rest. A per-item line of the work itself (a verify,
+  copy, or check failure, a held payload a sync copies again, a `check` listing) is not capped: it
+  is the only record of which item failed.
 - `Repo.load` logs the root Release token walks of the selection it uses, each line once per
-  repository; the selection accessors (`get_components`, `get_archs`) log nothing. An unsafe index
-  path the root Release lists is likewise logged once per repository.
+  repository; the selection query (`release.select_from_release`) and `Repo.get_archs` log nothing.
+  An unsafe index path the root Release lists is likewise logged once per repository.
+- A Release token reader returns why it dropped a token as an opaque `DropReason`; `Repo` words the
+  line, through a `match` mypy checks for a missing case.
 - Log only a Release's identifying, date, and selection fields on load (`release.py`
   `_LOGGED_FIELDS`), never every field.
 - Exception raising and chaining rules → [EXCEPTIONS.md](EXCEPTIONS.md#rules).

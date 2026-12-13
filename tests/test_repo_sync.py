@@ -34,7 +34,7 @@ from debkit.repo.log_cap import LINES_MAX
 from debkit.repo.package import Package
 from debkit.repo.packages import Packages
 from debkit.repo.params import RepoParams
-from debkit.repo.release import IndexEntry
+from debkit.repo.release import IndexEntry, select_from_release
 from debkit.repo.repo_rw import RepoRW
 from debkit.repo.repo_sync import (
     TRANSFER_MAX_ERR_RETRIES,
@@ -176,7 +176,7 @@ def test_factory_release_selects_the_architectures_its_indices_list() -> None:
         release_fields={"Components": "main"},
     )
 
-    assert repo._select().archs == ["amd64"]
+    assert select_from_release(repo.release, repo.params).archs == ["amd64"]
 
 
 # =========================================================================

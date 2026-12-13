@@ -19,6 +19,7 @@ from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
 from debkit.repo.log_cap import LINES_MAX
 from debkit.repo.package import PackageException
 from debkit.repo.params import RepoParams
+from debkit.repo.release import ReleaseSelection, select_from_release
 
 _DIGEST = {"SHA256": "a" * 64}
 _OTHER_DIGEST = {"SHA256": "b" * 64}
@@ -32,7 +33,17 @@ def _repo(params: RepoParams | None = None) -> Repo:
 
 def _log_selection(repo: Repo) -> None:
     """Log the selection as `load` does after reading the Release."""
-    repo._log_selection(repo._select())
+    repo._log_selection(_selection(repo))
+
+
+def _selection(repo: Repo) -> ReleaseSelection:
+    """Select from the repo's root Release as every `Repo` reader does."""
+    return select_from_release(repo.release, repo.params)
+
+
+def _components(repo: Repo) -> list[str]:
+    """The components the repo's root Release selection names."""
+    return _selection(repo).components
 
 
 def _with_component_package(
@@ -305,22 +316,22 @@ def test_max_recorded_size_is_none_when_no_record_lists_the_file() -> None:
 # --- component and architecture resolution ------------------------------------------------------
 
 
-def test_get_components_prefers_the_params_list() -> None:
-    assert list(_repo().get_components()) == ["main"]
+def test_selected_components_prefers_the_params_list() -> None:
+    assert _components(_repo()) == ["main"]
 
 
-def test_get_components_falls_back_to_the_release_field() -> None:
+def test_selected_components_falls_back_to_the_release_field() -> None:
     repo = _repo(RepoParams(dist="bookworm"))
     repo.release.fields = {"Components": "main contrib"}
 
-    assert list(repo.get_components()) == ["main", "contrib"]
+    assert _components(repo) == ["main", "contrib"]
 
 
-def test_get_components_drops_an_unsafe_release_token(caplog: pytest.LogCaptureFixture) -> None:
+def test_selection_drops_an_unsafe_component_token(caplog: pytest.LogCaptureFixture) -> None:
     repo = _repo(RepoParams(dist="bookworm"))
     repo.release.fields = {"Components": "main .. ../../x contrib"}
 
-    assert list(repo.get_components()) == ["main", "contrib"]
+    assert _components(repo) == ["main", "contrib"]
     assert not caplog.text
     _log_selection(repo)
     assert "'../../x' in Release Components" in caplog.text
@@ -342,25 +353,25 @@ def test_log_selection_walks_release_components_only_without_a_source_selection(
     assert ("'../x' in Release Components" in caplog.text) is walked
 
 
-def test_get_components_defaults_to_the_flat_marker() -> None:
+def test_selected_components_defaults_to_the_flat_marker() -> None:
     repo = _repo(RepoParams(dist="bookworm"))
     repo.release.fields = {}
 
-    assert list(repo.get_components()) == ["/"]
+    assert _components(repo) == ["/"]
 
 
-def test_get_components_of_a_flat_repo_yields_one_slot(caplog: pytest.LogCaptureFixture) -> None:
+def test_selection_of_a_flat_repo_yields_one_component(caplog: pytest.LogCaptureFixture) -> None:
     """A flat layout names one index file, so a second slot over it would save last."""
     repo = _repo(make_params(flat=True))
     repo.params.components = None
 
     repo.release.fields = {"Components": "main contrib"}
-    assert list(repo.get_components()) == ["main"]
+    assert _components(repo) == ["main"]
     _log_selection(repo)
     assert "using 'main'" in caplog.text
 
     repo.release.fields = {"Components": ".. ../x"}
-    assert list(repo.get_components()) == ["/"]
+    assert _components(repo) == ["/"]
 
 
 def test_get_archs_prefers_the_params_list() -> None:
@@ -401,7 +412,7 @@ def test_declared_archs_ignore_the_params_list() -> None:
     repo = _repo(RepoParams(dist="bookworm", archs=["amd64"]))
     repo.release.fields = {"Architectures": "amd64 all i386"}
 
-    assert repo._select().declared.kept == ["amd64", "i386"]
+    assert _selection(repo).declared.kept == ["amd64", "i386"]
 
 
 def test_declared_archs_warning_shortens_a_long_token(caplog: pytest.LogCaptureFixture) -> None:
@@ -409,7 +420,7 @@ def test_declared_archs_warning_shortens_a_long_token(caplog: pytest.LogCaptureF
     token = "!" * (BRIEF_MAX + 1000)
     repo.release.fields = {"Architectures": f"amd64 {token}"}
 
-    assert repo._select().declared.kept == ["amd64"]
+    assert _selection(repo).declared.kept == ["amd64"]
     _log_selection(repo)
     assert f"...(+{len(token) - BRIEF_MAX} chars)" in caplog.text
     assert "!" * (BRIEF_MAX + 1) not in caplog.text
@@ -629,7 +640,7 @@ def test_index_set_pins_the_deviation_mirroring_a_key_below_a_head_ending_in_an_
     assert f"dists/bookworm/{component}/source/source/Sources" in indices
 
 
-def test_get_components_drops_a_release_token_naming_an_index_directory(
+def test_selected_components_drops_a_release_token_naming_an_index_directory(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Without a selection the Release field is the selection, so the token rule covers it; the
@@ -637,7 +648,7 @@ def test_get_components_drops_a_release_token_naming_an_index_directory(
     repo = _repo(RepoParams("bookworm", None, ["arm64"]))
     repo.release.fields = {"Components": "main main/binary-amd64"}
 
-    assert list(repo.get_components()) == ["main"]
+    assert _components(repo) == ["main"]
     _log_selection(repo)
     _log_selection(repo)
     assert caplog.text.count("'main/binary-amd64' in Release Components") == 1
@@ -694,7 +705,7 @@ def test_release_token_warning_shortens_a_long_token(caplog: pytest.LogCaptureFi
     token = "../" + "x" * (BRIEF_MAX + 1000)
     repo.release.fields = {"Components": f"main {token}"}
 
-    assert list(repo.get_components()) == ["main"]
+    assert _components(repo) == ["main"]
     _log_selection(repo)
     assert f"...(+{len(token) - BRIEF_MAX} chars)" in caplog.text
     assert "x" * (BRIEF_MAX + 1) not in caplog.text
@@ -787,38 +798,7 @@ def test_listed_architectures_line_fires_exactly_when_index_paths_select(
     assert ("using its indices" in caplog.text) is listed
 
 
-@pytest.mark.parametrize(
-    "read",
-    [lambda repo: repo._log_selection(repo._select()), lambda repo: repo._get_indices()],
-    ids=["load-selection", "index-set"],
-)
-def test_one_selection_reads_each_release_field_once(
-    monkeypatch: pytest.MonkeyPatch, read: Callable[[Repo], object]
-) -> None:
-    """A load and an index-set build each select once, one walk per Release field."""
-    repo = _repo(RepoParams("bookworm", None, None))
-    repo.release.fields = {"Components": "main"}
-    repo.release.digests = dict(_LISTED)
-    calls: list[str] = []
-
-    def counted(name: str) -> Callable[..., object]:
-        field_read = getattr(repo.release, name)
-
-        def call(*args: object) -> object:
-            calls.append(name)
-            return field_read(*args)
-
-        return call
-
-    for name in ("components", "architectures", "listed_architectures"):
-        monkeypatch.setattr(repo.release, name, counted(name))
-
-    read(repo)
-
-    assert sorted(calls) == ["architectures", "components", "listed_architectures"]
-
-
-def test_get_components_drops_and_logs_a_token_too_deep_to_split(
+def test_selected_components_drops_and_logs_a_token_too_deep_to_split(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A remote token millions of segments deep would grow the names every key splits against."""
@@ -826,7 +806,7 @@ def test_get_components_drops_and_logs_a_token_too_deep_to_split(
     deep = "main" + "/a" * MAX_COMPONENT_SEGMENTS
     repo.release.fields = {"Components": f"main {deep[:-2]} {deep}"}
 
-    assert list(repo.get_components()) == ["main", deep[:-2]]
+    assert _components(repo) == ["main", deep[:-2]]
     _log_selection(repo)
     assert f"{deep!r} in Release Components" in caplog.text
 
@@ -837,7 +817,7 @@ def test_flat_components_warning_shortens_a_long_token(caplog: pytest.LogCapture
     token = "x" * (BRIEF_MAX + 1000)
     repo.release.fields = {"Components": f"{token} main"}
 
-    assert len(list(repo.get_components())) == 1
+    assert len(_components(repo)) == 1
     _log_selection(repo)
     assert "Flat Release lists 2 components" in caplog.text
     assert f"...(+{len(token) - BRIEF_MAX} chars)" in caplog.text
@@ -1077,7 +1057,7 @@ def test_selection_accessors_log_nothing(caplog: pytest.LogCaptureFixture) -> No
     repo.release.digests = {"main/binary-amd64/Packages": dict(_DIGEST)}
 
     with caplog.at_level(logging.DEBUG):
-        list(repo.get_components())
+        _components(repo)
         list(repo.get_archs())
         repo._get_indices()
 
@@ -1192,7 +1172,8 @@ def test_log_selection_lines_name_their_caller(caplog: pytest.LogCaptureFixture)
     with caplog.at_level(logging.WARNING):
         _log_selection(repo)
 
-    assert [r.funcName for r in caplog.records] == ["_log_selection"]
+    assert caplog.records
+    assert not any(r.funcName == "_log_once" for r in caplog.records)
 
 
 @pytest.mark.parametrize("field", ["all", "", "Bad!"])

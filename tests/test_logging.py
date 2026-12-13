@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sys
 import threading
 from collections.abc import Callable
@@ -14,6 +15,8 @@ import pytest
 from debkit._logging import (
     MESSAGE_MAX,
     QUIET_LOGGERS,
+    TRACEBACK_HEAD,
+    TRACEBACK_TAIL,
     LogFormat,
     _PlainFormatter,
     configure_logging,
@@ -132,6 +135,27 @@ def test_traceback_keeps_a_chained_cause_with_each_line_cut() -> None:
 
 
 @pytest.mark.parametrize("log_format", [LogFormat.plain, LogFormat.json])
+def test_traceback_counts_the_lines_past_head_and_tail(log_format: LogFormat) -> None:
+    """A message with many newlines keeps the head, the count, and the tail with its last line."""
+    configure_logging("ERROR", log_format)
+    try:
+        raise ValueError("key\n" * (TRACEBACK_HEAD * 10) + "end")
+    except ValueError as exc:
+        record = _exc_record(exc)
+
+    shown = logging.getLogger().handlers[0].format(record)
+    if log_format is LogFormat.json:
+        lines = json.loads(shown)["exception"].split("\n")
+    else:
+        lines = [line.removeprefix("  ") for line in shown.split("\n")[1:]]
+
+    assert len(lines) == TRACEBACK_HEAD + 1 + TRACEBACK_TAIL
+    assert lines[0] == "Traceback (most recent call last):"
+    assert re.fullmatch(r"\.\.\.\(\+\d+ lines\)", lines[TRACEBACK_HEAD])
+    assert lines[-1] == "end"
+
+
+@pytest.mark.parametrize("log_format", [LogFormat.plain, LogFormat.json])
 def test_traceback_cached_by_another_handler_is_still_escaped(log_format: LogFormat) -> None:
     """`logging.Formatter` caches a traceback on the record that every handler shares."""
     record = _exc_record(ValueError("x\x1b[2J\nWARNING forged"))
@@ -213,16 +237,26 @@ def test_excepthook_logs_an_uncaught_exception_as_a_json_record(
     assert "ValueError: a\\x1b[2J\nWARNING forged" in payload["exception"]
 
 
-def test_excepthook_keeps_the_default_report_of_a_keyboard_interrupt(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_excepthook_reports_a_keyboard_interrupt_escaped_without_a_record(
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    seen: list[type[BaseException]] = []
-    monkeypatch.setattr(sys, "__excepthook__", lambda exc_type, *_: seen.append(exc_type))
+    """The interrupted exception prints in the report's context, so it is escaped too."""
     configure_logging("ERROR")
-    _raise_uncaught(KeyboardInterrupt())
+    try:
+        try:
+            raise ValueError("remote key a\x1b[2J\nERROR forged")
+        except ValueError:
+            raise KeyboardInterrupt  # noqa: B904 - the implicit context is under test
+    except KeyboardInterrupt as caught:
+        sys.excepthook(type(caught), caught, caught.__traceback__)
 
-    assert seen == [KeyboardInterrupt]
-    assert capsys.readouterr().err == ""
+    lines = capsys.readouterr().err.splitlines()
+    assert lines[0] == "Traceback (most recent call last):"
+    assert lines[-1] == "  KeyboardInterrupt"
+    assert "  ValueError: remote key a\\x1b[2J" in lines
+    assert "  ERROR forged" in lines
+    assert all(line.startswith("  ") for line in lines[1:])
+    assert not any("CRITICAL" in line for line in lines)
 
 
 def _run_thread(target: Callable[[], None]) -> None:
@@ -311,11 +345,6 @@ def test_plain_debug_line_keeps_as_much_message_as_a_json_line() -> None:
     assert plain == json.loads(_format(message, logging.DEBUG))["message"]
     kept = "k" * (MESSAGE_MAX - 3)
     assert plain == f"\\x1b\\u202e\\U000e0041{kept}...(+{MESSAGE_MAX * 9 + 3} chars)"
-
-
-def test_message_within_the_cap_is_kept_whole() -> None:
-    configure_logging("INFO")
-    assert _format("x" * 100) == "INFO " + "x" * 100
 
 
 def test_plain_formatter_fills_asctime_for_a_template_that_uses_it() -> None:

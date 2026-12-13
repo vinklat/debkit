@@ -58,3 +58,27 @@ def test_capped_lines_count_what_a_failing_walk_did_not_log(
         _failing_walk(LINES_MAX + 2)
 
     assert caplog.messages[-1] == "2 more test lines not logged."
+
+
+def test_capped_lines_add_no_count_to_a_failing_walk_within_the_cap(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A walk failing before the cap logged every line, so it counts nothing."""
+    with caplog.at_level(logging.WARNING), pytest.raises(RuntimeError):
+        _failing_walk(LINES_MAX)
+
+    assert caplog.messages == [f"line {i}" for i in range(LINES_MAX)]
+
+
+def test_capped_lines_skip_a_seen_key_across_walks(caplog: pytest.LogCaptureFixture) -> None:
+    """A key logged or counted by an earlier walk sharing `seen` is neither logged nor counted."""
+    seen: set[object] = set()
+    with caplog.at_level(logging.WARNING):
+        for _ in range(2):
+            with CappedLines(_LOGGER, "test lines", seen) as w:
+                for i in range(LINES_MAX + 1):
+                    w.add("line %d", i, key=i)
+
+    assert caplog.messages == [f"line {i}" for i in range(LINES_MAX)] + [
+        "1 more test lines not logged."
+    ]
