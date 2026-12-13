@@ -134,7 +134,8 @@ filtered by selection rules and by what the source actually publishes.
   [VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
 - A Release-listed key that `is_unsafe_path()` rejects is dropped with a warning rather than
   raising, so one malformed or hostile record cannot stop a mirror →
-  [VALIDATION.md](../../VALIDATION.md#filename-safety).
+  [VALIDATION.md](../../VALIDATION.md#filename-safety); the warnings are capped and logged once per
+  repository → [STYLE.md](../../STYLE.md#logging).
 - Only a file the root Release lists loads, so a per-arch `Release` it does not list never joins the
   index set: a sync neither mirrors it nor keeps one an earlier sync left on the target, and a check
   reads one the target holds as an orphan → [VALIDATION.md](../../VALIDATION.md#index-loading).
@@ -153,14 +154,15 @@ covers the index set leaving out a component nested below a selected one, the pi
 deviation, and the dropped index-directory and too-deep `Components` tokens, and
 `tests/test_action_sync.py` the sync that neither mirrors nor keeps its indices and the check that
 reads one as an orphan; `tests/test_repo_sync.py` covers the index set, skip, purge, and flat-layout
-behavior in `build_sync_lists`, and the transfer skip in `sync`; `tests/test_argparser.py` and
-`tests/test_action_sync.py` cover the flag and its hand-off to both repo params;
-`tests/test_repo.py` covers `max_recorded_size` across Release blocks; `tests/test_repo_sync.py`
-covers the transfer cap and its refusal without retry; `tests/test_action_sync.py` refuses a loaded
-index past its recorded `Size` at the source load, before any copy; `tests/test_release.py` covers
-the `load_component` skip of an unlisted per-arch `Release`, and `tests/test_action_sync.py` covers
-the sync that neither mirrors one nor keeps one the target holds, and the check that reads one as an
-orphan → [TESTING.md](../../TESTING.md#required-coverage).
+behavior in `build_sync_lists`, its capped, once-per-repository, and quoted unsafe-path and digest
+warnings, and the transfer skip in `sync`; `tests/test_argparser.py` and `tests/test_action_sync.py`
+cover the flag and its hand-off to both repo params; `tests/test_repo.py` covers `max_recorded_size`
+across Release blocks; `tests/test_repo_sync.py` covers the transfer cap and its refusal without
+retry; `tests/test_action_sync.py` refuses a loaded index past its recorded `Size` at the source
+load, before any copy; `tests/test_release.py` covers the `load_component` skip of an unlisted
+per-arch `Release`, and `tests/test_action_sync.py` covers the sync that neither mirrors one nor
+keeps one the target holds, and the check that reads one as an orphan →
+[TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 

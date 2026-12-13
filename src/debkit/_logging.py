@@ -186,8 +186,8 @@ def configure_logging(level: str, log_format: LogFormat = LogFormat.plain) -> No
     """Configure the root logger on stderr, replacing any handler already installed.
 
     Python warnings are captured into the ``py.warnings`` logger, so they reach the same handler,
-    and `sys.excepthook` and `threading.excepthook` log an uncaught exception there too; the
-    process still exits 1.
+    and `sys.excepthook` and `threading.excepthook` log an uncaught exception there too; one in
+    the main thread still exits 1.
 
     Args:
         level: One of `LOG_LEVELS`.

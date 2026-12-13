@@ -28,7 +28,7 @@ in `argparser.py`, subcommand flags in the owning `Action*` module.
 | `-V`, `--version` | none | none | Prints `__version__` and exits |
 | `--target-url` | `DEBKIT_TARGET_URL` | — | Target deb source string → [VALIDATION.md](VALIDATION.md#debian-source-strings) |
 | `-l`, `--log-level` | `DEBKIT_LOG_LEVEL` | `INFO` | Values → [VALIDATION.md](VALIDATION.md#log-levels) |
-| `--log-format` | `DEBKIT_LOG_FORMAT` | `plain` | `plain` lines (plus module and function at DEBUG) or one `json` object per line; escaping → below the table; message cut and tracebacks → [STYLE.md](STYLE.md#logging) |
+| `--log-format` | `DEBKIT_LOG_FORMAT` | `plain` | `plain` lines (plus module and function at DEBUG) or one `json` object per line; escaping, message cut, and tracebacks → [STYLE.md](STYLE.md#logging) |
 | `-n`, `--skip-verify` | `DEBKIT_SKIP_VERIFY` | off | Disables TLS, GPG, and digest verification → [CRYPTO.md](CRYPTO.md#verification-switches) |
 | `--skip-verify-ssl` | `DEBKIT_SKIP_VERIFY_SSL` | off | Disables TLS certificate verification |
 | `--skip-verify-gpg` | `DEBKIT_SKIP_VERIFY_GPG` | off | Disables GPG verification and Release signing → [CRYPTO.md](CRYPTO.md#verification-switches) |
@@ -39,9 +39,6 @@ in `argparser.py`, subcommand flags in the owning `Action*` module.
 | `--gnupg-sign-key` | `DEBKIT_GNUPG_SIGN_KEY` | none | Key that signs Release files: fingerprint, key ID, or user ID; unset leaves the choice to gpg → [CRYPTO.md](CRYPTO.md#gpg) |
 | `--history-keep` | `DEBKIT_HISTORY_KEEP` | `20` | Newest transactions never pruned; values → [VALIDATION.md](VALIDATION.md#history-retention) |
 | `--history-max-age` | `DEBKIT_HISTORY_MAX_AGE` | `90` | Days after which a transaction outside `--history-keep` is pruned; `0` disables pruning |
-
-Either `--log-format` escapes control characters but tab as `\xNN`, and Unicode format and separator
-characters (bidi, zero-width, tag) as `\uNNNN`, or `\UNNNNNNNN` above U+FFFF.
 
 ## Storage flags
 
@@ -68,7 +65,7 @@ Accepted by `dump`, `list`, `stats`, `insert`, `remove`, `sync`, `check`, `log`,
 
 | Flag | Variable | Default | Interpretation |
 | -- | -- | -- | -- |
-| `-o`, `--output` | `DEBKIT_OUTPUT` | `brief` | `brief` lines, with control and format characters in Release fields and storage keys escaped like log messages, or `json` |
+| `-o`, `--output` | `DEBKIT_OUTPUT` | `brief` | `brief` lines, with control and format characters in Release fields and storage keys escaped like log messages → [STYLE.md](STYLE.md#logging), or `json` |
 
 ## Insert
 

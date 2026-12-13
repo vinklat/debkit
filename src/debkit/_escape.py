@@ -2,7 +2,7 @@
 
 Repository content (Release fields, storage keys) could carry an ANSI escape that rewrites the
 terminal, a newline that forges a line (CWE-117), or a bidi override that reorders it; log lines
-and brief output escape it the same way → [CONFIG.md](CONFIG.md#output-flag). A remote token can
+and brief output escape it the same way → [STYLE.md](STYLE.md#logging). A remote token can
 also be megabytes long, so a message quotes it through `quote_brief`, and the log handler cuts a
 whole message through `cut_text`; both count the cut as ``...(+N chars)`` →
 [STYLE.md](STYLE.md#logging). A leaf: it imports no `debkit` module.
