@@ -43,6 +43,10 @@ FLAT_COMPONENT = "/"
 # -> [VALIDATION.md](VALIDATION.md#architectures).
 _ARCH_TOKEN = re.compile(r"[a-z0-9][a-z0-9-]*")
 
+# Longest architecture token; Debian's are under 20 characters, and a remote token of any length
+# would otherwise name a storage directory -> [VALIDATION.md](VALIDATION.md#architectures)
+ARCH_MAX = 64
+
 # a real dist names a directory of a flat layout; the empty string names none
 # -> [VALIDATION.md](VALIDATION.md#distribution-names)
 _REAL_DIST = re.compile(r"[A-Za-z0-9]+")
@@ -106,9 +110,9 @@ def is_valid_arch(token: str) -> bool:
         token: Architecture token from a flag, a Release, or an upload.
 
     Returns:
-        True for lower-case letters, digits, and `-`, not starting with `-`.
+        True for at most `ARCH_MAX` lower-case letters, digits, and `-`, not starting with `-`.
     """
-    return _ARCH_TOKEN.fullmatch(token) is not None
+    return len(token) <= ARCH_MAX and _ARCH_TOKEN.fullmatch(token) is not None
 
 
 class RepoParams:

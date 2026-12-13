@@ -10,6 +10,7 @@ import logging
 import pytest
 
 from debkit.repo.params import (
+    ARCH_MAX,
     SOURCE_ARCH,
     RepoParams,
     RepoParamsException,
@@ -213,14 +214,27 @@ def test_indices_exclude_defaults_to_none() -> None:
 
 
 @pytest.mark.parametrize(
-    "token", ["amd64", "arm64", "ppc64el", "hurd-i386", "kfreebsd-amd64", "all", "source"]
+    "token",
+    ["amd64", "arm64", "ppc64el", "hurd-i386", "kfreebsd-amd64", "all", "source", "a" * ARCH_MAX],
 )
 def test_is_valid_arch_accepts_debian_architectures(token: str) -> None:
     assert is_valid_arch(token)
 
 
 @pytest.mark.parametrize(
-    "token", ["", "-amd64", "AMD64", "x/../..", "..", "a.b", "a\\b", "%2e%2e", "amd64\x00"]
+    "token",
+    [
+        "",
+        "-amd64",
+        "AMD64",
+        "x/../..",
+        "..",
+        "a.b",
+        "a\\b",
+        "%2e%2e",
+        "amd64\x00",
+        "a" * (ARCH_MAX + 1),
+    ],
 )
 def test_is_valid_arch_refuses_a_token_that_could_steer_a_path(token: str) -> None:
     assert not is_valid_arch(token)

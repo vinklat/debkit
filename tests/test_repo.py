@@ -702,21 +702,22 @@ def test_release_token_warning_shortens_a_long_token(caplog: pytest.LogCaptureFi
     assert "x" * (BRIEF_MAX + 1) not in caplog.text
 
 
-def test_listed_architectures_line_shortens_a_long_index_directory(
+def test_a_listed_architecture_past_the_length_cap_is_dropped_and_quoted_cut(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Regression: without `Architectures` the archs read from index paths were logged whole,
-    so one long `binary-<arch>` directory logged a 100 000-character line."""
+    so one long `binary-<arch>` directory logged a 100 000-character line; it is now dropped by
+    the token rule and its warning quotes only its start → VALIDATION.md#architectures."""
     repo = _repo(RepoParams("bookworm", ["main"], None))
     arch = "a" * (BRIEF_MAX + 1000)
     repo.release.fields = {"Components": "main"}
     repo.release.digests = {f"main/binary-{arch}/Packages": dict(_DIGEST)}
 
     with caplog.at_level(logging.INFO):
-        assert list(repo.get_archs()) == [arch]
+        assert list(repo.get_archs()) == []
         repo.warn_release_selection()
 
-    assert f"using its indices: '{arch[:BRIEF_MAX]}'...(+1000 chars)" in caplog.text
+    assert f"'{arch[:BRIEF_MAX]}'...(+1000 chars) in a Release index path" in caplog.text
     assert "a" * (BRIEF_MAX + 1) not in caplog.text
 
 

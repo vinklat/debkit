@@ -768,6 +768,11 @@ class RootRelease(Release):
         select, or dropped, survives the save
         -> [VALIDATION.md](VALIDATION.md#repository-index-paths).
 
+        `names` already passed the boundary rule, without whitespace
+        -> [VALIDATION.md](VALIDATION.md#debian-source-strings); the reader's index-directory
+        and depth rules are not applied again, since an operator may select `main/source`
+        -> [VALIDATION.md](VALIDATION.md#index-selection).
+
         Args:
             names: The component names to list.
         """

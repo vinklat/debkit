@@ -34,7 +34,7 @@ from debkit.argparser import parse_cli
 from debkit.repo.component import ComponentException
 from debkit.repo.debfile import DebFileException
 from debkit.repo.hashes import ChecksumException
-from debkit.repo.params import RepoParams, pool_path
+from debkit.repo.params import ARCH_MAX, RepoParams, pool_path
 from debkit.repo.release import ReleaseNotFoundException, ReleaseReadException
 from debkit.repo.repo_diff import RepoDiff
 from debkit.repo.repo_rw import RepoRW
@@ -614,13 +614,15 @@ def test_insert_refuses_a_deb_whose_control_names_the_source_arch(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("arch", ["../x", "a" * (ARCH_MAX + 1)], ids=["steering", "too-long"])
 @patch("debkit.action.action_pkg.DebFile")
 def test_insert_refuses_a_deb_whose_control_arch_is_not_an_architecture(
-    mock_debfile_cls: MagicMock,
+    mock_debfile_cls: MagicMock, arch: str
 ) -> None:
-    """The control arch names the `binary-<arch>/` directory, so `../x` would steer the write."""
+    """The control arch names the `binary-<arch>/` directory, so `../x` would steer the write and
+    a megabyte-long name would become a storage directory."""
     action = _make_pkg_action(storage=TxnStorageStub())
-    _debfile_mock(mock_debfile_cls, arch="../x")
+    _debfile_mock(mock_debfile_cls, arch=arch)
 
     with pytest.raises(ActionException, match="Invalid architecture"):
         action.insert()
