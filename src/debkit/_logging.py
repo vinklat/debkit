@@ -1,7 +1,8 @@
 """Root logger configuration for the CLI.
 
 Only `cli.main` calls `configure_logging`; every other module logs through its own logger and
-never configures handlers → [STYLE.md](STYLE.md#logging). It imports only the `_escape` leaf.
+never configures handlers → [STYLE.md](STYLE.md#logging). It also sets `sys.excepthook`, so an
+uncaught exception reaches the same handler. It imports only the `_escape` leaf.
 """
 
 from __future__ import annotations

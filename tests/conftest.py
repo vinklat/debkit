@@ -42,7 +42,7 @@ def _isolated_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
     for name in _AWS_FILE_VARS:
         monkeypatch.setenv(name, os.devnull)
-    # `configure_logging`, which every `cli.main` test reaches, replaces it
+    # `configure_logging` replaces it; `test_logging` and the `cli.main` wiring test call it
     monkeypatch.setattr(sys, "excepthook", sys.excepthook)
 
 
