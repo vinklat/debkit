@@ -864,23 +864,32 @@ _MANY = range(RELEASE_TOKEN_WARNINGS_MAX + _EXTRA)
 
 
 @pytest.mark.parametrize(
-    ("fields", "reader", "line"),
+    ("fields", "digests", "reader", "line"),
     [
         (
             {"Components": " ".join(["main", *(f"../bad{i}" for i in _MANY)])},
+            {},
             Repo.release_components,
             "is not a safe name",
         ),
         (
             {"Architectures": " ".join(["amd64", *(f"Bad{i}!" for i in _MANY)])},
+            {},
             Repo.release_archs,
             "is not an architecture",
         ),
+        (
+            {"Components": "main"},
+            {f"main/binary-Bad{i}!/Packages": dict(_DIGEST) for i in _MANY},
+            lambda repo: list(repo.get_archs()),
+            "in a Release index path is not an architecture",
+        ),
     ],
-    ids=["components", "architectures"],
+    ids=["components", "architectures", "index-paths"],
 )
 def test_release_token_warnings_are_capped_with_one_line_counting_the_rest(
     fields: dict[str, str],
+    digests: dict[str, dict[str, str]],
     reader: Callable[[Repo], list[str]],
     line: str,
     caplog: pytest.LogCaptureFixture,
@@ -888,6 +897,7 @@ def test_release_token_warnings_are_capped_with_one_line_counting_the_rest(
     """Many distinct invalid tokens log a bounded number of lines → STYLE.md#logging."""
     repo = _repo(RepoParams("bookworm", None, None))
     repo.release.fields = fields
+    repo.release.digests = digests
 
     with caplog.at_level(logging.WARNING):
         reader(repo)
@@ -895,3 +905,19 @@ def test_release_token_warnings_are_capped_with_one_line_counting_the_rest(
 
     assert caplog.text.count(line) == RELEASE_TOKEN_WARNINGS_MAX
     assert caplog.text.count(f"{_EXTRA} more invalid Release tokens not logged.") == 1
+
+
+def test_index_path_arch_warning_shortens_a_long_directory(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """An index path is remote metadata, so its dropped arch is quoted cut → STYLE.md#logging."""
+    repo = _repo(RepoParams("bookworm", None, None))
+    arch = "X!" * 200
+    repo.release.fields = {"Components": "main"}
+    repo.release.digests = {f"main/binary-{arch}/Packages": dict(_DIGEST)}
+
+    with caplog.at_level(logging.WARNING):
+        assert list(repo.get_archs()) == []
+
+    assert f"...(+{len(arch) - BRIEF_MAX} chars) in a Release index path" in caplog.text
+    assert arch not in caplog.text
