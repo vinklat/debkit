@@ -15,6 +15,7 @@ import threading
 import traceback
 from enum import StrEnum
 from types import TracebackType
+from typing import TextIO
 
 from debkit._escape import cut_text, escape_control, escape_traceback
 
@@ -158,6 +159,29 @@ class _JsonFormatter(logging.Formatter):
         return json.dumps(payload, ensure_ascii=False)
 
 
+class _StderrHandler(logging.StreamHandler[TextIO]):
+    """Write records to stderr; report a record that fails to format on one escaped line.
+
+    `logging.Handler.handleError` prints the failure's message and traceback unescaped, and a
+    record fails to format only through a debkit bug, as a log argument whose `__repr__` raises
+    with repository text → [STYLE.md](STYLE.md#logging).
+    """
+
+    def handleError(self, record: logging.LogRecord) -> None:
+        """Write one escaped line naming the failure and where the record was logged.
+
+        Args:
+            record: The record that failed to format or emit.
+        """
+        if not logging.raiseExceptions:
+            return
+        # `format_exception_only` stands in for a message whose own `__str__` raises
+        failure = "".join(traceback.format_exception_only(sys.exc_info()[1])).rstrip("\n")
+        text = f"--- Logging error: {failure} (logged at {record.pathname}:{record.lineno})"
+        self.stream.write(escape_control(cut_text(text, MESSAGE_MAX)) + "\n")
+        self.flush()
+
+
 def _log_uncaught(
     exc_type: type[BaseException], exc: BaseException, tb: TracebackType | None
 ) -> None:
@@ -240,7 +264,7 @@ def configure_logging(level: str, log_format: LogFormat = LogFormat.plain) -> No
     threading.excepthook = _log_uncaught_in_thread
     sys.unraisablehook = _log_unraisable
     numeric = logging.getLevelNamesMapping()[level]
-    handler = logging.StreamHandler()
+    handler = _StderrHandler()
     if log_format is LogFormat.json:
         handler.setFormatter(_JsonFormatter())
     else:

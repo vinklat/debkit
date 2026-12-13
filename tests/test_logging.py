@@ -383,6 +383,39 @@ class _Named:
         return "<Named \x1b[2J>"
 
 
+class _RaisingRepr:
+    def __repr__(self) -> str:
+        raise ValueError("evil\x1b[31m\nWARNING forged")
+
+
+@pytest.mark.parametrize("log_format", list(LogFormat))
+def test_a_record_failing_to_format_is_reported_on_one_escaped_line(
+    capsys: pytest.CaptureFixture[str], log_format: LogFormat
+) -> None:
+    """`logging.Handler.handleError` would print the failure unescaped → STYLE.md#logging."""
+    configure_logging("ERROR", log_format)
+    hook_args = SimpleNamespace(
+        exc_type=None, exc_value=None, exc_traceback=None, err_msg=None, object=_RaisingRepr()
+    )
+    sys.unraisablehook(hook_args)
+
+    err = capsys.readouterr().err
+    assert err.startswith("--- Logging error: ValueError: evil\\x1b[31m\\x0aWARNING forged")
+    assert err.count("\n") == 1
+    assert "\x1b" not in err
+
+
+def test_a_record_failing_to_format_is_silent_when_logging_hides_errors(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As `logging.Handler.handleError`, `logging.raiseExceptions` off reports nothing."""
+    configure_logging("ERROR")
+    monkeypatch.setattr(logging, "raiseExceptions", False)
+    logging.getLogger("debkit").error("%r", _RaisingRepr())
+
+    assert capsys.readouterr().err == ""
+
+
 @pytest.mark.parametrize(
     ("err_msg", "obj", "shown"),
     [

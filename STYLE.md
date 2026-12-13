@@ -65,7 +65,8 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   logged at CRITICAL through the handler; a KeyboardInterrupt keeps Python's default report on
   stderr, escaped and indented as a `plain` traceback, and a thread ending through `SystemExit`
   stays silent. It sets `sys.unraisablehook` too, so an exception Python ignores, as one raised in a
-  finalizer, is logged at ERROR through the handler.
+  finalizer, is logged at ERROR through the handler. A record that fails to format, a debkit bug, is
+  reported as one escaped `--- Logging error:` line naming the failure and where it was logged.
 - One walk over untrusted records that warns per record before any work (root Release tokens and
   listed index paths, index stanzas, Release-owned paths in indices, source digests, shared-root
   dists) logs at most `log_cap.LINES_MAX` (10) lines through `CappedLines`, then one line counting
