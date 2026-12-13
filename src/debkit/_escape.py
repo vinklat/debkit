@@ -18,17 +18,20 @@ CONTROL_ESCAPES = {
 BRIEF_MAX = 80
 
 
-def quote_brief(text: str) -> str:
+def quote_brief(text: str | None) -> str:
     """Quote an untrusted token for a log line or an exception message.
 
+    The token is cut before its `repr`, so the cut never splits an escape.
+
     Args:
-        text: A token read from a remote or stored file, such as a Release field.
+        text: A token read from a remote or stored file, such as a Release field; None for a
+            field that is missing.
 
     Returns:
         The token's `repr`, cut to its first `BRIEF_MAX` characters with the cut count after the
-        closing quote, so the count never reads as part of the token.
+        closing quote, so the count never reads as part of the token; ``None`` for None.
     """
-    if len(text) <= BRIEF_MAX:
+    if text is None or len(text) <= BRIEF_MAX:
         return repr(text)
     return f"{text[:BRIEF_MAX]!r}...(+{len(text) - BRIEF_MAX} chars)"
 

@@ -241,8 +241,7 @@ class DebFile:
         pkg_name = package.fields.get("Package")
         if not isinstance(pkg_name, str) or not _PACKAGE_NAME.fullmatch(pkg_name):
             raise DebFileException(
-                f"{quote_brief(self.path)} names no valid Package: "
-                f"{quote_brief(pkg_name) if isinstance(pkg_name, str) else pkg_name!r}"
+                f"{quote_brief(self.path)} names no valid Package: {quote_brief(pkg_name)}"
             )
         source = _SOURCE_VERSION.sub("", str(package.fields.get("Source", pkg_name)))
         if not _PACKAGE_NAME.fullmatch(source):
@@ -252,8 +251,7 @@ class DebFile:
         version = package.fields.get("Version")
         if not isinstance(version, str) or not _VERSION.fullmatch(version):
             raise DebFileException(
-                f"{quote_brief(self.path)} names no valid Version: "
-                f"{quote_brief(version) if isinstance(version, str) else version!r}"
+                f"{quote_brief(self.path)} names no valid Version: {quote_brief(version)}"
             )
 
         filename = pool_path(self.comp, source, self.path)

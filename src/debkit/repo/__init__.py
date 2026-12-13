@@ -88,8 +88,7 @@ def _package_size(filename: str, package: Package) -> int:
     size = parse_size(package.fields["Size"])
     if size is None:
         raise PackageException(
-            f"{quote_brief(filename)} has a malformed Size: "
-            f"{quote_brief(str(package.fields['Size']))}"
+            f"{quote_brief(filename)} has a malformed Size: {quote_brief(package.fields['Size'])}"
         )
     return size
 

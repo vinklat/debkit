@@ -79,7 +79,7 @@ class Package:
         # test mandatory fields
         for test_field in MANDATORY_FIELDS:
             if test_field not in self.fields:
-                named = quote_brief(str(self.fields.get("Package", "")))
+                named = quote_brief(self.fields.get("Package"))
                 raise PackageException(
                     f"mandatory field '{test_field}' is missing in package {named}"
                 )
