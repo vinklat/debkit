@@ -46,8 +46,10 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   [CONFIG.md](CONFIG.md#global-flags).
 - Keep messages factual and low-noise; secrets never appear → [CONFIG.md](CONFIG.md#secrets).
 - Quote a token read from a Release or another stored file through `_escape.quote_brief`, which cuts
-  it at `BRIEF_MAX` (80) characters, in a log line or exception message; the logger already escapes
-  control characters, but not length.
+  it at `BRIEF_MAX` (80) characters, in a log line or exception message.
+- The handler escapes control characters and cuts each message at `_logging.MESSAGE_MAX` (4096)
+  characters, which bounds a line that embeds text a call site cannot quote, such as a storage
+  error's message; a traceback is not cut.
 - One walk over the root Release tokens logs at most `RELEASE_TOKEN_WARNINGS_MAX` (10) distinct
   dropped-token lines (`repo/__init__.py`), then one line counting the rest.
 - Log only a Release's identifying, date, and selection fields on load (`release.py`

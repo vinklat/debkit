@@ -10,13 +10,17 @@ import json
 import logging
 from enum import StrEnum
 
-from debkit._escape import escape_control
+from debkit._escape import cut_text, escape_control
 
 LOG_LEVELS = ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG")
 
 # Chatty third-party loggers held at INFO when the root runs at DEBUG; python-gnupg logs every
 # gpg command line and status line there, and `GnuPG.verify` logs the status of a failure itself
 QUIET_LOGGERS = ("urllib3", "botocore", "boto3", "s3transfer", "gnupg")
+
+# Longest log message written; a storage error or a joined list can embed remote names of any
+# length, so the handler cuts what a call site did not → [STYLE.md](STYLE.md#logging)
+MESSAGE_MAX = 4096
 
 _PLAIN_FORMAT = "%(levelname)s %(message)s"
 _DEBUG_FORMAT = "%(levelname)s %(module)s %(funcName)s %(message)s"
@@ -38,12 +42,13 @@ class _PlainFormatter(logging.Formatter):
     """
 
     def formatMessage(self, record: logging.LogRecord) -> str:
-        r"""Format `record` through the template, then escape its control characters.
+        r"""Format `record` through the template, escape its control characters, and cut it.
 
         Returns:
-            The formatted line with each C0/C1 control except tab replaced by ``\xNN``.
+            The formatted line with each C0/C1 control except tab replaced by ``\xNN``, cut at
+            `MESSAGE_MAX` characters.
         """
-        return escape_control(super().formatMessage(record))
+        return cut_text(escape_control(super().formatMessage(record)), MESSAGE_MAX)
 
 
 class _JsonFormatter(logging.Formatter):
@@ -65,7 +70,7 @@ class _JsonFormatter(logging.Formatter):
             "time": self.formatTime(record),
             "name": record.name,
             "level": record.levelname,
-            "message": record.getMessage(),
+            "message": cut_text(record.getMessage(), MESSAGE_MAX),
         }
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)

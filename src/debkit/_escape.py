@@ -33,6 +33,21 @@ def quote_brief(text: str) -> str:
     return f"{text[:BRIEF_MAX]!r}...(+{len(text) - BRIEF_MAX} chars)"
 
 
+def cut_text(text: str, limit: int) -> str:
+    """Cut `text` to its first `limit` characters, counting the rest after it.
+
+    Args:
+        text: Text already safe to print, such as a formatted log message.
+        limit: The most characters kept.
+
+    Returns:
+        The text unchanged when it fits; otherwise its start followed by ``...(+N chars)``.
+    """
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}...(+{len(text) - limit} chars)"
+
+
 def escape_control(text: str) -> str:
     r"""Replace each C0/C1 control character but tab in `text` with ``\xNN``.
 

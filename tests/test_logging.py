@@ -9,7 +9,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from debkit._logging import QUIET_LOGGERS, LogFormat, configure_logging
+from debkit._logging import MESSAGE_MAX, QUIET_LOGGERS, LogFormat, configure_logging
 
 
 @pytest.fixture(autouse=True)
@@ -83,3 +83,25 @@ def test_configure_replaces_existing_handlers() -> None:
 def test_unknown_level_is_a_programming_error() -> None:
     with pytest.raises(KeyError):
         configure_logging("TRACING")
+
+
+@pytest.mark.parametrize("log_format", [LogFormat.plain, LogFormat.json])
+def test_a_long_message_is_cut_at_the_message_cap(log_format: LogFormat) -> None:
+    """A storage error can carry a remote key of any length → STYLE.md#logging."""
+    configure_logging("INFO", log_format)
+    handler = logging.getLogger().handlers[0]
+    key = "k" * (MESSAGE_MAX * 10)
+    record = logging.LogRecord(
+        "debkit.x", logging.ERROR, __file__, 1, "%s", (OSError(f"not found: {key}"),), None
+    )
+
+    line = handler.format(record)
+    message = json.loads(line)["message"] if log_format is LogFormat.json else line
+
+    assert len(message) < MESSAGE_MAX + 50
+    assert message.endswith(" chars)")
+
+
+def test_a_message_within_the_cap_is_kept_whole() -> None:
+    configure_logging("INFO")
+    assert _format("x" * 100) == "INFO " + "x" * 100
