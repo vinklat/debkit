@@ -438,8 +438,9 @@ def test_init_refuses_a_control_tar_bomb_and_closes_the_stream(
     assert len(tar) < 64 * 1024
     storage = _storage(tmp_path, make_deb(control_tar=tar, control_name=f"control.tar{suffix}"))
 
-    with pytest.raises(DebFileException, match="decodes past"):
+    with pytest.raises(DebFileException, match="decodes past") as excinfo:
         DebFile(storage, _PATH)
+    assert f"'control.tar{suffix}' of '{_PATH}' decodes past" in str(excinfo.value)
     assert storage.all_closed()
 
 
@@ -461,8 +462,9 @@ def test_init_refuses_an_unknown_control_tar_ahead_of_a_known_one(tmp_path: Path
     """The first `control.tar*` member is read, so its compression must be one debkit decodes."""
     deb = make_deb(before_control={"control.tar.lz4": b"x"})
 
-    with pytest.raises(DebFileException, match="unknown compression$"):
+    with pytest.raises(DebFileException, match="unknown compression$") as excinfo:
         DebFile(_storage(tmp_path, deb), _PATH)
+    assert str(excinfo.value).endswith(f"'control.tar.lz4' of '{_PATH}' has an unknown compression")
 
 
 def test_get_package_quotes_an_invalid_control_name_cut_to_the_brief_limit() -> None:

@@ -731,6 +731,57 @@ def test_listed_architectures_line_names_every_architecture(
     assert "using its indices: " + ", ".join(repr(arch) for arch in archs) in caplog.text
 
 
+_LISTED = {"main/binary-amd64/Packages": dict(_DIGEST), "main/binary-arm64/Packages": dict(_DIGEST)}
+
+
+@pytest.mark.parametrize(
+    ("params", "fields", "archs", "listed"),
+    [
+        (RepoParams("bookworm", None, ["i386"]), {"Components": "main"}, ["i386"], False),
+        (
+            RepoParams("bookworm", None, None),
+            {"Components": "main", "Architectures": "s390x"},
+            ["s390x"],
+            False,
+        ),
+        (
+            RepoParams("bookworm", None, None),
+            {"Components": "main", "Architectures": ""},
+            [],
+            False,
+        ),
+        (make_params(flat=True), {}, [""], False),
+        (RepoParams("bookworm", None, None), {"Components": "main"}, ["amd64", "arm64"], True),
+        (
+            RepoParams("bookworm", None, None),
+            {"Components": "main", "Architecture": "Bad!"},
+            ["amd64", "arm64"],
+            True,
+        ),
+        (RepoParams("bookworm", None, []), {"Components": "main"}, ["amd64", "arm64"], True),
+    ],
+    ids=["selected", "declared", "declared-empty", "flat", "listed", "singular-bad", "empty-pick"],
+)
+def test_listed_architectures_line_fires_exactly_when_index_paths_select(
+    caplog: pytest.LogCaptureFixture,
+    params: RepoParams,
+    fields: dict[str, str],
+    archs: list[str],
+    listed: bool,
+) -> None:
+    """`get_archs` and `warn_release_selection` take one decision, so the listed-index line
+    never names archs the selection did not use → VALIDATION.md#architectures."""
+    repo = _repo(params)
+    repo.release.fields = fields
+    repo.release.digests = dict(_LISTED)
+
+    with caplog.at_level(logging.INFO):
+        assert repo.get_archs() == archs
+        repo.warn_release_selection()
+
+    assert ("using its indices" in caplog.text) is listed
+
+
 def test_get_components_drops_and_logs_a_token_too_deep_to_split(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

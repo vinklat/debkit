@@ -90,23 +90,16 @@ def _control_of(fp: IO[bytes], path: str) -> bytes | None:
     # python-debian refuses a .deb without exactly one known `control.tar*` member, so one is
     # always found; the first is read, and an unknown one placed ahead is refused below
     part = next(member for member in deb.getmembers() if member.name.startswith("control.tar"))
+    where = f"{quote_brief(part.name)} of {quote_brief(path)}"
     if part.size > MAX_CONTROL_BYTES:
-        raise DebFileException(
-            f"{quote_brief(part.name)} of {quote_brief(path)} is larger than "
-            f"{MAX_CONTROL_BYTES} bytes"
-        )
+        raise DebFileException(f"{where} is larger than {MAX_CONTROL_BYTES} bytes")
     decode = _CONTROL_DECODERS.get(part.name.removeprefix("control.tar"))
     if decode is None:
-        raise DebFileException(
-            f"{quote_brief(part.name)} of {quote_brief(path)} has an unknown compression"
-        )
+        raise DebFileException(f"{where} has an unknown compression")
     try:
         tar_data = decode(part.read(), MAX_CONTROL_TAR_BYTES)
     except SizeLimitError as exc:
-        raise DebFileException(
-            f"{quote_brief(part.name)} of {quote_brief(path)} decodes past "
-            f"{MAX_CONTROL_TAR_BYTES} bytes"
-        ) from exc
+        raise DebFileException(f"{where} decodes past {MAX_CONTROL_TAR_BYTES} bytes") from exc
     except CorruptStreamError as exc:
         raise DebFileException(
             f"Invalid .deb file {quote_brief(path)}: {quote_brief(part.name)}: {exc}"

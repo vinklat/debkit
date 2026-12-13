@@ -766,8 +766,9 @@ class RootRelease(Release):
     def listed_architectures(self, components: Iterable[str]) -> ReleaseTokens:
         """Read the binary architectures this Release lists a `Packages` index for.
 
-        Only the given components count; a directory name that is not an architecture token, or
-        `all`, is dropped like a field token -> [VALIDATION.md](VALIDATION.md#architectures).
+        Only the given components count; `all` is skipped and a directory name that is not an
+        architecture token is dropped, as a field token is
+        -> [VALIDATION.md](VALIDATION.md#architectures).
 
         Args:
             components: The selected components.

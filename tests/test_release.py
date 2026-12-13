@@ -1184,8 +1184,9 @@ def test_fresh_refuses_a_malformed_source_date(field: str) -> None:
 
 
 def test_fresh_refuses_a_source_without_date_against_a_dated_target() -> None:
-    with pytest.raises(ReleaseFreshnessException, match="has no Date"):
+    with pytest.raises(ReleaseFreshnessException, match="has no Date") as excinfo:
         _dated({}).check_fresh_against(OLD_DATE, NOW)
+    assert quote_brief(OLD_DATE) in str(excinfo.value)
 
 
 def test_fresh_does_not_compare_with_an_unloaded_target() -> None:

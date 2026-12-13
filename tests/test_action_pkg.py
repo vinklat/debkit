@@ -28,6 +28,7 @@ from txstore import (
     maybe_transaction,
 )
 
+from debkit._escape import quote_brief
 from debkit.action import ROLLED_BACK_NOTE, ActionException, OutputType, recorded_write
 from debkit.action.action_pkg import ActionPkg
 from debkit.argparser import parse_cli
@@ -614,7 +615,25 @@ def test_insert_refuses_a_deb_whose_control_names_the_source_arch(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("arch", ["../x", "a" * (ARCH_MAX + 1)], ids=["steering", "too-long"])
+# A token past BRIEF_MAX that carries an escape, so only a cut and escaped quote passes
+_HOSTILE_ARCH = "\x1b[2J" + "a" * 200
+
+
+def _bad_archs(steering: str) -> pytest.MarkDecorator:
+    return pytest.mark.parametrize(
+        "arch",
+        [steering, "a" * (ARCH_MAX + 1), _HOSTILE_ARCH],
+        ids=["steering", "too-long", "hostile"],
+    )
+
+
+def _assert_quotes(message: str, token: str) -> None:
+    """The message names the token through `quote_brief` → STYLE.md#logging."""
+    assert quote_brief(token) in message
+    assert "\x1b" not in message
+
+
+@_bad_archs("../x")
 @patch("debkit.action.action_pkg.DebFile")
 def test_insert_refuses_a_deb_whose_control_arch_is_not_an_architecture(
     mock_debfile_cls: MagicMock, arch: str
@@ -624,13 +643,14 @@ def test_insert_refuses_a_deb_whose_control_arch_is_not_an_architecture(
     action = _make_pkg_action(storage=TxnStorageStub())
     _debfile_mock(mock_debfile_cls, arch=arch)
 
-    with pytest.raises(ActionException, match="Invalid architecture"):
+    with pytest.raises(ActionException, match="Invalid architecture") as excinfo:
         action.insert()
 
+    _assert_quotes(str(excinfo.value), arch)
     _target(action).transfer_from.assert_not_called()
 
 
-@pytest.mark.parametrize("arch", ["x/../..", "a" * (ARCH_MAX + 1)], ids=["steering", "too-long"])
+@_bad_archs("x/../..")
 @patch("debkit.action.action_pkg.Changes")
 def test_insert_refuses_a_changes_whose_arch_is_not_an_architecture(
     mock_changes_cls: MagicMock, arch: str
@@ -643,9 +663,10 @@ def test_insert_refuses_a_changes_whose_arch_is_not_an_architecture(
     changes.get_archs.return_value = ["amd64", arch]
     changes.names_source_arch.return_value = False
 
-    with pytest.raises(ActionException, match="Invalid architecture"):
+    with pytest.raises(ActionException, match="Invalid architecture") as excinfo:
         action.insert()
 
+    _assert_quotes(str(excinfo.value), arch)
     _target(action).insert_pkg.assert_not_called()
 
 

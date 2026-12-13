@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Generator, Iterable
 from dataclasses import dataclass
+from enum import Enum, auto
 from typing import TYPE_CHECKING, Any
 
 from txstore import StorageException, compare_digests, is_unsafe_path
@@ -68,6 +69,15 @@ def _drop_wording(reason: DropReason) -> str:
             return f"is deeper than {MAX_COMPONENT_SEGMENTS} segments"
         case DropReason.NOT_ARCH:
             return "is not an architecture"
+
+
+class _ArchSource(Enum):
+    """Where `Repo.get_archs` takes the architectures from, in the order it asks."""
+
+    SELECTED = auto()
+    DECLARED = auto()
+    FLAT = auto()
+    LISTED = auto()
 
 
 def _declares_archs(tokens: ReleaseTokens) -> bool:
@@ -146,9 +156,10 @@ class Repo:
         self.release = RootRelease(storage, params, gpg=gpg)
         self.components: dict[str, Component] = {}
         # Release lines already logged, by what each reports. A sync loads its source again after
-        # each pass, and `load` logs the selection each time, so each is logged once per
-        # repository; the selection is not cached at load, since a reload, `setup()`, and
-        # `save()` change the Release
+        # each pass, and `load` logs the selection each time, and building the package set again
+        # in one run, as a sync and its check do, reports each Release-owned payload again; each
+        # is logged once per repository. The selection is not cached at load, since a reload,
+        # `setup()`, and `save()` change the Release
         self._release_lines_logged: set[tuple[object, ...]] = set()
         # dropped Release tokens already logged or counted, by the walk that read them, so a
         # reload logs none twice and two tokens cut to one line still count as two
@@ -156,9 +167,6 @@ class Repo:
         # unsafe index keys the root Release lists, already logged or counted; each sync pass
         # builds the index set again
         self._unsafe_index_keys_seen: set[str] = set()
-        # payloads reported as Release-owned. Building the package set again in one run, as a
-        # sync and its check do, reports each once
-        self._owned_payloads_warned: set[str] = set()
 
         logger.debug(
             "Repo: Storage=%s, Dist=%s, Components=%s",
@@ -185,7 +193,7 @@ class Repo:
         }
 
     def _log_once(self, level: int, key: tuple[object, ...], msg: str, *args: object) -> None:
-        """Log a line about the root Release unless this repository already logged its `key`.
+        """Log a line about a Release unless this repository already logged its `key`.
 
         Args:
             level: The logging level.
@@ -252,14 +260,15 @@ class Repo:
         Returns:
             The architecture names.
         """
-        if self._selects_archs():
-            return list(self.params.archs or [])
-        tokens = self.release.architectures()
-        if _declares_archs(tokens):
-            return tokens.kept
-        if self.params.is_flat:
-            return [""]
-        return sorted(set(self.release.listed_architectures(self.get_components()).kept))
+        match self._arch_source():
+            case _ArchSource.SELECTED:
+                return list(self.params.archs or [])
+            case _ArchSource.DECLARED:
+                return self.release.architectures().kept
+            case _ArchSource.FLAT:
+                return [""]
+            case _ArchSource.LISTED:
+                return sorted(set(self.release.listed_architectures(self.get_components()).kept))
 
     def release_archs(self) -> list[str]:
         """Get the architectures the root Release declares, ignoring the selection.
@@ -298,8 +307,7 @@ class Repo:
         archs = self.release.architectures()
         if archs.field is not None:
             self._log_dropped(archs.field, archs.dropped)
-        # the listed index paths decide where `get_archs` ends on them
-        if not (self._selects_archs() or _declares_archs(archs) or self.params.is_flat):
+        if self._arch_source() is _ArchSource.LISTED:
             listed = self.release.listed_architectures(self.get_components())
             self._log_dropped(_INDEX_PATHS, listed.dropped)
             if listed.kept:
@@ -320,6 +328,25 @@ class Repo:
         return not isinstance(self.params.components, list) and (
             "Components" in self.release.fields
         )
+
+    def _arch_source(self) -> _ArchSource:
+        """Decide where `get_archs` takes the architectures from.
+
+        `warn_release_selection` asks too, so the listed index paths are logged exactly when they
+        are selected. A `_ArchSource` without a case in `get_archs` falls off the end, which mypy
+        refuses as a missing return.
+
+        Returns:
+            The first source that decides: `--architectures`, the Release's own tokens, the flat
+            empty arch, else the listed index paths.
+        """
+        if self._selects_archs():
+            return _ArchSource.SELECTED
+        if _declares_archs(self.release.architectures()):
+            return _ArchSource.DECLARED
+        if self.params.is_flat:
+            return _ArchSource.FLAT
+        return _ArchSource.LISTED
 
     def _selects_archs(self) -> bool:
         """Whether `--architectures` selects the architectures.
@@ -702,12 +729,12 @@ class Repo:
 
         for path in paths:
             if self.params.release_key(path) in owned_keys:
-                if path not in self._owned_payloads_warned:
-                    self._owned_payloads_warned.add(path)
-                    logger.warning(
-                        "%s is named by a Release digest block, not mirrored as a package",
-                        quote_brief(path),
-                    )
+                self._log_once(
+                    logging.WARNING,
+                    ("Release-owned", path),
+                    "%s is named by a Release digest block, not mirrored as a package",
+                    quote_brief(path),
+                )
                 continue
             ret.add(path)
 

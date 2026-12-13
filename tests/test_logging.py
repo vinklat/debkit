@@ -55,12 +55,8 @@ def test_json_lines_escape_forged_entries() -> None:
 
 def test_json_lines_carry_the_exception() -> None:
     configure_logging("ERROR", LogFormat.json)
-    try:
-        raise ValueError("boom")
-    except ValueError:
-        info = sys.exc_info()
     handler = logging.getLogger().handlers[0]
-    record = logging.LogRecord("debkit.x", logging.ERROR, __file__, 1, "failed", None, info)
+    record = _exc_record(ValueError("boom"))
     assert "ValueError: boom" in json.loads(handler.format(record))["exception"]
 
 
@@ -71,10 +67,11 @@ def test_json_lines_escape_c1_and_format_characters() -> None:
     assert payload["message"] == "a\\x9b2Jb\\u202ec"
 
 
-def _exc_record(message: str) -> logging.LogRecord:
+def _exc_record(exc: BaseException) -> logging.LogRecord:
+    """An ERROR record carrying `exc` raised, with its traceback and any cause it chains."""
     try:
-        raise ValueError(message)
-    except ValueError:
+        raise exc
+    except BaseException:
         info = sys.exc_info()
     return logging.LogRecord("debkit.x", logging.ERROR, __file__, 1, "failed", None, info)
 
@@ -89,7 +86,8 @@ _EVIL_SHOWN = (
 
 
 def _format_evil_traceback() -> str:
-    return logging.getLogger().handlers[0].format(_exc_record(f"evil\x1b[2J {_EVIL_TAIL}"))
+    record = _exc_record(ValueError(f"evil\x1b[2J {_EVIL_TAIL}"))
+    return logging.getLogger().handlers[0].format(record)
 
 
 def test_plain_traceback_is_escaped_and_each_line_cut() -> None:
@@ -116,9 +114,8 @@ def test_traceback_keeps_a_chained_cause_with_each_line_cut() -> None:
             raise OSError("k" * (MESSAGE_MAX * 3))
         except OSError as exc:
             raise ValueError("bug") from exc
-    except ValueError:
-        info = sys.exc_info()
-    record = logging.LogRecord("debkit.x", logging.ERROR, __file__, 1, "failed", None, info)
+    except ValueError as bug:
+        record = _exc_record(bug)
 
     traceback = json.loads(logging.getLogger().handlers[0].format(record))["exception"]
 
@@ -132,7 +129,7 @@ def test_traceback_keeps_a_chained_cause_with_each_line_cut() -> None:
 @pytest.mark.parametrize("log_format", [LogFormat.plain, LogFormat.json])
 def test_traceback_cached_by_another_handler_is_still_escaped(log_format: LogFormat) -> None:
     """`logging.Formatter` caches a traceback on the record that every handler shares."""
-    record = _exc_record("x\x1b[2J\nWARNING forged")
+    record = _exc_record(ValueError("x\x1b[2J\nWARNING forged"))
     logging.Formatter().format(record)
     cached = record.exc_text
     configure_logging("ERROR", log_format)
@@ -147,7 +144,7 @@ def test_traceback_cached_by_another_handler_is_still_escaped(log_format: LogFor
 def test_plain_traceback_starts_no_line_at_column_zero() -> None:
     """An exception message's newline cannot forge a record → STYLE.md#logging."""
     configure_logging("ERROR")
-    line = logging.getLogger().handlers[0].format(_exc_record("x\nWARNING forged"))
+    line = logging.getLogger().handlers[0].format(_exc_record(ValueError("x\nWARNING forged")))
     first, *rest = line.split("\n")
     assert first == "ERROR failed"
     assert rest
