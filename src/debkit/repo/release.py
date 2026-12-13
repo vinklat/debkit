@@ -155,6 +155,30 @@ class ReleaseTokens(NamedTuple):
     dropped: list[DroppedToken]
 
 
+def arch_tokens(names: Iterable[str]) -> tuple[list[str], list[DroppedToken]]:
+    """Split architecture names by the token rule, skipping `all`.
+
+    Every reader of a Release architecture, its field or its listed index paths, applies the same
+    rule -> [VALIDATION.md](VALIDATION.md#architectures).
+
+    Args:
+        names: Architecture names, in the order read.
+
+    Returns:
+        The well-formed names and the dropped ones, each in the order read.
+    """
+    kept: list[str] = []
+    dropped: list[DroppedToken] = []
+    for name in names:
+        if name == ARCH_ANY:
+            continue
+        if is_valid_arch(name):
+            kept.append(name)
+        else:
+            dropped.append(DroppedToken(name, DropReason.NOT_ARCH))
+    return kept, dropped
+
+
 class ReleaseReadException(Exception):
     """Exception raised when a Release cannot be read, parsed, or verified."""
 
@@ -735,16 +759,7 @@ class RootRelease(Release):
         field = next((name for name in fields if name in self.fields), None)
         if field is None:
             return ReleaseTokens(None, [], [])
-        kept: list[str] = []
-        dropped: list[DroppedToken] = []
-        for arch in self.fields[field].split():
-            if arch == ARCH_ANY:
-                continue
-            if is_valid_arch(arch):
-                kept.append(arch)
-            else:
-                dropped.append(DroppedToken(arch, DropReason.NOT_ARCH))
-        return ReleaseTokens(field, kept, dropped)
+        return ReleaseTokens(field, *arch_tokens(self.fields[field].split()))
 
     def merge_components(self, names: Iterable[str]) -> None:
         """Append `names` to the raw `Components` field, keeping every token already listed.

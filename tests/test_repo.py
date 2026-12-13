@@ -315,7 +315,7 @@ def test_get_components_drops_an_unsafe_release_token(caplog: pytest.LogCaptureF
     repo.release.fields = {"Components": "main .. ../../x contrib"}
 
     assert list(repo.get_components()) == ["main", "contrib"]
-    assert "'../../x' is not a safe name" in caplog.text
+    assert "'../../x' in Release Components is not a safe name. Skipped." in caplog.text
 
 
 def test_release_components_ignores_the_selection() -> None:
@@ -330,7 +330,7 @@ def test_release_components_drops_an_unsafe_token(caplog: pytest.LogCaptureFixtu
     repo.release.fields = {"Components": "main ../x contrib"}
 
     assert repo.release_components() == ["main", "contrib"]
-    assert "'../x' is not a safe name" in caplog.text
+    assert "'../x' in Release Components is not a safe name. Skipped." in caplog.text
 
 
 def test_get_components_defaults_to_the_flat_marker() -> None:
@@ -628,7 +628,12 @@ def test_get_components_drops_a_release_token_naming_an_index_directory(
 
     assert list(repo.get_components()) == ["main"]
     assert repo.release_components() == ["main"]
-    assert caplog.text.count("'main/binary-amd64' names an index directory. Skipped.") == 1
+    assert (
+        caplog.text.count(
+            "'main/binary-amd64' in Release Components names an index directory. Skipped."
+        )
+        == 1
+    )
 
 
 def test_load_strict_skips_a_release_token_naming_an_index_directory(
@@ -729,7 +734,8 @@ def test_release_components_drops_and_logs_a_token_too_deep_to_split(
     repo.release.fields = {"Components": f"main {deep[:-2]} {deep}"}
 
     assert repo.release_components() == ["main", deep[:-2]]
-    assert f"{deep!r} is deeper than {MAX_COMPONENT_SEGMENTS} segments" in caplog.text
+    reason = f"is deeper than {MAX_COMPONENT_SEGMENTS} segments"
+    assert f"{deep!r} in Release Components {reason}" in caplog.text
 
 
 def test_flat_components_warning_shortens_a_long_token(caplog: pytest.LogCaptureFixture) -> None:
@@ -885,7 +891,7 @@ _MANY = range(LINES_MAX + _EXTRA)
             {"Components": "main"},
             {f"main/binary-Bad{i}!/Packages": dict(_DIGEST) for i in _MANY},
             lambda repo: list(repo.get_archs()),
-            "in a Release index path is not an architecture",
+            "in a Release index path is not an architecture. Skipped.",
             "index paths",
         ),
     ],
@@ -910,6 +916,21 @@ def test_release_token_warnings_are_capped_with_one_line_counting_the_rest(
 
     assert caplog.text.count(line) == LINES_MAX
     assert caplog.text.count(f"{_EXTRA} more invalid tokens in Release {source} not logged.") == 1
+
+
+def test_release_tokens_cut_to_one_line_still_count_as_two(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Dropped tokens are compared whole, not as their cut lines → STYLE.md#logging."""
+    repo = _repo(RepoParams("bookworm", None, None))
+    same_cut = ["x" * BRIEF_MAX + "/AAAA!", "x" * BRIEF_MAX + "/BBBB!"]
+    fillers = [f"Bad{i}!" for i in range(LINES_MAX)]
+    repo.release.fields = {"Architectures": " ".join([*fillers, *same_cut])}
+
+    with caplog.at_level(logging.WARNING):
+        repo.release_archs()
+
+    assert caplog.messages[-1] == "2 more invalid tokens in Release Architectures not logged."
 
 
 @pytest.mark.parametrize(

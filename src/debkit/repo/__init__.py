@@ -21,16 +21,18 @@ from debkit.repo.index_selection import (
     parse_listed_index,
     select_index_entry,
 )
-from debkit.repo.log_cap import LINES_MAX, CappedLines
+from debkit.repo.log_cap import CappedLines
 from debkit.repo.package import PackageException
 from debkit.repo.packages import diff_packages
-from debkit.repo.params import (
-    ARCH_ANY,
-    FLAT_COMPONENT,
-    RepoParams,
-    is_valid_arch,
+from debkit.repo.params import FLAT_COMPONENT, RepoParams
+from debkit.repo.release import (
+    ROOT_RELEASE_KEYS,
+    DroppedToken,
+    DropReason,
+    Release,
+    RootRelease,
+    arch_tokens,
 )
-from debkit.repo.release import ROOT_RELEASE_KEYS, DropReason, Release, RootRelease
 from debkit.repo.repo_diff import RepoDiff
 
 if TYPE_CHECKING:
@@ -118,6 +120,9 @@ class Repo:
         # builds the index set again, so each is logged once per repository; the selection is
         # not cached at load, since a reload, `setup()`, and `save()` change the Release
         self._release_lines_logged: set[str] = set()
+        # dropped Release tokens already logged or counted, by the walk that read them, so a
+        # rebuilt index set logs none twice and two tokens cut to one line still count as two
+        self._release_tokens_seen: set[tuple[str, DroppedToken]] = set()
         # payloads reported as Release-owned. Building the package set again in one run, as a
         # sync and its check do, reports each once
         self._owned_payloads_warned: set[str] = set()
@@ -159,26 +164,28 @@ class Repo:
             self._release_lines_logged.add(line)
             logger.log(level, line)
 
-    def _log_dropped(self, source: str, lines: Iterable[str]) -> None:
-        """Log the dropped-token lines of one Release walk, capped at `LINES_MAX`.
+    def _log_dropped(self, source: str, where: str, dropped: Iterable[DroppedToken]) -> None:
+        """Log the dropped tokens of one Release walk, capped at `LINES_MAX` lines.
 
-        Lines past the cap are counted in one more line naming `source`, so the count of one walk
-        never reads as, or is deduplicated against, another's -> [STYLE.md](STYLE.md#logging).
+        Tokens are compared whole with their reason, not as their cut lines; one this repository
+        already logged or counted is skipped. Lines past the cap are counted in one more line
+        naming `source` -> [STYLE.md](STYLE.md#logging).
 
         Args:
             source: What the walk read, as ``Components`` or ``index paths``.
-            lines: The formatted WARNING lines, each token through `quote_brief`.
+            where: Where a token sat, as ``Release Components`` or ``a Release index path``.
+            dropped: The tokens the walk dropped, in the order read.
         """
-        distinct = list(dict.fromkeys(lines))
-        for line in distinct[:LINES_MAX]:
-            self._log_once(logging.WARNING, "%s", line)
-        if len(distinct) > LINES_MAX:
-            self._log_once(
-                logging.WARNING,
-                "%d more invalid tokens in Release %s not logged.",
-                len(distinct) - LINES_MAX,
-                source,
-            )
+        fresh = [t for t in dict.fromkeys(dropped) if (source, t) not in self._release_tokens_seen]
+        self._release_tokens_seen.update((source, t) for t in fresh)
+        with CappedLines(logger, logging.WARNING, f"invalid tokens in Release {source}") as lines:
+            for token in fresh:
+                lines.add(
+                    "%s in %s %s. Skipped.",
+                    quote_brief(token.token),
+                    where,
+                    _DROP_REASONS[token.reason],
+                )
 
     def get_components(self) -> Generator[str]:
         """Get the components of the repo.
@@ -220,14 +227,7 @@ class Repo:
             The `Components` tokens kept, in Release order.
         """
         tokens = self.release.components()
-        self._log_dropped(
-            "Components",
-            (
-                f"Release component {quote_brief(dropped.token)} "
-                f"{_DROP_REASONS[dropped.reason]}. Skipped."
-                for dropped in tokens.dropped
-            ),
-        )
+        self._log_dropped("Components", "Release Components", tokens.dropped)
         return tokens.kept
 
     def get_archs(self) -> Generator[str]:
@@ -266,23 +266,14 @@ class Repo:
             Sorted architecture names, without duplicates.
         """
         selected = set(components)
-        archs: set[str] = set()
-        dropped: list[str] = []
+        listed_archs: list[str] = []
         for key in self.release.digests:
             listed = parse_listed_index(key)
-            if listed is None or listed.head not in selected:
-                continue
-            arch = listed.arch
-            if arch is None or arch == ARCH_ANY:
-                continue
-            if not is_valid_arch(arch):
-                dropped.append(
-                    f"{quote_brief(arch)} in a Release index path "
-                    f"{_DROP_REASONS[DropReason.NOT_ARCH]}."
-                )
-                continue
-            archs.add(arch)
-        self._log_dropped("index paths", dropped)
+            if listed is not None and listed.head in selected and listed.arch is not None:
+                listed_archs.append(listed.arch)
+        kept, dropped = arch_tokens(listed_archs)
+        self._log_dropped("index paths", "a Release index path", dropped)
+        archs = set(kept)
         if archs:
             self._log_once(
                 logging.INFO,
@@ -300,14 +291,8 @@ class Repo:
             The architecture names kept, in Release order.
         """
         tokens = self.release.architectures()
-        self._log_dropped(
-            str(tokens.field),
-            (
-                f"{quote_brief(dropped.token)} in Release {tokens.field} "
-                f"{_DROP_REASONS[dropped.reason]}. Skipped."
-                for dropped in tokens.dropped
-            ),
-        )
+        if tokens.field is not None:
+            self._log_dropped(tokens.field, f"Release {tokens.field}", tokens.dropped)
         return tokens.kept
 
     def load(self, mode: IndexLoad = IndexLoad.WRITABLE) -> None:
