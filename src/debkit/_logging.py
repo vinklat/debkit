@@ -54,6 +54,21 @@ def _shown_message(record: logging.LogRecord) -> str:
     return escape_control(cut_text(record.getMessage(), MESSAGE_MAX))
 
 
+def _indented(text: str) -> str:
+    """Indent every line of a traceback or stack under the record it follows.
+
+    An exception message can carry a newline, so its continuation would otherwise start a line at
+    column 0 and read as a record of its own (CWE-117).
+
+    Args:
+        text: An escaped traceback or stack.
+
+    Returns:
+        The text with each line indented by two spaces.
+    """
+    return "  " + text.replace("\n", "\n  ")
+
+
 class _PlainFormatter(logging.Formatter):
     """Emit one plain line per record with control characters escaped.
 
@@ -74,20 +89,20 @@ class _PlainFormatter(logging.Formatter):
         return super().formatMessage(shown)
 
     def formatException(self, ei: _ExcInfo) -> str:
-        """Format a traceback with its control characters escaped and its lines kept.
+        """Format a traceback with its control characters escaped and each line indented.
 
         Returns:
             The traceback, not cut.
         """
-        return escape_traceback(super().formatException(ei))
+        return _indented(escape_traceback(super().formatException(ei)))
 
     def formatStack(self, stack_info: str) -> str:
-        """Format a stack with its control characters escaped and its lines kept.
+        """Format a stack with its control characters escaped and each line indented.
 
         Returns:
             The stack, not cut.
         """
-        return escape_traceback(super().formatStack(stack_info))
+        return _indented(escape_traceback(super().formatStack(stack_info)))
 
 
 class _JsonFormatter(logging.Formatter):

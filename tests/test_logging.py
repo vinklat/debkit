@@ -97,7 +97,18 @@ def test_a_traceback_is_escaped_but_not_cut(log_format: LogFormat) -> None:
     traceback = json.loads(line)["exception"] if log_format is LogFormat.json else line
     assert f"ValueError: evil\\x1b[2J {tail}" in traceback
     assert "\x1b" not in traceback
-    assert "\nTraceback" in traceback or traceback.startswith("Traceback")
+    assert "\n  Traceback" in traceback or traceback.startswith("Traceback")
+
+
+def test_a_plain_traceback_starts_no_line_at_column_zero() -> None:
+    """An exception message's newline cannot forge a record → STYLE.md#logging."""
+    configure_logging("ERROR")
+    line = logging.getLogger().handlers[0].format(_exc_record("x\nWARNING forged"))
+    first, *rest = line.split("\n")
+    assert first == "ERROR failed"
+    assert rest
+    assert all(part.startswith("  ") for part in rest)
+    assert "\n  WARNING forged" in line
 
 
 @pytest.mark.parametrize("log_format", [LogFormat.plain, LogFormat.json])
@@ -106,8 +117,11 @@ def test_a_stack_is_escaped_keeping_its_lines(log_format: LogFormat) -> None:
     record = logging.LogRecord("debkit.x", logging.ERROR, __file__, 1, "failed", None, None)
     record.stack_info = "Stack (most recent call last):\n  evil\x1b[2J\u202e"
     line = logging.getLogger().handlers[0].format(record)
-    stack = json.loads(line)["stack"] if log_format is LogFormat.json else line
-    assert stack.endswith("Stack (most recent call last):\n  evil\\x1b[2J\\u202e")
+    if log_format is LogFormat.json:
+        shown = json.loads(line)["stack"]
+        assert shown == "Stack (most recent call last):\n  evil\\x1b[2J\\u202e"
+    else:
+        assert line == "ERROR failed\n  Stack (most recent call last):\n    evil\\x1b[2J\\u202e"
 
 
 def test_configure_replaces_existing_handlers() -> None:
