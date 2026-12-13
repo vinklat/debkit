@@ -54,8 +54,10 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   and `json` alike; the cut bounds a line that embeds text a call site cannot quote, such as a
   storage error's message, under the CLI only. A traceback a record carries (`exc_info`) is escaped,
   keeping its newlines, each line indented in `plain` so only a record's first line starts at column
-  0, but not cut. `configure_logging` sets `sys.excepthook`, so an uncaught exception is logged at
-  CRITICAL with its traceback through the handler too; a KeyboardInterrupt keeps Python's default.
+  0, and each of its lines cut at `MESSAGE_MAX` before escaping, so a chained cause's long message
+  stays bounded while every frame stays. `configure_logging` sets `sys.excepthook`, so an uncaught
+  exception is logged at CRITICAL with its traceback through the handler too; a KeyboardInterrupt
+  keeps Python's default.
 - One walk over untrusted records that warns per record (root Release tokens and listed index paths,
   index stanzas, source digests) logs at most `repo/log_cap.LINES_MAX` (10) lines through
   `CappedLines`, then one line counting the rest.

@@ -90,14 +90,40 @@ def _exc_record(message: str) -> logging.LogRecord:
 
 
 @pytest.mark.parametrize("log_format", [LogFormat.plain, LogFormat.json])
-def test_a_traceback_is_escaped_but_not_cut(log_format: LogFormat) -> None:
+def test_a_traceback_is_escaped_and_each_line_cut(log_format: LogFormat) -> None:
     configure_logging("ERROR", log_format)
+    head = "ValueError: evil\x1b[2J "
     tail = "k" * (MESSAGE_MAX * 2)
     line = logging.getLogger().handlers[0].format(_exc_record(f"evil\x1b[2J {tail}"))
-    traceback = json.loads(line)["exception"] if log_format is LogFormat.json else line
-    assert f"ValueError: evil\\x1b[2J {tail}" in traceback
+    if log_format is LogFormat.json:
+        traceback = json.loads(line)["exception"]
+        assert traceback.startswith("Traceback (most recent call last):\n")
+    else:
+        traceback = line
+        assert traceback.startswith("ERROR failed\n  Traceback (most recent call last):\n")
+    kept = "k" * (MESSAGE_MAX - len(head))
+    cut = len(head) + len(tail) - MESSAGE_MAX
+    assert traceback.endswith(f"ValueError: evil\\x1b[2J {kept}...(+{cut} chars)")
     assert "\x1b" not in traceback
-    assert "\n  Traceback" in traceback or traceback.startswith("Traceback")
+
+
+def test_a_chained_cause_keeps_its_frames_with_each_line_cut() -> None:
+    """A bug raised while handling a storage error prints the cause's whole message."""
+    configure_logging("ERROR", LogFormat.json)
+    try:
+        try:
+            raise OSError("k" * (MESSAGE_MAX * 3))
+        except OSError as exc:
+            raise ValueError("bug") from exc
+    except ValueError:
+        info = sys.exc_info()
+    record = logging.LogRecord("debkit.x", logging.ERROR, __file__, 1, "failed", None, info)
+
+    traceback = json.loads(logging.getLogger().handlers[0].format(record))["exception"]
+
+    assert "direct cause of the following exception" in traceback
+    assert traceback.endswith("ValueError: bug")
+    assert max(len(part) for part in traceback.split("\n")) <= MESSAGE_MAX + 20
 
 
 @pytest.mark.parametrize("log_format", [LogFormat.plain, LogFormat.json])

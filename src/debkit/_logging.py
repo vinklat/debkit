@@ -70,6 +70,21 @@ def _indented(text: str) -> str:
     return "  " + text.replace("\n", "\n  ")
 
 
+def _shown_traceback(text: str) -> str:
+    """A traceback or stack as either format shows it: each line cut, then escaped.
+
+    A chained exception prints its cause's whole message, which may embed a remote key of any
+    length; each line is cut at `MESSAGE_MAX`, so every frame and cause stays → STYLE.md#logging.
+
+    Args:
+        text: A formatted traceback or stack.
+
+    Returns:
+        The text with each line cut at `MESSAGE_MAX` characters, then escaped keeping newlines.
+    """
+    return escape_traceback("\n".join(cut_text(line, MESSAGE_MAX) for line in text.split("\n")))
+
+
 class _PlainFormatter(logging.Formatter):
     """Emit one plain line per record with control characters escaped.
 
@@ -106,20 +121,20 @@ class _PlainFormatter(logging.Formatter):
         return super().formatMessage(record)
 
     def formatException(self, ei: _ExcInfo) -> str:
-        """Format a traceback with its control characters escaped and each line indented.
+        """Format a traceback as `_shown_traceback` shows it, each line indented.
 
         Returns:
-            The traceback, not cut.
+            The traceback.
         """
-        return _indented(escape_traceback(super().formatException(ei)))
+        return _indented(_shown_traceback(super().formatException(ei)))
 
     def formatStack(self, stack_info: str) -> str:
-        """Format a stack with its control characters escaped and each line indented.
+        """Format a stack as `_shown_traceback` shows it, each line indented.
 
         Returns:
-            The stack, not cut.
+            The stack.
         """
-        return _indented(escape_traceback(super().formatStack(stack_info)))
+        return _indented(_shown_traceback(super().formatStack(stack_info)))
 
 
 class _JsonFormatter(logging.Formatter):
@@ -144,9 +159,9 @@ class _JsonFormatter(logging.Formatter):
             "message": _shown_message(record),
         }
         if record.exc_info:
-            payload["exception"] = escape_traceback(self.formatException(record.exc_info))
+            payload["exception"] = _shown_traceback(self.formatException(record.exc_info))
         if record.stack_info:
-            payload["stack"] = escape_traceback(self.formatStack(record.stack_info))
+            payload["stack"] = _shown_traceback(self.formatStack(record.stack_info))
         return json.dumps(payload, ensure_ascii=False)
 
 
