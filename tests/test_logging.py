@@ -85,21 +85,29 @@ def test_unknown_level_is_a_programming_error() -> None:
         configure_logging("TRACING")
 
 
-@pytest.mark.parametrize("log_format", [LogFormat.plain, LogFormat.json])
-def test_a_long_message_is_cut_at_the_message_cap(log_format: LogFormat) -> None:
+@pytest.mark.parametrize(
+    ("message", "shown"),
+    [
+        ("x" * MESSAGE_MAX, "x" * MESSAGE_MAX),
+        ("x" * (MESSAGE_MAX + 1), "x" * MESSAGE_MAX + "...(+1 chars)"),
+        ("x" * (MESSAGE_MAX - 1) + "\x1b[2J", "x" * (MESSAGE_MAX - 1) + "\\x1b...(+3 chars)"),
+    ],
+    ids=["at-the-cap", "one-past-the-cap", "escape-straddling-the-cap"],
+)
+def test_a_plain_message_is_cut_at_the_cap_before_it_is_escaped(message: str, shown: str) -> None:
     """A storage error can carry a remote key of any length → STYLE.md#logging."""
-    configure_logging("INFO", log_format)
-    handler = logging.getLogger().handlers[0]
-    key = "k" * (MESSAGE_MAX * 10)
-    record = logging.LogRecord(
-        "debkit.x", logging.ERROR, __file__, 1, "%s", (OSError(f"not found: {key}"),), None
-    )
+    configure_logging("INFO")
+    assert _format(message) == "INFO " + shown
 
-    line = handler.format(record)
-    message = json.loads(line)["message"] if log_format is LogFormat.json else line
 
-    assert len(message) < MESSAGE_MAX + 50
-    assert message.endswith(" chars)")
+def test_a_plain_debug_line_keeps_as_much_message_as_a_json_line() -> None:
+    """The level, module, and function prefix is never counted against the cap."""
+    message = "k" * (MESSAGE_MAX * 10)
+    configure_logging("DEBUG")
+    plain = _format(message, logging.DEBUG).removeprefix("DEBUG test_logging fn ")
+    configure_logging("DEBUG", LogFormat.json)
+    assert plain == json.loads(_format(message, logging.DEBUG))["message"]
+    assert plain == "k" * MESSAGE_MAX + f"...(+{MESSAGE_MAX * 9} chars)"
 
 
 def test_a_message_within_the_cap_is_kept_whole() -> None:

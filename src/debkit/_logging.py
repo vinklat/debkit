@@ -6,6 +6,7 @@ never configures handlers → [STYLE.md](STYLE.md#logging). It imports only the 
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 from enum import StrEnum
@@ -42,13 +43,18 @@ class _PlainFormatter(logging.Formatter):
     """
 
     def formatMessage(self, record: logging.LogRecord) -> str:
-        r"""Format `record` through the template, escape its control characters, and cut it.
+        r"""Cut the message of `record`, escape its control characters, and format the line.
+
+        The message is cut before it is escaped, so the cut never splits an escape and counts the
+        same characters a JSON line keeps; the level, module, and function prefix is never cut.
 
         Returns:
-            The formatted line with each C0/C1 control except tab replaced by ``\xNN``, cut at
-            `MESSAGE_MAX` characters.
+            The formatted line, its message cut at `MESSAGE_MAX` characters and each C0/C1
+            control except tab replaced by ``\xNN``.
         """
-        return cut_text(escape_control(super().formatMessage(record)), MESSAGE_MAX)
+        shown = copy.copy(record)
+        shown.message = escape_control(cut_text(record.message, MESSAGE_MAX))
+        return super().formatMessage(shown)
 
 
 class _JsonFormatter(logging.Formatter):

@@ -53,7 +53,7 @@ def cut_text(text: str, limit: int) -> str:
     """Cut `text` to its first `limit` characters, counting the rest after it.
 
     Args:
-        text: Text already safe to print, such as a formatted log message.
+        text: A log message, cut before it is escaped so the cut never splits an escape.
         limit: The most characters kept.
 
     Returns:
