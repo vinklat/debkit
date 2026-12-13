@@ -40,6 +40,20 @@ class LogFormat(StrEnum):
     json = "json"
 
 
+def _shown_message(record: logging.LogRecord) -> str:
+    """The message of `record` as either format shows it: cut, then escaped.
+
+    The cut comes first, so it never splits an escape and both formats keep the same characters.
+
+    Args:
+        record: The record being formatted.
+
+    Returns:
+        The message cut at `MESSAGE_MAX` characters, then escaped by `escape_control`.
+    """
+    return escape_control(cut_text(record.getMessage(), MESSAGE_MAX))
+
+
 class _PlainFormatter(logging.Formatter):
     """Emit one plain line per record with control characters escaped.
 
@@ -50,17 +64,13 @@ class _PlainFormatter(logging.Formatter):
     """
 
     def formatMessage(self, record: logging.LogRecord) -> str:
-        r"""Cut the message of `record`, escape its control characters, and format the line.
-
-        The message is cut before it is escaped, so the cut never splits an escape and counts the
-        same characters a JSON line keeps; the level, module, and function prefix is never cut.
+        """Format the line with the message of `record` as `_shown_message` shows it.
 
         Returns:
-            The formatted line, its message cut at `MESSAGE_MAX` characters and each C0/C1
-            control except tab replaced by ``\xNN``.
+            The formatted line; the level, module, and function prefix is never cut.
         """
         shown = copy.copy(record)
-        shown.message = escape_control(cut_text(record.message, MESSAGE_MAX))
+        shown.message = _shown_message(record)
         return super().formatMessage(shown)
 
     def formatException(self, ei: _ExcInfo) -> str:
@@ -99,7 +109,7 @@ class _JsonFormatter(logging.Formatter):
             "time": self.formatTime(record),
             "name": record.name,
             "level": record.levelname,
-            "message": escape_control(cut_text(record.getMessage(), MESSAGE_MAX)),
+            "message": _shown_message(record),
         }
         if record.exc_info:
             payload["exception"] = escape_traceback(self.formatException(record.exc_info))

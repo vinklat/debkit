@@ -100,6 +100,16 @@ def test_a_traceback_is_escaped_but_not_cut(log_format: LogFormat) -> None:
     assert "\nTraceback" in traceback or traceback.startswith("Traceback")
 
 
+@pytest.mark.parametrize("log_format", [LogFormat.plain, LogFormat.json])
+def test_a_stack_is_escaped_keeping_its_lines(log_format: LogFormat) -> None:
+    configure_logging("ERROR", log_format)
+    record = logging.LogRecord("debkit.x", logging.ERROR, __file__, 1, "failed", None, None)
+    record.stack_info = "Stack (most recent call last):\n  evil\x1b[2J\u202e"
+    line = logging.getLogger().handlers[0].format(record)
+    stack = json.loads(line)["stack"] if log_format is LogFormat.json else line
+    assert stack.endswith("Stack (most recent call last):\n  evil\\x1b[2J\\u202e")
+
+
 def test_configure_replaces_existing_handlers() -> None:
     configure_logging("INFO")
     configure_logging("INFO")
@@ -127,13 +137,14 @@ def test_a_plain_message_is_cut_at_the_cap_before_it_is_escaped(message: str, sh
 
 
 def test_a_plain_debug_line_keeps_as_much_message_as_a_json_line() -> None:
-    """The level, module, and function prefix is never counted against the cap."""
-    message = "k" * (MESSAGE_MAX * 10)
+    """Both formats cut and escape a message alike; the prefix is never counted against the cap."""
+    message = "\x1b\u202e\U000e0041" + "k" * (MESSAGE_MAX * 10)
     configure_logging("DEBUG")
     plain = _format(message, logging.DEBUG).removeprefix("DEBUG test_logging fn ")
     configure_logging("DEBUG", LogFormat.json)
     assert plain == json.loads(_format(message, logging.DEBUG))["message"]
-    assert plain == "k" * MESSAGE_MAX + f"...(+{MESSAGE_MAX * 9} chars)"
+    kept = "k" * (MESSAGE_MAX - 3)
+    assert plain == f"\\x1b\\u202e\\U000e0041{kept}...(+{MESSAGE_MAX * 9 + 3} chars)"
 
 
 def test_a_message_within_the_cap_is_kept_whole() -> None:
