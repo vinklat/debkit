@@ -47,6 +47,8 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
 - Keep messages factual and low-noise; secrets never appear → [CONFIG.md](CONFIG.md#secrets).
 - Quote a token read from a Release or another stored file through `_escape.quote_brief`, which cuts
   it at `BRIEF_MAX` (80) characters, in a log line or exception message.
+- A cut in a message is counted after the kept text as `...(+N chars)`, spelled once in
+  `_escape._cut_mark`.
 - The handler escapes control characters and cuts each message at `_logging.MESSAGE_MAX` (4096)
   characters, which bounds a line that embeds text a call site cannot quote, such as a storage
   error's message; a traceback is not cut.

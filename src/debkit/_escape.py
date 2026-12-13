@@ -3,8 +3,9 @@
 Repository content (Release fields, storage keys) could carry an ANSI escape that rewrites the
 terminal, or a newline that forges a line (CWE-117); log lines and brief output escape it the
 same way → [CONFIG.md](CONFIG.md#output-flag). A remote token can also be megabytes long, so a
-message quotes it through `quote_brief` → [STYLE.md](STYLE.md#logging). A leaf: it imports no
-`debkit` module.
+message quotes it through `quote_brief`, and the log handler cuts a whole message through
+`cut_text`; both count the cut as ``...(+N chars)`` → [STYLE.md](STYLE.md#logging). A leaf: it
+imports no `debkit` module.
 """
 
 from __future__ import annotations
@@ -16,6 +17,18 @@ CONTROL_ESCAPES = {
 
 # longest untrusted token a message quotes whole
 BRIEF_MAX = 80
+
+
+def _cut_mark(extra: int) -> str:
+    """Name how many characters a cut dropped, as every cut in a message spells it.
+
+    Args:
+        extra: The number of characters dropped.
+
+    Returns:
+        ``...(+N chars)``.
+    """
+    return f"...(+{extra} chars)"
 
 
 def quote_brief(text: str | None) -> str:
@@ -33,7 +46,7 @@ def quote_brief(text: str | None) -> str:
     """
     if text is None or len(text) <= BRIEF_MAX:
         return repr(text)
-    return f"{text[:BRIEF_MAX]!r}...(+{len(text) - BRIEF_MAX} chars)"
+    return f"{text[:BRIEF_MAX]!r}{_cut_mark(len(text) - BRIEF_MAX)}"
 
 
 def cut_text(text: str, limit: int) -> str:
@@ -48,7 +61,7 @@ def cut_text(text: str, limit: int) -> str:
     """
     if len(text) <= limit:
         return text
-    return f"{text[:limit]}...(+{len(text) - limit} chars)"
+    return f"{text[:limit]}{_cut_mark(len(text) - limit)}"
 
 
 def escape_control(text: str) -> str:
