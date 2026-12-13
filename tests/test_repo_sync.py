@@ -1069,6 +1069,25 @@ def test_build_sync_lists_caps_the_unsafe_index_path_warnings(
     assert "2 more unsafe index paths in Release not logged." in caplog.messages
 
 
+def test_build_sync_lists_logs_an_unsafe_index_path_once_per_repository(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Each sync pass builds the index set again → STYLE.md#logging."""
+    pkg = make_package("p1.deb")
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [pkg]}},
+        tgt_components={"main": {"amd64": [pkg]}},
+        tgt_list=["p1.deb", *INDICES],
+        listed=[_entry("main/../../../etc/passwd")],
+    )
+
+    with caplog.at_level(logging.WARNING):
+        src.build_sync_lists(tgt)
+        src.build_sync_lists(tgt)
+
+    assert caplog.text.count("is an unsafe index path") == 1
+
+
 def test_build_sync_lists_unsafe_release_key_is_logged_brief(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

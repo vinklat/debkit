@@ -63,7 +63,7 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   `CappedLines`, then one line counting the rest.
 - `Repo.load` logs the root Release token walks through `Repo.warn_release_selection`, each line
   once per repository; the selection accessors (`get_components`, `get_archs`, `release_archs`) log
-  nothing.
+  nothing. An unsafe index path the root Release lists is likewise logged once per repository.
 - Log only a Release's identifying, date, and selection fields on load (`release.py`
   `_LOGGED_FIELDS`), never every field.
 - Exception raising and chaining rules → [EXCEPTIONS.md](EXCEPTIONS.md#rules).

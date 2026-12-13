@@ -119,13 +119,17 @@ class Repo:
         self.gpg = gpg
         self.release = RootRelease(storage, params, gpg=gpg)
         self.components: dict[str, Component] = {}
-        # Release-token lines already logged. A sync reloads its source after each pass and
-        # builds the index set again, so each is logged once per repository; the selection is
-        # not cached at load, since a reload, `setup()`, and `save()` change the Release
+        # Release-token lines already logged. A sync loads its source again after each pass,
+        # and `load` logs the selection each time, so each is logged once per repository; the
+        # selection is not cached at load, since a reload, `setup()`, and `save()` change the
+        # Release
         self._release_lines_logged: set[str] = set()
         # dropped Release tokens already logged or counted, by the walk that read them, so a
-        # rebuilt index set logs none twice and two tokens cut to one line still count as two
+        # reload logs none twice and two tokens cut to one line still count as two
         self._release_tokens_seen: set[tuple[str, DroppedToken]] = set()
+        # unsafe index keys the root Release lists, already logged or counted; each sync pass
+        # builds the index set again
+        self._unsafe_index_keys_seen: set[str] = set()
         # payloads reported as Release-owned. Building the package set again in one run, as a
         # sync and its check do, reports each once
         self._owned_payloads_warned: set[str] = set()
@@ -638,10 +642,12 @@ class Repo:
                     continue
 
                 if not self._index_path_is_safe(entry):
-                    unsafe.add(
-                        "%s listed in Release is an unsafe index path. Skipped.",
-                        quote_brief(entry.key),
-                    )
+                    if entry.key not in self._unsafe_index_keys_seen:
+                        self._unsafe_index_keys_seen.add(entry.key)
+                        unsafe.add(
+                            "%s listed in Release is an unsafe index path. Skipped.",
+                            quote_brief(entry.key),
+                        )
                     continue
 
                 # listed is not published; the transfer settles it
