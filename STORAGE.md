@@ -62,14 +62,15 @@ storage → [STYLE.md](STYLE.md#layers).
 
 ## Transaction outcome
 
-`recorded_write()` notes on the propagating exception (`add_note`) what a failed write left on the
-target; the CLI reports them → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups). The outcome follows
-where the write ended, never the exit group.
+When a write fails, `recorded_write()` adds a note (`add_note`) to the propagating exception saying
+what the write left on the target; the CLI reports it →
+[EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups). The outcome follows where the write ended, never the
+exit group.
 
 | Where the write ended | Note |
 | -- | -- |
 | Before the body: lock, history load, or begin | none; nothing was staged |
-| Body, transactional target | `The transaction was rolled back; the target is unchanged.` Also when the discard fails → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#failure-semantics); `prune --orphans` reclaims the footmarks left. |
+| Body, transactional target | `The transaction was rolled back; the target is unchanged.` Also when the discard fails → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#failure-semantics); footmarks left → [History commands](#history-commands) `prune --orphans`. |
 | Commit or history record | `` The commit or its history record failed; the target may be partially updated, and `revert` may not undo it. `` Repair → [Transactions](#transactions) `Failure`. |
 | Body, non-transactional target | none |
 | Write committed, command still fails | `check --fix` that still finds the repository inconsistent: `Transaction closed.` at INFO, then its exit → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups); no note. |
