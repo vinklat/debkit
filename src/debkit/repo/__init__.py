@@ -218,23 +218,23 @@ class Repo:
         Args:
             selection: The selection the load uses.
         """
-        if not self.params.is_flat and "Components" not in self.release.fields:
+        if selection.components_missing:
             self._log_once(
                 logging.WARNING,
                 ("no Components",),
                 "Components field not found in Release of non-flat repo.",
             )
-        tokens = selection.component_tokens
-        if tokens is not None:
-            self._log_dropped("Components", tokens.dropped)
-            if self.params.is_flat and len(tokens.kept) > 1:
-                self._log_once(
-                    logging.WARNING,
-                    ("flat Components", len(tokens.kept), tokens.kept[0]),
-                    "Flat Release lists %d components; using %s.",
-                    len(tokens.kept),
-                    quote_brief(tokens.kept[0]),
-                )
+        if selection.component_tokens is not None:
+            self._log_dropped("Components", selection.component_tokens.dropped)
+        if selection.flat_listed:
+            used = selection.components[0]
+            self._log_once(
+                logging.WARNING,
+                ("flat Components", selection.flat_listed, used),
+                "Flat Release lists %d components; using %s.",
+                selection.flat_listed,
+                quote_brief(used),
+            )
 
         declared = selection.declared
         if declared.field is not None:

@@ -1092,6 +1092,36 @@ def test_log_selection_names_a_missing_components_field_once(
     assert caplog.messages == ["Components field not found in Release of non-flat repo."]
 
 
+def test_log_selection_names_no_missing_components_field_the_source_string_overrides(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Regression: the warning fired though the source string chose and no field was read."""
+    repo = _repo(RepoParams("bookworm", ["main"], None))
+    repo.release.fields = {"Architectures": "amd64"}
+
+    with caplog.at_level(logging.WARNING):
+        _log_selection(repo)
+
+    assert _components(repo) == ["main"]
+    assert caplog.messages == []
+
+
+def test_log_selection_names_the_flat_component_the_selection_uses(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The flat warning reads the selection, so it cannot drift from the rule that cut it."""
+    repo = _repo(make_params(flat=True))
+    repo.params.components = None
+    repo.release.fields = {"Components": "../bad first second"}
+
+    with caplog.at_level(logging.WARNING):
+        _log_selection(repo)
+
+    selection = _selection(repo)
+    assert (selection.components, selection.flat_listed) == (["first"], 2)
+    assert "Flat Release lists 2 components; using 'first'." in caplog.messages
+
+
 _TOO_DEEP = "main" + "/a" * MAX_COMPONENT_SEGMENTS
 
 
