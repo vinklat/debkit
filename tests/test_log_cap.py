@@ -41,3 +41,20 @@ def test_capped_lines_name_the_walking_function(caplog: pytest.LogCaptureFixture
 
     assert len(caplog.records) == LINES_MAX + 1
     assert {r.funcName for r in caplog.records} == {"test_capped_lines_name_the_walking_function"}
+
+
+def _failing_walk(lines: int) -> None:
+    with CappedLines(_LOGGER, logging.WARNING, "test lines") as w:
+        for i in range(lines):
+            w.add("line %d", i)
+        raise RuntimeError
+
+
+def test_capped_lines_count_what_a_failing_walk_did_not_log(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The lines logged before the failure were real, so their count is kept."""
+    with caplog.at_level(logging.WARNING), pytest.raises(RuntimeError):
+        _failing_walk(LINES_MAX + 2)
+
+    assert caplog.messages[-1] == "2 more test lines not logged."
