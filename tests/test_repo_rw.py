@@ -966,6 +966,7 @@ def test_check_cuts_the_storage_error_of_an_orphan_with_a_long_key(
 
     assert repo.check(fix=True).fixed == 0
     [line] = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Error deleting")]
+    assert brief_error(StorageException(f"denied deleting {key}")) in line
     assert len(line) < 2 * ERROR_MAX
 
 
@@ -974,16 +975,19 @@ def test_check_cuts_the_storage_error_of_a_payload_it_cannot_read(
 ) -> None:
     """A storage error can name a remote key of any length; the line cuts it at `ERROR_MAX`."""
 
+    error = StorageException("backend down reading " + "k" * (ERROR_MAX * 4))
+
     class _LongErrorFS(StorageFS):
         def get_digests(self, path: str, *, max_size: int | None = None) -> dict[str, str]:
             if path == _FOO:
-                raise StorageException("backend down reading " + "k" * (ERROR_MAX * 4))
+                raise error
             return super().get_digests(path, max_size=max_size)
 
     repo = _checked(tmp_path, _LongErrorFS(str(tmp_path)))
 
     assert repo.check().failed == 1
     [line] = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Error checking")]
+    assert brief_error(error) in line
     assert len(line) < 2 * ERROR_MAX
 
 

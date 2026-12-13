@@ -27,6 +27,9 @@ QUIET_LOGGERS = ("urllib3", "botocore", "boto3", "s3transfer", "gnupg")
 # length, so the handler cuts what a call site did not → [STYLE.md](STYLE.md#logging)
 MESSAGE_MAX = 4096
 
+# what every hook says of an exception it logs → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups)
+_BUG_NOTE = "a debkit bug, not bad input."
+
 _PLAIN_FORMAT = "%(levelname)s %(message)s"
 _DEBUG_FORMAT = "%(levelname)s %(module)s %(funcName)s %(message)s"
 
@@ -161,7 +164,7 @@ def _log_uncaught(
         sys.__excepthook__(exc_type, exc, tb)
         return
     logging.getLogger("debkit").critical(
-        "Uncaught exception: a debkit bug, not bad input.", exc_info=(exc_type, exc, tb)
+        "Uncaught exception: %s", _BUG_NOTE, exc_info=(exc_type, exc, tb)
     )
 
 
@@ -179,7 +182,7 @@ def _log_uncaught_in_thread(args: threading.ExceptHookArgs) -> None:
     if args.exc_value is None:
         # threading always passes the exception; a call without one is logged without a
         # traceback rather than raising from the hook
-        logging.getLogger("debkit").critical("Uncaught exception: a debkit bug, not bad input.")
+        logging.getLogger("debkit").critical("Uncaught exception: %s", _BUG_NOTE)
         return
     _log_uncaught(args.exc_type, args.exc_value, args.exc_traceback)
 
@@ -200,15 +203,17 @@ def _log_unraisable(args: sys.UnraisableHookArgs) -> None:
     # worded as the default hook: `err_msg` or "Exception ignored in", then the object
     if args.object is None:
         log.error(
-            "%s: a debkit bug, not bad input.",
+            "%s: %s",
             args.err_msg or "Exception ignored",
+            _BUG_NOTE,
             exc_info=exc_info,
         )
     else:
         log.error(
-            "%s: %r: a debkit bug, not bad input.",
+            "%s: %r: %s",
             args.err_msg or "Exception ignored in",
             args.object,
+            _BUG_NOTE,
             exc_info=exc_info,
         )
 

@@ -51,8 +51,7 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   the handler escapes it.
 - A per-item log line shows a caught error through `_escape.brief_error`, which cuts its message at
   `ERROR_MAX` (256) characters: a storage error names the whole key the line already quotes.
-- A cut in a message is counted after the kept text as `...(+N chars)`, spelled once in
-  `_escape._cut_mark`.
+- A cut in a message is counted after the kept text as `...(+N chars)`.
 - The CLI handler (`_logging.configure_logging`) cuts each message at `_logging.MESSAGE_MAX` (4096)
   characters, then escapes it (`_escape.escape_control`), in `plain` and `json` alike; the cut
   bounds a line embedding text a call site cannot quote, such as a storage error's message.
@@ -69,9 +68,9 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   through `CappedLines`, then one line counting the rest. A per-item line of the work itself (a
   verify, copy, or check failure, a `check` listing) is not capped: it is the only record of which
   item failed.
-- `Repo.load` logs the root Release token walks through `Repo.warn_release_selection`, each line
-  once per repository; the selection accessors (`get_components`, `get_archs`, `release_archs`) log
-  nothing. An unsafe index path the root Release lists is likewise logged once per repository.
+- `Repo.load` logs the root Release token walks of the selection it uses, each line once per
+  repository; the selection accessors (`get_components`, `get_archs`) log nothing. An unsafe index
+  path the root Release lists is likewise logged once per repository.
 - Log only a Release's identifying, date, and selection fields on load (`release.py`
   `_LOGGED_FIELDS`), never every field.
 - Exception raising and chaining rules → [EXCEPTIONS.md](EXCEPTIONS.md#rules).

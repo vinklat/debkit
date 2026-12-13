@@ -146,19 +146,17 @@ class ReleaseTokens(NamedTuple):
     """The tokens of one root Release selection field.
 
     Attributes:
-        field: The field read; None when no field was read.
+        field: The field read; None when no field was read, as for listed index paths.
         kept: The safe tokens, in Release order.
         dropped: The refused tokens, in Release order.
-        from_index_paths: True when the tokens come from the listed index paths, not a field.
     """
 
     field: str | None
     kept: list[str]
     dropped: list[DroppedToken]
-    from_index_paths: bool = False
 
 
-def arch_tokens(names: Iterable[str]) -> tuple[list[str], list[DroppedToken]]:
+def _arch_tokens(names: Iterable[str]) -> tuple[list[str], list[DroppedToken]]:
     """Split architecture names by the token rule, skipping `all`.
 
     Every reader of a Release architecture, its field or its listed index paths, applies the same
@@ -762,7 +760,7 @@ class RootRelease(Release):
         field = next((name for name in fields if name in self.fields), None)
         if field is None:
             return ReleaseTokens(None, [], [])
-        return ReleaseTokens(field, *arch_tokens(self.fields[field].split()))
+        return ReleaseTokens(field, *_arch_tokens(self.fields[field].split()))
 
     def listed_architectures(self, components: Iterable[str]) -> ReleaseTokens:
         """Read the binary architectures this Release lists a `Packages` index for.
@@ -775,7 +773,7 @@ class RootRelease(Release):
             components: The selected components.
 
         Returns:
-            The kept and dropped names, in index order, marked `from_index_paths`.
+            The kept and dropped names, in index order; `field` is None.
         """
         selected = set(components)
         listed_archs: list[str] = []
@@ -783,8 +781,7 @@ class RootRelease(Release):
             listed = parse_listed_index(key)
             if listed is not None and listed.head in selected and listed.arch is not None:
                 listed_archs.append(listed.arch)
-        kept, dropped = arch_tokens(listed_archs)
-        return ReleaseTokens(None, kept, dropped, from_index_paths=True)
+        return ReleaseTokens(None, *_arch_tokens(listed_archs))
 
     def merge_components(self, names: Iterable[str]) -> None:
         """Append `names` to the raw `Components` field, keeping every token already listed.

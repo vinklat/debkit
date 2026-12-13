@@ -20,7 +20,7 @@ import pytest
 from txstore import StorageException, StorageNotSupportedException
 
 import debkit.cli as cli
-from debkit._logging import _log_uncaught, _log_uncaught_in_thread
+from debkit._logging import _log_uncaught, _log_uncaught_in_thread, _log_unraisable
 from debkit.action import ROLLED_BACK_NOTE, ActionException
 from debkit.repo import RepoReadException
 from debkit.repo.changes import ChangesException
@@ -340,7 +340,6 @@ def test_main_generic_group_logs_original_payload(
     assert _payload_for(exc) in caplog.text
 
 
-@pytest.mark.usefixtures("restore_logging")
 def test_main_installs_the_escaping_excepthooks(
     monkeypatch: pytest.MonkeyPatch,
     fake_pars: Namespace,
@@ -360,6 +359,7 @@ def test_main_installs_the_escaping_excepthooks(
 
     assert sys.excepthook is _log_uncaught
     assert threading.excepthook is _log_uncaught_in_thread
+    assert sys.unraisablehook is _log_unraisable
 
 
 def test_main_lets_a_stray_value_error_surface(

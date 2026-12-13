@@ -19,8 +19,6 @@ from debkit._logging import (
     configure_logging,
 )
 
-pytestmark = pytest.mark.usefixtures("restore_logging")
-
 
 def _format(record_message: str, level: int = logging.INFO) -> str:
     handler = logging.getLogger().handlers[0]
@@ -351,18 +349,29 @@ def test_unraisablehook_logs_an_exception_a_finalizer_raised(
     assert "\x1b" not in err
 
 
-def test_unraisablehook_escapes_the_object_it_names(capsys: pytest.CaptureFixture[str]) -> None:
+class _Named:
+    def __repr__(self) -> str:
+        return "<Named \x1b[2J>"
+
+
+@pytest.mark.parametrize(
+    ("err_msg", "obj", "shown"),
+    [
+        (None, _Named(), "Exception ignored in: <Named \\x1b[2J>"),
+        ("custom", _Named(), "custom: <Named \\x1b[2J>"),
+        (None, None, "Exception ignored"),
+        ("Exception ignored while x\x1b", None, "Exception ignored while x\\x1b"),
+    ],
+    ids=["object", "message-and-object", "neither", "message-only"],
+)
+def test_unraisablehook_words_and_escapes_what_python_passes(
+    capsys: pytest.CaptureFixture[str], err_msg: str | None, obj: object, shown: str
+) -> None:
+    """Worded as Python's default hook, from `err_msg` and the object, each escaped."""
     configure_logging("ERROR")
-
-    class Named:
-        def __repr__(self) -> str:
-            return "<Named \x1b[2J>"
-
     hook_args = SimpleNamespace(
-        exc_type=None, exc_value=None, exc_traceback=None, err_msg=None, object=Named()
+        exc_type=None, exc_value=None, exc_traceback=None, err_msg=err_msg, object=obj
     )
     sys.unraisablehook(hook_args)
 
-    assert capsys.readouterr().err == (
-        "ERROR Exception ignored in: <Named \\x1b[2J>: a debkit bug, not bad input.\n"
-    )
+    assert capsys.readouterr().err == f"ERROR {shown}: a debkit bug, not bad input.\n"

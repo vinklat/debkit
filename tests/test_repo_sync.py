@@ -28,7 +28,7 @@ from txstore import (
     StorageTooLargeException,
 )
 
-from debkit._escape import BRIEF_MAX, ERROR_MAX, quote_brief
+from debkit._escape import BRIEF_MAX, ERROR_MAX, brief_error, quote_brief
 from debkit.repo.hashes import ChecksumException
 from debkit.repo.log_cap import LINES_MAX
 from debkit.repo.package import Package
@@ -913,14 +913,16 @@ def test_transfer_failure_line_cuts_the_storage_error_naming_a_long_key(
 ) -> None:
     """A storage error names its whole key; the line already quotes the key, cut."""
     key = "pool/main/" + "x" * 4000 + ".deb"
+    exc = error(f"Error opening {key}: too long")
     src, tgt = _transfer_setup()
-    _mock_storage(src).transfer.side_effect = error(f"Error opening {key}: too long")
+    _mock_storage(src).transfer.side_effect = exc
 
     with pytest.raises(RepoSyncException, match="Max retries reached"):
         src.sync(tgt, SyncPlan([key], [], set()))
 
     lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Error transfer")]
     assert len(lines) == TRANSFER_MAX_ERR_RETRIES
+    assert all(brief_error(exc) in line for line in lines)
     assert all(len(line) < 2 * ERROR_MAX for line in lines)
 
 

@@ -106,7 +106,7 @@ def test_format_escapes_cover_every_format_and_separator_character() -> None:
         for code in range(sys.maxunicode + 1)
         if unicodedata.category(chr(code)) in {"Cf", "Zl", "Zp"}
     }
-    assert listed == _FORMAT_ESCAPES.keys()
+    assert listed == _FORMAT_ESCAPES.keys(), f"Unicode {unicodedata.unidata_version}"
 
 
 def test_escape_traceback_keeps_newlines_only() -> None:

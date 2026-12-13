@@ -83,10 +83,10 @@ filtered by selection rules and by what the source actually publishes.
   match the bytes the root Release load fetched and verified, so a source cannot pass the checks
   with one Release and serve another → [CRYPTO.md](../../CRYPTO.md#verification-order).
 - An architecture token is matched only against the architectures the repository knows: the selected
-  set plus the root Release tokens, from `Repo.release_archs()`. A name part that merely looks like
-  one, such as `dep11/icons-64x64.tar.gz`, is left alone, and `all` is always selected. Where
-  several known architectures end at one token the longest owns it, so selecting `kfreebsd-amd64`
-  keeps its indices even while plain `amd64` is unselected →
+  set plus the root Release tokens, the selection's `declared` architectures. A name part that
+  merely looks like one, such as `dep11/icons-64x64.tar.gz`, is left alone, and `all` is always
+  selected. Where several known architectures end at one token the longest owns it, so selecting
+  `kfreebsd-amd64` keeps its indices even while plain `amd64` is unselected →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
 - Source indices follow the `source` architecture: `<component>/source/` keys, flat `Sources*`
   files, and `-source` tokens are mirrored only when it is selected, so a mirror never carries a

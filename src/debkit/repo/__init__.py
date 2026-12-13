@@ -26,6 +26,7 @@ from debkit.repo.packages import diff_packages
 from debkit.repo.params import FLAT_COMPONENT, RepoParams
 from debkit.repo.release import (
     ROOT_RELEASE_KEYS,
+    DroppedToken,
     DropReason,
     Release,
     RootRelease,
@@ -69,7 +70,7 @@ def _drop_wording(reason: DropReason) -> str:
 class ReleaseSelection:
     """The components and architectures one read of the root Release selects.
 
-    `Repo.get_components`, `Repo.get_archs`, and `Repo.warn_release_selection` read one, so the
+    `Repo.get_components`, `Repo.get_archs`, and `Repo.load` read one, so the
     lines logged name what the selection used -> [VALIDATION.md](VALIDATION.md#architectures).
 
     Attributes:
@@ -151,14 +152,10 @@ class Repo:
         self.gpg = gpg
         self.release = RootRelease(storage, params, gpg=gpg)
         self.components: dict[str, Component] = {}
-        # Release lines already logged or counted, by what each reports, each Release token
-        # whole, so two tokens cut to one line are still two. A sync loads its source again
-        # after each pass, and `load` logs the selection each time; each sync pass builds the
-        # index set again; and building the package set again in one run, as a sync and its
-        # check do, reports each Release-owned payload again; each is logged once per
-        # repository. The selection is not cached at load, since a reload, `setup()`, and
-        # `save()` change the Release
-        self._release_lines_logged: set[tuple[object, ...]] = set()
+        # Release lines logged or counted, keyed by what each reports with tokens whole; a sync
+        # reloads and rebuilds each pass, and each line stays once per repository
+        # -> [STYLE.md](STYLE.md#logging)
+        self._release_lines_reported: set[tuple[object, ...]] = set()
 
         logger.debug(
             "Repo: Storage=%s, Dist=%s, Components=%s",
@@ -206,12 +203,14 @@ class Repo:
         Returns:
             True when this repository has not reported `key` before.
         """
-        if key in self._release_lines_logged:
+        if key in self._release_lines_reported:
             return False
-        self._release_lines_logged.add(key)
+        self._release_lines_reported.add(key)
         return True
 
-    def _log_dropped(self, tokens: ReleaseTokens) -> None:
+    def _log_dropped(
+        self, walk: str, dropped: list[DroppedToken], *, where: str | None = None
+    ) -> None:
         """Log the dropped tokens of one Release walk, capped at `LINES_MAX` lines.
 
         Tokens are compared whole with their reason, not as their cut lines; one this repository
@@ -219,16 +218,13 @@ class Repo:
         naming the walk -> [STYLE.md](STYLE.md#logging).
 
         Args:
-            tokens: What one walk read: a Release field, or the listed index paths.
+            walk: What the walk read: a Release field name, or ``index paths``.
+            dropped: The tokens the walk dropped, in the order read.
+            where: Where each line says the token was read; defaults to ``Release <walk>``.
         """
-        if tokens.from_index_paths:
-            where, walk = "a Release index path", "index paths"
-        elif tokens.field is not None:
-            where, walk = f"Release {tokens.field}", tokens.field
-        else:
-            return
+        where = where or f"Release {walk}"
         with CappedLines(logger, f"invalid tokens in Release {walk}") as lines:
-            for token in tokens.dropped:
+            for token in dropped:
                 if self._first_report(("dropped", walk, token)):
                     lines.add(
                         "%s in %s %s. Skipped.",
@@ -240,7 +236,7 @@ class Repo:
     def get_components(self) -> list[str]:
         """Select the components: the source string's, else the Release's, else the flat slot.
 
-        Nothing is logged -> `warn_release_selection`.
+        Nothing is logged -> `_log_selection`.
 
         Returns:
             The component names.
@@ -248,34 +244,23 @@ class Repo:
         return self._select_components()[0]
 
     def get_archs(self) -> list[str]:
-        """Select the architectures; nothing is logged -> `warn_release_selection`.
+        """Select the architectures; nothing is logged -> `_log_selection`.
 
         Returns:
             The architecture names, as `_select` decides them.
         """
         return self._select().archs
 
-    def release_archs(self) -> list[str]:
-        """Get the architectures the root Release declares, ignoring the selection.
+    def _log_selection(self, selection: ReleaseSelection) -> None:
+        """Log what selecting from the root Release dropped.
 
-        `RootRelease.architectures` drops each malformed token; `warn_release_selection` logs it.
-
-        Returns:
-            The architecture names kept, in Release order.
-        """
-        return self.release.architectures().kept
-
-    def warn_release_selection(self) -> ReleaseSelection:
-        """Select from the root Release and log what the selection dropped.
-
-        `load` calls it once per Release read and uses the selection it returns, so the selection
+        `load` calls it once per Release read with the selection it uses, so the selection
         accessors stay silent; a line this repository already logged is not logged again
         -> [STYLE.md](STYLE.md#logging).
 
-        Returns:
-            The selection the lines describe.
+        Args:
+            selection: The selection the load uses.
         """
-        selection = self._select()
         if not self.params.is_flat and "Components" not in self.release.fields:
             self._log_once(
                 logging.WARNING,
@@ -284,7 +269,7 @@ class Repo:
             )
         tokens = selection.component_tokens
         if tokens is not None:
-            self._log_dropped(tokens)
+            self._log_dropped("Components", tokens.dropped)
             if self.params.is_flat and len(tokens.kept) > 1:
                 self._log_once(
                     logging.WARNING,
@@ -294,10 +279,12 @@ class Repo:
                     quote_brief(tokens.kept[0]),
                 )
 
-        self._log_dropped(selection.declared)
+        declared = selection.declared
+        if declared.field is not None:
+            self._log_dropped(declared.field, declared.dropped)
         listed = selection.listed
         if listed is not None:
-            self._log_dropped(listed)
+            self._log_dropped("index paths", listed.dropped, where="a Release index path")
             if selection.archs:
                 self._log_once(
                     logging.INFO,
@@ -305,7 +292,6 @@ class Repo:
                     "Release declares no Architectures; using its indices: %s",
                     ", ".join(quote_brief(arch) for arch in selection.archs),
                 )
-        return selection
 
     def _select_components(self) -> tuple[list[str], ReleaseTokens | None]:
         """Select the components, reading the Release `Components` field only when it decides.
@@ -386,7 +372,8 @@ class Repo:
             raise RepoReadException(str(exc)) from exc
 
         # one selection per Release read: the lines logged name what the load uses
-        selection = self.warn_release_selection()
+        selection = self._select()
+        self._log_selection(selection)
         archs = selection.archs
         # a strict load that selects no architecture loads nothing, and a sync would plan
         # every target index and payload away -> [VALIDATION.md](VALIDATION.md#architectures)
@@ -620,9 +607,11 @@ class Repo:
         """
         ret: dict[str, IndexTarget] = {}
 
-        names = self._component_names()
-        archs = set(self.get_archs())
-        arch_universe = archs | set(self.release_archs())
+        # one selection: the root Release tokens join the selected archs to name the known ones
+        selection = self._select()
+        names = self._component_names(selection.components)
+        archs = set(selection.archs)
+        arch_universe = archs | set(selection.declared.kept)
         excludes = self.params.indices_exclude or []
 
         def selected(key: str) -> bool:
@@ -671,11 +660,14 @@ class Repo:
 
         return ret
 
-    def _component_names(self) -> ComponentNames | None:
+    def _component_names(self, components: list[str]) -> ComponentNames | None:
         """Build the names the index keys split against.
 
         A nested component below a selected one owns its keys, so they leave the set with it
         -> `ComponentNames.from_release`.
+
+        Args:
+            components: The selected component names.
 
         Returns:
             The selected and nested component names, or `None` for a flat repo whose keys carry
@@ -683,7 +675,7 @@ class Repo:
         """
         if self.params.is_flat:
             return None
-        return ComponentNames.from_release(frozenset(self.get_components()), self.release.digests)
+        return ComponentNames.from_release(frozenset(components), self.release.digests)
 
     def _index_path_is_safe(self, entry: IndexEntry) -> bool:
         """Report whether a Release-listed index path stays inside the repository.

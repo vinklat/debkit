@@ -46,15 +46,17 @@ def _isolated_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
     for name in _AWS_FILE_VARS:
         monkeypatch.setenv(name, os.devnull)
-    # `configure_logging` replaces them; `test_logging` and the `cli.main` wiring test call it
+    # `configure_logging` replaces them; `_restore_logging` undoes the rest of it
     monkeypatch.setattr(sys, "excepthook", sys.excepthook)
     monkeypatch.setattr(threading, "excepthook", threading.excepthook)
     monkeypatch.setattr(sys, "unraisablehook", sys.unraisablehook)
 
 
-@pytest.fixture
-def restore_logging() -> Iterator[None]:
-    """Undo what `configure_logging` set on the root and quiet loggers after the test.
+@pytest.fixture(autouse=True)
+def _restore_logging() -> Iterator[None]:
+    """Undo what `configure_logging` set on the root and quiet loggers after every test.
+
+    A test that left the root at `ERROR` would hide the warnings a later `caplog` test reads.
 
     Yields:
         Nothing; the test runs between capture and restore.

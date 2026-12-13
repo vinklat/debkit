@@ -1312,7 +1312,7 @@ def test_listed_architectures_reads_selected_components_and_drops_bad_dirs() -> 
         release.update_digests(key, calc_digests(b""))
 
     assert release.listed_architectures(["main"]) == ReleaseTokens(
-        None, ["amd64", "arm64"], [DroppedToken("Bad!", DropReason.NOT_ARCH)], from_index_paths=True
+        None, ["amd64", "arm64"], [DroppedToken("Bad!", DropReason.NOT_ARCH)]
     )
 
 
