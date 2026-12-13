@@ -41,6 +41,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
 
+# Most dropped-token lines one walk over the root Release logs; one more counts the rest, so a
+# Release of many distinct invalid tokens cannot flood the log -> [STYLE.md](STYLE.md#logging)
+RELEASE_TOKEN_WARNINGS_MAX = 10
+
 # each component and arch slot -> its package map, by `Filename`, as `Repo.snapshot` takes it
 type RepoSnapshot = dict[tuple[str, str], dict[str, Package]]
 
@@ -150,6 +154,24 @@ class Repo:
             self._release_lines_logged.add(line)
             logger.log(level, line)
 
+    def _log_dropped(self, lines: Iterable[str]) -> None:
+        """Log the dropped-token lines of one Release walk, capped at `RELEASE_TOKEN_WARNINGS_MAX`.
+
+        Lines past the cap are counted in one more line instead -> [STYLE.md](STYLE.md#logging).
+
+        Args:
+            lines: The formatted WARNING lines, each token through `quote_brief`.
+        """
+        distinct = list(dict.fromkeys(lines))
+        for line in distinct[:RELEASE_TOKEN_WARNINGS_MAX]:
+            self._log_once(logging.WARNING, "%s", line)
+        if len(distinct) > RELEASE_TOKEN_WARNINGS_MAX:
+            self._log_once(
+                logging.WARNING,
+                "%d more invalid Release tokens not logged.",
+                len(distinct) - RELEASE_TOKEN_WARNINGS_MAX,
+            )
+
     def get_components(self) -> Generator[str]:
         """Get the components of the repo.
 
@@ -190,13 +212,10 @@ class Repo:
             The `Components` tokens kept, in Release order.
         """
         tokens = self.release.components()
-        for dropped in tokens.dropped:
-            self._log_once(
-                logging.WARNING,
-                "Release component %s %s. Skipped.",
-                quote_brief(dropped.token),
-                dropped.reason,
-            )
+        self._log_dropped(
+            f"Release component {quote_brief(dropped.token)} {dropped.reason}. Skipped."
+            for dropped in tokens.dropped
+        )
         return tokens.kept
 
     def get_archs(self) -> Generator[str]:
@@ -236,6 +255,7 @@ class Repo:
         """
         selected = set(components)
         archs: set[str] = set()
+        dropped: list[str] = []
         for key in self.release.digests:
             listed = parse_listed_index(key)
             if listed is None or listed.head not in selected:
@@ -244,13 +264,12 @@ class Repo:
             if arch is None or arch == ARCH_ANY:
                 continue
             if not is_valid_arch(arch):
-                self._log_once(
-                    logging.WARNING,
-                    "%s in a Release index path is not an architecture.",
-                    quote_brief(arch),
+                dropped.append(
+                    f"{quote_brief(arch)} in a Release index path is not an architecture."
                 )
                 continue
             archs.add(arch)
+        self._log_dropped(dropped)
         if archs:
             self._log_once(
                 logging.INFO,
@@ -268,14 +287,10 @@ class Repo:
             The architecture names kept, in Release order.
         """
         tokens = self.release.architectures()
-        for dropped in tokens.dropped:
-            self._log_once(
-                logging.WARNING,
-                "%s in Release %s %s. Skipped.",
-                quote_brief(dropped.token),
-                tokens.field,
-                dropped.reason,
-            )
+        self._log_dropped(
+            f"{quote_brief(dropped.token)} in Release {tokens.field} {dropped.reason}. Skipped."
+            for dropped in tokens.dropped
+        )
         return tokens.kept
 
     def load(self, mode: IndexLoad = IndexLoad.WRITABLE) -> None:

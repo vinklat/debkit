@@ -16,6 +16,7 @@ release steps → [SETUP.md](SETUP.md#release).
 | Removed warnings | `Some data may have been left unfinished.` and `Some data may have remained incomplete.` are no longer logged; update log filters matching them. |
 | Closed-write log | A successful write on a transactional target logs `Transaction closed.` at INFO → [STORAGE.md](STORAGE.md#transaction-outcome). |
 | Quoted names in messages | A file name, path, Release key, or field value read from a `.changes`, a `.deb`, an index, or a Release is quoted and cut at 80 characters in log lines and error messages, as `Copy (1/3): 'pool/main/f/foo/foo_1_amd64.deb'`; update log filters matching the bare name → [STYLE.md](STYLE.md#logging). |
+| Capped token warnings | A Release with many distinct invalid `Components` or `Architectures` tokens, or index paths naming no architecture, logs the first 10 and then `N more invalid Release tokens not logged.` instead of one line per token → [STYLE.md](STYLE.md#logging). |
 
 ## 0.1.3 - 2026-12-07
 

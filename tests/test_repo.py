@@ -12,7 +12,7 @@ import pytest
 from helpers.factories import make_package, make_packages, make_params, make_storage_mock
 
 from debkit._escape import BRIEF_MAX
-from debkit.repo import IndexTarget, Repo, RepoReadException
+from debkit.repo import RELEASE_TOKEN_WARNINGS_MAX, IndexTarget, Repo, RepoReadException
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
 from debkit.repo.package import PackageException
@@ -857,3 +857,41 @@ def test_diff_reports_the_packages_of_a_slot_only_the_older_repo_holds_as_remove
 
     assert diff.get_filenames_to_remove() == {_DEB}
     assert diff.get_filenames_to_copy() == set()
+
+
+_EXTRA = 5
+_MANY = range(RELEASE_TOKEN_WARNINGS_MAX + _EXTRA)
+
+
+@pytest.mark.parametrize(
+    ("fields", "reader", "line"),
+    [
+        (
+            {"Components": " ".join(["main", *(f"../bad{i}" for i in _MANY)])},
+            Repo.release_components,
+            "is not a safe name",
+        ),
+        (
+            {"Architectures": " ".join(["amd64", *(f"Bad{i}!" for i in _MANY)])},
+            Repo.release_archs,
+            "is not an architecture",
+        ),
+    ],
+    ids=["components", "architectures"],
+)
+def test_release_token_warnings_are_capped_with_one_line_counting_the_rest(
+    fields: dict[str, str],
+    reader: Callable[[Repo], list[str]],
+    line: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Many distinct invalid tokens log a bounded number of lines → STYLE.md#logging."""
+    repo = _repo(RepoParams("bookworm", None, None))
+    repo.release.fields = fields
+
+    with caplog.at_level(logging.WARNING):
+        reader(repo)
+        reader(repo)
+
+    assert caplog.text.count(line) == RELEASE_TOKEN_WARNINGS_MAX
+    assert caplog.text.count(f"{_EXTRA} more invalid Release tokens not logged.") == 1
