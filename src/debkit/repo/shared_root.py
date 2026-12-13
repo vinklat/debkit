@@ -280,17 +280,19 @@ def shared_root_claims(
     dists = sorted({path.split("/")[1] for path in foreign if path.count("/") >= 2})
     claimed = set(foreign)
     recorded: dict[str, list[dict[str, str]]] = {}
-    complete = True
+    unsafe = failed = 0
 
     # the dist names come from the storage listing, so one warning each is capped
     with CappedLines(logger, "shared root dists") as lines:
         for dist in dists:
             if not is_safe_name(dist):
                 lines.add(
-                    "Shared root dist %s is not a safe name; its payloads are kept.",
+                    "Shared root dist %s is not a safe name; "
+                    "nothing outside %s is deleted or overwritten.",
                     quote_brief(dist),
+                    prefix,
                 )
-                complete = False
+                unsafe += 1
                 continue
             try:
                 claims = _claims_of(storage, dist)
@@ -302,13 +304,24 @@ def shared_root_claims(
                     brief_error(exc),
                     prefix,
                 )
-                complete = False
+                failed += 1
                 continue
             claimed.update(claims)
             if with_digests:
                 for path, records in claims.items():
                     recorded.setdefault(path, []).extend(records)
 
+    complete = not (unsafe or failed)
+    if not complete:
+        # past the cap, a dist that did not load may be only counted; this line keeps both
+        # kinds visible, and what they hold back
+        logger.warning(
+            "Shared root incomplete: %d dists with an unsafe name, %d failing to load; "
+            "nothing outside %s is deleted or overwritten.",
+            unsafe,
+            failed,
+            prefix,
+        )
     if dists:
         logger.info("Shared root: keeping what dists %s claim", named_first(dists))
     return SharedRoot(

@@ -75,7 +75,9 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   `LINES_MAX` and counts the rest. A per-item line of the work itself (a verify, copy, or check
   failure, a held payload a sync copies again, a `check` listing) and the `using its indices` line
   naming the architectures a load selects are not capped: each is the only record of which item
-  failed or was selected.
+  failed or was selected. A shared-root walk that leaves the root incomplete ends with one uncapped
+  line counting its unsafe dist names and the dists failing to load, since a failure past the cap is
+  only counted.
 - `Repo.load` logs the root Release token walks of the selection it uses, each line once per
   repository; the selection query (`release.select_from_release`) and `Repo.get_archs` log nothing.
   An unsafe index path the root Release lists is likewise logged once per repository.

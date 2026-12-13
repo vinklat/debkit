@@ -1211,6 +1211,31 @@ def test_shared_root_caps_the_lines_of_many_unsafe_dists(caplog: pytest.LogCaptu
     assert quote_brief(dists[LINES_MAX]) not in summary
 
 
+def test_shared_root_counts_a_dist_that_did_not_load_past_the_cap_of_unsafe_ones(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Unsafe names sorting first push a load failure into the count line, so one summary
+    keeps both kinds, and what they hold back, visible → STYLE.md#logging."""
+    unsafe = [f"\x1bdist{i:02}" for i in range(LINES_MAX)]
+    existing = {f"dists/{d}/Release" for d in [*unsafe, "zz"]}
+
+    with (
+        patch("debkit.repo.shared_root._claims_of", side_effect=txstore.StorageException("down")),
+        caplog.at_level(logging.WARNING),
+    ):
+        shared = shared_root_claims(make_storage_mock(), make_params(), existing=existing)
+
+    assert not shared.complete
+    refusals = [m for m in caplog.messages if "is not a safe name" in m]
+    assert len(refusals) == LINES_MAX
+    held = "nothing outside dists/bookworm/ is deleted or overwritten."
+    assert all(m.endswith(held) for m in refusals)
+    assert not any("did not load" in m for m in caplog.messages)
+    assert caplog.messages[-1] == (
+        f"Shared root incomplete: {LINES_MAX} dists with an unsafe name, 1 failing to load; {held}"
+    )
+
+
 def test_consistency_lists_of_a_flat_layout_on_an_unlisted_storage_share_no_root() -> None:
     """A flat layout has no `dists/` tree, so no other dist can claim anything."""
     repo = RepoRW(
