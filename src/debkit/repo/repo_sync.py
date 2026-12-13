@@ -15,7 +15,7 @@ from txstore import StorageException, StorageNotFoundException, compare_digests
 from debkit._escape import brief_error, quote_brief
 from debkit.repo import IndexTarget, Repo
 from debkit.repo.hashes import ChecksumException, refuse_past_recorded_size
-from debkit.repo.log_cap import CappedLines
+from debkit.repo.log_cap import LINES_MAX, CappedLines
 from debkit.repo.shared_root import SharedRoot, missing_and_unclaimed
 
 if TYPE_CHECKING:
@@ -100,9 +100,13 @@ def _settle_overwrites(
             if shared.complete
             else "another dist of the shared root did not load, so the bytes it records are unknown"
         )
+        # the paths are remote and unbounded in number, so name the first few and count the rest
+        named = [quote_brief(path) for path in conflicting[:LINES_MAX]]
+        if len(conflicting) > LINES_MAX:
+            named.append(f"and {len(conflicting) - LINES_MAX} more")
         raise RepoSyncException(
             f"{len(conflicting)} held payload(s) would be overwritten, but {cause}: "
-            f"{', '.join(quote_brief(path) for path in conflicting)}"
+            f"{', '.join(named)}"
         )
     return unchanged
 

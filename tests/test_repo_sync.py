@@ -161,6 +161,24 @@ def _two_repos(
     return src, tgt
 
 
+def test_factory_release_selects_the_architectures_its_indices_list() -> None:
+    """Regression: the stub left `listed_architectures` a bare mock, so a factory repo without an
+    `Architectures` field selected none of the architectures its digests list."""
+    listed = IndexEntry(
+        "main/binary-amd64/Packages.xz",
+        "dists/bookworm/main/binary-amd64/Packages.xz",
+        {"SHA256": "0" * 64},
+    )
+    repo = make_repo_rw(
+        storage=make_storage_mock(),
+        params=RepoParams("bookworm", None, None),
+        listed_indices=[listed],
+        release_fields={"Components": "main"},
+    )
+
+    assert repo._select().archs == ["amd64"]
+
+
 # =========================================================================
 # § 3a. build_sync_lists
 # =========================================================================
@@ -1968,3 +1986,20 @@ def test_settle_overwrites_quotes_each_held_payload_cut_and_escaped() -> None:
     assert all(quote_brief(name) in message for name in names)
     assert all(name not in message for name in names)
     assert "\x1b" not in message
+
+
+def test_settle_overwrites_names_the_first_paths_and_counts_the_rest() -> None:
+    """A plan may refuse any number of remote paths; the message stays short → STYLE.md#logging."""
+    names = [f"pool/main/f/foo_{n:02d}.deb" for n in range(LINES_MAX + 2)]
+    shared = SharedRoot("dists/bookworm/", frozenset(), complete=False)
+    target = MagicMock(spec=RepoRW)
+    target.held_digests.return_value = None
+
+    with pytest.raises(RepoSyncException) as caught:
+        _settle_overwrites(shared, {name: {"SHA256": "0" * 64} for name in names}, target)
+
+    message = str(caught.value)
+    assert f"{LINES_MAX + 2} held payload(s)" in message
+    assert all(quote_brief(name) in message for name in names[:LINES_MAX])
+    assert message.endswith("and 2 more")
+    assert all(name not in message for name in names[LINES_MAX:])

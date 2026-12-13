@@ -65,9 +65,10 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   ignores, as one raised in a finalizer, is logged at ERROR through the handler.
 - One walk over untrusted records that warns per record before any work (root Release tokens and
   listed index paths, index stanzas, source digests) logs at most `log_cap.LINES_MAX` (10) lines
-  through `CappedLines`, then one line counting the rest. A per-item line of the work itself (a
-  verify, copy, or check failure, a `check` listing) is not capped: it is the only record of which
-  item failed.
+  through `CappedLines`, then one line counting the rest; an error naming such records (held
+  payloads a sync would overwrite) names the first `LINES_MAX` and counts the rest. A per-item line
+  of the work itself (a verify, copy, or check failure, a `check` listing) is not capped: it is the
+  only record of which item failed.
 - `Repo.load` logs the root Release token walks of the selection it uses, each line once per
   repository; the selection accessors (`get_components`, `get_archs`) log nothing. An unsafe index
   path the root Release lists is likewise logged once per repository.
