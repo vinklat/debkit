@@ -19,6 +19,8 @@ release steps → [SETUP.md](SETUP.md#release).
 | Log message cap | Each log message, in `plain` and `json` format, is cut at 4096 characters with `...(+N chars)` before its control characters are escaped, so a storage error naming a long remote key no longer makes a line as long; a traceback is not cut → [STYLE.md](STYLE.md#logging). |
 | Escaped log text | `json` log messages now escape control characters as `\xNN` like `plain`, so a newline reads `\x0a` in the decoded message; both formats and `brief` output also escape bidi, zero-width, and line separator characters as `\uNNNN`, and a traceback's control characters; update log filters matching a raw newline → [CONFIG.md](CONFIG.md#global-flags). |
 | Capped token warnings | A Release with many distinct invalid `Components` or `Architectures` tokens, or index paths naming no architecture, logs the first 10 of each and then one line counting the rest, as `5 more invalid tokens in Release Architectures not logged.`, instead of one line per token → [STYLE.md](STYLE.md#logging). |
+| Capped record warnings | An index of many unsafe `Filename` stanzas, a Release listing many unsafe index paths, and payloads with inconsistent digests across source indices log the first 10 lines of each walk and then one line counting the rest, as `5 more skipped stanzas in an index not logged.` → [STYLE.md](STYLE.md#logging). |
+| Check listing lines | `check` logs each missing file (DEBUG) and orphan file (INFO) on its own line, as `Missing file: 'pool/…'`, the first 10 of each, then one line counting the rest, instead of one line listing them all; update log filters matching `Missing files:` or `Orphan files:` → [STYLE.md](STYLE.md#logging). |
 
 ## 0.1.3 - 2026-12-07
 

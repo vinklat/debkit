@@ -21,6 +21,7 @@ from debkit.repo.index_selection import (
     parse_listed_index,
     select_index_entry,
 )
+from debkit.repo.log_cap import LINES_MAX, CappedLines
 from debkit.repo.package import PackageException
 from debkit.repo.packages import diff_packages
 from debkit.repo.params import (
@@ -41,10 +42,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
-
-# Most dropped-token lines one walk over the root Release logs; one more counts the rest, so a
-# Release of many distinct invalid tokens cannot flood the log -> [STYLE.md](STYLE.md#logging)
-RELEASE_TOKEN_WARNINGS_MAX = 10
 
 # Why a dropped Release token was refused, as its warning line words it
 _DROP_REASONS = {
@@ -163,7 +160,7 @@ class Repo:
             logger.log(level, line)
 
     def _log_dropped(self, source: str, lines: Iterable[str]) -> None:
-        """Log the dropped-token lines of one Release walk, capped at `RELEASE_TOKEN_WARNINGS_MAX`.
+        """Log the dropped-token lines of one Release walk, capped at `LINES_MAX`.
 
         Lines past the cap are counted in one more line naming `source`, so the count of one walk
         never reads as, or is deduplicated against, another's -> [STYLE.md](STYLE.md#logging).
@@ -173,13 +170,13 @@ class Repo:
             lines: The formatted WARNING lines, each token through `quote_brief`.
         """
         distinct = list(dict.fromkeys(lines))
-        for line in distinct[:RELEASE_TOKEN_WARNINGS_MAX]:
+        for line in distinct[:LINES_MAX]:
             self._log_once(logging.WARNING, "%s", line)
-        if len(distinct) > RELEASE_TOKEN_WARNINGS_MAX:
+        if len(distinct) > LINES_MAX:
             self._log_once(
                 logging.WARNING,
                 "%d more invalid tokens in Release %s not logged.",
-                len(distinct) - RELEASE_TOKEN_WARNINGS_MAX,
+                len(distinct) - LINES_MAX,
                 source,
             )
 
@@ -608,18 +605,24 @@ class Repo:
                     continue
                 ret[path] = IndexTarget(self.release.digests.get(key), known_published=True)
 
-        for entry in self.release.listed_indices():
-            if entry.path in ret:
-                continue
+        # a hostile Release can list many unsafe keys within its size cap
+        with CappedLines(logger, logging.WARNING, "unsafe index paths in Release") as unsafe:
+            for entry in self.release.listed_indices():
+                if entry.path in ret:
+                    continue
 
-            if not selected(entry.key):
-                continue
+                if not selected(entry.key):
+                    continue
 
-            if not self._index_path_is_safe(entry):
-                continue
+                if not self._index_path_is_safe(entry):
+                    unsafe.add(
+                        "%s listed in Release is an unsafe index path. Skipped.",
+                        quote_brief(entry.key),
+                    )
+                    continue
 
-            # listed is not published; the transfer settles it
-            ret[entry.path] = IndexTarget(entry.digests, known_published=False)
+                # listed is not published; the transfer settles it
+                ret[entry.path] = IndexTarget(entry.digests, known_published=False)
 
         return ret
 
@@ -641,9 +644,9 @@ class Repo:
         """Report whether a Release-listed index path stays inside the repository.
 
         The digest block is remote metadata, so a hostile or malformed Release can
-        name a key outside the storage root. A rejected entry is dropped from the
-        index set rather than failing the transfer, so one bad record cannot stop a
-        mirror -> [VALIDATION.md](VALIDATION.md#filename-safety).
+        name a key outside the storage root. The caller drops and logs a rejected entry
+        rather than failing the transfer, so one bad record cannot stop a mirror
+        -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
         Args:
             entry: candidate index from the root Release digest block.
@@ -651,12 +654,7 @@ class Repo:
         Returns:
             True when the path is safe to mirror.
         """
-        if is_unsafe_path(entry.key) or is_unsafe_path(entry.path):
-            logger.warning(
-                "%s listed in Release is an unsafe index path. Skipped.", quote_brief(entry.key)
-            )
-            return False
-        return True
+        return not (is_unsafe_path(entry.key) or is_unsafe_path(entry.path))
 
     def _payload_files(self) -> set[str]:
         """Collect the parsed payload paths, dropping any the Release owns.

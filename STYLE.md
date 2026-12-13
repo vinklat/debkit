@@ -54,8 +54,9 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   and `json` alike; the cut bounds a line that embeds text a call site cannot quote, such as a
   storage error's message, under the CLI only. A traceback is escaped, keeping its newlines, but not
   cut.
-- One walk over the root Release tokens logs at most `RELEASE_TOKEN_WARNINGS_MAX` (10) distinct
-  dropped-token lines (`repo/__init__.py`), then one line counting the rest.
+- One walk over untrusted records that warns per record (root Release tokens and listed index paths,
+  index stanzas, source digests, check listings) logs at most `repo/log_cap.LINES_MAX` (10) lines
+  through `CappedLines`, then one line counting the rest.
 - Log only a Release's identifying, date, and selection fields on load (`release.py`
   `_LOGGED_FIELDS`), never every field.
 - Exception raising and chaining rules → [EXCEPTIONS.md](EXCEPTIONS.md#rules).

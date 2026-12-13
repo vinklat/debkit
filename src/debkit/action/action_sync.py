@@ -23,6 +23,7 @@ from debkit.action import (
 )
 from debkit.repo.component import IndexLoad
 from debkit.repo.hashes import ChecksumException
+from debkit.repo.log_cap import CappedLines
 from debkit.repo.params import is_valid_arch
 from debkit.repo.release import ReleaseNotFoundException
 from debkit.repo.repo_sync import RepoSync
@@ -451,11 +452,15 @@ class ActionCheck(Action):
             logger.warning(
                 "Files is not in sync with indices... %s files missing.", len(report.missing)
             )
-            logger.debug("Missing files: %s", ", ".join(quote_brief(p) for p in report.missing))
+            with CappedLines(logger, logging.DEBUG, "missing files") as missing:
+                for path in report.missing:
+                    missing.add("Missing file: %s", quote_brief(path))
 
         if report.orphans:
             logger.warning("Found %s orphan files in storage.", len(report.orphans))
-            logger.info("Orphan files: %s", ", ".join(quote_brief(p) for p in report.orphans))
+            with CappedLines(logger, logging.INFO, "orphan files") as orphans:
+                for path in report.orphans:
+                    orphans.add("Orphan file: %s", quote_brief(path))
 
         return CheckStatus(
             errors_total=len(report.missing) + len(report.orphans) + report.failed,

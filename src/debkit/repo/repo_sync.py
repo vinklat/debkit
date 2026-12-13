@@ -15,6 +15,7 @@ from txstore import StorageException, StorageNotFoundException, compare_digests
 from debkit._escape import quote_brief
 from debkit.repo import IndexTarget, Repo
 from debkit.repo.hashes import ChecksumException, refuse_past_recorded_size
+from debkit.repo.log_cap import CappedLines
 from debkit.repo.shared_root import SharedRoot, missing_and_unclaimed
 
 if TYPE_CHECKING:
@@ -232,15 +233,19 @@ class RepoSync(Repo):
             another index are logged.
         """
         seen: dict[str, dict[str, str]] = {}
-        for package in packages:
-            path = str(package)
-            digests = package.get_digests()
-            if path not in seen:
-                seen[path] = digests
-            elif digests != seen[path]:
-                logger.warning(
-                    "%s has inconsistent digests across indices in source repo", quote_brief(path)
-                )
+        with CappedLines(
+            logger, logging.WARNING, "payloads with inconsistent digests in source repo"
+        ) as inconsistent:
+            for package in packages:
+                path = str(package)
+                digests = package.get_digests()
+                if path not in seen:
+                    seen[path] = digests
+                elif digests != seen[path]:
+                    inconsistent.add(
+                        "%s has inconsistent digests across indices in source repo",
+                        quote_brief(path),
+                    )
         return seen
 
     def _reduce_copies(

@@ -42,6 +42,7 @@ from debkit.action.action_sync import MAX_UPDATED_REPO_RETRIES, ActionCheck, Act
 from debkit.repo.component import ComponentException, IndexLoad
 from debkit.repo.hashes import ChecksumException
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
+from debkit.repo.log_cap import LINES_MAX
 from debkit.repo.params import RepoParams
 from debkit.repo.release import ReleaseNotFoundException, ReleaseReadException, RootRelease
 from debkit.repo.repo_diff import RepoDiff
@@ -1409,6 +1410,26 @@ def _check_action(
     action.history_retention = HistoryRetention(max_age_days=0)
     action.target_repo = RepoRW(storage, RepoParams("bookworm", selected, ["amd64"]))
     return action
+
+
+def test_check_logs_each_listed_file_up_to_the_cap(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A huge listing is not joined into one line → STYLE.md#logging."""
+    action = _check_action(StorageFS(str(tmp_path)))
+    missing = [f"pool/m{i:02}.deb" for i in range(LINES_MAX + 2)]
+    target = MagicMock()
+    target.check.return_value = CheckReport(missing, ["junk"], 0, 0)
+
+    with caplog.at_level(logging.DEBUG, logger="debkit.action.action_sync"):
+        action._check_target(target)
+
+    listed = [m for m in caplog.messages if m.startswith(("Missing file", "Orphan file", "2 more"))]
+    assert listed == [
+        *(f"Missing file: '{path}'" for path in missing[:LINES_MAX]),
+        "2 more missing files not logged.",
+        "Orphan file: 'junk'",
+    ]
 
 
 def test_check_finds_a_consistent_repository_consistent(

@@ -17,6 +17,7 @@ from txstore import calc_digests, is_unsafe_path
 from debkit._escape import quote_brief
 from debkit.repo.compress import CODECS, CorruptStreamError, SizeLimitError, codec_for, read_capped
 from debkit.repo.hashes import ChecksumException, largest_recorded_size
+from debkit.repo.log_cap import CappedLines
 from debkit.repo.package import Package
 from debkit.repo.params import is_safe_name
 from debkit.repo.release import Release, RootRelease
@@ -186,33 +187,35 @@ class Packages:
         Returns:
             The number of packages parsed.
         """
-        for block in self._stanzas(data):
-            package = Package()
-            pkg_name = package.parse(block)
+        # one hostile index can hold millions of refused stanzas
+        with CappedLines(logger, logging.WARNING, "skipped stanzas in an index") as skipped:
+            for block in self._stanzas(data):
+                package = Package()
+                pkg_name = package.parse(block)
 
-            if pkg_name is None:
-                continue
+                if pkg_name is None:
+                    continue
 
-            # a Filename is remote metadata, so a hostile index can name a key outside the
-            # storage root, or the root itself once an empty value is normalized to `.`; a
-            # rejected stanza is dropped rather than failing the load, so one bad record
-            # cannot stop a mirror -> [VALIDATION.md](VALIDATION.md#filename-safety)
-            if not is_safe_name(pkg_name):
-                logger.warning(
-                    "%s named in an index is an unsafe package path. Skipped.",
-                    quote_brief(pkg_name),
-                )
-                continue
-            # a payload under `dists/` would overwrite the metadata of any dist sharing the
-            # root -> [VALIDATION.md](VALIDATION.md#filename-safety)
-            if self.params.is_index_tree_key(pkg_name):
-                logger.warning(
-                    "%s named in an index lies in the dists/ tree. Skipped.",
-                    quote_brief(pkg_name),
-                )
-                continue
+                # a Filename is remote metadata, so a hostile index can name a key outside the
+                # storage root, or the root itself once an empty value is normalized to `.`; a
+                # rejected stanza is dropped rather than failing the load, so one bad record
+                # cannot stop a mirror -> [VALIDATION.md](VALIDATION.md#filename-safety)
+                if not is_safe_name(pkg_name):
+                    skipped.add(
+                        "%s named in an index is an unsafe package path. Skipped.",
+                        quote_brief(pkg_name),
+                    )
+                    continue
+                # a payload under `dists/` would overwrite the metadata of any dist sharing the
+                # root -> [VALIDATION.md](VALIDATION.md#filename-safety)
+                if self.params.is_index_tree_key(pkg_name):
+                    skipped.add(
+                        "%s named in an index lies in the dists/ tree. Skipped.",
+                        quote_brief(pkg_name),
+                    )
+                    continue
 
-            self.packages[pkg_name] = package
+                self.packages[pkg_name] = package
         return len(self)
 
     def _serialize_indices(self) -> str:

@@ -12,9 +12,10 @@ import pytest
 from helpers.factories import make_package, make_packages, make_params, make_storage_mock
 
 from debkit._escape import BRIEF_MAX
-from debkit.repo import RELEASE_TOKEN_WARNINGS_MAX, IndexTarget, Repo, RepoReadException
+from debkit.repo import IndexTarget, Repo, RepoReadException
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
+from debkit.repo.log_cap import LINES_MAX
 from debkit.repo.package import PackageException
 from debkit.repo.params import RepoParams
 
@@ -860,7 +861,7 @@ def test_diff_reports_the_packages_of_a_slot_only_the_older_repo_holds_as_remove
 
 
 _EXTRA = 5
-_MANY = range(RELEASE_TOKEN_WARNINGS_MAX + _EXTRA)
+_MANY = range(LINES_MAX + _EXTRA)
 
 
 @pytest.mark.parametrize(
@@ -907,16 +908,16 @@ def test_release_token_warnings_are_capped_with_one_line_counting_the_rest(
         reader(repo)
         reader(repo)
 
-    assert caplog.text.count(line) == RELEASE_TOKEN_WARNINGS_MAX
+    assert caplog.text.count(line) == LINES_MAX
     assert caplog.text.count(f"{_EXTRA} more invalid tokens in Release {source} not logged.") == 1
 
 
 @pytest.mark.parametrize(
     ("tokens", "count"),
     [
-        ([f"Bad{i}!" for i in range(RELEASE_TOKEN_WARNINGS_MAX)], 0),
-        ([f"Bad{i}!" for i in range(RELEASE_TOKEN_WARNINGS_MAX + 1)], 1),
-        ([f"Bad{i % (RELEASE_TOKEN_WARNINGS_MAX + 1)}!" for i in range(40)], 1),
+        ([f"Bad{i}!" for i in range(LINES_MAX)], 0),
+        ([f"Bad{i}!" for i in range(LINES_MAX + 1)], 1),
+        ([f"Bad{i % (LINES_MAX + 1)}!" for i in range(40)], 1),
     ],
     ids=["exactly-the-cap", "one-past-the-cap", "repeated-tokens-count-once"],
 )
@@ -929,9 +930,7 @@ def test_release_token_warning_count_counts_distinct_tokens_past_the_cap(
     with caplog.at_level(logging.WARNING):
         repo.release_archs()
 
-    assert caplog.text.count("is not an architecture") == min(
-        len(set(tokens)), RELEASE_TOKEN_WARNINGS_MAX
-    )
+    assert caplog.text.count("is not an architecture") == min(len(set(tokens)), LINES_MAX)
     if count:
         assert f"{count} more invalid tokens in Release Architectures not logged." in caplog.text
     else:

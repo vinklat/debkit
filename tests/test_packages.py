@@ -22,6 +22,7 @@ from debkit._escape import BRIEF_MAX
 from debkit.repo import packages as packages_module
 from debkit.repo.compress import codec_for, read_capped
 from debkit.repo.hashes import ChecksumException
+from debkit.repo.log_cap import LINES_MAX
 from debkit.repo.packages import (
     Packages,
     PackagesException,
@@ -98,6 +99,20 @@ def test_packages_parse_indices_drops_an_unsafe_filename(
     assert n == 0
     assert pkgs.packages == {}
     assert "unsafe package path" in caplog.text
+
+
+def test_packages_parse_indices_caps_the_skipped_stanza_warnings(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A hostile index of many unsafe stanzas logs a bounded number of lines → STYLE.md#logging."""
+    pkgs = _new_packages()
+    data = "\n".join(make_packages_block(f"e{i}", filename=f"../e{i}.deb") for i in range(15))
+
+    with caplog.at_level(logging.WARNING):
+        assert pkgs._parse_indices(data) == 0
+
+    assert caplog.text.count("unsafe package path") == LINES_MAX
+    assert caplog.messages[-1] == f"{15 - LINES_MAX} more skipped stanzas in an index not logged."
 
 
 def test_packages_parse_indices_drops_an_empty_filename(caplog: pytest.LogCaptureFixture) -> None:
