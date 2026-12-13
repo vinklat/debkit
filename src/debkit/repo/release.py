@@ -7,7 +7,7 @@ import logging
 import re
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
-from enum import Enum
+from enum import Enum, auto
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from debian.deb822 import Deb822
@@ -123,10 +123,10 @@ class IndexEntry(NamedTuple):
 class DropReason(Enum):
     """Why a Release token reader refused a token; `Repo` owns the wording it logs."""
 
-    UNSAFE_NAME = "unsafe-name"
-    INDEX_DIR = "index-dir"
-    TOO_DEEP = "too-deep"
-    NOT_ARCH = "not-arch"
+    UNSAFE_NAME = auto()
+    INDEX_DIR = auto()
+    TOO_DEEP = auto()
+    NOT_ARCH = auto()
 
 
 class DroppedToken(NamedTuple):

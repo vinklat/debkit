@@ -11,7 +11,7 @@ whole message through `cut_text`; both count the cut as ``...(+N chars)`` →
 from __future__ import annotations
 
 # C0 and C1 control characters and DEL, except tab, each become a visible ``\xNN``.
-CONTROL_ESCAPES = {
+_CONTROL_ESCAPES = {
     code: f"\\x{code:02x}" for code in (*range(0x20), *range(0x7F, 0xA0)) if code != ord("\t")
 }
 
@@ -46,7 +46,7 @@ FORMAT_ESCAPES = {
     )
 }
 
-_ESCAPES = CONTROL_ESCAPES | FORMAT_ESCAPES
+_ESCAPES = _CONTROL_ESCAPES | FORMAT_ESCAPES
 
 # a traceback spans lines by design, so it keeps its newlines
 _TRACEBACK_ESCAPES = {code: text for code, text in _ESCAPES.items() if code != ord("\n")}
