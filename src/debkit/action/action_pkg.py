@@ -7,7 +7,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from humanize import naturalsize
-from txstore import compare_digests, maybe_transaction
+from txstore import compare_digests
 
 from debkit._escape import escape_control
 from debkit.action import (
@@ -17,6 +17,7 @@ from debkit.action import (
     dump_json,
     open_storage,
     open_target_repo,
+    recorded_write,
 )
 from debkit.argtypes import component_type, pkg_pattern_type
 from debkit.repo.changes import Changes
@@ -257,7 +258,7 @@ class ActionPkg(Action):
         # a checked `.changes` pins each payload's `Size` and digest; unchecked, it pins nothing
         pinned = changes if self.target_repo.params.verify_digests else None
 
-        with maybe_transaction(self.target_repo.storage, self.history_retention):
+        with recorded_write(self.target_repo.storage, self.history_retention):
             target_before = self._load_target_or_setup()
             binary_archs = self.target_repo.binary_archs()
             for filename in filenames:
@@ -375,7 +376,7 @@ class ActionPkg(Action):
         # `--pkg-pattern` is required for `remove`, so argparse already refused a missing one
         assert self.pkg_pattern is not None, "remove without --pkg-pattern"
 
-        with maybe_transaction(self.target_repo.storage, self.history_retention):
+        with recorded_write(self.target_repo.storage, self.history_retention):
             # a peer may commit before `history_lock` is granted, so the target is read
             # under it -> [STORAGE.md](STORAGE.md#transactions)
             self.target_repo.load()

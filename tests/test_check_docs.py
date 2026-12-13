@@ -241,11 +241,11 @@ _EXCEPTIONS = """# E
 | `StorageNotFoundException` | `txstore` | w |
 | `StorageNotSupportedException` | `txstore` | w |
 
-| Group | Caught exceptions | Exit message | Extra warning |
-| -- | -- | -- | -- |
-| Read | `AException` | `Can't read.` | none |
-| Generic | `ValueError`, `StorageException` | original message | none |
-| Stale | `GoneException` | `Gone.` | none |
+| Group | Caught exceptions | Exit message |
+| -- | -- | -- |
+| Read | `AException` | `Can't read.` |
+| Generic | `ValueError`, `StorageException` | original message |
+| Stale | `GoneException` | `Gone.` |
 """
 
 _CLI = """

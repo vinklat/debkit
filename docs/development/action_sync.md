@@ -8,15 +8,16 @@ target commits every change or discards them all. Rules are owned by
 [CRYPTO.md](../../CRYPTO.md#verification-failures) (checksum abort),
 [VALIDATION.md](../../VALIDATION.md#object-sizes) (transfer size caps),
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) (exit groups),
-[STORAGE.md](../../STORAGE.md#construction) (redirect scope), and
-[STORAGE.md](../../STORAGE.md#transactions) (transaction behavior). The user-facing walkthrough is
-in [examples.md](../guides/examples.md#mirror-a-repository).
+[STORAGE.md](../../STORAGE.md#construction) (redirect scope),
+[STORAGE.md](../../STORAGE.md#transactions) (transaction behavior), and
+[STORAGE.md](../../STORAGE.md#transaction-outcome) (failed-write notes). The user-facing walkthrough
+is in [examples.md](../guides/examples.md#mirror-a-repository).
 
 ## Code map
 
 | Concern | Module | Notes |
 | -- | -- | -- |
-| Retry loop | `action/action_sync.py` | `ActionSync.sync` runs `_sync_until_settled` inside `maybe_transaction`, at most `MAX_UPDATED_REPO_RETRIES` passes |
+| Retry loop | `action/action_sync.py` | `ActionSync.sync` runs `_sync_until_settled` inside `recorded_write` (wraps `maybe_transaction`), at most `MAX_UPDATED_REPO_RETRIES` passes |
 | Plan and copy | `repo/repo_sync.py` | `RepoSync.build_sync_lists()` plans; `RepoSync.sync()` copies each object through `_transfer_file()` |
 | Transfer cap | `repo/__init__.py`, `repo/hashes.py`, `repo/repo_sync.py` | `Repo.max_recorded_size()` sets `max_size`; `RepoSync._transfer_file` refuses past it via `refuse_past_recorded_size()` → [VALIDATION.md](../../VALIDATION.md#object-sizes) |
 | Target writes | `repo/repo_rw.py` | `RepoRW.transfer_from()` passes `max_size` to the copy; `RepoRW.delete()` drops an object whose digests mismatch |
@@ -64,6 +65,8 @@ in [examples.md](../guides/examples.md#mirror-a-repository).
 - A later pass reloads the target inside the transaction, so it plans against what the previous pass
   staged. The printed package counts compare against a copy of the target taken before the first
   pass.
+- A write that fails inside its transaction ends with a note on what it left on the target, and a
+  closed one logs `Transaction closed.` → [STORAGE.md](../../STORAGE.md#transaction-outcome).
 - A non-transactional target skips begin, commit, and discard; atomicity on a failing backend is
   best-effort → [STORAGE.md](../../STORAGE.md#transactions).
 - Which index files `build_sync_lists` copies is decided from the root Release digest block →
@@ -83,7 +86,11 @@ their recorded `Size` on a real tree; `tests/test_release.py` covers each freshn
 `tests/test_repo_sync.py` covers list building and transfer, including the recorded-`Size` cap and
 its refusal without retry; `tests/test_repo.py` covers `max_recorded_size`;
 `tests/test_action_sync.py` also covers that the source follows redirects and the sync target never
-does → [TESTING.md](../../TESTING.md#required-coverage).
+does; `tests/test_action.py` covers the note `recorded_write` leaves for each transaction outcome
+and the `Transaction closed.` log; `tests/test_action_sync.py` covers a `check --fix` that commits
+and still fails; `tests/test_cli_main.py` covers how the CLI reports the notes →
+[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
+[TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 
@@ -92,7 +99,7 @@ does → [TESTING.md](../../TESTING.md#required-coverage).
   [CRYPTO.md](../../CRYPTO.md#verification-failures),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),
   [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STORAGE.md](../../STORAGE.md#construction),
-  [STORAGE.md](../../STORAGE.md#transactions).
+  [STORAGE.md](../../STORAGE.md#transactions), [STORAGE.md](../../STORAGE.md#transaction-outcome).
 - Sibling pages: [repo_sync_indices.md](repo_sync_indices.md),
   [action_pkg_insert.md](action_pkg_insert.md), [action_pkg_remove.md](action_pkg_remove.md),
   [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.5/docs/development/class.md).

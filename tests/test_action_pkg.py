@@ -28,7 +28,7 @@ from txstore import (
     maybe_transaction,
 )
 
-from debkit.action import ActionException, OutputType, action_pkg
+from debkit.action import ROLLED_BACK_NOTE, ActionException, OutputType, recorded_write
 from debkit.action.action_pkg import ActionPkg
 from debkit.argparser import parse_cli
 from debkit.repo.component import ComponentException
@@ -140,12 +140,13 @@ def test_txn_discards_on_exception(mock_debfile_cls: MagicMock, op: str) -> None
     else:
         _target(action).remove_pkg.side_effect = RuntimeError("fail")
 
-    with pytest.raises(RuntimeError, match="fail"):
+    with pytest.raises(RuntimeError, match="fail") as excinfo:
         getattr(action, op)()
 
     assert txn.began
     assert not txn.committed
     assert txn.discarded
+    assert excinfo.value.__notes__ == [ROLLED_BACK_NOTE]
 
 
 @pytest.mark.parametrize("op", _OPS)
@@ -176,7 +177,7 @@ def test_txn_gets_the_retention_policy(mock_debfile_cls: MagicMock, op: str) -> 
     action = _txn_action(op, txn, mock_debfile_cls)
     action.history_retention = HistoryRetention(keep=1, max_age_days=5)
 
-    with patch("debkit.action.action_pkg.maybe_transaction") as wiring:
+    with patch("debkit.action.action_pkg.recorded_write") as wiring:
         getattr(action, op)()
 
     wiring.assert_called_once_with(txn, action.history_retention)
@@ -882,7 +883,7 @@ def test_insert_built_by_its_constructor_hands_the_retention_to_the_transaction(
     )
     mock_debfile_cls.return_value = instance
 
-    with patch.object(action_pkg, "maybe_transaction", wraps=maybe_transaction) as wiring:
+    with patch("debkit.action.maybe_transaction", wraps=maybe_transaction) as wiring:
         ActionPkg(pars, create_path=True).insert()
 
     assert wiring.call_args.args[1] == HistoryRetention(keep=2, max_age_days=30)
@@ -1176,12 +1177,13 @@ def test_insert_refuses_two_arch_builds_under_one_upload_name(tmp_path: Path) ->
     arm = make_deb(b"Package: foo\nVersion: 1.0\nArchitecture: arm64\n")
     _insert_deb(tmp_path, "bookworm", "foo.deb", _FOO_V1)
 
-    with pytest.raises(
-        ActionException,
-        match=r"holds other bytes than foo\.deb; upload them under another file name or version$",
-    ):
+    with pytest.raises(ActionException) as excinfo:
         _insert_deb(tmp_path, "bookworm", "foo.deb", arm)
 
+    assert str(excinfo.value).endswith(
+        "holds other bytes than foo.deb; upload them under another file name or version"
+    )
+    assert excinfo.value.__notes__ == [ROLLED_BACK_NOTE]
     assert (tmp_path / "repo" / pool_path("main", "foo", "foo.deb")).read_bytes() == _FOO_V1
     assert not (tmp_path / "repo/dists/bookworm/main/binary-arm64").exists()
 
@@ -1224,12 +1226,12 @@ def _peer_commits_before_the_lock(monkeypatch: pytest.MonkeyPatch, peer: object)
     """Run *peer* to completion as the next command waits for `history_lock`."""
     waiting = [peer]
 
-    def transaction(storage: object, retention: object = None) -> object:
+    def transaction(storage: object, retention: object) -> object:
         while waiting:
             waiting.pop()()  # type: ignore[operator]
-        return maybe_transaction(storage, retention)  # type: ignore[arg-type]
+        return recorded_write(storage, retention)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(action_pkg, "maybe_transaction", transaction)
+    monkeypatch.setattr("debkit.action.action_pkg.recorded_write", transaction)
 
 
 def _amd64_names(tmp_path: Path) -> set[str]:

@@ -8,9 +8,10 @@ one transaction. Rules are owned by [STYLE.md](../../STYLE.md#layers) (action la
 [VALIDATION.md](../../VALIDATION.md#package-pattern-matching) (pattern rules),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which index files load),
 [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics) (no-match semantics),
-[STORAGE.md](../../STORAGE.md#construction) (redirect scope), and
-[STORAGE.md](../../STORAGE.md#transactions) (transaction behavior). The user-facing walkthrough is
-in [examples.md](../guides/examples.md#remove-packages).
+[STORAGE.md](../../STORAGE.md#construction) (redirect scope),
+[STORAGE.md](../../STORAGE.md#transactions) (transaction behavior), and
+[STORAGE.md](../../STORAGE.md#transaction-outcome) (failed-write notes). The user-facing walkthrough
+is in [examples.md](../guides/examples.md#remove-packages).
 
 ## Activity diagram
 
@@ -46,6 +47,8 @@ in [examples.md](../guides/examples.md#remove-packages).
   scope).
 - No match is an orchestration failure, not a write failure →
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics).
+- A write that fails inside its transaction ends with a note on what it left on the target, and a
+  closed one logs `Transaction closed.` → [STORAGE.md](../../STORAGE.md#transaction-outcome).
 - A non-transactional target skips begin, commit, and discard →
   [STORAGE.md](../../STORAGE.md#transactions); `remove` is rarely useful there because such backends
   cannot persist the rewritten indices.
@@ -58,7 +61,10 @@ run waited for the lock, and a removal that leaves an unlisted per-arch `Release
 and without digest verification; `tests/test_packages.py` covers `Packages.remove()` and its
 filename-safety check; `tests/test_repo_rw.py` removes an `all` payload from a real `StorageFS` and
 keeps a payload another dist lists; `tests/test_action.py` covers that only a target opened with a
-`GnuPG` follows redirects → [TESTING.md](../../TESTING.md#required-coverage).
+`GnuPG` follows redirects, the note `recorded_write` leaves for each transaction outcome, and the
+`Transaction closed.` log; `tests/test_cli_main.py` covers how the CLI reports the notes →
+[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
+[TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 
@@ -66,7 +72,8 @@ keeps a payload another dist lists; `tests/test_action.py` covers that only a ta
   [VALIDATION.md](../../VALIDATION.md#package-pattern-matching),
   [VALIDATION.md](../../VALIDATION.md#index-loading),
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics),
-  [STORAGE.md](../../STORAGE.md#construction), [STORAGE.md](../../STORAGE.md#transactions).
+  [STORAGE.md](../../STORAGE.md#construction), [STORAGE.md](../../STORAGE.md#transactions),
+  [STORAGE.md](../../STORAGE.md#transaction-outcome).
 - Sibling pages: [action_pkg_insert.md](action_pkg_insert.md), [action_sync.md](action_sync.md),
   [repo_sync_indices.md](repo_sync_indices.md),
   [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.5/docs/development/class.md).

@@ -11,9 +11,10 @@ together. Rules are owned by [STYLE.md](../../STYLE.md#layers) (action layer),
 [CRYPTO.md](../../CRYPTO.md#verification-failures) (`.changes` and payload digests),
 [VALIDATION.md](../../VALIDATION.md#object-sizes) (payload size caps),
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) (exit groups),
-[STORAGE.md](../../STORAGE.md#construction) (redirect scope), and
-[STORAGE.md](../../STORAGE.md#transactions) (transaction behavior). The user-facing walkthrough is
-in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
+[STORAGE.md](../../STORAGE.md#construction) (redirect scope),
+[STORAGE.md](../../STORAGE.md#transactions) (transaction behavior), and
+[STORAGE.md](../../STORAGE.md#transaction-outcome) (failed-write notes). The user-facing walkthrough
+is in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
 
 ## Code map
 
@@ -62,6 +63,8 @@ in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
   [VALIDATION.md](../../VALIDATION.md#index-loading).
 - Any in-loop failure (corrupt `.deb`, transport error, digest mismatch) discards every staged
   footmark and leaves the live repository untouched → [STORAGE.md](../../STORAGE.md#transactions).
+- A write that fails inside its transaction ends with a note on what it left on the target, and a
+  closed one logs `Transaction closed.` → [STORAGE.md](../../STORAGE.md#transaction-outcome).
 - A non-transactional target skips begin, commit, and discard entirely →
   [STORAGE.md](../../STORAGE.md#transactions).
 - Which of its storages follow redirects → [STORAGE.md](../../STORAGE.md#construction) (Redirect
@@ -84,7 +87,10 @@ uncapped; `tests/test_action_pkg.py` leaves an unlisted per-arch `Release` untou
 one when the insert starts the arch's index; `tests/test_debfile.py` covers the capped whole-file
 read of a backend that cannot seek; `tests/test_repo_rw.py` covers `transfer_from` forwarding the
 cap; `tests/test_action_pkg.py` covers that the target follows redirects and the incoming upload
-never does → [TESTING.md](../../TESTING.md#required-coverage).
+never does; `tests/test_action.py` covers the note `recorded_write` leaves for each transaction
+outcome and the `Transaction closed.` log; `tests/test_cli_main.py` covers how the CLI reports the
+notes → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
+[TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 
@@ -95,7 +101,7 @@ never does → [TESTING.md](../../TESTING.md#required-coverage).
   [CRYPTO.md](../../CRYPTO.md#verification-failures),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),
   [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STORAGE.md](../../STORAGE.md#construction),
-  [STORAGE.md](../../STORAGE.md#transactions).
+  [STORAGE.md](../../STORAGE.md#transactions), [STORAGE.md](../../STORAGE.md#transaction-outcome).
 - Sibling pages: [action_pkg_remove.md](action_pkg_remove.md), [action_sync.md](action_sync.md),
   [repo_sync_indices.md](repo_sync_indices.md),
   [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.5/docs/development/class.md).

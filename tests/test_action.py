@@ -10,17 +10,30 @@ import json
 import logging
 from argparse import Namespace
 from pathlib import Path
-from typing import cast
+from typing import NoReturn, cast
 from unittest.mock import patch
 
 import pytest
 from helpers.factories import make_action_namespace
-from helpers.storage import CDN_POLICY, record_redirects, storage_namespace
-from txstore import HistoryRetention, RedirectPolicy, StorageException, StorageFS, StorageHTTP
+from helpers.storage import CDN_POLICY, TxnStorageStub, record_redirects, storage_namespace
+from txstore import (
+    HistoryRetention,
+    RedirectPolicy,
+    Storage,
+    StorageException,
+    StorageFS,
+    StorageHTTP,
+    StorageNull,
+    TransactionHistory,
+    history_lock,
+    maybe_transaction,
+)
 
 from debkit._options import EnvArgumentParser
 from debkit.action import (
+    COMMIT_FAILED_NOTE,
     OUTPUT_DEFAULT,
+    ROLLED_BACK_NOTE,
     Action,
     ActionException,
     OutputType,
@@ -33,6 +46,7 @@ from debkit.action import (
     history_retention,
     open_storage,
     open_target_repo,
+    recorded_write,
     redirect_policy,
     storage_url,
     verify_policy,
@@ -468,3 +482,142 @@ def test_attach_storage_root_never_follows_redirects(monkeypatch: pytest.MonkeyP
     pars = storage_namespace(**_VERIFIED, allow_redirects=True, redirect_targets=CDN_POLICY)
     attach_storage_root(pars, "https://repo.example/debian bookworm main")
     assert seen == {"https://repo.example/debian": None}
+
+
+# --- recorded_write ---------------------------------------------------------------------------
+# What a failed write notes on its exception → STORAGE.md#transaction-outcome
+
+_RETENTION = HistoryRetention(keep=10, max_age_days=0)
+
+
+def _write_then_fail(storage: StorageFS | StorageNull, data: bytes) -> None:
+    """Write `data` to `a` inside `recorded_write`, then fail the body."""
+    with recorded_write(storage, _RETENTION):
+        storage.put("a", data)
+        raise ActionException("boom")
+
+
+def test_recorded_write_hands_storage_and_retention_to_maybe_transaction(tmp_path: Path) -> None:
+    storage = StorageFS(str(tmp_path))
+
+    with (
+        patch("debkit.action.maybe_transaction", wraps=maybe_transaction) as spy,
+        recorded_write(storage, _RETENTION),
+    ):
+        pass
+
+    spy.assert_called_once_with(storage, _RETENTION)
+
+
+def test_recorded_write_body_failure_notes_the_rollback(tmp_path: Path) -> None:
+    storage = StorageFS(str(tmp_path))
+    storage.put("a", b"old")
+
+    with pytest.raises(ActionException) as excinfo:
+        _write_then_fail(storage, b"new")
+
+    assert excinfo.value.__notes__ == [ROLLED_BACK_NOTE]
+    assert (tmp_path / "a").read_bytes() == b"old"
+    assert TransactionHistory(storage).load() == []
+
+
+def test_recorded_write_discard_failure_still_notes_the_rollback(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    storage = StorageFS(str(tmp_path))
+    storage.put("a", b"old")
+
+    def discard_lost() -> None:
+        raise StorageException("discard lost")
+
+    monkeypatch.setattr(storage, "transaction_discard", discard_lost)
+
+    with pytest.raises(ActionException, match="boom") as excinfo:
+        _write_then_fail(storage, b"new")
+
+    assert excinfo.value.__notes__ == [ROLLED_BACK_NOTE]
+    assert storage.list() == ["a"]
+    assert (tmp_path / "a").read_bytes() == b"old"
+    assert "Failed to discard transaction during rollback" in caplog.messages
+
+
+class _CommitFailsStub(TxnStorageStub):
+    """A transactional stub whose commit hook raises."""
+
+    def _commit_listed(self) -> NoReturn:
+        raise StorageException("commit lost")
+
+
+def test_recorded_write_commit_failure_notes_the_commit() -> None:
+    """A raising commit is abandoned, not rolled back; the note must say so."""
+    with (
+        pytest.raises(StorageException) as excinfo,
+        recorded_write(cast(Storage, _CommitFailsStub()), _RETENTION),
+    ):
+        pass
+
+    assert excinfo.value.__notes__ == [COMMIT_FAILED_NOTE]
+
+
+def test_recorded_write_history_record_failure_notes_the_commit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The commit lands but goes unrecorded; the note must not claim a rollback."""
+    storage = StorageFS(str(tmp_path))
+
+    def append_lost(*_: object, **__: object) -> None:
+        raise StorageException("history lost")
+
+    monkeypatch.setattr(TransactionHistory, "append", append_lost)
+
+    with pytest.raises(StorageException) as excinfo, recorded_write(storage, _RETENTION):
+        storage.put("a", b"new")
+
+    assert excinfo.value.__notes__ == [COMMIT_FAILED_NOTE]
+    assert (tmp_path / "a").read_bytes() == b"new"
+    assert TransactionHistory(storage).load() == []
+
+
+def test_recorded_write_failure_before_the_body_adds_no_note(tmp_path: Path) -> None:
+    """A held history lock refuses `maybe_transaction` as it is entered."""
+    storage = StorageFS(str(tmp_path))
+
+    with (
+        pytest.raises(StorageException) as excinfo,
+        history_lock(storage),
+        recorded_write(storage, _RETENTION),
+    ):
+        pytest.fail("the body ran")  # pragma: no cover - never reached
+
+    assert not hasattr(excinfo.value, "__notes__")
+
+
+def test_recorded_write_non_transactional_target_adds_no_note() -> None:
+    with pytest.raises(ActionException) as excinfo:
+        _write_then_fail(StorageNull(), b"data")
+
+    assert not hasattr(excinfo.value, "__notes__")
+
+
+def test_recorded_write_success_logs_the_close(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    storage = StorageFS(str(tmp_path))
+
+    with caplog.at_level(logging.INFO, logger="debkit.action"), recorded_write(storage, _RETENTION):
+        storage.put("a", b"new")
+
+    assert "Transaction closed." in caplog.messages
+    assert len(TransactionHistory(storage).load()) == 1
+
+
+def test_recorded_write_empty_body_logs_the_close_and_records_nothing(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    storage = StorageFS(str(tmp_path))
+
+    with caplog.at_level(logging.INFO, logger="debkit.action"), recorded_write(storage, _RETENTION):
+        pass
+
+    assert "Transaction closed." in caplog.messages
+    assert TransactionHistory(storage).load() == []

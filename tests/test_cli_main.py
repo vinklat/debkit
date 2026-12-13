@@ -18,7 +18,7 @@ import pytest
 from txstore import StorageException, StorageNotSupportedException
 
 import debkit.cli as cli
-from debkit.action import ActionException
+from debkit.action import ROLLED_BACK_NOTE, ActionException
 from debkit.repo import RepoReadException
 from debkit.repo.changes import ChangesException
 from debkit.repo.component import ComponentException
@@ -187,28 +187,20 @@ def test_main_maps_storage_url_error_to_read_exit(
 
 
 @pytest.mark.parametrize(
-    ("exc", "exit_message", "expected_warning"),
+    ("exc", "exit_message"),
     [
-        (RepoReadException("x"), "Can't read repository.", None),
-        (GPGVerifyException("x"), "Can't read repository.", None),
-        (ComponentException("x"), "Can't read repository.", None),
-        (ChangesException("x"), "Can't read repository.", None),
-        (DebFileException("x"), "Can't read repository.", None),
-        (PackageException("x"), "Can't read repository.", None),
-        (PackagesException("x"), "Can't read repository.", None),
-        (ReleaseReadException("x"), "Can't read repository.", None),
-        (ChecksumException("x"), "Distrustful object.", None),
-        (ReleaseFreshnessException("x"), "Distrustful object.", None),
-        (
-            ReleaseWriteException("x"),
-            "Can't write repository.",
-            "Some data may have been left unfinished.",
-        ),
-        (
-            RepoSyncException("x"),
-            "Sync failed.",
-            "Some data may have remained incomplete.",
-        ),
+        (RepoReadException("x"), "Can't read repository."),
+        (GPGVerifyException("x"), "Can't read repository."),
+        (ComponentException("x"), "Can't read repository."),
+        (ChangesException("x"), "Can't read repository."),
+        (DebFileException("x"), "Can't read repository."),
+        (PackageException("x"), "Can't read repository."),
+        (PackagesException("x"), "Can't read repository."),
+        (ReleaseReadException("x"), "Can't read repository."),
+        (ChecksumException("x"), "Distrustful object."),
+        (ReleaseFreshnessException("x"), "Distrustful object."),
+        (ReleaseWriteException("x"), "Can't write repository."),
+        (RepoSyncException("x"), "Sync failed."),
     ],
 )
 def test_main_exception_group_maps_to_exit(
@@ -217,7 +209,6 @@ def test_main_exception_group_maps_to_exit(
     caplog: pytest.LogCaptureFixture,
     exc: Exception,
     exit_message: str,
-    expected_warning: str | None,
 ) -> None:
     _install_prelude(monkeypatch)
     mock_pkg, _, _ = _install_actions(monkeypatch)
@@ -233,12 +224,41 @@ def test_main_exception_group_maps_to_exit(
     # -> EXCEPTIONS.md#cli-exit-groups
     critical = [r.getMessage() for r in caplog.records if r.levelno == logging.CRITICAL]
     assert critical == [str(exc), exit_message]
+    # an exception without notes adds no warning: the group never guesses the outcome
+    assert [r for r in caplog.records if r.levelno == logging.WARNING] == []
 
-    warning_records = [r for r in caplog.records if r.levelno == logging.WARNING]
-    if expected_warning is None:
-        assert warning_records == []
-    else:
-        assert any(expected_warning in r.getMessage() for r in warning_records)
+
+@pytest.mark.parametrize(
+    ("exc", "exit_message"),
+    [
+        (RepoReadException("x"), "Can't read repository."),
+        (ChecksumException("x"), "Distrustful object."),
+        (ReleaseWriteException("x"), "Can't write repository."),
+        (RepoSyncException("x"), "Sync failed."),
+        (ActionException("x"), "Action: x"),
+    ],
+)
+def test_main_logs_the_exception_notes_after_the_exit_message(
+    monkeypatch: pytest.MonkeyPatch,
+    fake_pars: Namespace,
+    caplog: pytest.LogCaptureFixture,
+    exc: Exception,
+    exit_message: str,
+) -> None:
+    """A write's transaction outcome is the last line → STORAGE.md#transaction-outcome."""
+    exc.add_note(ROLLED_BACK_NOTE)
+    _install_prelude(monkeypatch)
+    mock_pkg, _, _ = _install_actions(monkeypatch)
+    mock_pkg.return_value.insert.side_effect = exc
+    fake_pars.command = "insert"
+    _install_pars(monkeypatch, fake_pars)
+
+    with caplog.at_level(logging.DEBUG), pytest.raises(SystemExit) as excinfo:
+        cli.main()
+
+    assert excinfo.value.code == 1
+    tail = [(r.levelno, r.getMessage()) for r in caplog.records][-2:]
+    assert tail == [(logging.CRITICAL, exit_message), (logging.WARNING, ROLLED_BACK_NOTE)]
 
 
 @pytest.mark.parametrize(
@@ -267,8 +287,9 @@ def test_main_generic_group_exits_with_original_message(
         cli.main()
 
     assert excinfo.value.code == 1
-    # The Generic group passes `exc` itself to err_exit (no canned rewrite); the
-    # original payload string therefore appears in the critical log.
+    # the Generic group reports `exc` once, as its own message -> EXCEPTIONS.md#cli-exit-groups
+    critical = [r.getMessage() for r in caplog.records if r.levelno == logging.CRITICAL]
+    assert critical == [str(exc)]
     canned_messages = {
         "Can't read repository.",
         "Can't write repository.",

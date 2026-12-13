@@ -39,16 +39,18 @@ statuses. Routing → [AGENTS.md](AGENTS.md#canonical-sources).
 
 ## CLI exit groups
 
-`cli.py` logs the original exception, prints the group's exit message, and exits 1. The caught lists
-are enumerations and mirror the `except` tuples in `cli.py` exactly.
+`cli.py` logs the original exception, prints the group's exit message, logs each note the exception
+carries at WARNING, and exits 1. A write's notes state its transaction outcome →
+[STORAGE.md](STORAGE.md#transaction-outcome). The caught lists are enumerations and mirror the
+`except` tuples in `cli.py` exactly.
 
-| Group | Caught exceptions | Exit message | Extra warning |
-| -- | -- | -- | -- |
-| Read | `RepoReadException`, `GPGVerifyException`, `ComponentException`, `ChangesException`, `DebFileException`, `PackageException`, `PackagesException`, `ReleaseReadException` | `Can't read repository.` | none |
-| Distrustful | `ChecksumException`, `ReleaseFreshnessException` | `Distrustful object.` | none |
-| Write | `ReleaseWriteException` | `Can't write repository.` | `Some data may have been left unfinished.` |
-| Sync | `RepoSyncException` | `Sync failed.` | `Some data may have remained incomplete.` |
-| Generic | `ActionException`, `RepoParamsException`, `StorageException` | original message | none |
+| Group | Caught exceptions | Exit message |
+| -- | -- | -- |
+| Read | `RepoReadException`, `GPGVerifyException`, `ComponentException`, `ChangesException`, `DebFileException`, `PackageException`, `PackagesException`, `ReleaseReadException` | `Can't read repository.` |
+| Distrustful | `ChecksumException`, `ReleaseFreshnessException` | `Distrustful object.` |
+| Write | `ReleaseWriteException` | `Can't write repository.` |
+| Sync | `RepoSyncException` | `Sync failed.` |
+| Generic | `ActionException`, `RepoParamsException`, `StorageException` | original message |
 
 Exits outside the groups:
 
