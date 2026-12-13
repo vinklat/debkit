@@ -28,6 +28,7 @@ from txstore import (
 )
 
 from debkit.repo.hashes import ChecksumException
+from debkit.repo.log_cap import LINES_MAX
 from debkit.repo.package import Package
 from debkit.repo.packages import Packages
 from debkit.repo.params import RepoParams
@@ -455,6 +456,31 @@ def test_build_sync_lists_duplicate_all_deb_inconsistent_digests_warns(
     # the payload is still copied, once, whichever index's digests it then verifies against
     assert copy_list.count("pool/main/c/ca-certs/ca-certs_1.0_all.deb") == 1
     assert any("inconsistent digests" in r.message for r in caplog.records)
+
+
+def test_build_sync_lists_caps_the_inconsistent_digest_warnings(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A hostile source can disagree with itself on every payload → STYLE.md#logging."""
+    paths = [f"pool/main/p/p{i:02}_all.deb" for i in range(LINES_MAX + 2)]
+    src, tgt = _two_repos(
+        src_components={
+            "main": {
+                "amd64": [make_package(path, SHA256="aaa") for path in paths],
+                "arm64": [make_package(path, SHA256="bbb") for path in paths],
+            }
+        },
+        tgt_components={"main": {"amd64": [], "arm64": []}},
+        tgt_list=list(INDICES),
+    )
+
+    with caplog.at_level(logging.WARNING):
+        src.build_sync_lists(tgt)
+
+    assert caplog.text.count("inconsistent digests") == LINES_MAX + 1
+    assert caplog.messages[-1] == (
+        "2 more payloads with inconsistent digests in source repo not logged."
+    )
 
 
 def test_build_sync_lists_remove_pkg_reduced_when_not_in_target_existing() -> None:
@@ -1021,6 +1047,26 @@ def test_build_sync_lists_unsafe_release_listed_index_is_skipped(
     assert evil.path not in copy_list
     assert safe.path in copy_list
     assert "unsafe index path" in caplog.text
+
+
+def test_build_sync_lists_caps_the_unsafe_index_path_warnings(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A hostile Release can list many unsafe keys within its size cap → STYLE.md#logging."""
+    pkg = make_package("p1.deb")
+    evil = [_entry(f"main/../../../etc/x{i:02}") for i in range(LINES_MAX + 2)]
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [pkg]}},
+        tgt_components={"main": {"amd64": [pkg]}},
+        tgt_list=["p1.deb", *INDICES],
+        listed=evil,
+    )
+
+    with caplog.at_level(logging.WARNING):
+        src.build_sync_lists(tgt)
+
+    assert caplog.text.count("is an unsafe index path") == LINES_MAX
+    assert "2 more unsafe index paths in Release not logged." in caplog.messages
 
 
 def test_build_sync_lists_unsafe_release_key_is_logged_brief(
