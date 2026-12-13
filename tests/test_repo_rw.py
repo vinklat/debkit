@@ -13,6 +13,7 @@ import re
 from collections.abc import Callable
 from datetime import UTC
 from email.utils import parsedate_to_datetime
+from functools import partial
 from pathlib import Path
 from typing import IO, cast
 from unittest.mock import MagicMock, call, patch
@@ -54,6 +55,8 @@ def _repo() -> tuple[RepoRW, MagicMock]:
     repo = RepoRW(storage, make_params())
     release = MagicMock(name="Release")
     release.fields = {}
+    # the real writer over the stubbed fields
+    release.merge_components.side_effect = partial(RootRelease.merge_components, release)
     repo.release = release
     repo.components = {}
     return repo, release

@@ -16,10 +16,7 @@ from debkit._escape import quote_brief
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.hashes import largest_recorded_size, parse_size
 from debkit.repo.index_selection import (
-    MAX_COMPONENT_SEGMENTS,
     ComponentNames,
-    cut_to_component_depth,
-    ends_in_index_dir,
     parse_listed_index,
     select_index_entry,
 )
@@ -29,7 +26,6 @@ from debkit.repo.params import (
     ARCH_ANY,
     FLAT_COMPONENT,
     RepoParams,
-    is_safe_name,
     is_valid_arch,
 )
 from debkit.repo.release import ROOT_RELEASE_KEYS, Release, RootRelease
@@ -187,39 +183,21 @@ class Repo:
     def release_components(self) -> list[str]:
         """Get the root Release `Components` tokens, ignoring the selection.
 
-        Its tokens name storage directories, so an unsafe one is dropped and logged like a bad
-        architecture token -> [VALIDATION.md](VALIDATION.md#debian-source-strings); one ending
-        in an index directory would claim the indices of the component above it, and one deeper
-        than `MAX_COMPONENT_SEGMENTS` would grow the names a key splits against, so each is
-        dropped and logged too -> [VALIDATION.md](VALIDATION.md#index-selection).
+        `RootRelease.components` drops each token unsafe as a storage directory; each is
+        logged here.
 
         Returns:
             The `Components` tokens kept, in Release order.
         """
-        names = []
-        for name in self.release.fields.get("Components", "").split():
-            if not is_safe_name(name):
-                self._log_once(
-                    logging.WARNING,
-                    "Release component %s is not a safe name. Skipped.",
-                    quote_brief(name),
-                )
-            elif ends_in_index_dir(name):
-                self._log_once(
-                    logging.WARNING,
-                    "Release component %s names an index directory. Skipped.",
-                    quote_brief(name),
-                )
-            elif cut_to_component_depth(name) != name:
-                self._log_once(
-                    logging.WARNING,
-                    "Release component %s is deeper than %d segments. Skipped.",
-                    quote_brief(name),
-                    MAX_COMPONENT_SEGMENTS,
-                )
-            else:
-                names.append(name)
-        return names
+        tokens = self.release.components()
+        for dropped in tokens.dropped:
+            self._log_once(
+                logging.WARNING,
+                "Release component %s %s. Skipped.",
+                quote_brief(dropped.token),
+                dropped.reason,
+            )
+        return tokens.kept
 
     def get_archs(self) -> Generator[str]:
         """Get the architectures of the repo.
@@ -236,7 +214,7 @@ class Repo:
             yield from self.params.archs
             return
 
-        archs = list(self.release_archs())
+        archs = self.release_archs()
         if archs or "Architectures" in self.release.fields:
             yield from archs
         elif self.params.is_flat:
@@ -281,36 +259,24 @@ class Repo:
             )
         return sorted(archs)
 
-    def release_archs(self) -> Generator[str]:
+    def release_archs(self) -> list[str]:
         """Get the architectures the root Release declares, ignoring the selection.
 
-        Reads `Architectures`, else the singular `Architecture`, and skips `all`. A
-        Release token that is not a well-formed architecture name is remote metadata
-        steering a storage path, so it is dropped and logged
-        -> [VALIDATION.md](VALIDATION.md#architectures).
+        `RootRelease.architectures` drops each malformed token; each is logged here.
 
-        Yields:
-            The name of an arch.
+        Returns:
+            The architecture names kept, in Release order.
         """
-        if "Architectures" in self.release.fields:
-            field = "Architectures"
-        elif "Architecture" in self.release.fields:
-            field = "Architecture"
-        else:
-            return
-
-        for arch in self.release.fields.get(field, "").split():
-            if arch == ARCH_ANY:
-                continue
-            if not is_valid_arch(arch):
-                self._log_once(
-                    logging.WARNING,
-                    "%s in Release %s is not an architecture. Skipped.",
-                    quote_brief(arch),
-                    field,
-                )
-                continue
-            yield arch
+        tokens = self.release.architectures()
+        for dropped in tokens.dropped:
+            self._log_once(
+                logging.WARNING,
+                "%s in Release %s %s. Skipped.",
+                quote_brief(dropped.token),
+                tokens.field,
+                dropped.reason,
+            )
+        return tokens.kept
 
     def load(self, mode: IndexLoad = IndexLoad.WRITABLE) -> None:
         """Load Debian repository.

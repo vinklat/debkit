@@ -16,14 +16,17 @@ from txstore import StorageFS, calc_digests
 from debkit.repo import release as release_module
 from debkit.repo.gnupg import cleartext_body
 from debkit.repo.hashes import ChecksumException, HexDigests
+from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
 from debkit.repo.params import RepoParams
 from debkit.repo.release import (
     ROOT_RELEASE_KEYS,
+    DroppedToken,
     IndexEntry,
     Release,
     ReleaseFreshnessException,
     ReleaseNotFoundException,
     ReleaseReadException,
+    ReleaseTokens,
     ReleaseWriteException,
     RootRelease,
     SignatureMode,
@@ -1241,3 +1244,54 @@ def test_release_reload_of_an_empty_file_drops_the_previous_parse() -> None:
     assert r.hashfuns == []
     # found before the parse, so it outlives the reload
     assert r.filename == "dists/bookworm/main/binary-amd64/Release"
+
+
+def _root_with(fields: dict[str, str]) -> RootRelease:
+    release = RootRelease(make_storage_mock(), _params())
+    release.fields = dict(fields)
+    return release
+
+
+def test_components_keeps_safe_tokens_and_drops_each_unsafe_one_with_why() -> None:
+    """Each token names a storage directory → VALIDATION.md#index-selection."""
+    too_deep = "/".join(["a"] * (MAX_COMPONENT_SEGMENTS + 1))
+    release = _root_with({"Components": f"main ../x main/source {too_deep} contrib"})
+
+    assert release.components() == ReleaseTokens(
+        "Components",
+        ["main", "contrib"],
+        [
+            DroppedToken("../x", "is not a safe name"),
+            DroppedToken("main/source", "names an index directory"),
+            DroppedToken(too_deep, f"is deeper than {MAX_COMPONENT_SEGMENTS} segments"),
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({}, ReleaseTokens(None, [], [])),
+        (
+            {"Architectures": "amd64 all Bad! arm64", "Architecture": "i386"},
+            ReleaseTokens(
+                "Architectures",
+                ["amd64", "arm64"],
+                [DroppedToken("Bad!", "is not an architecture")],
+            ),
+        ),
+        ({"Architecture": "i386"}, ReleaseTokens("Architecture", ["i386"], [])),
+    ],
+    ids=["no-field", "plural-wins-all-skipped", "singular-fallback"],
+)
+def test_architectures_reads_the_plural_field_first_and_drops_malformed_tokens(
+    fields: dict[str, str], expected: ReleaseTokens
+) -> None:
+    assert _root_with(fields).architectures() == expected
+
+
+def test_merge_components_keeps_every_raw_token_and_appends_new_names() -> None:
+    """A dropped or unselected token survives the save → VALIDATION.md#repository-index-paths."""
+    release = _root_with({"Components": "main ../bad contrib"})
+    release.merge_components(["contrib", "extra", "main"])
+    assert release.fields["Components"] == "main ../bad contrib extra"

@@ -21,9 +21,17 @@ from debkit.repo.hashes import (
     HexDigests,
     parse_hash_block,
 )
+from debkit.repo.index_selection import (
+    MAX_COMPONENT_SEGMENTS,
+    cut_to_component_depth,
+    ends_in_index_dir,
+)
+from debkit.repo.params import ARCH_ANY, is_safe_name, is_valid_arch
 from debkit.repo.stanza import parse_stanza
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from txstore import Storage
 
     from debkit.repo.gnupg import GnuPG
@@ -111,6 +119,32 @@ class IndexEntry(NamedTuple):
     key: str
     path: str
     digests: dict[str, str]
+
+
+class DroppedToken(NamedTuple):
+    """A Release token the reader refused, with why, for the caller to log.
+
+    Attributes:
+        token: The token as the Release spells it.
+        reason: Why it was dropped, a predicate phrase such as ``is not a safe name``.
+    """
+
+    token: str
+    reason: str
+
+
+class ReleaseTokens(NamedTuple):
+    """The tokens of one root Release selection field.
+
+    Attributes:
+        field: The field read, or None when the Release has none of the fields asked for.
+        kept: The safe tokens, in Release order.
+        dropped: The refused tokens, in Release order.
+    """
+
+    field: str | None
+    kept: list[str]
+    dropped: list[DroppedToken]
 
 
 class ReleaseReadException(Exception):
@@ -651,6 +685,73 @@ class RootRelease(Release):
         else:
             self._remove_root_signatures()
         return enc_data
+
+    def components(self) -> ReleaseTokens:
+        """Read the `Components` tokens, dropping those unsafe as storage directories.
+
+        A token names a storage directory, so an unsafe one is dropped like a bad architecture
+        token -> [VALIDATION.md](VALIDATION.md#debian-source-strings); one ending in an index
+        directory would claim the indices of the component above it, and one deeper than
+        `MAX_COMPONENT_SEGMENTS` would grow the names a key splits against, so each is dropped
+        too -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Returns:
+            The kept and dropped tokens; `field` is None without `Components`.
+        """
+        if "Components" not in self.fields:
+            return ReleaseTokens(None, [], [])
+        kept: list[str] = []
+        dropped: list[DroppedToken] = []
+        for name in self.fields["Components"].split():
+            if not is_safe_name(name):
+                dropped.append(DroppedToken(name, "is not a safe name"))
+            elif ends_in_index_dir(name):
+                dropped.append(DroppedToken(name, "names an index directory"))
+            elif cut_to_component_depth(name) != name:
+                dropped.append(
+                    DroppedToken(name, f"is deeper than {MAX_COMPONENT_SEGMENTS} segments")
+                )
+            else:
+                kept.append(name)
+        return ReleaseTokens("Components", kept, dropped)
+
+    def architectures(self) -> ReleaseTokens:
+        """Read the declared architectures, skipping `all`, dropping malformed tokens.
+
+        Reads `Architectures`, else the singular `Architecture`. A token that is not a
+        well-formed architecture name is remote metadata steering a storage path, so it is
+        dropped -> [VALIDATION.md](VALIDATION.md#architectures).
+
+        Returns:
+            The kept and dropped tokens; `field` is None without either field.
+        """
+        fields = ("Architectures", "Architecture")
+        field = next((name for name in fields if name in self.fields), None)
+        if field is None:
+            return ReleaseTokens(None, [], [])
+        kept: list[str] = []
+        dropped: list[DroppedToken] = []
+        for arch in self.fields[field].split():
+            if arch == ARCH_ANY:
+                continue
+            if is_valid_arch(arch):
+                kept.append(arch)
+            else:
+                dropped.append(DroppedToken(arch, "is not an architecture"))
+        return ReleaseTokens(field, kept, dropped)
+
+    def merge_components(self, names: Iterable[str]) -> None:
+        """Append `names` to the raw `Components` field, keeping every token already listed.
+
+        The raw field is merged, not the kept tokens, so a listed component a load did not
+        select, or dropped, survives the save
+        -> [VALIDATION.md](VALIDATION.md#repository-index-paths).
+
+        Args:
+            names: The component names to list.
+        """
+        listed = self.fields.get("Components", "").split()
+        self.fields["Components"] = " ".join(dict.fromkeys([*listed, *names]))
 
     @property
     def signature_mode(self) -> SignatureMode:

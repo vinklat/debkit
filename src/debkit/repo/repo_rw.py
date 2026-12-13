@@ -92,10 +92,7 @@ class RepoRW(Repo):
             # survives, and appends a new one
             # -> [VALIDATION.md](VALIDATION.md#repository-index-paths)
             if not self.params.is_flat:
-                listed = self.release.fields.get("Components", "").split()
-                self.release.fields["Components"] = " ".join(
-                    dict.fromkeys([*listed, *self.components])
-                )
+                self.release.merge_components(self.components)
             # the fields just changed, and so did the index digests the components recorded
             self.release.modified = True
             self.release.save()
