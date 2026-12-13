@@ -1295,3 +1295,21 @@ def test_merge_components_keeps_every_raw_token_and_appends_new_names() -> None:
     release = _root_with({"Components": "main ../bad contrib"})
     release.merge_components(["contrib", "extra", "main"])
     assert release.fields["Components"] == "main ../bad contrib extra"
+
+
+@pytest.mark.parametrize(
+    ("fields", "target_date"),
+    [
+        ({"Date": OLD_DATE.replace(" ", " " * 10_000, 1)}, NEW_DATE),
+        ({"Date": NEW_DATE, "Valid-Until": NEW_DATE.replace(" ", " " * 10_000, 1)}, OLD_DATE),
+    ],
+    ids=["older", "expired"],
+)
+def test_fresh_quotes_a_padded_date_cut_to_the_brief_limit(
+    fields: dict[str, str], target_date: str
+) -> None:
+    """A padded date still parses, so the message quotes it cut → STYLE.md#logging."""
+    with pytest.raises(ReleaseFreshnessException) as excinfo:
+        _dated(fields).check_fresh_against(target_date, NOW)
+    assert "...(+" in str(excinfo.value)
+    assert len(str(excinfo.value)) < 400

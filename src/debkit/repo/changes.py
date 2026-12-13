@@ -97,7 +97,9 @@ class Changes(HexDigests):
         # -> [VALIDATION.md](VALIDATION.md#repeated-fields)
         names = [name.lower() for name in parsed]
         if repeated := sorted({name for name in names if names.count(name) > 1}):
-            raise ChangesException(f"repeated field: {', '.join(repeated)}")
+            raise ChangesException(
+                f"repeated field: {', '.join(quote_brief(name) for name in repeated)}"
+            )
         self.fields = dict(parsed.items())
 
         if CHECKSUMS_SHA256 not in self.fields:

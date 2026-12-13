@@ -1002,7 +1002,7 @@ class RootRelease(Release):
 
         if valid_until is not None and valid_until < now:
             raise ReleaseFreshnessException(
-                f"source Release expired at {self.fields['Valid-Until']}"
+                f"source Release expired at {quote_brief(self.fields['Valid-Until'])}"
             )
 
         if target_date is None:
@@ -1015,10 +1015,11 @@ class RootRelease(Release):
 
         if source_date is None:
             raise ReleaseFreshnessException(
-                f"source Release has no Date; the target Release is dated {target_date}"
+                "source Release has no Date; the target Release is dated "
+                f"{quote_brief(target_date)}"
             )
         if source_date < target_dated:
             raise ReleaseFreshnessException(
-                f"source Release dated {self.fields['Date']} is older than the target Release "
-                f"dated {target_date}"
+                f"source Release dated {quote_brief(self.fields['Date'])} is older than the "
+                f"target Release dated {quote_brief(target_date)}"
             )

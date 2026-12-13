@@ -13,6 +13,7 @@ import pytest
 from helpers.factories import make_clearsigned
 from txstore import StorageFS
 
+from debkit._escape import BRIEF_MAX
 from debkit.repo import changes as changes_module
 from debkit.repo.changes import Changes, ChangesException
 from debkit.repo.hashes import ChecksumException
@@ -233,3 +234,13 @@ def test_parse_quotes_an_unsafe_listed_name_cut_to_the_brief_limit() -> None:
         Changes(_storage_with(blob)).parse(blob)
     assert "...(+123 chars)" in str(excinfo.value)
     assert name not in str(excinfo.value)
+
+
+def test_parse_quotes_a_repeated_field_name_cut_to_the_brief_limit() -> None:
+    """A field name is upload input, so its message quotes it cut → STYLE.md#logging."""
+    name = "X" * 200
+    blob = f"{name}: a\n{name.lower()}: b\n".encode()
+    with pytest.raises(ChangesException) as excinfo:
+        Changes(_storage_with(blob)).parse(blob)
+    assert f"...(+{len(name) - BRIEF_MAX} chars)" in str(excinfo.value)
+    assert name.lower() not in str(excinfo.value)
