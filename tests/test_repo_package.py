@@ -91,3 +91,13 @@ def test_package_get_filename_without_a_filename_raises(fields: dict[str, str]) 
 def test_set_filename_refuses_an_empty_filename() -> None:
     with pytest.raises(PackageException, match="filename is empty"):
         Package(fields={"Filename": "pool/x.deb", "Size": "1"}).set_filename("")
+
+
+def test_package_parse_quotes_a_newline_field_cut_to_the_brief_limit() -> None:
+    """An index stanza is remote input, so its message quotes the value cut → STYLE.md#logging."""
+    tail = "2" * 200
+    pkg = Package()
+    with pytest.raises(PackageException) as excinfo:
+        pkg.parse(f"Package: foo\nFilename: pool/main/foo.deb\nSize:\n 1\n {tail}\n")
+    assert "...(+125 chars)" in str(excinfo.value)
+    assert tail not in str(excinfo.value)

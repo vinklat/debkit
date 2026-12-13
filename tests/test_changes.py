@@ -223,3 +223,13 @@ def test_parse_refuses_a_file_that_is_not_utf_8(blob: bytes) -> None:
     """Debian Policy 5.1: a latin-1 `.changes` is a typed refusal, not a traceback."""
     with pytest.raises(ChangesException, match="not UTF-8"):
         Changes(_storage_with(blob)).parse(blob)
+
+
+def test_parse_quotes_an_unsafe_listed_name_cut_to_the_brief_limit() -> None:
+    """A listed name is upload input, so its message quotes it cut → STYLE.md#logging."""
+    name = "../" + "a" * 200
+    blob = f"Format: 1.8\nChecksums-Sha256:\n deadbeef 1 {name}\n".encode()
+    with pytest.raises(ChangesException) as excinfo:
+        Changes(_storage_with(blob)).parse(blob)
+    assert "...(+123 chars)" in str(excinfo.value)
+    assert name not in str(excinfo.value)

@@ -14,6 +14,7 @@ from typing import (
 
 from txstore import calc_digests, is_unsafe_path
 
+from debkit._escape import quote_brief
 from debkit.repo.compress import CODECS, CorruptStreamError, SizeLimitError, codec_for, read_capped
 from debkit.repo.hashes import ChecksumException, largest_recorded_size
 from debkit.repo.package import Package
@@ -197,12 +198,18 @@ class Packages:
             # rejected stanza is dropped rather than failing the load, so one bad record
             # cannot stop a mirror -> [VALIDATION.md](VALIDATION.md#filename-safety)
             if not is_safe_name(pkg_name):
-                logger.warning("%s named in an index is an unsafe package path. Skipped.", pkg_name)
+                logger.warning(
+                    "%s named in an index is an unsafe package path. Skipped.",
+                    quote_brief(pkg_name),
+                )
                 continue
             # a payload under `dists/` would overwrite the metadata of any dist sharing the
             # root -> [VALIDATION.md](VALIDATION.md#filename-safety)
             if self.params.is_index_tree_key(pkg_name):
-                logger.warning("%s named in an index lies in the dists/ tree. Skipped.", pkg_name)
+                logger.warning(
+                    "%s named in an index lies in the dists/ tree. Skipped.",
+                    quote_brief(pkg_name),
+                )
                 continue
 
             self.packages[pkg_name] = package
@@ -245,18 +252,18 @@ class Packages:
             # an unlisted index is absent, never probed
             # -> [VALIDATION.md](VALIDATION.md#index-loading)
             if self.params.release_key(indices_path) not in root_release.digests:
-                logger.debug("%s not in Release...", indices_path)
+                logger.debug("%s not in Release...", quote_brief(indices_path))
                 continue
             if not self.storage.exists(indices_path):
-                logger.debug("%s not exist...", indices_path)
+                logger.debug("%s not exist...", quote_brief(indices_path))
                 continue
 
             found.append(indices_path)
             if chosen is None:
-                logger.debug("%s found... (use this)", indices_path)
+                logger.debug("%s found... (use this)", quote_brief(indices_path))
                 chosen = indices_path, codec.decompress
             else:
-                logger.debug("%s found... (skip)", indices_path)
+                logger.debug("%s found... (skip)", quote_brief(indices_path))
 
         if chosen is not None:
             return found, *chosen
@@ -266,7 +273,7 @@ class Packages:
             raise PackagesNotFoundException("there is no indices file.")
 
         raise PackagesNotFoundException(
-            f"missing indices file for arch {arch} in component {comp}."
+            f"missing indices file for arch {quote_brief(arch)} in component {quote_brief(comp)}."
         )
 
     def _read_indices(self, root_release: RootRelease, path: str) -> bytes:
@@ -300,7 +307,7 @@ class Packages:
         except SizeLimitError as exc:
             if recorded is None or recorded > MAX_INDICES_BYTES:
                 raise PackagesException(f"Stored indices {exc}.") from exc
-            raise ChecksumException(f"Mismatch for {path}: {exc}.") from exc
+            raise ChecksumException(f"Mismatch for {quote_brief(path)}: {exc}.") from exc
 
     def _verify_indices_checksum(
         self, root_release: RootRelease, path: str, digests: dict[str, str]
@@ -358,7 +365,7 @@ class Packages:
         if self.params.verify_digests:
             digests = calc_digests(enc_data)
             if not self._verify_indices_checksum(root_release, indices_path, digests):
-                raise ChecksumException(f"Mismatch for {indices_path}.")
+                raise ChecksumException(f"Mismatch for {quote_brief(indices_path)}.")
 
         if not enc_data:
             logger.info("No packages indices.")
@@ -368,21 +375,28 @@ class Packages:
             raw = decompress_fun(enc_data, MAX_INDICES_BYTES)
         except SizeLimitError as exc:
             raise PackagesException(
-                f"Decompressed indices {indices_path} exceeds soft cap ({MAX_INDICES_BYTES} bytes)."
+                f"Decompressed indices {quote_brief(indices_path)} exceeds soft cap "
+                f"({MAX_INDICES_BYTES} bytes)."
             ) from exc
         except CorruptStreamError as exc:
-            raise PackagesException(f"Cannot decode indices {indices_path}: {exc}") from exc
+            raise PackagesException(
+                f"Cannot decode indices {quote_brief(indices_path)}: {exc}"
+            ) from exc
 
         # Debian Policy 5.1: control data is UTF-8 -> [VALIDATION.md](VALIDATION.md#index-decoding)
         try:
             data = raw.decode("utf-8")
         except UnicodeDecodeError as exc:
-            raise PackagesException(f"Cannot decode indices {indices_path}: {exc}") from exc
+            raise PackagesException(
+                f"Cannot decode indices {quote_brief(indices_path)}: {exc}"
+            ) from exc
 
         pkgs_total = self._parse_indices(data)
 
         if comp and arch:
-            logger.info("Found %s packages in %s arch %s.", pkgs_total, comp, arch)
+            logger.info(
+                "Found %s packages in %s arch %s.", pkgs_total, quote_brief(comp), quote_brief(arch)
+            )
         else:
             logger.info("Found %s packages.", pkgs_total)
 
@@ -403,7 +417,7 @@ class Packages:
         for filename in self.found_indices_paths:
             enc_data = codec_for(filename).compress(raw)
 
-            logger.info("Save %s...", filename)
+            logger.info("Save %s...", quote_brief(filename))
             self.storage.put(filename, enc_data)
             ret[filename] = calc_digests(enc_data)
 
@@ -481,7 +495,7 @@ class Packages:
         removed = self.matching(fields)
         for pkg_name in removed:
             if is_unsafe_path(pkg_name):
-                raise PackagesException(f"unsafe filename: {pkg_name}")
+                raise PackagesException(f"unsafe filename: {quote_brief(pkg_name)}")
 
         for pkg_name in removed:
             self.packages.pop(pkg_name)

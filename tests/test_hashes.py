@@ -137,7 +137,7 @@ def test_has_sha_needs_an_algorithm_comparison_keeps(
 
 def test_refuse_past_recorded_size_names_a_capped_refusal_a_checksum_failure() -> None:
     with (
-        pytest.raises(ChecksumException, match="p.deb is larger than the 7 bytes recorded"),
+        pytest.raises(ChecksumException, match=r"'p\.deb' is larger than the 7 bytes recorded"),
         refuse_past_recorded_size("p.deb", 7),
     ):
         raise StorageTooLargeException("too large")

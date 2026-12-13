@@ -250,7 +250,7 @@ def test_load_logs_only_the_identifying_fields_each_shortened(
         "Date='Thu, 01 Oct 2026 00:00:00 UTC' Components='main'" in caplog.text
     )
     assert (
-        f"Component=main Storage=fs Release: {shortened} Component='main' Architecture='amd64'"
+        f"Component='main' Storage=fs Release: {shortened} Component='main' Architecture='amd64'"
         in caplog.text
     )
     for absent in ("SHA256", digest, "hidden description", "Version=", origin[:81]):
@@ -801,7 +801,7 @@ def test_load_root_refuses_a_root_file_past_the_size_cap(monkeypatch: pytest.Mon
     monkeypatch.setattr(release_module, "MAX_RELEASE_BYTES", len(_RELEASE_BODY))
     storage = _root_storage(_ROOT_FILES)
 
-    with pytest.raises(ReleaseReadException, match="InRelease is larger than"):
+    with pytest.raises(ReleaseReadException, match="InRelease' is larger than"):
         RootRelease(storage, _params()).load()
 
 

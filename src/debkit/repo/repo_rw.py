@@ -17,6 +17,7 @@ from txstore import (
     normalize_digests,
 )
 
+from debkit._escape import quote_brief
 from debkit.repo import Repo
 from debkit.repo.component import Component
 from debkit.repo.params import FLAT_COMPONENT, SOURCE_ARCH
@@ -137,7 +138,8 @@ class RepoRW(Repo):
         for filename in sorted(removed):
             if not shared.deletable(filename):
                 logger.info(
-                    "Keep package: %s (another dist sharing the root may list it)", filename
+                    "Keep package: %s (another dist sharing the root may list it)",
+                    quote_brief(filename),
                 )
                 continue
             self.delete(filename)
@@ -361,7 +363,7 @@ class RepoRW(Repo):
 
         for cnt, file in enumerate(payloads, start=1):
             if file in absent:
-                logger.warning("Skip (%d/%d): %s (missing)", cnt, len(payloads), file)
+                logger.warning("Skip (%d/%d): %s (missing)", cnt, len(payloads), quote_brief(file))
                 continue
 
             try:
@@ -370,7 +372,7 @@ class RepoRW(Repo):
                     if fix:
                         self.record_digests(file, digests)
                     continue
-                logger.warning("Checksum verify failed: %s", file)
+                logger.warning("Checksum verify failed: %s", quote_brief(file))
                 failed += 1
                 if not fix:
                     continue
@@ -379,10 +381,11 @@ class RepoRW(Repo):
                     fixed += 1
                 else:
                     logger.warning(
-                        "Keep: %s (another dist sharing the root may record its bytes)", file
+                        "Keep: %s (another dist sharing the root may record its bytes)",
+                        quote_brief(file),
                     )
             except StorageException as exc:
-                logger.error("Error checking file: %s: %s", file, exc)
+                logger.error("Error checking file: %s: %s", quote_brief(file), exc)
                 failed += 1
 
         return CheckReport(missing, orphans, failed, fixed)
@@ -402,7 +405,7 @@ class RepoRW(Repo):
                 self.delete(file)
                 fixed += 1
             except StorageException as exc:
-                logger.error("Error deleting file: %s: %s", file, exc)
+                logger.error("Error deleting file: %s: %s", quote_brief(file), exc)
         return fixed
 
     def held_paths(self) -> set[str] | None:
@@ -423,7 +426,7 @@ class RepoRW(Repo):
         Args:
             file: Object path to delete.
         """
-        logger.info("Delete: %s", file)
+        logger.info("Delete: %s", quote_brief(file))
         self.storage.delete(file)
 
     def record_digests(self, file: str, digests: dict[str, str]) -> None:
@@ -445,7 +448,7 @@ class RepoRW(Repo):
         Returns:
             Whether the file is valid, and the digests of the bytes read back.
         """
-        logger.info("Verify (%d/%d): %s", progress[0], progress[1], file)
+        logger.info("Verify (%d/%d): %s", progress[0], progress[1], quote_brief(file))
 
         digests = self.storage.get_digests(file)
 

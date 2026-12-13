@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from txstore import StorageException
 
+from debkit._escape import quote_brief
 from debkit.repo.compress import SizeLimitError, read_capped
 from debkit.repo.gnupg import CLEARSIGN_BEGIN, GPGVerifyException, cleartext_body
 from debkit.repo.hashes import CHECKSUMS_SHA256, ChecksumException, HexDigests, parse_hash_block
@@ -106,7 +107,7 @@ class Changes(HexDigests):
             # a listed name is read from the incoming storage and names the pool key, so
             # it is a bare file name -> [VALIDATION.md](VALIDATION.md#filename-safety)
             if "/" in filename or not is_safe_name(filename):
-                raise ChangesException(f"unsafe file name: {filename!r}")
+                raise ChangesException(f"unsafe file name: {quote_brief(filename)}")
             digests = {"Size": str(size), "SHA256": hashstr}
             self.update_digests(filename, digests)
 

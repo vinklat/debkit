@@ -17,6 +17,7 @@ from typing import IO, TYPE_CHECKING, NamedTuple, Protocol
 from txstore import StorageTooLargeException
 
 from debkit._env import child_env
+from debkit._escape import quote_brief
 
 if TYPE_CHECKING:
     from txstore import Storage
@@ -51,7 +52,7 @@ def read_capped(storage: Storage, path: str, limit: int) -> bytes:
     try:
         return storage.get(path, max_size=limit)
     except StorageTooLargeException as exc:
-        raise SizeLimitError(f"{path} is larger than {limit} bytes") from exc
+        raise SizeLimitError(f"{quote_brief(path)} is larger than {limit} bytes") from exc
 
 
 class Codec(NamedTuple):

@@ -249,7 +249,7 @@ def test_read_capped_refuses_an_object_past_the_limit_as_a_size_limit_error(
     """txstore's cap stops the read; a refusal counts one read error and no bytes."""
     storage = _fs_storage(tmp_path, b"x" * (3 << 20))
 
-    with pytest.raises(SizeLimitError, match="p is larger than 10 bytes"):
+    with pytest.raises(SizeLimitError, match="'p' is larger than 10 bytes"):
         read_capped(storage, "p", 10)
     assert storage.metrics.read_errors_total == 1
     assert storage.metrics.read_bytes == 0

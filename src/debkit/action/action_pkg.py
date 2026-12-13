@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from humanize import naturalsize
 from txstore import compare_digests
 
-from debkit._escape import escape_control
+from debkit._escape import escape_control, quote_brief
 from debkit.action import (
     Action,
     ActionException,
@@ -217,7 +217,9 @@ class ActionPkg(Action):
         changes.load(changes_filename, digest_expected=self.changes_sha256)
         for arch in changes.get_archs():
             if not is_valid_arch(arch):
-                raise ActionException(f"Invalid architecture in {changes_filename}: {arch!r}")
+                raise ActionException(
+                    f"Invalid architecture in {changes_filename}: {quote_brief(arch)}"
+                )
 
         # `Architecture` lists every arch the upload built, so a source plus binary
         # build names `source` beside the binary one; reading the first token alone
@@ -284,14 +286,16 @@ class ActionPkg(Action):
                 # -> [CRYPTO.md](CRYPTO.md#verification-failures)
                 if pinned is not None and not pinned.verify_digests(filename, digests):
                     raise ChecksumException(
-                        f"{filename} does not match its digest in {self.changes_filename}"
+                        f"{quote_brief(filename)} does not match its digest in "
+                        f"{self.changes_filename}"
                     )
                 # other dists and arch indices may list this pool key with the digests of the
                 # bytes it holds, so replacing those bytes would break their records
                 # -> [VALIDATION.md](VALIDATION.md#filename-safety)
                 if held is not None and not compare_digests(held, digests):
                     raise ActionException(
-                        f"{pool_key} already holds other bytes than {filename}; "
+                        f"{quote_brief(pool_key)} already holds other bytes than "
+                        f"{quote_brief(filename)}; "
                         "upload them under another file name or version"
                     )
                 package.set_digests(digests)
@@ -325,7 +329,9 @@ class ActionPkg(Action):
         """
         pkg_arch = package.get_arch()
         if pkg_arch is not None and not is_valid_arch(pkg_arch):
-            raise ActionException(f"Invalid architecture in {filename}: {pkg_arch!r}")
+            raise ActionException(
+                f"Invalid architecture in {quote_brief(filename)}: {quote_brief(pkg_arch)}"
+            )
         # the control field is read straight out of the uploaded .deb, so it can name the
         # source arch; the mirrored source index is read-only, so refuse before the
         # transfer as the changes path already does
@@ -335,7 +341,7 @@ class ActionPkg(Action):
         archs = [pkg_arch] if pkg_arch is not None and pkg_arch != ARCH_ANY else binary_archs
         if not archs:
             raise ActionException(
-                f"Cannot insert {filename} (Architecture: {pkg_arch or 'none'}): "
+                f"Cannot insert {quote_brief(filename)} (Architecture: {pkg_arch or 'none'}): "
                 "the target Release lists no binary architecture"
             )
         return archs

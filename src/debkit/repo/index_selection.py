@@ -11,6 +11,7 @@ import re
 from collections.abc import Callable, Iterable
 from typing import NamedTuple
 
+from debkit._escape import quote_brief
 from debkit.repo.params import (
     ARCH_ANY,
     BINARY_DIR_PREFIX,
@@ -395,16 +396,20 @@ def select_index_entry(
             return False
 
     if _is_source_index(below) and SOURCE_ARCH not in archs:
-        logger.debug("%s is a source index and source is not selected. Skipped.", key)
+        logger.debug("%s is a source index and source is not selected. Skipped.", quote_brief(key))
         return False
 
     if _is_unparsed_index(below, arch_universe):
-        logger.debug("%s is an index nothing parses. Skipped.", key)
+        logger.debug("%s is an index nothing parses. Skipped.", quote_brief(key))
         return False
 
     unselected = _unselected_arch_token(below, archs, arch_universe)
     if unselected is not None:
-        logger.debug("%s carries unselected architecture %s. Skipped.", key, unselected)
+        logger.debug(
+            "%s carries unselected architecture %s. Skipped.",
+            quote_brief(key),
+            quote_brief(unselected),
+        )
         return False
 
     return True

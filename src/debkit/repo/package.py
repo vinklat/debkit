@@ -8,6 +8,8 @@ from typing import Any
 from debian.deb822 import Deb822
 from txstore import SUPPORT_HASH_LIST
 
+from debkit._escape import quote_brief
+
 MANDATORY_FIELDS = ["Package", "Filename", "Size"]
 
 # fields used as storage keys or digests; a line break in one is never a folded value
@@ -77,7 +79,10 @@ class Package:
         # test mandatory fields
         for test_field in MANDATORY_FIELDS:
             if test_field not in self.fields:
-                raise PackageException(f"mandatory field '{test_field}' is missing: {self.fields}")
+                named = quote_brief(str(self.fields.get("Package", "")))
+                raise PackageException(
+                    f"mandatory field '{test_field}' is missing in package {named}"
+                )
 
         # a storage key is a POSIX path whatever the host OS; a relative segment does not
         # work in some storages like S3
@@ -86,7 +91,7 @@ class Package:
         for key in SINGLE_LINE_FIELDS:
             value = str(self.fields.get(key, ""))
             if "\n" in value:
-                raise PackageException(f"newline in field: {key}:{value!r}")
+                raise PackageException(f"newline in field: {key}: {quote_brief(value)}")
 
         # return package name
         filename: str | None = self.fields[FILENAME_FIELD_KEY]

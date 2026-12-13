@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from humanize import naturalsize
 from txstore import get_supported_schemes, redact_url
 
+from debkit._escape import quote_brief
 from debkit.action import (
     Action,
     ActionException,
@@ -450,11 +451,11 @@ class ActionCheck(Action):
             logger.warning(
                 "Files is not in sync with indices... %s files missing.", len(report.missing)
             )
-            logger.debug("Missing files: %s", report.missing)
+            logger.debug("Missing files: %s", ", ".join(quote_brief(p) for p in report.missing))
 
         if report.orphans:
             logger.warning("Found %s orphan files in storage.", len(report.orphans))
-            logger.info("Orphan files: %s", report.orphans)
+            logger.info("Orphan files: %s", ", ".join(quote_brief(p) for p in report.orphans))
 
         return CheckStatus(
             errors_total=len(report.missing) + len(report.orphans) + report.failed,

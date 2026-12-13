@@ -12,6 +12,8 @@ from contextlib import contextmanager
 
 from txstore import COMPARE_HASH_LIST, StorageTooLargeException, compare_digests
 
+from debkit._escape import quote_brief
+
 __all__ = [
     "CHECKSUMS_SHA256",
     "CHECKSUM_FIELDS",
@@ -143,7 +145,9 @@ def refuse_past_recorded_size(path: str, size: int | None) -> Iterator[None]:
     try:
         yield
     except StorageTooLargeException as exc:
-        raise ChecksumException(f"{path} is larger than the {size} bytes recorded for it") from exc
+        raise ChecksumException(
+            f"{quote_brief(path)} is larger than the {size} bytes recorded for it"
+        ) from exc
 
 
 class HexDigests:

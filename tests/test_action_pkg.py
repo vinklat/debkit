@@ -1181,7 +1181,7 @@ def test_insert_refuses_two_arch_builds_under_one_upload_name(tmp_path: Path) ->
         _insert_deb(tmp_path, "bookworm", "foo.deb", arm)
 
     assert str(excinfo.value).endswith(
-        "holds other bytes than foo.deb; upload them under another file name or version"
+        "holds other bytes than 'foo.deb'; upload them under another file name or version"
     )
     assert excinfo.value.__notes__ == [ROLLED_BACK_NOTE]
     assert (tmp_path / "repo" / pool_path("main", "foo", "foo.deb")).read_bytes() == _FOO_V1

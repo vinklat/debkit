@@ -1010,7 +1010,7 @@ def test_sync_refuses_a_selected_component_naming_an_index_directory(tmp_path: P
         StorageFS(str(tmp_path / "src")), tmp_path / "tgt", components=("main", "main/source")
     )
 
-    with pytest.raises(ComponentException, match="Cannot load main/source"):
+    with pytest.raises(ComponentException, match="Cannot load 'main/source'"):
         action.sync()
 
     assert not (tmp_path / "tgt" / _PREFIX).exists()

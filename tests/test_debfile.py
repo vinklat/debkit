@@ -127,7 +127,7 @@ def test_init_lets_an_unseekable_deb_past_its_cap_through(tmp_path: Path) -> Non
 @pytest.mark.parametrize(
     ("padding", "cap", "match"),
     # a compressible control file inflates past the cap its small member stays under
-    [(4096, 1024, "control file of"), (0, 64, "control.tar.gz of")],
+    [(4096, 1024, "control file of"), (0, 64, "'control.tar.gz' of")],
     ids=["control-file", "control-tar-member"],
 )
 def test_init_refuses_an_oversized_control_and_closes_the_stream(
@@ -462,3 +462,13 @@ def test_init_refuses_an_unknown_control_tar_ahead_of_a_known_one(tmp_path: Path
 
     with pytest.raises(DebFileException, match="unknown compression$"):
         DebFile(_storage(tmp_path, deb), _PATH)
+
+
+def test_get_package_quotes_an_invalid_control_name_cut_to_the_brief_limit() -> None:
+    """A control field is upload input, so its message quotes it cut → STYLE.md#logging."""
+    name = "F" + "o" * 199
+    deb = DebFile(_streaming(f"Package: {name}\nVersion: 1.0\n".encode()), _PATH, comp="main")
+    with pytest.raises(DebFileException) as excinfo:
+        deb.get_package()
+    assert "...(+120 chars)" in str(excinfo.value)
+    assert name not in str(excinfo.value)

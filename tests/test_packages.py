@@ -787,3 +787,15 @@ def test_packages_load_of_a_flat_slot_logs_no_component_or_arch(
 
     assert len(pkgs) == 1
     assert "Found 1 packages." in caplog.messages
+
+
+def test_packages_parse_indices_quotes_an_unsafe_filename_cut_to_the_brief_limit(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A Filename is remote metadata, so the skip line quotes it cut → STYLE.md#logging."""
+    filename = "../" + "x" * 200
+    with caplog.at_level(logging.WARNING):
+        _new_packages()._parse_indices(make_packages_block("evil", filename=filename))
+
+    assert "...(+123 chars) named in an index is an unsafe package path" in caplog.text
+    assert filename not in caplog.text

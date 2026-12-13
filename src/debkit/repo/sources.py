@@ -9,6 +9,7 @@ from typing import Any, ClassVar
 
 from txstore import is_unsafe_path
 
+from debkit._escape import quote_brief
 from debkit.repo.hashes import CHECKSUM_FIELDS, has_sha, parse_hash_block
 from debkit.repo.package import FILENAME_FIELD_KEY, Package
 from debkit.repo.packages import Packages, PackagesException
@@ -55,7 +56,9 @@ class Sources(Packages):
                 name = str(package)
                 previous = self.packages.get(name)
                 if previous is not None and previous.get_digests() != package.get_digests():
-                    logger.debug("%s is listed with differing digests across stanzas.", name)
+                    logger.debug(
+                        "%s is listed with differing digests across stanzas.", quote_brief(name)
+                    )
                 self.packages[name] = package
 
         return len(self)
@@ -87,13 +90,13 @@ class Sources(Packages):
         directory = posixpath.normpath(fields.get("Directory", "").strip())
         if not is_safe_name(directory):
             raise PackagesException(
-                f"no usable Directory in Sources stanza: {fields.get('Package')}"
+                f"no usable Directory in Sources stanza: {quote_brief(fields.get('Package', ''))}"
             )
         # a payload under `dists/` would overwrite the metadata of any dist sharing the root
         # -> [VALIDATION.md](VALIDATION.md#filename-safety)
         if self.params.is_index_tree_key(directory):
             raise PackagesException(
-                f"Sources stanza Directory lies in the dists/ tree: {directory}"
+                f"Sources stanza Directory lies in the dists/ tree: {quote_brief(directory)}"
             )
 
         stanza = {key: fields[key].strip() for key in STANZA_FIELDS if key in fields}
@@ -108,13 +111,17 @@ class Sources(Packages):
                 # a bare file name: `.` would key the directory itself; the joined key too, since
                 # it is the key storage holds, whatever txstore's rule makes of the two halves
                 if "/" in name or not is_safe_name(name) or is_unsafe_path(filename):
-                    raise PackagesException(f"unsafe file name in Sources stanza: {filename}")
+                    raise PackagesException(
+                        f"unsafe file name in Sources stanza: {quote_brief(filename)}"
+                    )
 
                 record = records.setdefault(
                     name, {**stanza, FILENAME_FIELD_KEY: filename, "Size": size}
                 )
                 if record["Size"] != size:
-                    raise PackagesException(f"{filename} has a different size in each hash block")
+                    raise PackagesException(
+                        f"{quote_brief(filename)} has a different size in each hash block"
+                    )
                 record[algorithm] = hashstr
 
         for record in records.values():
@@ -122,7 +129,9 @@ class Sources(Packages):
             # compare unequal forever and be recopied on every sync
             # -> [CRYPTO.md](CRYPTO.md#checksums)
             if not has_sha(record):
-                raise PackagesException(f"{record[FILENAME_FIELD_KEY]} carries no SHA digest")
+                raise PackagesException(
+                    f"{quote_brief(record[FILENAME_FIELD_KEY])} carries no SHA digest"
+                )
 
         return [Package(fields=record) for record in records.values()]
 

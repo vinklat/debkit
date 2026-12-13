@@ -650,7 +650,7 @@ def test_check_fix_keeps_a_corrupt_payload_whose_bytes_another_dist_records(
 
     assert repo.check(fix=True) == CheckReport([], [], 1, 0)
     assert (tmp_path / _FOO).read_bytes() == b"trixie build"
-    assert f"Keep: {_FOO}" in caplog.text
+    assert f"Keep: {_FOO!r}" in caplog.text
 
 
 def test_check_fix_deletes_a_corrupt_payload_no_other_dist_records(tmp_path: Path) -> None:
@@ -956,7 +956,7 @@ def test_check_logs_an_orphan_it_cannot_delete_and_counts_it_unfixed(
     (tmp_path / key).write_bytes(b"orphan")
 
     assert repo.check(fix=True).fixed == 0
-    assert f"Error deleting file: {key}" in caplog.text
+    assert f"Error deleting file: {key!r}" in caplog.text
 
 
 def test_check_counts_a_payload_it_cannot_read_as_failed(tmp_path: Path) -> None:
@@ -1184,3 +1184,19 @@ def test_binary_archs_drops_the_source_arch_and_a_componented_empty_one(
     repo = RepoRW(make_storage_mock(), params)
 
     assert repo.binary_archs() == expected
+
+
+def test_check_logs_a_deleted_orphan_cut_to_the_brief_limit(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A listed storage key can be any length, so the delete line quotes it cut."""
+    repo = _checked(tmp_path)
+    key = "pool/main/" + "z" * 200 + ".deb"
+    (tmp_path / key).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / key).write_bytes(b"orphan")
+
+    with caplog.at_level(logging.INFO, logger="debkit.repo.repo_rw"):
+        repo.check(fix=True)
+
+    assert f"Delete: {key[:BRIEF_MAX]!r}...(+{len(key) - BRIEF_MAX} chars)" in caplog.text
+    assert key not in caplog.text

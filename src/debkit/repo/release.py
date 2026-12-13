@@ -422,10 +422,10 @@ class Release(HexDigests):
         # an unlisted per-arch Release is absent, never probed
         # -> [VALIDATION.md](VALIDATION.md#index-loading)
         if key not in root_release.digests:
-            logger.debug("%s not in Release...", filename)
+            logger.debug("%s not in Release...", quote_brief(filename))
             return False
         if not self.storage.exists(filename):
-            logger.debug("%s not exist...", filename)
+            logger.debug("%s not exist...", quote_brief(filename))
             return False
         self.filename = filename
         self.found_indices_files = [filename]
@@ -440,14 +440,16 @@ class Release(HexDigests):
         except SizeLimitError as exc:
             if recorded is None or recorded > MAX_RELEASE_BYTES:
                 raise ReleaseReadException(f"{exc}.") from exc
-            raise ChecksumException(f"{key} is larger than the root Release records.") from exc
+            raise ChecksumException(
+                f"{quote_brief(key)} is larger than the root Release records."
+            ) from exc
         if checked and not root_release.verify_digests(key, calc_digests(data)):
-            raise ChecksumException(f"{key} checksum mismatch.")
+            raise ChecksumException(f"{quote_brief(key)} checksum mismatch.")
 
         self._parse_loaded(data)
         logger.info(
             "Component=%s Storage=%s Release: %s",
-            comp,
+            quote_brief(comp),
             self.storage.get_type(),
             _brief_fields(self.fields),
         )
