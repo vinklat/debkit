@@ -166,7 +166,9 @@ keeps one the target holds, and the check that reads one as an orphan →
 
 ## Related contracts
 
-- [CONFIG.md](../../CONFIG.md#sync), [VALIDATION.md](../../VALIDATION.md#repository-index-paths),
+- [STYLE.md](../../STYLE.md#logging), [CONFIG.md](../../CONFIG.md#sync),
+  [VALIDATION.md](../../VALIDATION.md#repository-index-paths),
+  [VALIDATION.md](../../VALIDATION.md#filename-safety),
   [VALIDATION.md](../../VALIDATION.md#index-selection),
   [VALIDATION.md](../../VALIDATION.md#index-loading),
   [VALIDATION.md](../../VALIDATION.md#index-exclude-globs),

@@ -57,8 +57,7 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   characters, then escapes it (`_escape.escape_control`), in `plain` and `json` alike; the cut
   bounds a line embedding text a call site cannot quote, such as a storage error's message.
 - Escaping turns control characters except tab into `\xNN`, and Unicode format characters (bidi,
-  zero-width, tag) and U+2028/U+2029 into `\uNNNN` (`\UNNNNNNNN` above U+FFFF); `brief` output
-  escapes Release fields and storage keys the same way.
+  zero-width, tag) and U+2028/U+2029 into `\uNNNN` (`\UNNNNNNNN` above U+FFFF).
 - A record's traceback or stack is escaped with its newlines kept, each line cut at `MESSAGE_MAX`
   first and, in `plain`, indented so only a record's first line starts at column 0.
 - `configure_logging` sets `sys.excepthook` and `threading.excepthook`, so an uncaught exception is
