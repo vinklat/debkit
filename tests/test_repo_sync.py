@@ -511,6 +511,30 @@ def test_build_sync_lists_caps_the_inconsistent_digest_warnings(
     assert caplog.messages[-1] == not_logged(2, "payloads with inconsistent digests in source repo")
 
 
+def test_build_sync_lists_counts_each_inconsistent_payload_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Regression: a payload disagreeing in three indices was logged or counted twice."""
+    paths = [f"pool/main/p/p{i:02}_all.deb" for i in range(LINES_MAX + 2)]
+    src, tgt = _two_repos(
+        src_components={
+            "main": {
+                arch: [make_package(path, SHA256=digest) for path in paths]
+                for arch, digest in (("amd64", "aaa"), ("arm64", "bbb"), ("i386", "ccc"))
+            }
+        },
+        tgt_components={"main": {"amd64": [], "arm64": [], "i386": []}},
+        tgt_list=list(INDICES),
+    )
+
+    with caplog.at_level(logging.WARNING):
+        src.build_sync_lists(tgt)
+
+    named = [path for path in paths if any(path in message for message in caplog.messages)]
+    assert len(named) == caplog.text.count("inconsistent digests across") == LINES_MAX
+    assert caplog.messages[-1] == not_logged(2, "payloads with inconsistent digests in source repo")
+
+
 def test_build_sync_lists_remove_pkg_reduced_when_not_in_target_existing() -> None:
     # Locks the line in build_sync_lists that drops remove_pkg_files entries
     # which are no longer present in target.storage.list().
