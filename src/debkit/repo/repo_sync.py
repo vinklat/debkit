@@ -233,23 +233,23 @@ class RepoSync(Repo):
             Payload path -> the digests of its first-seen package; differing digests from
             another index are logged once per payload.
         """
-        seen: dict[str, dict[str, str]] = {}
+        first_digests: dict[str, dict[str, str]] = {}
         # a payload can disagree in several indices; the cap counts payloads, not indices
         with CappedLines(
-            logger, "payloads with inconsistent digests in source repo", seen=set()
+            logger, "payloads with inconsistent digests in source repo", reported=set()
         ) as inconsistent:
             for package in packages:
                 path = str(package)
                 digests = package.get_digests()
-                if path not in seen:
-                    seen[path] = digests
-                elif digests != seen[path]:
+                if path not in first_digests:
+                    first_digests[path] = digests
+                elif digests != first_digests[path]:
                     inconsistent.add(
                         "%s has inconsistent digests across indices in source repo",
                         quote_brief(path),
                         key=path,
                     )
-        return seen
+        return first_digests
 
     def _reduce_copies(
         self,

@@ -42,20 +42,21 @@ class CappedLines:
     """
 
     def __init__(
-        self, logger: logging.Logger, what: str, seen: set[Hashable] | None = None
+        self, logger: logging.Logger, what: str, reported: set[Hashable] | None = None
     ) -> None:
         """Start a walk, each line a warning.
 
         Args:
             logger: The logger of the module walking.
             what: What the count line counts, as ``unsafe package paths in an index``.
-            seen: The keys of lines already logged or counted, shared across walks that log each
-                line once; a line whose `key` is in it is skipped, neither logged nor counted.
+            reported: The keys of lines already logged or counted, shared across walks that log
+                each line once; a line whose `key` is in it is skipped, neither logged nor counted.
         """
         self._logger = logger
         self._what = what
-        self._seen_keys = seen
-        self._seen = 0
+        self._reported = reported
+        # lines added, logged or counted past the cap
+        self._added = 0
 
     def add(self, msg: str, *args: object, key: Hashable | None = None) -> None:
         """Log one line, or count it once the walk has logged `LINES_MAX` lines.
@@ -63,16 +64,17 @@ class CappedLines:
         Args:
             msg: The message format.
             *args: The format arguments; an untrusted token passes through `quote_brief`.
-            key: What the line reports, with each token whole, when the walk has `seen` keys; a
-                key already seen skips the line, and a new one is recorded, past the cap too.
+            key: What the line reports, with each token whole, when the walk has `reported`
+                keys; a key already reported skips the line, and a new one is recorded, past the
+                cap too.
         """
-        if key is not None and self._seen_keys is not None:
-            if key in self._seen_keys:
+        if key is not None and self._reported is not None:
+            if key in self._reported:
                 return
-            self._seen_keys.add(key)
-        if self._seen < LINES_MAX:
+            self._reported.add(key)
+        if self._added < LINES_MAX:
             self._logger.warning(msg, *args, stacklevel=2)
-        self._seen += 1
+        self._added += 1
 
     def __enter__(self) -> Self:
         """Open the walk.
@@ -89,10 +91,10 @@ class CappedLines:
         traceback: TracebackType | None,
     ) -> None:
         """Log the line counting what the walk did not log, if anything, even on an exception."""
-        if self._seen > LINES_MAX:
+        if self._added > LINES_MAX:
             self._logger.warning(
                 "%d more %s not logged.",
-                self._seen - LINES_MAX,
+                self._added - LINES_MAX,
                 self._what,
                 stacklevel=2,
             )

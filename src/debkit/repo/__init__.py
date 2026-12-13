@@ -130,8 +130,9 @@ class Repo:
         self.gpg = gpg
         self.release = RootRelease(storage, params, gpg=gpg)
         self.components: dict[str, Component] = {}
-        # Release lines logged or counted, keyed by what each reports with tokens whole; a sync
-        # reloads and rebuilds each pass, and each line stays once per repository
+        # Release lines and index paths a Release digest block owns, logged or counted, keyed by
+        # a tag naming the line and what it reports with tokens whole; a sync reloads and rebuilds
+        # each pass, and each line stays once per repository
         # -> [STYLE.md](STYLE.md#logging)
         self._release_lines_reported: set[Hashable] = set()
 
