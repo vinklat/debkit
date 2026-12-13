@@ -1039,6 +1039,20 @@ def test_warn_release_selection_logs_each_line_once(caplog: pytest.LogCaptureFix
     ]
 
 
+def test_warn_release_selection_names_a_missing_components_field_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Every Release-selection line is logged by one method → STYLE.md#logging."""
+    repo = _repo(RepoParams("bookworm", None, None))
+    repo.release.fields = {"Architectures": "amd64"}
+
+    with caplog.at_level(logging.WARNING):
+        repo.warn_release_selection()
+        repo.warn_release_selection()
+
+    assert caplog.messages == ["Components field not found in Release of non-flat repo."]
+
+
 @pytest.mark.parametrize("field", ["all", "", "Bad!"])
 def test_an_architectures_field_keeping_no_token_selects_none(
     field: str, caplog: pytest.LogCaptureFixture
