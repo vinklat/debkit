@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Generator, Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from txstore import StorageException, compare_digests, is_unsafe_path
 
@@ -52,6 +52,31 @@ _DROP_REASONS = {
     DropReason.TOO_DEEP: f"is deeper than {MAX_COMPONENT_SEGMENTS} segments",
     DropReason.NOT_ARCH: "is not an architecture",
 }
+
+
+class _Walk(NamedTuple):
+    """The tokens one Release walk dropped, for `Repo._log_dropped`."""
+
+    source: str
+    where: str
+    dropped: list[DroppedToken]
+
+
+class _Note(NamedTuple):
+    """A line a selection logs once, for `Repo._log_once`."""
+
+    level: int
+    msg: str
+    args: tuple[object, ...]
+
+
+class _Selection(NamedTuple):
+    """Selected names, with what selecting them from the Release has to log."""
+
+    names: list[str]
+    walks: list[_Walk]
+    notes: list[_Note]
+
 
 # each component and arch slot -> its package map, by `Filename`, as `Repo.snapshot` takes it
 type RepoSnapshot = dict[tuple[str, str], dict[str, Package]]
@@ -188,73 +213,102 @@ class Repo:
                 )
 
     def get_components(self) -> Generator[str]:
-        """Get the components of the repo.
+        """Get the components of the repo; nothing is logged -> `warn_release_selection`.
 
         Yields:
             The name of a component.
         """
-        # try get from params
-        if isinstance(self.params.components, list):
-            yield from self.params.components
-
-        # try get from Release file
-        elif "Components" in self.release.fields:
-            names = self.release_components()
-            # a flat layout names one index file whatever the component, so a second slot
-            # over it would save last and drop what the first one changed
-            # -> [VALIDATION.md](VALIDATION.md#repository-index-paths)
-            if self.params.is_flat:
-                if len(names) > 1:
-                    self._log_once(
-                        logging.WARNING,
-                        "Flat Release lists %d components; using %s.",
-                        len(names),
-                        quote_brief(names[0]),
-                    )
-                names = names[:1] or [FLAT_COMPONENT]
-            yield from names
-
-        else:
-            yield FLAT_COMPONENT
-
-    def release_components(self) -> list[str]:
-        """Get the root Release `Components` tokens, ignoring the selection.
-
-        `RootRelease.components` drops each token unsafe as a storage directory; each is
-        logged here.
-
-        Returns:
-            The `Components` tokens kept, in Release order.
-        """
-        tokens = self.release.components()
-        self._log_dropped("Components", "Release Components", tokens.dropped)
-        return tokens.kept
+        yield from self._select_components().names
 
     def get_archs(self) -> Generator[str]:
-        """Get the architectures of the repo.
-
-        The `--architectures` selection wins; without one the Release tokens decide. A
-        Release without `Architectures` yields the empty arch of a flat repo, or the
-        binary architectures a componented one lists indices for
-        -> [VALIDATION.md](VALIDATION.md#architectures).
+        """Get the architectures of the repo; nothing is logged -> `warn_release_selection`.
 
         Yields:
             The name of an arch.
         """
+        yield from self._select_archs().names
+
+    def release_archs(self) -> list[str]:
+        """Get the architectures the root Release declares, ignoring the selection.
+
+        `RootRelease.architectures` drops each malformed token; `warn_release_selection` logs it.
+
+        Returns:
+            The architecture names kept, in Release order.
+        """
+        return self.release.architectures().kept
+
+    def warn_release_selection(self) -> None:
+        """Log what selecting the components and architectures from the root Release dropped.
+
+        `load` calls it once per Release read, so the selection accessors stay silent; a line
+        this repository already logged is not logged again -> [STYLE.md](STYLE.md#logging).
+        """
+        for selection in (self._select_components(), self._select_archs()):
+            for walk in selection.walks:
+                self._log_dropped(walk.source, walk.where, walk.dropped)
+            for note in selection.notes:
+                self._log_once(note.level, note.msg, *note.args)
+
+    def _select_components(self) -> _Selection:
+        """Select the components: the source string's, else the Release's, else the flat slot.
+
+        Returns:
+            The component names, with the Release walk and notes for `warn_release_selection`.
+        """
+        if isinstance(self.params.components, list):
+            return _Selection(list(self.params.components), [], [])
+        if "Components" not in self.release.fields:
+            return _Selection([FLAT_COMPONENT], [], [])
+
+        tokens = self.release.components()
+        walks = [_Walk("Components", "Release Components", tokens.dropped)]
+        names = tokens.kept
+        notes: list[_Note] = []
+        # a flat layout names one index file whatever the component, so a second slot over it
+        # would save last and drop what the first one changed
+        # -> [VALIDATION.md](VALIDATION.md#repository-index-paths)
+        if self.params.is_flat:
+            if len(names) > 1:
+                notes.append(
+                    _Note(
+                        logging.WARNING,
+                        "Flat Release lists %d components; using %s.",
+                        (len(names), quote_brief(names[0])),
+                    )
+                )
+            names = names[:1] or [FLAT_COMPONENT]
+        return _Selection(names, walks, notes)
+
+    def _select_archs(self) -> _Selection:
+        """Select the architectures.
+
+        The `--architectures` selection wins; without one the Release tokens decide. A Release
+        whose `Architectures` field keeps no token selects none; one without it selects the empty
+        arch of a flat repo, or the binary architectures a componented one lists indices for
+        -> [VALIDATION.md](VALIDATION.md#architectures). The Release field is walked whatever
+        the selection, since its tokens are the known architectures of index selection.
+
+        Returns:
+            The architecture names, with the Release walks and notes for `warn_release_selection`.
+        """
+        tokens = self.release.architectures()
+        walks = (
+            []
+            if tokens.field is None
+            else [_Walk(tokens.field, f"Release {tokens.field}", tokens.dropped)]
+        )
         if isinstance(self.params.archs, list) and len(self.params.archs) > 0:
-            yield from self.params.archs
-            return
+            return _Selection(list(self.params.archs), walks, [])
+        if tokens.kept or tokens.field == "Architectures":
+            return _Selection(tokens.kept, walks, [])
+        if self.params.is_flat:
+            return _Selection([""], walks, [])
+        listed = self._listed_binary_archs(self._select_components().names)
+        return _Selection(listed.names, walks + listed.walks, listed.notes)
 
-        archs = self.release_archs()
-        if archs or "Architectures" in self.release.fields:
-            yield from archs
-        elif self.params.is_flat:
-            yield ""
-        else:
-            yield from self._listed_binary_archs(self.get_components())
-
-    def _listed_binary_archs(self, components: Iterable[str]) -> list[str]:
-        """Get the binary architectures the root Release lists a `Packages` index for.
+    def _listed_binary_archs(self, components: Iterable[str]) -> _Selection:
+        """Select the binary architectures the root Release lists a `Packages` index for.
 
         Only the selected components count; a directory name that is not an architecture
         token, or `all`, is skipped like a Release token.
@@ -263,7 +317,8 @@ class Repo:
             components: The selected components.
 
         Returns:
-            Sorted architecture names, without duplicates.
+            Sorted architecture names without duplicates, with the index-path walk and the note
+            naming them.
         """
         selected = set(components)
         listed_archs: list[str] = []
@@ -272,28 +327,17 @@ class Repo:
             if listed is not None and listed.head in selected and listed.arch is not None:
                 listed_archs.append(listed.arch)
         kept, dropped = arch_tokens(listed_archs)
-        self._log_dropped("index paths", "a Release index path", dropped)
-        archs = set(kept)
+        archs = sorted(set(kept))
+        notes = []
         if archs:
-            self._log_once(
-                logging.INFO,
-                "Release declares no Architectures; using its indices: %s",
-                ", ".join(quote_brief(arch) for arch in sorted(archs)),
+            notes.append(
+                _Note(
+                    logging.INFO,
+                    "Release declares no Architectures; using its indices: %s",
+                    (", ".join(quote_brief(arch) for arch in archs),),
+                )
             )
-        return sorted(archs)
-
-    def release_archs(self) -> list[str]:
-        """Get the architectures the root Release declares, ignoring the selection.
-
-        `RootRelease.architectures` drops each malformed token; each is logged here.
-
-        Returns:
-            The architecture names kept, in Release order.
-        """
-        tokens = self.release.architectures()
-        if tokens.field is not None:
-            self._log_dropped(tokens.field, f"Release {tokens.field}", tokens.dropped)
-        return tokens.kept
+        return _Selection(archs, [_Walk("index paths", "a Release index path", dropped)], notes)
 
     def load(self, mode: IndexLoad = IndexLoad.WRITABLE) -> None:
         """Load Debian repository.
@@ -326,6 +370,7 @@ class Repo:
             self._log_once(
                 logging.WARNING, "Components field not found in Release of non-flat repo."
             )
+        self.warn_release_selection()
 
         # the arch set reads only the selection and the root Release, so it is resolved once
         archs = list(self.get_archs())

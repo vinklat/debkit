@@ -315,6 +315,8 @@ def test_get_components_drops_an_unsafe_release_token(caplog: pytest.LogCaptureF
     repo.release.fields = {"Components": "main .. ../../x contrib"}
 
     assert list(repo.get_components()) == ["main", "contrib"]
+    assert not caplog.text
+    repo.warn_release_selection()
     assert "'../../x' in Release Components is not a safe name. Skipped." in caplog.text
 
 
@@ -322,15 +324,19 @@ def test_release_components_ignores_the_selection() -> None:
     repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
     repo.release.fields = {"Components": "main main/debug contrib"}
 
-    assert repo.release_components() == ["main", "main/debug", "contrib"]
+    assert repo.release.components().kept == ["main", "main/debug", "contrib"]
 
 
-def test_release_components_drops_an_unsafe_token(caplog: pytest.LogCaptureFixture) -> None:
+def test_a_source_string_selection_logs_no_release_component_token(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The source string selects the components, so the Release field is never walked."""
     repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
     repo.release.fields = {"Components": "main ../x contrib"}
 
-    assert repo.release_components() == ["main", "contrib"]
-    assert "'../x' in Release Components is not a safe name. Skipped." in caplog.text
+    repo.warn_release_selection()
+
+    assert "../x" not in caplog.text
 
 
 def test_get_components_defaults_to_the_flat_marker() -> None:
@@ -347,6 +353,7 @@ def test_get_components_of_a_flat_repo_yields_one_slot(caplog: pytest.LogCapture
 
     repo.release.fields = {"Components": "main contrib"}
     assert list(repo.get_components()) == ["main"]
+    repo.warn_release_selection()
     assert "using 'main'" in caplog.text
 
     repo.release.fields = {"Components": ".. ../x"}
@@ -400,6 +407,7 @@ def test_release_archs_warning_shortens_a_long_token(caplog: pytest.LogCaptureFi
     repo.release.fields = {"Architectures": f"amd64 {token}"}
 
     assert list(repo.release_archs()) == ["amd64"]
+    repo.warn_release_selection()
     assert f"...(+{len(token) - BRIEF_MAX} chars)" in caplog.text
     assert "!" * (BRIEF_MAX + 1) not in caplog.text
 
@@ -627,7 +635,8 @@ def test_get_components_drops_a_release_token_naming_an_index_directory(
     repo.release.fields = {"Components": "main main/binary-amd64"}
 
     assert list(repo.get_components()) == ["main"]
-    assert repo.release_components() == ["main"]
+    repo.warn_release_selection()
+    repo.warn_release_selection()
     assert (
         caplog.text.count(
             "'main/binary-amd64' in Release Components names an index directory. Skipped."
@@ -683,11 +692,12 @@ def test_index_set_keeps_the_keys_of_a_component_token_without_indices(
 
 def test_release_token_warning_shortens_a_long_token(caplog: pytest.LogCaptureFixture) -> None:
     """A remote field can hold megabytes; the warning quotes only its start."""
-    repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
+    repo = _repo(RepoParams("bookworm", None, ["amd64"]))
     token = "../" + "x" * (BRIEF_MAX + 1000)
     repo.release.fields = {"Components": f"main {token}"}
 
-    assert repo.release_components() == ["main"]
+    assert list(repo.get_components()) == ["main"]
+    repo.warn_release_selection()
     assert f"...(+{len(token) - BRIEF_MAX} chars)" in caplog.text
     assert "x" * (BRIEF_MAX + 1) not in caplog.text
 
@@ -704,6 +714,7 @@ def test_listed_architectures_line_shortens_a_long_index_directory(
 
     with caplog.at_level(logging.INFO):
         assert list(repo.get_archs()) == [arch]
+        repo.warn_release_selection()
 
     assert f"using its indices: '{arch[:BRIEF_MAX]}'...(+1000 chars)" in caplog.text
     assert "a" * (BRIEF_MAX + 1) not in caplog.text
@@ -721,6 +732,7 @@ def test_listed_architectures_line_names_every_architecture(
 
     with caplog.at_level(logging.INFO):
         assert list(repo.get_archs()) == archs
+        repo.warn_release_selection()
 
     assert "using its indices: " + ", ".join(repr(arch) for arch in archs) in caplog.text
 
@@ -729,11 +741,12 @@ def test_release_components_drops_and_logs_a_token_too_deep_to_split(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A remote token millions of segments deep would grow the names every key splits against."""
-    repo = _repo(RepoParams("bookworm", ["main"], ["amd64"]))
+    repo = _repo(RepoParams("bookworm", None, ["amd64"]))
     deep = "main" + "/a" * MAX_COMPONENT_SEGMENTS
     repo.release.fields = {"Components": f"main {deep[:-2]} {deep}"}
 
-    assert repo.release_components() == ["main", deep[:-2]]
+    assert list(repo.get_components()) == ["main", deep[:-2]]
+    repo.warn_release_selection()
     reason = f"is deeper than {MAX_COMPONENT_SEGMENTS} segments"
     assert f"{deep!r} in Release Components {reason}" in caplog.text
 
@@ -745,6 +758,7 @@ def test_flat_components_warning_shortens_a_long_token(caplog: pytest.LogCapture
     repo.release.fields = {"Components": f"{token} main"}
 
     assert len(list(repo.get_components())) == 1
+    repo.warn_release_selection()
     assert "Flat Release lists 2 components" in caplog.text
     assert f"...(+{len(token) - BRIEF_MAX} chars)" in caplog.text
     assert "x" * (BRIEF_MAX + 1) not in caplog.text
@@ -871,26 +885,23 @@ _MANY = range(LINES_MAX + _EXTRA)
 
 
 @pytest.mark.parametrize(
-    ("fields", "digests", "reader", "line", "source"),
+    ("fields", "digests", "line", "source"),
     [
         (
             {"Components": " ".join(["main", *(f"../bad{i}" for i in _MANY)])},
             {},
-            Repo.release_components,
             "is not a safe name",
             "Components",
         ),
         (
             {"Architectures": " ".join(["amd64", *(f"Bad{i}!" for i in _MANY)])},
             {},
-            Repo.release_archs,
             "in Release Architectures is not an architecture",
             "Architectures",
         ),
         (
             {"Components": "main"},
             {f"main/binary-Bad{i}!/Packages": dict(_DIGEST) for i in _MANY},
-            lambda repo: list(repo.get_archs()),
             "in a Release index path is not an architecture. Skipped.",
             "index paths",
         ),
@@ -900,7 +911,6 @@ _MANY = range(LINES_MAX + _EXTRA)
 def test_release_token_warnings_are_capped_with_one_line_counting_the_rest(
     fields: dict[str, str],
     digests: dict[str, dict[str, str]],
-    reader: Callable[[Repo], list[str]],
     line: str,
     source: str,
     caplog: pytest.LogCaptureFixture,
@@ -911,8 +921,8 @@ def test_release_token_warnings_are_capped_with_one_line_counting_the_rest(
     repo.release.digests = digests
 
     with caplog.at_level(logging.WARNING):
-        reader(repo)
-        reader(repo)
+        repo.warn_release_selection()
+        repo.warn_release_selection()
 
     assert caplog.text.count(line) == LINES_MAX
     assert caplog.text.count(f"{_EXTRA} more invalid tokens in Release {source} not logged.") == 1
@@ -928,7 +938,7 @@ def test_release_tokens_cut_to_one_line_still_count_as_two(
     repo.release.fields = {"Architectures": " ".join([*fillers, *same_cut])}
 
     with caplog.at_level(logging.WARNING):
-        repo.release_archs()
+        repo.warn_release_selection()
 
     assert caplog.messages[-1] == "2 more invalid tokens in Release Architectures not logged."
 
@@ -949,7 +959,7 @@ def test_release_token_warning_count_counts_distinct_tokens_past_the_cap(
     repo.release.fields = {"Architectures": " ".join(tokens)}
 
     with caplog.at_level(logging.WARNING):
-        repo.release_archs()
+        repo.warn_release_selection()
 
     assert caplog.text.count("is not an architecture") == min(len(set(tokens)), LINES_MAX)
     if count:
@@ -967,8 +977,7 @@ def test_each_overflowing_field_logs_its_own_count(caplog: pytest.LogCaptureFixt
     }
 
     with caplog.at_level(logging.WARNING):
-        repo.release_components()
-        repo.release_archs()
+        repo.warn_release_selection()
 
     assert f"{_EXTRA} more invalid tokens in Release Components not logged." in caplog.text
     assert f"{_EXTRA} more invalid tokens in Release Architectures not logged." in caplog.text
@@ -984,8 +993,55 @@ def test_a_singular_architecture_warning_names_its_field_and_falls_back_to_index
 
     with caplog.at_level(logging.WARNING):
         assert list(repo.get_archs()) == ["amd64"]
+        repo.warn_release_selection()
 
     assert "'Bad!' in Release Architecture is not an architecture. Skipped." in caplog.text
+
+
+def test_selection_accessors_log_nothing(caplog: pytest.LogCaptureFixture) -> None:
+    """Reading the selection is a query; `warn_release_selection` logs → STYLE.md#logging."""
+    repo = _repo(RepoParams("bookworm", None, None))
+    repo.release.fields = {"Components": "main ../x", "Architectures": "amd64 Bad!"}
+    repo.release.digests = {"main/binary-amd64/Packages": dict(_DIGEST)}
+
+    with caplog.at_level(logging.DEBUG):
+        list(repo.get_components())
+        list(repo.get_archs())
+        repo.release_archs()
+        repo._get_indices()
+
+    assert not caplog.messages
+
+
+def test_warn_release_selection_logs_each_line_once(caplog: pytest.LogCaptureFixture) -> None:
+    """A sync builds the index set again after each pass → STYLE.md#logging."""
+    repo = _repo(RepoParams("bookworm", None, None))
+    repo.release.fields = {"Components": "main ../x", "Architectures": "amd64 Bad!"}
+
+    with caplog.at_level(logging.WARNING):
+        repo.warn_release_selection()
+        repo.warn_release_selection()
+
+    assert caplog.messages == [
+        "'../x' in Release Components is not a safe name. Skipped.",
+        "'Bad!' in Release Architectures is not an architecture. Skipped.",
+    ]
+
+
+@pytest.mark.parametrize("field", ["all", "", "Bad!"])
+def test_an_architectures_field_keeping_no_token_selects_none(
+    field: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Unlike a singular `Architecture`, it never falls back → VALIDATION.md#architectures."""
+    repo = _repo(RepoParams("bookworm", None, None))
+    repo.release.fields = {"Components": "main", "Architectures": field}
+    repo.release.digests = {"main/binary-amd64/Packages": dict(_DIGEST)}
+
+    with caplog.at_level(logging.INFO):
+        assert list(repo.get_archs()) == []
+        repo.warn_release_selection()
+
+    assert "using its indices" not in caplog.text
 
 
 def test_index_path_arch_warning_shortens_a_long_directory(
@@ -999,6 +1055,7 @@ def test_index_path_arch_warning_shortens_a_long_directory(
 
     with caplog.at_level(logging.WARNING):
         assert list(repo.get_archs()) == []
+        repo.warn_release_selection()
 
     assert f"...(+{len(arch) - BRIEF_MAX} chars) in a Release index path" in caplog.text
     assert arch not in caplog.text
