@@ -55,8 +55,8 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   storage error's message, under the CLI only. A traceback is escaped, keeping its newlines, but not
   cut.
 - One walk over untrusted records that warns per record (root Release tokens and listed index paths,
-  index stanzas, source digests, check listings) logs at most `repo/log_cap.LINES_MAX` (10) lines
-  through `CappedLines`, then one line counting the rest.
+  index stanzas, source digests) logs at most `repo/log_cap.LINES_MAX` (10) lines through
+  `CappedLines`, then one line counting the rest.
 - `Repo.load` logs the root Release token walks through `Repo.warn_release_selection`, each line
   once per repository; the selection accessors (`get_components`, `get_archs`, `release_archs`) log
   nothing.

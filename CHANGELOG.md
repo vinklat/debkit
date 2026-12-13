@@ -23,7 +23,7 @@ release steps → [SETUP.md](SETUP.md#release).
 | Architecture length | An architecture token longer than 64 characters, from `--architectures`, a Release, or an upload, is refused or dropped like a malformed one → [VALIDATION.md](VALIDATION.md#architectures). |
 | Token warning wording | A dropped Release `Components` token reads like an architecture one, as `'../x' in Release Components is not a safe name. Skipped.`, and a dropped index-path architecture ends in `Skipped.`; update log filters matching `Release component '…'` → [STYLE.md](STYLE.md#logging). |
 | Capped record warnings | An index of many unsafe `Filename` stanzas, a Release listing many unsafe index paths, and payloads with inconsistent digests across source indices log the first 10 lines of each walk and then one line counting the rest, as `5 more skipped stanzas in an index not logged.` → [STYLE.md](STYLE.md#logging). |
-| Check listing lines | `check` logs each missing file (DEBUG) and orphan file (INFO) on its own line, as `Missing file: 'pool/…'`, the first 10 of each, then one line counting the rest, instead of one line listing them all; update log filters matching `Missing files:` or `Orphan files:` → [STYLE.md](STYLE.md#logging). |
+| Check listing lines | `check` logs each missing file (DEBUG) and orphan file (INFO) on its own line, as `Missing file: 'pool/…'`, instead of one line listing them all; update log filters matching `Missing files:` or `Orphan files:` → [STYLE.md](STYLE.md#logging). |
 
 ## 0.1.3 - 2026-12-07
 
