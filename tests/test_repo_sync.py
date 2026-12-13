@@ -898,6 +898,21 @@ def _transfer_setup(
     return src, tgt
 
 
+def test_sync_names_the_first_failed_payloads_and_counts_the_rest(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The paths come from the source index, so the summary names `LINES_MAX` → STYLE.md#logging."""
+    src, tgt = _transfer_setup(transfer_raises=StorageException)
+    names = [f"p{i:02}.deb" for i in range(LINES_MAX + 3)]
+
+    with caplog.at_level(logging.DEBUG), pytest.raises(RepoSyncException):
+        src.sync(tgt, SyncPlan(names, [], set()))
+
+    [summary] = [m for m in caplog.messages if m.startswith("failed packages: ")]
+    assert summary.endswith(f"{quote_brief(names[LINES_MAX - 1])}, and 3 more")
+    assert quote_brief(names[LINES_MAX]) not in summary
+
+
 @pytest.mark.parametrize("file", ["p1.deb", "dists/bookworm/Release"])
 def test_transfer_writes_the_final_path_and_records_its_digests(file: str) -> None:
     src, tgt = _transfer_setup()

@@ -1,20 +1,38 @@
 """Capped logging of one walk over untrusted records → [STYLE.md](STYLE.md#logging).
 
 A hostile index or Release can name millions of bad records within its size cap; one warning each
-would flood the log, so a walk logs its first `LINES_MAX` lines and then one line counting the rest.
+would flood the log, so a walk logs its first `LINES_MAX` lines and then one line counting the rest,
+and a line or error naming such records names the first `LINES_MAX` (`named_first`).
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Self
 
+from debkit._escape import quote_brief
+
 if TYPE_CHECKING:
     import logging
-    from collections.abc import Hashable
+    from collections.abc import Hashable, Sequence
     from types import TracebackType
 
-# Most lines one walk logs; one more counts the rest
+# Most lines one walk logs, and most records one line names; one more counts the rest
 LINES_MAX = 10
+
+
+def named_first(names: Sequence[str]) -> str:
+    """Quote the first `LINES_MAX` untrusted names, joined, then count the rest.
+
+    Args:
+        names: The names, in the order shown; only the shown ones are quoted.
+
+    Returns:
+        The quoted names joined by ``, ``, ending in ``and N more`` past `LINES_MAX`.
+    """
+    named = [quote_brief(name) for name in names[:LINES_MAX]]
+    if len(names) > LINES_MAX:
+        named.append(f"and {len(names) - LINES_MAX} more")
+    return ", ".join(named)
 
 
 class CappedLines:

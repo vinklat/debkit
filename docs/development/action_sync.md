@@ -8,8 +8,8 @@ target commits every change or discards them all. Rules are owned by
 [CRYPTO.md](../../CRYPTO.md#verification-failures) (checksum abort),
 [VALIDATION.md](../../VALIDATION.md#object-sizes) (transfer size caps),
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) (exit groups),
-[STORAGE.md](../../STORAGE.md#construction) (redirect scope),
-[STORAGE.md](../../STORAGE.md#transactions) (transaction behavior), and
+[STYLE.md](../../STYLE.md#logging) (capped warnings), [STORAGE.md](../../STORAGE.md#construction)
+(redirect scope), [STORAGE.md](../../STORAGE.md#transactions) (transaction behavior), and
 [STORAGE.md](../../STORAGE.md#transaction-outcome) (failed-write notes). The user-facing walkthrough
 is in [examples.md](../guides/examples.md#mirror-a-repository).
 
@@ -99,8 +99,9 @@ source follows redirects and the sync target never does; `tests/test_action.py` 
   [CRYPTO.md](../../CRYPTO.md#release-freshness),
   [CRYPTO.md](../../CRYPTO.md#verification-failures),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),
-  [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STORAGE.md](../../STORAGE.md#construction),
-  [STORAGE.md](../../STORAGE.md#transactions), [STORAGE.md](../../STORAGE.md#transaction-outcome).
+  [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STYLE.md](../../STYLE.md#logging),
+  [STORAGE.md](../../STORAGE.md#construction), [STORAGE.md](../../STORAGE.md#transactions),
+  [STORAGE.md](../../STORAGE.md#transaction-outcome).
 - Sibling pages: [repo_sync_indices.md](repo_sync_indices.md),
   [action_pkg_insert.md](action_pkg_insert.md), [action_pkg_remove.md](action_pkg_remove.md),
   [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.5/docs/development/class.md).

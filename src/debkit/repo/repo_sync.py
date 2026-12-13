@@ -15,7 +15,7 @@ from txstore import StorageException, StorageNotFoundException, compare_digests
 from debkit._escape import brief_error, quote_brief
 from debkit.repo import IndexTarget, Repo
 from debkit.repo.hashes import ChecksumException, refuse_past_recorded_size
-from debkit.repo.log_cap import LINES_MAX, CappedLines
+from debkit.repo.log_cap import CappedLines, named_first
 from debkit.repo.shared_root import SharedRoot, missing_and_unclaimed
 
 if TYPE_CHECKING:
@@ -101,12 +101,9 @@ def _settle_overwrites(
             else "another dist of the shared root did not load, so the bytes it records are unknown"
         )
         # the paths are remote and unbounded in number, so name the first few and count the rest
-        named = [quote_brief(path) for path in conflicting[:LINES_MAX]]
-        if len(conflicting) > LINES_MAX:
-            named.append(f"and {len(conflicting) - LINES_MAX} more")
         raise RepoSyncException(
             f"{len(conflicting)} held payload(s) would be overwritten, but {cause}: "
-            f"{', '.join(named)}"
+            f"{named_first(conflicting)}"
         )
     return unchanged
 
@@ -450,7 +447,8 @@ class RepoSync(Repo):
             if not pending:
                 break
         else:
-            logger.debug("failed packages: %s", ", ".join(quote_brief(name) for name in pending))
+            # each failure logged its own line; the paths are remote, so name the first few
+            logger.debug("failed packages: %s", named_first(pending))
             raise RepoSyncException("Max retries reached.")
 
         # delete objects

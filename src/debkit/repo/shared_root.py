@@ -19,7 +19,7 @@ from debkit.repo.component import ComponentException, IndexLoad
 from debkit.repo.gnupg import GPGVerifyException
 from debkit.repo.hashes import ChecksumException, has_sha
 from debkit.repo.index_selection import parse_listed_index
-from debkit.repo.log_cap import LINES_MAX, CappedLines
+from debkit.repo.log_cap import CappedLines, named_first
 from debkit.repo.package import PackageException
 from debkit.repo.packages import PackagesException
 from debkit.repo.params import SOURCE_ARCH, RepoParams, is_safe_name
@@ -310,10 +310,7 @@ def shared_root_claims(
                     recorded.setdefault(path, []).extend(records)
 
     if dists:
-        named = [quote_brief(dist) for dist in dists[:LINES_MAX]]
-        if len(dists) > LINES_MAX:
-            named.append(f"and {len(dists) - LINES_MAX} more")
-        logger.info("Shared root: keeping what dists %s claim", ", ".join(named))
+        logger.info("Shared root: keeping what dists %s claim", named_first(dists))
     return SharedRoot(
         prefix,
         frozenset(claimed),

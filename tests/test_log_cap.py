@@ -6,7 +6,7 @@ import logging
 
 import pytest
 
-from debkit.repo.log_cap import LINES_MAX, CappedLines
+from debkit.repo.log_cap import LINES_MAX, CappedLines, named_first
 
 _LOGGER = logging.getLogger("debkit.test_log_cap")
 
@@ -82,3 +82,16 @@ def test_capped_lines_skip_a_seen_key_across_walks(caplog: pytest.LogCaptureFixt
     assert caplog.messages == [f"line {i}" for i in range(LINES_MAX)] + [
         "1 more test lines not logged."
     ]
+
+
+@pytest.mark.parametrize(
+    ("count", "shown"),
+    [
+        (0, ""),
+        (LINES_MAX, ", ".join(f"'n{i}'" for i in range(LINES_MAX))),
+        (LINES_MAX + 2, ", ".join(f"'n{i}'" for i in range(LINES_MAX)) + ", and 2 more"),
+    ],
+    ids=["none", "at-the-cap", "past-the-cap"],
+)
+def test_named_first_quotes_the_first_names_and_counts_the_rest(count: int, shown: str) -> None:
+    assert named_first([f"n{i}" for i in range(count)]) == shown

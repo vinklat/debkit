@@ -28,7 +28,7 @@ Owns: directories, module ownership, internal import directions, and the txstore
 | `src/debkit/repo/repo_sync.py` | `RepoSync`: sync planning into a `SyncPlan` and transfer between repositories. |
 | `src/debkit/repo/index_selection.py` | `select_index_entry()`: which Release-listed indices a mirror carries; `ComponentNames`: the component a key splits at; `parse_listed_index()` → `ListedIndex`, `listed_index_heads()`, `ends_in_index_dir()`, `cut_to_component_depth()`, `MAX_COMPONENT_SEGMENTS`: index-path shape → [VALIDATION.md](VALIDATION.md#index-selection). |
 | `src/debkit/repo/repo_diff.py` | Index and file diffing. |
-| `src/debkit/repo/log_cap.py` | `CappedLines`, `LINES_MAX`: one walk's per-record lines capped, then counted → [STYLE.md](STYLE.md#logging). |
+| `src/debkit/repo/log_cap.py` | `CappedLines`, `LINES_MAX`: one walk's per-record lines capped, then counted; `named_first()`: the first `LINES_MAX` names a line or error shows → [STYLE.md](STYLE.md#logging). |
 | `src/debkit/repo/release.py` | `Release`: per-component Release file parse and write; `RootRelease`: the root one's load, signature verify and sign, freshness → [CRYPTO.md](CRYPTO.md#gpg). |
 | `src/debkit/repo/release.py` selection | The root Release `Components` and `Architectures` token reader, `select_from_release()` → `ReleaseSelection`, and the `Components` writer → [VALIDATION.md](VALIDATION.md#index-selection), [VALIDATION.md](VALIDATION.md#architectures). |
 | `src/debkit/repo/packages.py`, `package.py` | Packages index and record. |
