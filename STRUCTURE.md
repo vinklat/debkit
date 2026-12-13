@@ -29,7 +29,7 @@ Owns: directories, module ownership, internal import directions, and the txstore
 | `src/debkit/repo/index_selection.py` | `select_index_entry()`: which Release-listed indices a mirror carries; `ComponentNames`: the component a key splits at; `parse_listed_index()` → `ListedIndex`, `listed_index_heads()`, `ends_in_index_dir()`, `cut_to_component_depth()`, `MAX_COMPONENT_SEGMENTS`: index-path shape → [VALIDATION.md](VALIDATION.md#index-selection). |
 | `src/debkit/repo/repo_diff.py` | Index and file diffing. |
 | `src/debkit/repo/log_cap.py` | `CappedLines`, `LINES_MAX`: one walk's per-record lines capped, then counted → [STYLE.md](STYLE.md#logging). |
-| `src/debkit/repo/release.py` | `Release`: per-component Release file parse and write; `RootRelease`: the root one's load, signature verify and sign, freshness → [CRYPTO.md](CRYPTO.md#gpg), and its `Components` and `Architectures` token reader and `Components` writer. |
+| `src/debkit/repo/release.py` | `Release`: per-component Release file parse and write; `RootRelease`: the root one's load, signature verify and sign, freshness → [CRYPTO.md](CRYPTO.md#gpg); its `Components` and `Architectures` token reader and `Components` writer → [VALIDATION.md](VALIDATION.md#index-selection), [VALIDATION.md](VALIDATION.md#architectures). |
 | `src/debkit/repo/packages.py`, `package.py` | Packages index and record. |
 | `src/debkit/repo/sources.py` | `Sources` index expanded into one read-only record per payload file. |
 | `src/debkit/repo/component.py` | Component (suite/component) helpers. |

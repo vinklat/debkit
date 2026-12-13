@@ -183,7 +183,7 @@ _UNCAUGHT = "Uncaught exception: a debkit bug, not bad input."
 def test_excepthook_logs_an_uncaught_exception_as_a_plain_record(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A bug's traceback is escaped like every record → EXCEPTIONS.md#cli-exit-groups."""
+    """A bug's traceback is escaped like every record → STYLE.md#logging."""
     configure_logging("ERROR")
     _raise_uncaught(ValueError("a\x1b[2J\nWARNING forged"))
 
@@ -229,7 +229,7 @@ def _run_thread(target: Callable[[], None]) -> None:
 def test_thread_excepthook_logs_an_exception_ending_a_thread(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A worker thread's bug is escaped like every record → EXCEPTIONS.md#cli-exit-groups."""
+    """A worker thread's bug is escaped like every record → STYLE.md#logging."""
     configure_logging("ERROR")
 
     def fail() -> None:
