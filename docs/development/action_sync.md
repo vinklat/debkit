@@ -84,11 +84,12 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
 its skips, transaction wiring, `--verify-existing`, and the refusal of a payload and an index past
 their recorded `Size` on a real tree; `tests/test_release.py` covers each freshness rule;
 `tests/test_repo_sync.py` covers list building and transfer, including the recorded-`Size` cap and
-its refusal without retry; `tests/test_repo.py` covers `max_recorded_size`;
-`tests/test_action_sync.py` also covers that the source follows redirects and the sync target never
-does; `tests/test_action.py` covers the note `recorded_write` leaves for each transaction outcome
-and the `Transaction closed.` log; `tests/test_action_sync.py` covers a `check --fix` that commits
-and still fails; `tests/test_cli_main.py` covers how the CLI reports the notes →
+its refusal without retry, and the capped warnings for payloads whose source digests disagree;
+`tests/test_repo.py` covers `max_recorded_size`; `tests/test_action_sync.py` also covers that the
+source follows redirects and the sync target never does; `tests/test_action.py` covers the note
+`recorded_write` leaves for each transaction outcome and the `Transaction closed.` log;
+`tests/test_action_sync.py` covers a `check --fix` that commits and still fails;
+`tests/test_cli_main.py` covers how the CLI reports the notes →
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
 [TESTING.md](../../TESTING.md#required-coverage).
 

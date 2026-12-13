@@ -156,14 +156,14 @@ covers the index set leaving out a component nested below a selected one, the pi
 deviation, and the dropped index-directory and too-deep `Components` tokens, and
 `tests/test_action_sync.py` the sync that neither mirrors nor keeps its indices and the check that
 reads one as an orphan; `tests/test_repo_sync.py` covers the index set, skip, purge, and flat-layout
-behavior in `build_sync_lists`, its capped, once-per-repository, and quoted unsafe-path and digest
-warnings, and the transfer skip in `sync`; `tests/test_argparser.py` and `tests/test_action_sync.py`
-cover the flag and its hand-off to both repo params; `tests/test_repo.py` covers `max_recorded_size`
-across Release blocks; `tests/test_repo_sync.py` covers the transfer cap and its refusal without
-retry; `tests/test_action_sync.py` refuses a loaded index past its recorded `Size` at the source
-load, before any copy; `tests/test_release.py` covers the `load_component` skip of an unlisted
-per-arch `Release`, and `tests/test_action_sync.py` covers the sync that neither mirrors one nor
-keeps one the target holds, and the check that reads one as an orphan →
+behavior in `build_sync_lists`, its capped, once-per-repository, and quoted unsafe-path warnings,
+and the transfer skip in `sync`; `tests/test_argparser.py` and `tests/test_action_sync.py` cover the
+flag and its hand-off to both repo params; `tests/test_repo.py` covers `max_recorded_size` across
+Release blocks; `tests/test_repo_sync.py` covers the transfer cap and its refusal without retry;
+`tests/test_action_sync.py` refuses a loaded index past its recorded `Size` at the source load,
+before any copy; `tests/test_release.py` covers the `load_component` skip of an unlisted per-arch
+`Release`, and `tests/test_action_sync.py` covers the sync that neither mirrors one nor keeps one
+the target holds, and the check that reads one as an orphan →
 [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts

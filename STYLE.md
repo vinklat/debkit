@@ -72,7 +72,8 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   the rest; an error or summary naming such records (held payloads a sync would overwrite, the
   shared-root dists kept) names the first `LINES_MAX` and counts the rest. A per-item line of the
   work itself (a verify, copy, or check failure, a held payload a sync copies again, a `check`
-  listing) is not capped: it is the only record of which item failed.
+  listing) and the `using its indices` line naming the architectures a load selects are not capped:
+  each is the only record of which item failed or was selected.
 - `Repo.load` logs the root Release token walks of the selection it uses, each line once per
   repository; the selection query (`release.select_from_release`) and `Repo.get_archs` log nothing.
   An unsafe index path the root Release lists is likewise logged once per repository.
