@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Generator, Hashable, Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, assert_never
 
 from txstore import StorageException, compare_digests, is_unsafe_path
 
@@ -48,8 +48,6 @@ logger.addHandler(logging.NullHandler())
 def _drop_wording(reason: DropReason) -> str:
     """Word why a dropped Release token was refused, as its warning line says it.
 
-    A `DropReason` without a case falls off the end, which mypy refuses as a missing return.
-
     Args:
         reason: Why the token was dropped.
 
@@ -65,6 +63,8 @@ def _drop_wording(reason: DropReason) -> str:
             return f"is deeper than {MAX_COMPONENT_SEGMENTS} segments"
         case DropReason.NOT_ARCH:
             return "is not an architecture"
+        case _:
+            assert_never(reason)
 
 
 # each component and arch slot -> its package map, by `Filename`, as `Repo.snapshot` takes it
@@ -130,11 +130,10 @@ class Repo:
         self.gpg = gpg
         self.release = RootRelease(storage, params, gpg=gpg)
         self.components: dict[str, Component] = {}
-        # Release lines and index paths a Release digest block owns, logged or counted, keyed by
-        # a tag naming the line and what it reports with tokens whole; a sync reloads and rebuilds
-        # each pass, and each line stays once per repository
+        # lines logged or counted once per repository, keyed by a tag naming the line and what it
+        # reports with tokens whole; a sync reloads and rebuilds each pass
         # -> [STYLE.md](STYLE.md#logging)
-        self._release_lines_reported: set[Hashable] = set()
+        self._lines_reported: set[Hashable] = set()
 
         logger.debug(
             "Repo: Storage=%s, Dist=%s, Components=%s",
@@ -160,18 +159,31 @@ class Repo:
             for arch, packages in component.packages.items()
         }
 
+    def _first_report(self, key: tuple[object, ...]) -> bool:
+        """Record `key` as reported, telling whether this repository reports it the first time.
+
+        Args:
+            key: A tag naming the line, then what it reports with each token whole, so two tokens
+                cut to one line are still two lines.
+
+        Returns:
+            True when the key was not reported before; the caller logs or counts the line.
+        """
+        if key in self._lines_reported:
+            return False
+        self._lines_reported.add(key)
+        return True
+
     def _log_once(self, level: int, key: tuple[object, ...], msg: str, *args: object) -> None:
         """Log a line about a Release unless this repository already logged its `key`.
 
         Args:
             level: The logging level.
-            key: What the line reports, with each Release token whole, so two tokens cut to one
-                line are still two lines.
+            key: What the line reports -> `_first_report`.
             msg: The message format.
             *args: The format arguments; a Release token passes through `quote_brief`.
         """
-        if key not in self._release_lines_reported:
-            self._release_lines_reported.add(key)
+        if self._first_report(key):
             logger.log(level, msg, *args, stacklevel=2)
 
     def _log_dropped(
@@ -189,17 +201,15 @@ class Repo:
             where: Where each line says the token was read; defaults to ``Release <walk>``.
         """
         where = where or f"Release {walk}"
-        with CappedLines(
-            logger, f"invalid tokens in Release {walk}", self._release_lines_reported
-        ) as lines:
+        with CappedLines(logger, f"invalid tokens in Release {walk}") as lines:
             for token in dropped:
-                lines.add(
-                    "%s in %s %s. Skipped.",
-                    quote_brief(token.token),
-                    where,
-                    _drop_wording(token.reason),
-                    key=("dropped", walk, token),
-                )
+                if self._first_report(("dropped", walk, token)):
+                    lines.add(
+                        "%s in %s %s. Skipped.",
+                        quote_brief(token.token),
+                        where,
+                        _drop_wording(token.reason),
+                    )
 
     def get_archs(self) -> list[str]:
         """Select the architectures; nothing is logged -> `_log_selection`.
@@ -227,7 +237,7 @@ class Repo:
             )
         if selection.component_tokens is not None:
             self._log_dropped("Components", selection.component_tokens.dropped)
-        if selection.flat_listed:
+        if selection.flat_listed is not None:
             used = selection.components[0]
             self._log_once(
                 logging.WARNING,
@@ -546,9 +556,7 @@ class Repo:
                 ret[path] = IndexTarget(self.release.digests.get(key), known_published=True)
 
         # a hostile Release can list many unsafe keys within its size cap
-        with CappedLines(
-            logger, "unsafe index paths in Release", self._release_lines_reported
-        ) as unsafe:
+        with CappedLines(logger, "unsafe index paths in Release") as unsafe:
             for entry in self.release.listed_indices():
                 if entry.path in ret:
                     continue
@@ -557,11 +565,11 @@ class Repo:
                     continue
 
                 if not self._index_path_is_safe(entry):
-                    unsafe.add(
-                        "%s listed in Release is an unsafe index path. Skipped.",
-                        quote_brief(entry.key),
-                        key=("unsafe index", entry.key),
-                    )
+                    if self._first_report(("unsafe index", entry.key)):
+                        unsafe.add(
+                            "%s listed in Release is an unsafe index path. Skipped.",
+                            quote_brief(entry.key),
+                        )
                     continue
 
                 # listed is not published; the transfer settles it
@@ -629,16 +637,14 @@ class Repo:
         owned_keys = self._release_keys()
 
         # a hostile index can name many Release-owned paths
-        with CappedLines(
-            logger, "Release-owned paths in indices", self._release_lines_reported
-        ) as owned:
+        with CappedLines(logger, "Release-owned paths in indices") as owned:
             for path in paths:
                 if self.params.release_key(path) in owned_keys:
-                    owned.add(
-                        "%s is named by a Release digest block, not mirrored as a package",
-                        quote_brief(path),
-                        key=("Release-owned", path),
-                    )
+                    if self._first_report(("Release-owned", path)):
+                        owned.add(
+                            "%s is named by a Release digest block, not mirrored as a package",
+                            quote_brief(path),
+                        )
                     continue
                 ret.add(path)
 

@@ -1224,7 +1224,7 @@ def test_shared_root_counts_a_dist_that_did_not_load_past_the_cap_of_unsafe_ones
     refusals = [m for m in caplog.messages if "is not a safe name" in m]
     assert len(refusals) == LINES_MAX
     held = "nothing outside dists/bookworm/ is deleted or overwritten."
-    assert all(m.endswith(held) for m in refusals)
+    assert sum(held in m for m in caplog.messages) == 1
     assert not any("did not load" in m for m in caplog.messages)
     assert caplog.messages[-1] == (
         f"Shared root incomplete: {LINES_MAX} dists with an unsafe name, 1 failing to load; {held}"

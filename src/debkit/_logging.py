@@ -8,6 +8,7 @@ same handler. It imports only the `_escape` leaf.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import sys
@@ -179,8 +180,11 @@ class _StderrHandler(logging.StreamHandler[TextIO]):
         # `format_exception_only` stands in for a message whose own `__str__` raises
         failure = "".join(traceback.format_exception_only(sys.exc_info()[1])).rstrip("\n")
         text = f"--- Logging error: {failure} (logged at {record.pathname}:{record.lineno})"
-        self.stream.write(escape_control(cut_text(text, MESSAGE_MAX)) + "\n")
-        self.flush()
+        # a stream that fails (EPIPE, EAGAIN) drops the line, as `logging.Handler.handleError`
+        # drops it: a raise would reach the caller, or an excepthook's unescaped fallback
+        with contextlib.suppress(OSError):
+            self.stream.write(escape_control(cut_text(text, MESSAGE_MAX)) + "\n")
+            self.flush()
 
 
 def _log_uncaught(
@@ -200,7 +204,9 @@ def _log_uncaught(
     """
     if issubclass(exc_type, KeyboardInterrupt):
         report = _shown_traceback("".join(traceback.format_exception(exc_type, exc, tb)))
-        sys.stderr.write(report.rstrip("\n").replace("\n", "\n  ") + "\n")
+        # dropped on a failing stream, as `_StderrHandler.handleError` drops its line
+        with contextlib.suppress(OSError):
+            sys.stderr.write(report.rstrip("\n").replace("\n", "\n  ") + "\n")
         return
     logging.getLogger("debkit").critical(
         "Uncaught exception: %s", _BUG_NOTE, exc_info=(exc_type, exc, tb)

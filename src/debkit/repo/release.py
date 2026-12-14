@@ -720,7 +720,7 @@ class RootRelease(Release):
             self._remove_root_signatures()
         return enc_data
 
-    def components(self) -> ReleaseTokens:
+    def component_tokens(self) -> ReleaseTokens:
         """Read the `Components` tokens, dropping those unsafe as storage directories.
 
         A token names a storage directory, so an unsafe one is dropped like a bad architecture
@@ -747,7 +747,7 @@ class RootRelease(Release):
                 kept.append(name)
         return ReleaseTokens("Components", kept, dropped)
 
-    def architectures(self) -> ReleaseTokens:
+    def arch_tokens(self) -> ReleaseTokens:
         """Read the declared architectures, skipping `all`, dropping malformed tokens.
 
         Reads `Architectures`, else the singular `Architecture`. A token that is not a
@@ -763,7 +763,7 @@ class RootRelease(Release):
             return ReleaseTokens(None, [], [])
         return ReleaseTokens(field, *_arch_tokens(self.fields[field].split()))
 
-    def listed_architectures(self, components: Iterable[str]) -> ReleaseTokens:
+    def listed_arch_tokens(self, components: Iterable[str]) -> ReleaseTokens:
         """Read the binary architectures this Release lists a `Packages` index for.
 
         Only the given components count; `all` is skipped and a directory name that is not an
@@ -1074,7 +1074,7 @@ class RootRelease(Release):
             )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class ReleaseSelection:
     """The components and architectures one read of the root Release selects.
 
@@ -1092,7 +1092,7 @@ class ReleaseSelection:
         components_missing: The `Components` field decided, but a componented Release has none,
             so the flat slot stands in.
         flat_listed: How many components a flat Release lists when it lists more than its one
-            slot takes; 0 otherwise.
+            slot takes; None otherwise.
 
     It is not cached: `setup` and `save` rewrite the Release fields, and selecting costs one
     pass over them.
@@ -1104,7 +1104,7 @@ class ReleaseSelection:
     declared: ReleaseTokens
     listed: ReleaseTokens | None
     components_missing: bool
-    flat_listed: int
+    flat_listed: int | None
 
 
 class _ComponentChoice(NamedTuple):
@@ -1113,7 +1113,7 @@ class _ComponentChoice(NamedTuple):
     names: list[str]
     tokens: ReleaseTokens | None
     missing: bool
-    flat_listed: int
+    flat_listed: int | None
 
 
 def _select_components(release: RootRelease, params: RepoParams) -> _ComponentChoice:
@@ -1128,19 +1128,21 @@ def _select_components(release: RootRelease, params: RepoParams) -> _ComponentCh
         componented Release lacked the field, and how many components a flat one cut to one.
     """
     if isinstance(params.components, list):
-        return _ComponentChoice(list(params.components), None, missing=False, flat_listed=0)
+        return _ComponentChoice(list(params.components), None, missing=False, flat_listed=None)
     if "Components" not in release.fields:
-        return _ComponentChoice([FLAT_COMPONENT], None, missing=not params.is_flat, flat_listed=0)
-    tokens = release.components()
+        return _ComponentChoice(
+            [FLAT_COMPONENT], None, missing=not params.is_flat, flat_listed=None
+        )
+    tokens = release.component_tokens()
     # a flat layout names one index file whatever the component, so a second slot over it
     # would save last and drop what the first one changed
     # -> [VALIDATION.md](VALIDATION.md#repository-index-paths)
     if params.is_flat:
-        listed = len(tokens.kept) if len(tokens.kept) > 1 else 0
+        listed = len(tokens.kept) if len(tokens.kept) > 1 else None
         return _ComponentChoice(
             tokens.kept[:1] or [FLAT_COMPONENT], tokens, missing=False, flat_listed=listed
         )
-    return _ComponentChoice(tokens.kept, tokens, missing=False, flat_listed=0)
+    return _ComponentChoice(tokens.kept, tokens, missing=False, flat_listed=None)
 
 
 def select_from_release(release: RootRelease, params: RepoParams) -> ReleaseSelection:
@@ -1161,7 +1163,7 @@ def select_from_release(release: RootRelease, params: RepoParams) -> ReleaseSele
     """
     choice = _select_components(release, params)
     components = choice.names
-    declared = release.architectures()
+    declared = release.arch_tokens()
     listed = None
     if isinstance(params.archs, list) and params.archs:
         archs = list(params.archs)
@@ -1170,14 +1172,14 @@ def select_from_release(release: RootRelease, params: RepoParams) -> ReleaseSele
     elif params.is_flat:
         archs = [""]
     else:
-        listed = release.listed_architectures(components)
+        listed = release.listed_arch_tokens(components)
         archs = sorted(set(listed.kept))
     return ReleaseSelection(
-        components,
-        archs,
-        choice.tokens,
-        declared,
-        listed,
+        components=components,
+        archs=archs,
+        component_tokens=choice.tokens,
+        declared=declared,
+        listed=listed,
         components_missing=choice.missing,
         flat_listed=choice.flat_listed,
     )

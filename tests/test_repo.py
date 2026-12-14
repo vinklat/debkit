@@ -962,7 +962,7 @@ _MANY = range(LINES_MAX + _EXTRA)
         (
             {"Components": "main"},
             {f"main/binary-Bad{i}!/Packages": dict(_DIGEST) for i in _MANY},
-            "in a Release index path is not an architecture. Skipped.",
+            "in a Release index path is not an architecture",
             "index paths",
         ),
     ],
@@ -1202,8 +1202,7 @@ def test_log_selection_lines_name_their_caller(caplog: pytest.LogCaptureFixture)
     with caplog.at_level(logging.WARNING):
         _log_selection(repo)
 
-    assert caplog.records
-    assert not any(r.funcName == "_log_once" for r in caplog.records)
+    assert {r.funcName for r in caplog.records} == {"_log_selection"}
 
 
 @pytest.mark.parametrize("field", ["all", "", "Bad!"])

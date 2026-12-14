@@ -286,23 +286,16 @@ def shared_root_claims(
     with CappedLines(logger, "shared root dists") as lines:
         for dist in dists:
             if not is_safe_name(dist):
-                lines.add(
-                    "Shared root dist %s is not a safe name; "
-                    "nothing outside %s is deleted or overwritten.",
-                    quote_brief(dist),
-                    prefix,
-                )
+                lines.add("Shared root dist %s is not a safe name.", quote_brief(dist))
                 unsafe += 1
                 continue
             try:
                 claims = _claims_of(storage, dist)
             except _NOT_LOADED as exc:
                 lines.add(
-                    "Dist %s shares the target root but did not load (%s); "
-                    "nothing outside %s is deleted or overwritten.",
+                    "Dist %s shares the target root but did not load (%s).",
                     quote_brief(dist),
                     brief_error(exc),
-                    prefix,
                 )
                 failed += 1
                 continue
@@ -314,7 +307,7 @@ def shared_root_claims(
     complete = not (unsafe or failed)
     if not complete:
         # past the cap, a dist that did not load may be only counted; this line keeps both
-        # kinds visible, and what they hold back
+        # kinds visible, and is the one line saying what they hold back
         logger.warning(
             "Shared root incomplete: %d dists with an unsafe name, %d failing to load; "
             "nothing outside %s is deleted or overwritten.",

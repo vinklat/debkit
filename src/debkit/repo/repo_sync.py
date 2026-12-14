@@ -235,19 +235,18 @@ class RepoSync(Repo):
         """
         first_digests: dict[str, dict[str, str]] = {}
         # a payload can disagree in several indices; the cap counts payloads, not indices
-        with CappedLines(
-            logger, "payloads with inconsistent digests in source repo", reported=set()
-        ) as inconsistent:
+        reported: set[str] = set()
+        with CappedLines(logger, "payloads with inconsistent digests in source repo") as lines:
             for package in packages:
                 path = str(package)
                 digests = package.get_digests()
                 if path not in first_digests:
                     first_digests[path] = digests
-                elif digests != first_digests[path]:
-                    inconsistent.add(
+                elif digests != first_digests[path] and path not in reported:
+                    reported.add(path)
+                    lines.add(
                         "%s has inconsistent digests across indices in source repo",
                         quote_brief(path),
-                        key=path,
                     )
         return first_digests
 

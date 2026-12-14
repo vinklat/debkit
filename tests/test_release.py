@@ -1254,7 +1254,7 @@ def test_components_keeps_safe_tokens_and_drops_each_unsafe_one_with_why() -> No
     too_deep = "/".join(["a"] * (MAX_COMPONENT_SEGMENTS + 1))
     release = _dated({"Components": f"main ../x main/source {too_deep} main/debug contrib"})
 
-    assert release.components() == ReleaseTokens(
+    assert release.component_tokens() == ReleaseTokens(
         "Components",
         ["main", "main/debug", "contrib"],
         [
@@ -1295,10 +1295,10 @@ def test_components_keeps_safe_tokens_and_drops_each_unsafe_one_with_why() -> No
 def test_architectures_reads_the_plural_field_first_and_drops_malformed_tokens(
     fields: dict[str, str], expected: ReleaseTokens
 ) -> None:
-    assert _dated(fields).architectures() == expected
+    assert _dated(fields).arch_tokens() == expected
 
 
-def test_listed_architectures_reads_selected_components_and_drops_bad_dirs() -> None:
+def test_listed_arch_tokens_reads_selected_components_and_drops_bad_dirs() -> None:
     """A listed directory names an arch or nothing → VALIDATION.md#architectures."""
     release = _dated({})
     for key in (
@@ -1311,7 +1311,7 @@ def test_listed_architectures_reads_selected_components_and_drops_bad_dirs() -> 
     ):
         release.update_digests(key, calc_digests(b""))
 
-    assert release.listed_architectures(["main"]) == ReleaseTokens(
+    assert release.listed_arch_tokens(["main"]) == ReleaseTokens(
         None, ["amd64", "arm64"], [DroppedToken("Bad!", DropReason.NOT_ARCH)]
     )
 
@@ -1346,4 +1346,4 @@ def test_fresh_quotes_a_padded_date_cut_to_the_brief_limit(
 
 
 def test_components_without_the_field_reads_nothing() -> None:
-    assert _dated({}).components() == ReleaseTokens(None, [], [])
+    assert _dated({}).component_tokens() == ReleaseTokens(None, [], [])

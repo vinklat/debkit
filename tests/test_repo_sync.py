@@ -162,7 +162,7 @@ def _two_repos(
 
 
 def test_factory_release_selects_the_architectures_its_indices_list() -> None:
-    """Regression: the stub left `listed_architectures` a bare mock, so a factory repo without an
+    """Regression: the stub left `listed_arch_tokens` a bare mock, so a factory repo without an
     `Architectures` field selected none of the architectures its digests list."""
     listed = IndexEntry(
         "main/binary-amd64/Packages.xz",

@@ -13,7 +13,7 @@ from debkit._escape import quote_brief
 
 if TYPE_CHECKING:
     import logging
-    from collections.abc import Hashable, Sequence
+    from collections.abc import Sequence
     from types import TracebackType
 
 # Most lines one walk logs, and most records one line names; one more counts the rest
@@ -38,40 +38,29 @@ def named_first(names: Sequence[str]) -> str:
 class CappedLines:
     """Log the first `LINES_MAX` lines of one walk, then one line counting the rest.
 
-    Use it as a context manager around the walk; the count line is logged on exit.
+    Use it as a context manager around the walk; the count line is logged on exit. A walk that
+    logs each line once checks its own set of what it reported before `add`.
     """
 
-    def __init__(
-        self, logger: logging.Logger, what: str, reported: set[Hashable] | None = None
-    ) -> None:
+    def __init__(self, logger: logging.Logger, what: str) -> None:
         """Start a walk, each line a warning.
 
         Args:
             logger: The logger of the module walking.
             what: What the count line counts, as ``unsafe package paths in an index``.
-            reported: The keys of lines already logged or counted, shared across walks that log
-                each line once; a line whose `key` is in it is skipped, neither logged nor counted.
         """
         self._logger = logger
         self._what = what
-        self._reported = reported
         # lines added, logged or counted past the cap
         self._added = 0
 
-    def add(self, msg: str, *args: object, key: Hashable | None = None) -> None:
+    def add(self, msg: str, *args: object) -> None:
         """Log one line, or count it once the walk has logged `LINES_MAX` lines.
 
         Args:
             msg: The message format.
             *args: The format arguments; an untrusted token passes through `quote_brief`.
-            key: What the line reports, with each token whole, when the walk has `reported`
-                keys; a key already reported skips the line, and a new one is recorded, past the
-                cap too.
         """
-        if key is not None and self._reported is not None:
-            if key in self._reported:
-                return
-            self._reported.add(key)
         if self._added < LINES_MAX:
             self._logger.warning(msg, *args, stacklevel=2)
         self._added += 1

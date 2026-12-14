@@ -28,6 +28,10 @@ from debkit._escape import (
         ("x" * (BRIEF_MAX - 1) + "\ny", "'" + "x" * (BRIEF_MAX - 1) + "\\n'...(+1 chars)"),
         ("x" * BRIEF_MAX + "\ny", "'" + "x" * BRIEF_MAX + "'...(+2 chars)"),
         ("x" * (BRIEF_MAX - 1) + "'y", '"' + "x" * (BRIEF_MAX - 1) + "'\"...(+1 chars)"),
+        (
+            "x" * (BRIEF_MAX - 1) + "\U000e0041y",
+            "'" + "x" * (BRIEF_MAX - 1) + "\\U000e0041'...(+1 chars)",
+        ),
         (None, "None"),
     ],
     ids=[
@@ -37,6 +41,7 @@ from debkit._escape import (
         "escape-at-the-last-kept-index",
         "escape-at-the-first-cut-index",
         "quote-at-the-last-kept-index",
+        "widest-escape-at-the-last-kept-index",
         "missing-field",
     ],
 )
@@ -107,6 +112,15 @@ def test_format_escapes_cover_every_format_and_separator_character() -> None:
         if unicodedata.category(chr(code)) in {"Cf", "Zl", "Zp"}
     }
     assert listed == _FORMAT_ESCAPES.keys(), f"Unicode {unicodedata.unidata_version}"
+
+
+@pytest.mark.parametrize("code", [0xD800, 0xDCFF, 0xDFFF], ids=["first", "escaped", "last"])
+def test_escape_control_shows_a_lone_surrogate_encodable(code: int) -> None:
+    """A strict UTF-8 stream would refuse the surrogate an undecodable filename carries."""
+    shown = escape_control(f"a{chr(code)}b")
+
+    assert shown == f"a\\u{code:04x}b"
+    shown.encode("utf-8")
 
 
 def test_escape_traceback_keeps_newlines_only() -> None:

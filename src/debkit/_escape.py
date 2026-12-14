@@ -47,7 +47,11 @@ _FORMAT_ESCAPES = {
     )
 }
 
-_ESCAPES = _CONTROL_ESCAPES | _FORMAT_ESCAPES
+# Lone surrogates (Cs), as a filename of undecodable bytes carries them on POSIX; a strict
+# UTF-8 stream refuses to encode one, so each becomes ``\uNNNN``.
+_SURROGATE_ESCAPES = {code: f"\\u{code:04x}" for code in range(0xD800, 0xE000)}
+
+_ESCAPES = _CONTROL_ESCAPES | _FORMAT_ESCAPES | _SURROGATE_ESCAPES
 
 # a traceback spans lines by design, so it keeps its newlines
 _TRACEBACK_ESCAPES = {code: text for code, text in _ESCAPES.items() if code != ord("\n")}
@@ -124,8 +128,9 @@ def escape_control(text: str) -> str:
         text: Untrusted text.
 
     Returns:
-        The text with each C0/C1 control but tab as ``\xNN`` and each `_FORMAT_ESCAPES` character as
-        ``\uNNNN`` or ``\UNNNNNNNN``, safe to write to a terminal on one line.
+        The text with each C0/C1 control but tab as ``\xNN``, each `_FORMAT_ESCAPES` character as
+        ``\uNNNN`` or ``\UNNNNNNNN``, and each lone surrogate as ``\uNNNN``, safe to write to a
+        terminal on one line and to encode as UTF-8.
     """
     return text.translate(_ESCAPES)
 

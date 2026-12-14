@@ -1,4 +1,8 @@
-"""Coverage for `debkit._logging.configure_logging` → [CONFIG.md](../CONFIG.md#global-flags)."""
+"""Coverage for `debkit._logging` → [STYLE.md](../STYLE.md#logging).
+
+Formats and levels (`configure_logging`), the message and traceback cuts and escapes, the
+uncaught, thread, and unraisable exception hooks, and records that fail to format or write.
+"""
 
 from __future__ import annotations
 
@@ -19,13 +23,16 @@ from debkit._logging import (
     TRACEBACK_TAIL,
     LogFormat,
     _PlainFormatter,
+    _shown_traceback,
     configure_logging,
 )
 
 
-def _format(record_message: str, level: int = logging.INFO) -> str:
+def _format(
+    record_message: str, level: int = logging.INFO, args: tuple[object, ...] | None = None
+) -> str:
     handler = logging.getLogger().handlers[0]
-    record = logging.LogRecord("debkit.x", level, __file__, 1, record_message, None, None, "fn")
+    record = logging.LogRecord("debkit.x", level, __file__, 1, record_message, args, None, "fn")
     return handler.format(record)
 
 
@@ -163,6 +170,22 @@ def test_traceback_counts_the_lines_past_head_and_tail(
     assert lines[0] == "Traceback (most recent call last):"
     assert re.fullmatch(r"\.\.\.\(\+\d+ lines\)", lines[TRACEBACK_HEAD])
     assert lines[-1] == "end"
+
+
+@pytest.mark.parametrize(
+    ("count", "counted"),
+    [(TRACEBACK_HEAD + TRACEBACK_TAIL, False), (TRACEBACK_HEAD + TRACEBACK_TAIL + 1, True)],
+    ids=["at-head-plus-tail", "one-past"],
+)
+def test_traceback_keeps_every_line_to_head_plus_tail(count: int, *, counted: bool) -> None:
+    """Only a line past the head and tail is counted; none is counted as ``+0 lines``."""
+    lines = [f"line {i}" for i in range(count)]
+
+    shown = _shown_traceback("\n".join(lines)).split("\n")
+
+    if counted:
+        lines = [*lines[:TRACEBACK_HEAD], "...(+1 lines)", *lines[-TRACEBACK_TAIL:]]
+    assert shown == lines
 
 
 @pytest.mark.parametrize("log_format", [LogFormat.plain, LogFormat.json])
@@ -346,6 +369,21 @@ def test_plain_message_is_cut_at_the_cap_before_it_is_escaped(message: str, show
     assert _format(message) == "INFO " + shown
 
 
+@pytest.mark.parametrize("log_format", list(LogFormat))
+def test_message_args_are_cut_and_escaped_after_interpolation(log_format: LogFormat) -> None:
+    """A call site passes an untrusted token as an argument, so the cut counts it too."""
+    configure_logging("INFO", log_format)
+    head = "pkg \x1b[2J"
+    line = _format("pkg %s", args=("\x1b[2J" + "k" * (MESSAGE_MAX * 2),))
+
+    if log_format is LogFormat.json:
+        shown = json.loads(line)["message"]
+    else:
+        shown = line.removeprefix("INFO ")
+    kept = "k" * (MESSAGE_MAX - len(head))
+    assert shown == f"pkg \\x1b[2J{kept}...(+{MESSAGE_MAX + len(head)} chars)"
+
+
 def test_plain_debug_line_keeps_as_much_message_as_a_json_line() -> None:
     """Both formats cut and escape a message alike; the prefix is never counted against the cap."""
     message = "\x1b\u202e\U000e0041" + "k" * (MESSAGE_MAX * 10)
@@ -424,6 +462,37 @@ def test_a_record_failing_to_format_is_silent_when_logging_hides_errors(
     logging.getLogger("debkit").error("%r", _RaisingRepr())
 
     assert capsys.readouterr().err == ""
+
+
+class _FailingStream:
+    def write(self, text: str) -> int:
+        raise BrokenPipeError(32, "Broken pipe")
+
+    def flush(self) -> None:
+        raise BrokenPipeError(32, "Broken pipe")
+
+
+@pytest.mark.parametrize(
+    "raise_through",
+    [
+        lambda: logging.getLogger("debkit").error("pkg %s", "x"),
+        lambda: _raise_uncaught(ValueError("a\x1b[2J\nWARNING forged")),
+        lambda: _raise_uncaught(KeyboardInterrupt()),
+    ],
+    ids=["record", "uncaught", "keyboard-interrupt"],
+)
+def test_a_failing_stderr_drops_the_line_without_raising(
+    monkeypatch: pytest.MonkeyPatch, raise_through: Callable[[], None]
+) -> None:
+    """As `logging.Handler.handleError`: a raise would stop the run, or reach the excepthook's
+    unescaped fallback once the stream recovers."""
+    configure_logging("ERROR")
+    handler = logging.getLogger().handlers[0]
+    assert isinstance(handler, logging.StreamHandler)
+    handler.stream = _FailingStream()
+    monkeypatch.setattr(sys, "stderr", _FailingStream())
+
+    raise_through()
 
 
 @pytest.mark.parametrize(
