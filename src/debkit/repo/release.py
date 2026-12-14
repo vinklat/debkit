@@ -1095,7 +1095,8 @@ class ReleaseSelection:
         flat_listed_count: How many components a flat Release lists when it lists more than its one
             slot takes; None otherwise.
 
-    It is not cached: `setup` and `save` rewrite the Release fields, and selecting costs one
+    It is not cached: `setup` and `save` rewrite the Release fields, a sync's reload must not
+    log a drop again (the `Repo` walks dedupe per repository instead), and selecting costs one
     pass over them.
     """
 

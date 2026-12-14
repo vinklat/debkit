@@ -292,7 +292,7 @@ def test_excepthook_logs_a_keyboard_interrupt_as_one_warning(
     if log_format is LogFormat.json:
         assert json.loads(line) == {
             "time": json.loads(line)["time"],
-            "name": "debkit",
+            "name": "debkit._logging",
             "level": "WARNING",
             "message": "Interrupted.",
         }

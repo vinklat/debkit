@@ -47,8 +47,9 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
 - Keep messages factual and low-noise; secrets never appear → [CONFIG.md](CONFIG.md#secrets).
 - Quote a token read from a Release or another stored file through `_escape.quote_brief`, which cuts
   it at `BRIEF_MAX` (80) characters, in a log line or exception message. The quote delimits and
-  bounds the token; an operator's value (a flag, a variable, a deb source string) needs no quote:
-  the handler escapes it.
+  bounds the token; a value built from one (a path naming a Release component or architecture, a key
+  a Release lists) is quoted as a token too. An operator's value (a flag, a variable, a deb source
+  string) needs no quote: the handler escapes it.
 - A per-item log line shows a caught error through `_escape.brief_error`, which cuts its message at
   `ERROR_MAX` (256) characters: a storage error names the whole key the line already quotes.
 - A cut in a message is counted after the kept text as `...(+N chars)`.
@@ -58,7 +59,8 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   counts characters before escaping, so a shown line can reach ten times that (`\UNNNNNNNN`).
 - The handler is the one safety layer: it escapes and bounds every message, so a call site never
   quotes or cuts for terminal safety. `quote_brief` delimits a token and bounds its share of a line,
-  `brief_error` bounds a per-item line's volume, and `LINES_MAX` bounds a walk's line count.
+  `brief_error` bounds a per-item line's volume, and `LINES_MAX` bounds a walk's line count and the
+  records one line names.
 - Escaping turns control characters except tab into `\xNN`, and Unicode format characters (bidi,
   zero-width, tag), U+2028/U+2029, and lone surrogates (U+D800–DFFF) into `\uNNNN` (`\UNNNNNNNN`
   above U+FFFF).

@@ -20,6 +20,9 @@ from typing import TextIO
 
 from debkit._escape import cut_text, escape_control, escape_traceback
 
+logger = logging.getLogger(__name__)
+logger.addHandler(logging.NullHandler())
+
 LOG_LEVELS = ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG")
 
 # Chatty third-party loggers held at INFO when the root runs at DEBUG; python-gnupg logs every
@@ -215,13 +218,12 @@ def _log_uncaught(
         exc: The exception.
         tb: Its traceback.
     """
-    log = logging.getLogger("debkit")
     try:
         if issubclass(exc_type, KeyboardInterrupt):
-            exc_info = (exc_type, exc, tb) if log.isEnabledFor(logging.DEBUG) else None
-            log.warning("Interrupted.", exc_info=exc_info)
+            exc_info = (exc_type, exc, tb) if logger.isEnabledFor(logging.DEBUG) else None
+            logger.warning("Interrupted.", exc_info=exc_info)
         else:
-            log.critical("Uncaught exception: %s", _BUG_NOTE, exc_info=(exc_type, exc, tb))
+            logger.critical("Uncaught exception: %s", _BUG_NOTE, exc_info=(exc_type, exc, tb))
     except BaseException:
         _write_line(sys.stderr, "--- Logging error: the exception hook failed; report dropped.")
 
@@ -241,7 +243,7 @@ def _log_uncaught_in_thread(args: threading.ExceptHookArgs) -> None:
         # typeshed types `exc_value` Optional, though threading always passes one; a call
         # without it is logged without a traceback, since a hook that raises falls back to
         # threading's unescaped report
-        logging.getLogger("debkit").critical("Uncaught exception: %s", _BUG_NOTE)
+        logger.critical("Uncaught exception: %s", _BUG_NOTE)
         return
     _log_uncaught(args.exc_type, args.exc_value, args.exc_traceback)
 
@@ -255,16 +257,15 @@ def _log_unraisable(args: sys.UnraisableHookArgs) -> None:
     Args:
         args: The exception, its class and traceback, what was running, and why it was ignored.
     """
-    log = logging.getLogger("debkit")
     exc_info = (
         (args.exc_type, args.exc_value, args.exc_traceback) if args.exc_value is not None else None
     )
     # worded as the default hook: `err_msg` or "Exception ignored in", then the object
     if args.object is None:
-        log.error("%s: %s", args.err_msg or "Exception ignored", _BUG_NOTE, exc_info=exc_info)
+        logger.error("%s: %s", args.err_msg or "Exception ignored", _BUG_NOTE, exc_info=exc_info)
     else:
         what = args.err_msg or "Exception ignored in"
-        log.error("%s: %r: %s", what, args.object, _BUG_NOTE, exc_info=exc_info)
+        logger.error("%s: %r: %s", what, args.object, _BUG_NOTE, exc_info=exc_info)
 
 
 def configure_logging(level: str, log_format: LogFormat = LogFormat.plain) -> None:

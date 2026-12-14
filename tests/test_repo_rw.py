@@ -21,6 +21,7 @@ import pytest
 import txstore
 from helpers import trees
 from helpers.factories import make_package, make_params, make_repo_rw, make_storage_mock
+from helpers.logs import not_logged
 from helpers.storage import CDN_POLICY
 from helpers.trees import payload_path, write_dist
 from txstore import (
@@ -138,6 +139,39 @@ def test_insert_into_one_named_component_keeps_the_others_listed(tmp_path: Path)
     assert repo.save() is True
 
     assert b"\nComponents: main contrib\n" in storage.get("dists/bookworm/Release")
+
+
+def test_load_of_a_real_release_logs_its_dropped_tokens_capped_once_per_repository(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The parsed Release, not assigned fields, feeds the cap and the index-path fallback, and
+    a reload logs only a token it did not log before → STYLE.md#logging."""
+    bad = " ".join(f"../c{i}" for i in range(LINES_MAX + 3))
+    write_dist(tmp_path, "bookworm", release_components=f"main {bad}")
+    release = tmp_path / "dists/bookworm/Release"
+    release.write_bytes(
+        release.read_bytes().replace(b"Architectures: amd64\n", b"Architecture: Bad!\n")
+    )
+    repo = RepoRW(StorageFS(str(tmp_path)), RepoParams("bookworm", None, None, verify_gpg=False))
+
+    with caplog.at_level(logging.WARNING):
+        repo.load()
+        repo.get_archs()
+        repo._get_indices()
+    first = list(caplog.messages)
+    release.write_bytes(release.read_bytes().replace(b"../c0 ", b"../changed "))
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        repo.load()
+
+    assert (repo.get_archs(), list(repo.components)) == (["amd64"], ["main"])
+    dropped = "in Release Components is not a safe name. Skipped."
+    assert first == [
+        *(f"'../c{i}' {dropped}" for i in range(LINES_MAX)),
+        not_logged(3, "invalid tokens in Release Components"),
+        "'Bad!' in Release Architecture is not an architecture. Skipped.",
+    ]
+    assert caplog.messages == [f"'../changed' {dropped}"]
 
 
 def test_save_leaves_the_release_when_no_component_saved() -> None:
@@ -973,6 +1007,22 @@ def test_check_cuts_the_storage_error_of_an_orphan_with_a_long_key(
     assert len(line) < 2 * ERROR_MAX
 
 
+def test_check_logs_a_deleted_orphan_cut_to_the_brief_limit(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A listed storage key can be any length, so the delete line quotes it cut."""
+    repo = _checked(tmp_path)
+    key = "pool/main/" + "z" * 200 + ".deb"
+    (tmp_path / key).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / key).write_bytes(b"orphan")
+
+    with caplog.at_level(logging.INFO, logger="debkit.repo.repo_rw"):
+        repo.check(fix=True)
+
+    assert f"Delete: {key[:BRIEF_MAX]!r}...(+{len(key) - BRIEF_MAX} chars)" in caplog.text
+    assert key not in caplog.text
+
+
 def test_check_cuts_the_storage_error_of_a_payload_it_cannot_read(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1274,19 +1324,3 @@ def test_binary_archs_drops_the_source_arch_and_a_componented_empty_one(
     repo = RepoRW(make_storage_mock(), params)
 
     assert repo.binary_archs() == expected
-
-
-def test_check_logs_a_deleted_orphan_cut_to_the_brief_limit(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    """A listed storage key can be any length, so the delete line quotes it cut."""
-    repo = _checked(tmp_path)
-    key = "pool/main/" + "z" * 200 + ".deb"
-    (tmp_path / key).parent.mkdir(parents=True, exist_ok=True)
-    (tmp_path / key).write_bytes(b"orphan")
-
-    with caplog.at_level(logging.INFO, logger="debkit.repo.repo_rw"):
-        repo.check(fix=True)
-
-    assert f"Delete: {key[:BRIEF_MAX]!r}...(+{len(key) - BRIEF_MAX} chars)" in caplog.text
-    assert key not in caplog.text

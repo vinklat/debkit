@@ -32,8 +32,8 @@ def _repo(params: RepoParams | None = None) -> Repo:
 
 
 def _log_selection(repo: Repo) -> None:
-    """Log the selection as `Repo._select` does after selecting."""
-    repo._log_selection(_selection(repo))
+    """Select through a public consumer, so the line logged comes through `Repo._select`."""
+    repo.get_archs()
 
 
 def _selection(repo: Repo) -> ReleaseSelection:
@@ -1081,11 +1081,13 @@ def test_selection_query_logs_nothing(caplog: pytest.LogCaptureFixture) -> None:
 def test_selection_consumer_before_load_logs_each_drop_once(
     caplog: pytest.LogCaptureFixture, consume: Callable[[Repo], object]
 ) -> None:
-    """No consumer depends on running after `load` for its drops to be logged."""
+    """No consumer depends on running after `load`, or on another consumer, for its drops to
+    be logged; a later one logs nothing again."""
     repo = _repo_dropping_two_tokens()
 
     with caplog.at_level(logging.WARNING):
         consume(repo)
+        assert caplog.messages == _DROPS_LOGGED
         repo.get_archs()
         repo._get_indices()
 
