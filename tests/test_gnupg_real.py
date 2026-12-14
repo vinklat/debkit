@@ -102,8 +102,8 @@ def test_gnupg_clearsigned_round_trip_returns_the_body(homes: dict[str, Path]) -
 def test_gnupg_verifies_a_blank_line_before_the_signature_as_the_release(
     homes: dict[str, Path],
 ) -> None:
-    """Regression #17: a Release ending in a blank line clearsigns into the repo.dalibo.com
-    layout, a blank line before the signature line, and verifies as that Release."""
+    """Regression #17: a Release ending in a blank line clearsigns with a blank line before the
+    signature line, and verifies as that Release."""
     gpg = _gnupg(homes["signer"], passphrase="")
 
     signed = gpg.sign(_DATA + b"\n")

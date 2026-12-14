@@ -56,10 +56,9 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
 - A cut in a message is counted after the kept text as `...(+N chars)`.
 - The CLI handler (`_logging.configure_logging`) cuts each message at `_logging.MESSAGE_MAX` (4096)
   characters, then escapes it (`_escape.escape_control`), in `plain` and `json` alike, bounding text
-  a call site cannot quote. It counts characters before escaping, so a shown line can reach ten
-  times that (`\UNNNNNNNN`).
-- The handler is the one safety layer: it escapes and bounds every message, so a call site never
-  quotes or cuts for terminal safety.
+  a call site cannot quote; it is the one terminal-safety layer, so a call site never quotes or cuts
+  for that reason. It counts characters before escaping, so a shown line can reach ten times that
+  (`\UNNNNNNNN`).
 - Escaping turns control characters except tab into `\xNN`, and Unicode format characters (bidi,
   zero-width, tag), U+2028/U+2029, and lone surrogates (U+D800–DFFF) into `\uNNNN` (`\UNNNNNNNN`
   above U+FFFF).
@@ -79,7 +78,7 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   `logging.Handler.handleError` does, so a log call never raises into its caller or an excepthook's
   unescaped fallback.
 - Make each of the three hooks, when it fails itself (as on a second interrupt), write one fixed
-  `--- Logging error:` line in place of its record.
+  `--- Logging error:` line instead of raising into Python's unescaped fallback.
 - Log a walk over untrusted records that warns per record before any work (root Release tokens and
   listed index paths, index stanzas, Release-owned paths in indices, source digests, shared-root
   dists) through `log_cap.CappedLines`: at most `LINES_MAX` (10) lines, then one counting the rest.
