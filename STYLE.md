@@ -76,8 +76,8 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   escaped `--- Logging error:` line naming the failure and where it was logged.
 - A write to stderr that fails (a closed pipe, a stream that cannot encode the line) is dropped, as
   `logging.Handler.handleError` drops it, so a log call never raises into its caller or an
-  excepthook's unescaped fallback. An excepthook that fails itself, as on a second interrupt, writes
-  one fixed `--- Logging error:` line instead.
+  excepthook's unescaped fallback. Any of the three hooks that fails itself, as on a second
+  interrupt, writes one fixed `--- Logging error:` line instead.
 - One walk over untrusted records that warns per record before any work (root Release tokens and
   listed index paths, index stanzas, Release-owned paths in indices, source digests, shared-root
   dists) logs at most `log_cap.LINES_MAX` (10) lines through `CappedLines`, then one line counting

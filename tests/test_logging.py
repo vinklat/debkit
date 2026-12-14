@@ -315,13 +315,31 @@ def test_excepthook_adds_a_keyboard_interrupt_traceback_at_debug(
     assert all(line.startswith("  ") for line in rest)
 
 
+@pytest.mark.parametrize(
+    "call_hook",
+    [
+        lambda: _raise_uncaught(ValueError("a\x1b[2J\nWARNING forged")),
+        lambda: threading.excepthook(threading.ExceptHookArgs([ValueError, None, None, None])),
+        lambda: sys.unraisablehook(
+            SimpleNamespace(
+                exc_type=ValueError,
+                exc_value=ValueError("a\x1b[2J\nWARNING forged"),
+                exc_traceback=None,
+                err_msg=None,
+                object=None,
+            )
+        ),
+    ],
+    ids=["uncaught", "thread", "unraisable"],
+)
 @pytest.mark.parametrize("raised", [KeyboardInterrupt, RecursionError])
-def test_excepthook_failing_itself_writes_one_fixed_line(
+def test_a_hook_failing_itself_writes_one_fixed_line(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     raised: type[BaseException],
+    call_hook: Callable[[], None],
 ) -> None:
-    """A second interrupt while the hook logs would reach Python's unescaped fallback."""
+    """A second interrupt while a hook logs would reach Python's unescaped fallback."""
     configure_logging("ERROR")
     handler = logging.getLogger().handlers[0]
 
@@ -329,7 +347,7 @@ def test_excepthook_failing_itself_writes_one_fixed_line(
         raise raised
 
     monkeypatch.setattr(handler, "emit", interrupted)
-    _raise_uncaught(ValueError("a\x1b[2J\nWARNING forged"))
+    call_hook()
 
     assert capsys.readouterr().err == (
         "--- Logging error: the exception hook failed; report dropped.\n"

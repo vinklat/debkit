@@ -13,8 +13,10 @@ import logging
 import sys
 import threading
 import traceback
+from collections.abc import Callable
 from contextlib import suppress
 from enum import StrEnum
+from functools import wraps
 from types import TracebackType
 from typing import TextIO
 
@@ -202,6 +204,31 @@ class _StderrHandler(logging.StreamHandler[TextIO]):
         _write_line(self.stream, escape_control(cut_text(text, MESSAGE_MAX)))
 
 
+def _never_raises[**P](hook: Callable[P, None]) -> Callable[P, None]:
+    """Make an exception hook write one fixed line when it fails itself.
+
+    A second interrupt or a `RecursionError` while a hook logs would reach Python's fallback for
+    a failing hook, which prints both exceptions unescaped; the run then goes on or ends as it
+    would have.
+
+    Args:
+        hook: The hook to guard.
+
+    Returns:
+        The hook, swallowing whatever it raises.
+    """
+
+    @wraps(hook)
+    def guarded(*args: P.args, **kwargs: P.kwargs) -> None:
+        try:
+            hook(*args, **kwargs)
+        except BaseException:
+            _write_line(sys.stderr, "--- Logging error: the exception hook failed; report dropped.")
+
+    return guarded
+
+
+@_never_raises
 def _log_uncaught(
     exc_type: type[BaseException], exc: BaseException, tb: TracebackType | None
 ) -> None:
@@ -210,24 +237,21 @@ def _log_uncaught(
     Such an exception is a bug, not bad input → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups);
     its message may still carry repository text, so it is escaped like every record. A
     KeyboardInterrupt is a user's choice, not a bug: it logs one WARNING line, with its traceback
-    only at DEBUG. A hook that fails itself, as on a second interrupt while it logs, writes one
-    fixed line: Python's fallback would print both exceptions unescaped.
+    only at DEBUG.
 
     Args:
         exc_type: The exception class.
         exc: The exception.
         tb: Its traceback.
     """
-    try:
-        if issubclass(exc_type, KeyboardInterrupt):
-            exc_info = (exc_type, exc, tb) if logger.isEnabledFor(logging.DEBUG) else None
-            logger.warning("Interrupted.", exc_info=exc_info)
-        else:
-            logger.critical("Uncaught exception: %s", _BUG_NOTE, exc_info=(exc_type, exc, tb))
-    except BaseException:
-        _write_line(sys.stderr, "--- Logging error: the exception hook failed; report dropped.")
+    if issubclass(exc_type, KeyboardInterrupt):
+        exc_info = (exc_type, exc, tb) if logger.isEnabledFor(logging.DEBUG) else None
+        logger.warning("Interrupted.", exc_info=exc_info)
+    else:
+        logger.critical("Uncaught exception: %s", _BUG_NOTE, exc_info=(exc_type, exc, tb))
 
 
+@_never_raises
 def _log_uncaught_in_thread(args: threading.ExceptHookArgs) -> None:
     """Log an exception that ended a thread as `_log_uncaught` does.
 
@@ -241,13 +265,13 @@ def _log_uncaught_in_thread(args: threading.ExceptHookArgs) -> None:
         return
     if args.exc_value is None:
         # typeshed types `exc_value` Optional, though threading always passes one; a call
-        # without it is logged without a traceback, since a hook that raises falls back to
-        # threading's unescaped report
+        # without it is logged without a traceback
         logger.critical("Uncaught exception: %s", _BUG_NOTE)
         return
     _log_uncaught(args.exc_type, args.exc_value, args.exc_traceback)
 
 
+@_never_raises
 def _log_unraisable(args: sys.UnraisableHookArgs) -> None:
     """Log an exception Python ignored, as one raised in a finalizer, through the CLI handler.
 
