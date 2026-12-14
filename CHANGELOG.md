@@ -34,7 +34,8 @@ release steps → [SETUP.md](SETUP.md#release).
 | Shared-root refusals | A shared-root dist with an unsafe name or one that does not load logs only what failed, without `its payloads are kept.` or `nothing outside dists/<dist>/ is deleted or overwritten.` → [STYLE.md](STYLE.md#logging). |
 | Shared-root summary | A walk with any such dist ends with `Shared root incomplete: N dists with an unsafe name, M failing to load; nothing outside dists/<dist>/ is deleted or overwritten.` → [STYLE.md](STYLE.md#logging). |
 | Crash traceback | An exception no exit group catches, or one ending a worker thread, a debkit bug, is now logged at CRITICAL through the log handler instead of Python's default report: escaped, one JSON object under `--log-format json`, and indented under its line in `plain` → [STYLE.md](STYLE.md#logging). |
-| Crash exit status | One in the main thread still exits 1 → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups); update tooling that scrapes a raw Python traceback. |
+| Crash exit status | An uncaught exception in the main thread still exits 1 → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups). |
+| Crash traceback upgrade | Update tooling that scrapes a raw Python traceback → [STYLE.md](STYLE.md#logging). |
 | Ignored exception | An exception Python ignores, as one raised in a finalizer, is logged at ERROR through the log handler the same way; a record that fails to format is reported as one escaped `--- Logging error:` line → [STYLE.md](STYLE.md#logging). |
 | Long traceback | A traceback longer than 220 lines keeps its first 200 and last 20 around `...(+N lines)` → [STYLE.md](STYLE.md#logging). |
 | Interrupt | Ctrl-C logs `Interrupted.` at WARNING, one JSON object under `--log-format json`, instead of Python's traceback, which is logged only at DEBUG; update tooling matching `KeyboardInterrupt` → [STYLE.md](STYLE.md#logging). |

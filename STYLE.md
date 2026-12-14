@@ -51,13 +51,13 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   a Release lists) is quoted as a token too. An operator's value (a flag, a variable, a deb source
   string) needs no quote: the handler escapes it.
 - A per-item log line shows a caught error through `_escape.brief_error`, which cuts its message at
-  `ERROR_MAX` (256) characters; why a storage error needs it →
-  [ROADMAP.md](ROADMAP.md#known-deviations).
+  `ERROR_MAX` (256) characters: a storage error names its whole key →
+  [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.5/CONFIG.md#secrets).
 - A cut in a message is counted after the kept text as `...(+N chars)`.
 - The CLI handler (`_logging.configure_logging`) cuts each message at `_logging.MESSAGE_MAX` (4096)
   characters, then escapes it (`_escape.escape_control`), in `plain` and `json` alike, bounding text
-  a call site cannot quote → [ROADMAP.md](ROADMAP.md#known-deviations). It counts characters before
-  escaping, so a shown line can reach ten times that (`\UNNNNNNNN`).
+  a call site cannot quote. It counts characters before escaping, so a shown line can reach ten
+  times that (`\UNNNNNNNN`).
 - The handler is the one safety layer: it escapes and bounds every message, so a call site never
   quotes or cuts for terminal safety.
 - Escaping turns control characters except tab into `\xNN`, and Unicode format characters (bidi,
@@ -75,10 +75,11 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   finalizer, logs at ERROR through the handler.
 - A record that fails to format, a debkit bug, logs one escaped `--- Logging error:` line naming the
   failure and where it was logged.
-- A write to stderr that fails (a closed pipe, a stream that cannot encode the line) is dropped, as
-  `logging.Handler.handleError` drops it, so a log call never raises into its caller or an
-  excepthook's unescaped fallback. Any of the three hooks that fails itself, as on a second
-  interrupt, writes one fixed `--- Logging error:` line instead.
+- Drop a write to stderr that fails (a closed pipe, a stream that cannot encode the line), as
+  `logging.Handler.handleError` does, so a log call never raises into its caller or an excepthook's
+  unescaped fallback.
+- Make each of the three hooks, when it fails itself (as on a second interrupt), write one fixed
+  `--- Logging error:` line in place of its record.
 - Log a walk over untrusted records that warns per record before any work (root Release tokens and
   listed index paths, index stanzas, Release-owned paths in indices, source digests, shared-root
   dists) through `log_cap.CappedLines`: at most `LINES_MAX` (10) lines, then one counting the rest.
