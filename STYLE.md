@@ -67,13 +67,15 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   `_logging.TRACEBACK_HEAD` (200) + `TRACEBACK_TAIL` (20) lines, the middle is counted as
   `...(+N lines)`.
 - `configure_logging` sets `sys.excepthook` and `threading.excepthook`, so an uncaught exception is
-  logged at CRITICAL through the handler; a KeyboardInterrupt keeps Python's default report on
-  stderr, escaped and indented below its first line, and a thread ending through `SystemExit` stays
-  silent. It sets `sys.unraisablehook` too, so an exception Python ignores, as one raised in a
-  finalizer, is logged at ERROR through the handler. A record that fails to format, a debkit bug, is
-  reported as one escaped `--- Logging error:` line naming the failure and where it was logged.
-- A write to stderr that fails (a closed pipe) is dropped, as `logging.Handler.handleError` drops
-  it, so a log call never raises into its caller or an excepthook's unescaped fallback.
+  logged at CRITICAL through the handler; a KeyboardInterrupt logs `Interrupted.` at WARNING, with
+  its traceback only at DEBUG, and a thread ending through `SystemExit` stays silent. It sets
+  `sys.unraisablehook` too, so an exception Python ignores, as one raised in a finalizer, is logged
+  at ERROR through the handler. A record that fails to format, a debkit bug, is reported as one
+  escaped `--- Logging error:` line naming the failure and where it was logged.
+- A write to stderr that fails (a closed pipe, a stream that cannot encode the line) is dropped, as
+  `logging.Handler.handleError` drops it, so a log call never raises into its caller or an
+  excepthook's unescaped fallback. An excepthook that fails itself, as on a second interrupt, writes
+  one fixed `--- Logging error:` line instead.
 - One walk over untrusted records that warns per record before any work (root Release tokens and
   listed index paths, index stanzas, Release-owned paths in indices, source digests, shared-root
   dists) logs at most `log_cap.LINES_MAX` (10) lines through `CappedLines`, then one line counting
@@ -85,13 +87,12 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   failed or was selected. A shared-root walk that leaves the root incomplete ends with one uncapped
   line counting its unsafe dist names and the dists failing to load, since a failure past the cap is
   only counted.
-- `Repo.load` logs the root Release token walks of the selection it uses, each line once per
-  repository; the selection query (`release.select_from_release`) and `Repo.get_archs` log nothing.
-  Every other selection consumer runs after a `load` of the same Release, or after a `setup` with
-  debkit's own fields, so no drop goes unlogged. An unsafe index path the root Release lists is
-  likewise logged once per repository.
-- A Release token reader returns why it dropped a token as an opaque `DropReason`; `Repo` words the
-  line, through a `match` ending in `assert_never`, so mypy names a missing case.
+- Every `Repo` selection (`load`, `get_archs`, the mirror index set) logs the root Release token
+  walks of the selection it uses through `Repo._select`, each line once per repository; the
+  selection query (`release.select_from_release`) logs nothing. An unsafe index path the root
+  Release lists is likewise logged once per repository.
+- A Release token reader returns why it dropped a token as a `DropReason`, whose value is the
+  wording `Repo` logs, so the reader's tests compare reasons and the wording lives in one place.
 - Log only a Release's identifying, date, and selection fields on load (`release.py`
   `_LOGGED_FIELDS`), never every field.
 - Exception raising and chaining rules → [EXCEPTIONS.md](EXCEPTIONS.md#rules).

@@ -270,11 +270,7 @@ def test_excepthook_logs_an_uncaught_exception_as_a_json_record(
     assert "ValueError: a\\x1b[2J\nWARNING forged" in payload["exception"]
 
 
-def test_excepthook_reports_a_keyboard_interrupt_escaped_without_a_record(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """The interrupted exception prints in the report's context, so it is escaped too."""
-    configure_logging("ERROR")
+def _interrupt_during_a_remote_error() -> None:
     try:
         try:
             raise ValueError("remote key a\x1b[2J\nERROR forged")
@@ -283,13 +279,61 @@ def test_excepthook_reports_a_keyboard_interrupt_escaped_without_a_record(
     except KeyboardInterrupt as caught:
         sys.excepthook(type(caught), caught, caught.__traceback__)
 
-    lines = capsys.readouterr().err.splitlines()
-    assert lines[0] == "Traceback (most recent call last):"
-    assert lines[-1] == "  KeyboardInterrupt"
-    assert "  ValueError: remote key a\\x1b[2J" in lines
-    assert "  ERROR forged" in lines
-    assert all(line.startswith("  ") for line in lines[1:])
-    assert not any("CRITICAL" in line for line in lines)
+
+@pytest.mark.parametrize("log_format", list(LogFormat))
+def test_excepthook_logs_a_keyboard_interrupt_as_one_warning(
+    capsys: pytest.CaptureFixture[str], log_format: LogFormat
+) -> None:
+    """A user's interrupt is not a bug: one record, in the chosen format → STYLE.md#logging."""
+    configure_logging("WARNING", log_format)
+    _interrupt_during_a_remote_error()
+
+    (line,) = capsys.readouterr().err.splitlines()
+    if log_format is LogFormat.json:
+        assert json.loads(line) == {
+            "time": json.loads(line)["time"],
+            "name": "debkit",
+            "level": "WARNING",
+            "message": "Interrupted.",
+        }
+    else:
+        assert line == "WARNING Interrupted."
+
+
+def test_excepthook_adds_a_keyboard_interrupt_traceback_at_debug(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The interrupted exception prints in the traceback's context, so it is escaped too."""
+    configure_logging("DEBUG")
+    _interrupt_during_a_remote_error()
+
+    first, *rest = capsys.readouterr().err.splitlines()
+    assert first == "WARNING _logging _log_uncaught Interrupted."
+    assert rest[-1] == "  KeyboardInterrupt"
+    assert "  ValueError: remote key a\\x1b[2J" in rest
+    assert "  ERROR forged" in rest
+    assert all(line.startswith("  ") for line in rest)
+
+
+@pytest.mark.parametrize("raised", [KeyboardInterrupt, RecursionError])
+def test_excepthook_failing_itself_writes_one_fixed_line(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    raised: type[BaseException],
+) -> None:
+    """A second interrupt while the hook logs would reach Python's unescaped fallback."""
+    configure_logging("ERROR")
+    handler = logging.getLogger().handlers[0]
+
+    def interrupted(record: logging.LogRecord) -> None:
+        raise raised
+
+    monkeypatch.setattr(handler, "emit", interrupted)
+    _raise_uncaught(ValueError("a\x1b[2J\nWARNING forged"))
+
+    assert capsys.readouterr().err == (
+        "--- Logging error: the exception hook failed; report dropped.\n"
+    )
 
 
 def _run_thread(target: Callable[[], None]) -> None:
@@ -465,13 +509,25 @@ def test_a_record_failing_to_format_is_silent_when_logging_hides_errors(
 
 
 class _FailingStream:
+    """A stream whose every write and flush raises `error`, counting the writes tried."""
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+        self.writes = 0
+
     def write(self, text: str) -> int:
-        raise BrokenPipeError(32, "Broken pipe")
+        self.writes += 1
+        raise self.error
 
     def flush(self) -> None:
-        raise BrokenPipeError(32, "Broken pipe")
+        raise self.error
 
 
+@pytest.mark.parametrize(
+    "error",
+    [BrokenPipeError(32, "Broken pipe"), UnicodeEncodeError("ascii", "\xe9", 0, 1, "strict")],
+    ids=["closed-pipe", "cannot-encode"],
+)
 @pytest.mark.parametrize(
     "raise_through",
     [
@@ -482,17 +538,20 @@ class _FailingStream:
     ids=["record", "uncaught", "keyboard-interrupt"],
 )
 def test_a_failing_stderr_drops_the_line_without_raising(
-    monkeypatch: pytest.MonkeyPatch, raise_through: Callable[[], None]
+    monkeypatch: pytest.MonkeyPatch, raise_through: Callable[[], None], error: Exception
 ) -> None:
     """As `logging.Handler.handleError`: a raise would stop the run, or reach the excepthook's
     unescaped fallback once the stream recovers."""
-    configure_logging("ERROR")
+    configure_logging("WARNING")
     handler = logging.getLogger().handlers[0]
     assert isinstance(handler, logging.StreamHandler)
-    handler.stream = _FailingStream()
-    monkeypatch.setattr(sys, "stderr", _FailingStream())
+    stream = _FailingStream(error)
+    handler.stream = stream
+    monkeypatch.setattr(sys, "stderr", _FailingStream(error))
 
     raise_through()
+
+    assert stream.writes >= 1
 
 
 @pytest.mark.parametrize(

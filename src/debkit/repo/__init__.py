@@ -6,20 +6,16 @@ Method load() loads the repository.
 from __future__ import annotations
 
 import logging
-from collections.abc import Generator, Hashable, Iterable
+from collections.abc import Generator, Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, assert_never
+from typing import TYPE_CHECKING, Any
 
 from txstore import StorageException, compare_digests, is_unsafe_path
 
 from debkit._escape import quote_brief
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.hashes import largest_recorded_size, parse_size
-from debkit.repo.index_selection import (
-    MAX_COMPONENT_SEGMENTS,
-    ComponentNames,
-    select_index_entry,
-)
+from debkit.repo.index_selection import ComponentNames, select_index_entry
 from debkit.repo.log_cap import CappedLines
 from debkit.repo.package import PackageException
 from debkit.repo.packages import diff_packages
@@ -27,7 +23,6 @@ from debkit.repo.params import RepoParams
 from debkit.repo.release import (
     ROOT_RELEASE_KEYS,
     DroppedToken,
-    DropReason,
     Release,
     RootRelease,
     select_from_release,
@@ -43,28 +38,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
-
-
-def _drop_wording(reason: DropReason) -> str:
-    """Word why a dropped Release token was refused, as its warning line says it.
-
-    Args:
-        reason: Why the token was dropped.
-
-    Returns:
-        The words after the token and where it was read.
-    """
-    match reason:
-        case DropReason.UNSAFE_NAME:
-            return "is not a safe name"
-        case DropReason.INDEX_DIR:
-            return "names an index directory"
-        case DropReason.TOO_DEEP:
-            return f"is deeper than {MAX_COMPONENT_SEGMENTS} segments"
-        case DropReason.NOT_ARCH:
-            return "is not an architecture"
-        case _:
-            assert_never(reason)
 
 
 # each component and arch slot -> its package map, by `Filename`, as `Repo.snapshot` takes it
@@ -133,7 +106,7 @@ class Repo:
         # lines logged or counted once per repository, keyed by a tag naming the line and what it
         # reports with tokens whole; a sync reloads and rebuilds each pass
         # -> [STYLE.md](STYLE.md#logging)
-        self._lines_reported: set[Hashable] = set()
+        self._lines_reported: set[tuple[object, ...]] = set()
 
         logger.debug(
             "Repo: Storage=%s, Dist=%s, Components=%s",
@@ -208,26 +181,37 @@ class Repo:
                         "%s in %s %s. Skipped.",
                         quote_brief(token.token),
                         where,
-                        _drop_wording(token.reason),
+                        token.reason.value,
                     )
 
     def get_archs(self) -> list[str]:
-        """Select the architectures; nothing is logged -> `_log_selection`.
+        """Select the architectures, logging what the selection dropped -> `_select`.
 
         Returns:
             The architecture names, as `select_from_release` decides them.
         """
-        return select_from_release(self.release, self.params).archs
+        return self._select().archs
+
+    def _select(self) -> ReleaseSelection:
+        """Select from the root Release and log what the selection dropped.
+
+        Every `Repo` selection goes through here, so a drop is logged whichever consumer reads
+        the Release first; `_first_report` keeps each line to once per repository.
+
+        Returns:
+            The selection `select_from_release` returns.
+        """
+        selection = select_from_release(self.release, self.params)
+        self._log_selection(selection)
+        return selection
 
     def _log_selection(self, selection: ReleaseSelection) -> None:
-        """Log what selecting from the root Release dropped.
+        """Log what selecting from the root Release dropped, each line once per repository.
 
-        `load` calls it once per Release read with the selection it uses, so the selection
-        accessors stay silent; a line this repository already logged is not logged again
         -> [STYLE.md](STYLE.md#logging).
 
         Args:
-            selection: The selection the load uses.
+            selection: The selection a consumer uses.
         """
         if selection.components_missing:
             self._log_once(
@@ -237,13 +221,13 @@ class Repo:
             )
         if selection.component_tokens is not None:
             self._log_dropped("Components", selection.component_tokens.dropped)
-        if selection.flat_listed is not None:
+        if selection.flat_listed_count is not None:
             used = selection.components[0]
             self._log_once(
                 logging.WARNING,
-                ("flat Components", selection.flat_listed, used),
+                ("flat Components", selection.flat_listed_count, used),
                 "Flat Release lists %d components; using %s.",
-                selection.flat_listed,
+                selection.flat_listed_count,
                 quote_brief(used),
             )
 
@@ -289,8 +273,7 @@ class Repo:
             raise RepoReadException(str(exc)) from exc
 
         # one selection per Release read: the lines logged name what the load uses
-        selection = select_from_release(self.release, self.params)
-        self._log_selection(selection)
+        selection = self._select()
         archs = selection.archs
         # a strict load that selects no architecture loads nothing, and a sync would plan
         # every target index and payload away -> [VALIDATION.md](VALIDATION.md#architectures)
@@ -525,7 +508,7 @@ class Repo:
         ret: dict[str, IndexTarget] = {}
 
         # one selection: the root Release tokens join the selected archs to name the known ones
-        selection = select_from_release(self.release, self.params)
+        selection = self._select()
         names = self._component_names(selection.components)
         archs = set(selection.archs)
         arch_universe = archs | set(selection.declared.kept)

@@ -1137,10 +1137,11 @@ def test_build_sync_lists_unsafe_release_listed_index_is_skipped(
     assert "unsafe index path" in caplog.text
 
 
-def test_build_sync_lists_caps_the_unsafe_index_path_warnings(
+def test_build_sync_lists_caps_the_unsafe_index_path_warnings_once_per_repository(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A hostile Release can list many unsafe keys within its size cap → STYLE.md#logging."""
+    """A hostile Release can list many unsafe keys within its size cap; a later pass logs none,
+    not even the keys only counted → STYLE.md#logging."""
     pkg = make_package("p1.deb")
     evil = [_entry(f"main/../../../etc/x{i:02}") for i in range(LINES_MAX + 2)]
     src, tgt = _two_repos(
@@ -1152,9 +1153,12 @@ def test_build_sync_lists_caps_the_unsafe_index_path_warnings(
 
     with caplog.at_level(logging.WARNING):
         src.build_sync_lists(tgt)
+        src.build_sync_lists(tgt)
 
     assert caplog.text.count("is an unsafe index path") == LINES_MAX
-    assert not_logged(2, "unsafe index paths in Release") in caplog.messages
+    assert [m for m in caplog.messages if "not logged" in m] == [
+        not_logged(2, "unsafe index paths in Release")
+    ]
 
 
 def test_build_sync_lists_logs_an_unsafe_index_path_once_per_repository(
@@ -1989,10 +1993,11 @@ def test_payload_the_release_owns_is_reported_once_per_run(
     assert len(reports) == 1
 
 
-def test_build_sync_lists_caps_the_release_owned_payload_warnings(
+def test_build_sync_lists_caps_the_release_owned_payload_warnings_once_per_repository(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A hostile index can name many Release-owned paths → STYLE.md#logging."""
+    """A hostile index can name many Release-owned paths; a later pass logs none, not even the
+    paths only counted → STYLE.md#logging."""
     owned = [_entry(f"main/i18n/Translation-x{i:02}.bz2") for i in range(LINES_MAX + 2)]
     rogues = [make_package(entry.path) for entry in owned]
     src, tgt = _two_repos(
@@ -2005,9 +2010,12 @@ def test_build_sync_lists_caps_the_release_owned_payload_warnings(
 
     with caplog.at_level(logging.WARNING):
         src.build_sync_lists(tgt)
+        src.build_sync_lists(tgt)
 
     assert caplog.text.count("named by a Release digest block") == LINES_MAX
-    assert not_logged(2, "Release-owned paths in indices") in caplog.messages
+    assert [m for m in caplog.messages if "not logged" in m] == [
+        not_logged(2, "Release-owned paths in indices")
+    ]
 
 
 def test_settle_overwrites_quotes_each_held_payload_cut_and_escaped() -> None:

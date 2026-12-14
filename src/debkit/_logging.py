@@ -8,12 +8,12 @@ same handler. It imports only the `_escape` leaf.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import logging
 import sys
 import threading
 import traceback
+from contextlib import suppress
 from enum import StrEnum
 from types import TracebackType
 from typing import TextIO
@@ -161,6 +161,22 @@ class _JsonFormatter(logging.Formatter):
         return json.dumps(payload, ensure_ascii=False)
 
 
+def _write_line(stream: TextIO, line: str) -> None:
+    """Write one shown line and flush it, dropping it when the stream fails.
+
+    A closed pipe (EPIPE, EAGAIN) or a stream that cannot encode the line drops it, as
+    `logging.Handler.handleError` drops its report: a raise would reach the caller, or an
+    excepthook's unescaped fallback.
+
+    Args:
+        stream: The stream written to.
+        line: The escaped line, without its newline.
+    """
+    with suppress(OSError, UnicodeError):
+        stream.write(line + "\n")
+        stream.flush()
+
+
 class _StderrHandler(logging.StreamHandler[TextIO]):
     """Write records to stderr; report a record that fails to format on one escaped line.
 
@@ -180,11 +196,7 @@ class _StderrHandler(logging.StreamHandler[TextIO]):
         # `format_exception_only` stands in for a message whose own `__str__` raises
         failure = "".join(traceback.format_exception_only(sys.exc_info()[1])).rstrip("\n")
         text = f"--- Logging error: {failure} (logged at {record.pathname}:{record.lineno})"
-        # a stream that fails (EPIPE, EAGAIN) drops the line, as `logging.Handler.handleError`
-        # drops it: a raise would reach the caller, or an excepthook's unescaped fallback
-        with contextlib.suppress(OSError):
-            self.stream.write(escape_control(cut_text(text, MESSAGE_MAX)) + "\n")
-            self.flush()
+        _write_line(self.stream, escape_control(cut_text(text, MESSAGE_MAX)))
 
 
 def _log_uncaught(
@@ -194,23 +206,24 @@ def _log_uncaught(
 
     Such an exception is a bug, not bad input → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups);
     its message may still carry repository text, so it is escaped like every record. A
-    KeyboardInterrupt keeps Python's default report on stderr, escaped like a plain traceback: an
-    exception it interrupted may carry repository text in its context.
+    KeyboardInterrupt is a user's choice, not a bug: it logs one WARNING line, with its traceback
+    only at DEBUG. A hook that fails itself, as on a second interrupt while it logs, writes one
+    fixed line: Python's fallback would print both exceptions unescaped.
 
     Args:
         exc_type: The exception class.
         exc: The exception.
         tb: Its traceback.
     """
-    if issubclass(exc_type, KeyboardInterrupt):
-        report = _shown_traceback("".join(traceback.format_exception(exc_type, exc, tb)))
-        # dropped on a failing stream, as `_StderrHandler.handleError` drops its line
-        with contextlib.suppress(OSError):
-            sys.stderr.write(report.rstrip("\n").replace("\n", "\n  ") + "\n")
-        return
-    logging.getLogger("debkit").critical(
-        "Uncaught exception: %s", _BUG_NOTE, exc_info=(exc_type, exc, tb)
-    )
+    log = logging.getLogger("debkit")
+    try:
+        if issubclass(exc_type, KeyboardInterrupt):
+            exc_info = (exc_type, exc, tb) if log.isEnabledFor(logging.DEBUG) else None
+            log.warning("Interrupted.", exc_info=exc_info)
+        else:
+            log.critical("Uncaught exception: %s", _BUG_NOTE, exc_info=(exc_type, exc, tb))
+    except BaseException:
+        _write_line(sys.stderr, "--- Logging error: the exception hook failed; report dropped.")
 
 
 def _log_uncaught_in_thread(args: threading.ExceptHookArgs) -> None:

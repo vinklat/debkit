@@ -114,13 +114,15 @@ def test_format_escapes_cover_every_format_and_separator_character() -> None:
     assert listed == _FORMAT_ESCAPES.keys(), f"Unicode {unicodedata.unidata_version}"
 
 
-@pytest.mark.parametrize("code", [0xD800, 0xDCFF, 0xDFFF], ids=["first", "escaped", "last"])
-def test_escape_control_shows_a_lone_surrogate_encodable(code: int) -> None:
+@pytest.mark.parametrize(
+    "code", [0xD800, 0xDCFF, 0xDFFF], ids=["first", "surrogateescape-byte", "last"]
+)
+def test_escape_control_shows_a_lone_surrogate(code: int) -> None:
     """A strict UTF-8 stream would refuse the surrogate an undecodable filename carries."""
     shown = escape_control(f"a{chr(code)}b")
 
     assert shown == f"a\\u{code:04x}b"
-    shown.encode("utf-8")
+    assert shown.isascii()
 
 
 def test_escape_traceback_keeps_newlines_only() -> None:

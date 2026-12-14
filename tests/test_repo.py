@@ -32,7 +32,7 @@ def _repo(params: RepoParams | None = None) -> Repo:
 
 
 def _log_selection(repo: Repo) -> None:
-    """Log the selection as `load` does after reading the Release."""
+    """Log the selection as `Repo._select` does after selecting."""
     repo._log_selection(_selection(repo))
 
 
@@ -1050,18 +1050,46 @@ def test_singular_architecture_warning_names_its_field_and_falls_back_to_index_p
     assert "'Bad!' in Release Architecture " in caplog.text
 
 
-def test_selection_accessors_log_nothing(caplog: pytest.LogCaptureFixture) -> None:
-    """Reading the selection is a query; `load` logs it → STYLE.md#logging."""
+_DROPS_LOGGED = [
+    "'../x' in Release Components is not a safe name. Skipped.",
+    "'Bad!' in Release Architectures is not an architecture. Skipped.",
+]
+
+
+def _repo_dropping_two_tokens() -> Repo:
     repo = _repo(RepoParams("bookworm", None, None))
     repo.release.fields = {"Components": "main ../x", "Architectures": "amd64 Bad!"}
     repo.release.digests = {"main/binary-amd64/Packages": dict(_DIGEST)}
+    return repo
+
+
+def test_selection_query_logs_nothing(caplog: pytest.LogCaptureFixture) -> None:
+    """`select_from_release` is a query; the `Repo` consumer logs → STYLE.md#logging."""
+    repo = _repo_dropping_two_tokens()
 
     with caplog.at_level(logging.DEBUG):
-        _components(repo)
-        list(repo.get_archs())
-        repo._get_indices()
+        _selection(repo)
 
     assert not caplog.messages
+
+
+@pytest.mark.parametrize(
+    "consume",
+    [lambda repo: repo.get_archs(), lambda repo: repo._get_indices()],
+    ids=["get-archs", "mirror-index-set"],
+)
+def test_selection_consumer_before_load_logs_each_drop_once(
+    caplog: pytest.LogCaptureFixture, consume: Callable[[Repo], object]
+) -> None:
+    """No consumer depends on running after `load` for its drops to be logged."""
+    repo = _repo_dropping_two_tokens()
+
+    with caplog.at_level(logging.WARNING):
+        consume(repo)
+        repo.get_archs()
+        repo._get_indices()
+
+    assert caplog.messages == _DROPS_LOGGED
 
 
 def test_log_selection_logs_each_line_once(caplog: pytest.LogCaptureFixture) -> None:
@@ -1118,8 +1146,25 @@ def test_log_selection_names_the_flat_component_the_selection_uses(
         _log_selection(repo)
 
     selection = _selection(repo)
-    assert (selection.components, selection.flat_listed) == (["first"], 2)
+    assert (selection.components, selection.flat_listed_count) == (["first"], 2)
     assert "Flat Release lists 2 components; using 'first'." in caplog.messages
+
+
+@pytest.mark.parametrize("listed", ["main", "main ../x"], ids=["one", "one-safe"])
+def test_log_selection_is_silent_for_a_flat_release_listing_one_component(
+    caplog: pytest.LogCaptureFixture, listed: str
+) -> None:
+    """A flat Release naming its one component has nothing to cut, so no flat warning."""
+    repo = _repo(make_params(flat=True))
+    repo.params.components = None
+    repo.release.fields = {"Components": listed}
+
+    with caplog.at_level(logging.WARNING):
+        _log_selection(repo)
+
+    selection = _selection(repo)
+    assert (selection.components, selection.flat_listed_count) == (["main"], None)
+    assert not any("Flat Release" in message for message in caplog.messages)
 
 
 _TOO_DEEP = "main" + "/a" * MAX_COMPONENT_SEGMENTS

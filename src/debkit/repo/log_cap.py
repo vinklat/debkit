@@ -38,8 +38,9 @@ def named_first(names: Sequence[str]) -> str:
 class CappedLines:
     """Log the first `LINES_MAX` lines of one walk, then one line counting the rest.
 
-    Use it as a context manager around the walk; the count line is logged on exit. A walk that
-    logs each line once checks its own set of what it reported before `add`.
+    Use it as a context manager around the walk; the count line is logged on exit. It dedupes
+    nothing: a walk logging each line once per repository checks `Repo._first_report` before
+    `add`, and one counting each record once per walk keeps a local set.
     """
 
     def __init__(self, logger: logging.Logger, what: str) -> None:
