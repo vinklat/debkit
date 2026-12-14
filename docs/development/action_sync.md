@@ -58,6 +58,9 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
   target object → [CRYPTO.md](../../CRYPTO.md#verification-failures); with digests checked, a
   transfer past its recorded `Size` stops without leaving one, and is not retried; when a cap
   applies → [VALIDATION.md](../../VALIDATION.md#object-sizes).
+- A payload that several source indices list with different digests is copied against the digests of
+  the first index naming it; `build_sync_lists` warns once per payload, capped at `LINES_MAX` lines
+  and then counted → [STYLE.md](../../STYLE.md#logging).
 - Corrupted target indices reset the target, and the sync proceeds →
   [CRYPTO.md](../../CRYPTO.md#verification-failures).
 - A target with neither `Release` nor `InRelease` is synced as empty; any other read failure stops

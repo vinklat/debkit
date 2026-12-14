@@ -46,8 +46,9 @@ partition "release.listed_indices()" {
         end note
       elseif (unsafe key or path?) then (yes)
         :skip, log warning
-        (capped at LINES_MAX, then counted,
-        once per repository);
+        (each key once per repository,
+        a walk logs LINES_MAX lines,
+        then counts the rest);
         note right
           a hostile Release cannot
           name a key outside the repo

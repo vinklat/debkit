@@ -24,9 +24,9 @@ rebuilt by name. Rules are owned by [CONFIG.md](../../CONFIG.md#sync) (flags),
 | Layout inverse | `repo/params.py` | `RepoParams.release_key()` maps a storage path back to its Release key |
 | Path safety | txstore | `is_unsafe_path()` rejects an unsafe index key → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Source payloads | `repo/sources.py` | `Sources` expands each stanza so payload files join the package set, unless a Release lists them |
-| Manifest | `repo/release.py` | `IndexEntry`, `Release.listed_indices()` over the digest block; `select_from_release()` → `ReleaseSelection`: the selected components and archs, and the root Release `declared` architecture tokens → [VALIDATION.md](../../VALIDATION.md#architectures) |
+| Manifest | `repo/release.py` | `IndexEntry`, `Release.listed_indices()` over the digest block; `select_from_release()` → `ReleaseSelection`: the selected components and archs, and the root Release `declared` architecture tokens; it logs nothing → [VALIDATION.md](../../VALIDATION.md#architectures) |
 | Selection | `repo/index_selection.py` | `select_index_entry()` applies exclude, component, source, unparsed-index, and architecture rules; the last three read the key below its component, which `ComponentNames` splits at the longest selected or nested name |
-| Index set | `repo/__init__.py` | `Repo._get_indices()` builds path → `IndexTarget` (expected digests, and whether a parse proved the path) |
+| Index set | `repo/__init__.py` | `Repo._get_indices()` takes one selection through `Repo._select()`, which logs what it dropped, and builds path → `IndexTarget` (expected digests, and whether a parse proved the path) |
 | Shared root | `repo/shared_root.py` | `shared_root_claims()` loads every other `dists/<dist>/`; `SharedRoot.deletable()` keeps what it claims, `SharedRoot.replaceable()` what it pins |
 | Copy reduction | `repo/repo_sync.py` | `RepoSync._reduce_indices()` drops indices the target already holds unchanged |
 | Transfer skip | `repo/repo_sync.py` | `RepoSync.sync()` skips an unproven index whose transfer finds it missing at the source |
@@ -83,10 +83,12 @@ filtered by selection rules and by what the source actually publishes.
   match the bytes the root Release load fetched and verified, so a source cannot pass the checks
   with one Release and serve another → [CRYPTO.md](../../CRYPTO.md#verification-order).
 - An architecture token is matched only against the architectures the repository knows: the selected
-  set plus the root Release tokens, `ReleaseSelection.declared` from `select_from_release()`. A name
-  part that merely looks like one, such as `dep11/icons-64x64.tar.gz`, is left alone, and `all` is
-  always selected. Where several known architectures end at one token the longest owns it, so
-  selecting `kfreebsd-amd64` keeps its indices even while plain `amd64` is unselected →
+  set plus the kept root Release tokens (`ReleaseSelection.declared.kept`), from the one selection
+  `Repo._get_indices()` takes through `Repo._select()`, which logs its dropped tokens once per
+  repository → [STYLE.md](../../STYLE.md#logging). A name part that merely looks like one, such as
+  `dep11/icons-64x64.tar.gz`, is left alone, and `all` is always selected. Where several known
+  architectures end at one token the longest owns it, so selecting `kfreebsd-amd64` keeps its
+  indices even while plain `amd64` is unselected →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
 - Source indices follow the `source` architecture: `<component>/source/` keys, flat `Sources*`
   files, and `-source` tokens are mirrored only when it is selected, so a mirror never carries a
