@@ -5,6 +5,12 @@ release steps → [SETUP.md](SETUP.md#release).
 
 ## Unreleased
 
+## 0.1.4 - 2026-12-14
+
+Approved redirects of GPG-verified repositories, the transaction outcome after a failed write, and
+safer logging of untrusted repository text. Release →
+[v0.1.4](https://github.com/vinklat/debkit/releases/tag/v0.1.4).
+
 | Change | Migration |
 | -- | -- |
 | Redirects | `--allow-redirects` follows the redirects txstore approves for a GPG-verified `http(s)` repository, as to a CDN; `--redirect-targets` adds prefixes → [STORAGE.md](STORAGE.md#construction). |
