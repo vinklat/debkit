@@ -245,6 +245,12 @@ def _attach_state(
     repo.release.listed_indices.side_effect = lambda: list(listed)
     repo.release.digests = {entry.key: entry.digests for entry in listed}
     repo.release.fields = dict(release_fields or {})
+    # the real token readers over the stubbed fields and digests, so a stub cannot disagree with
+    # them; any other class member would come back as a silent mock
+    repo.release.component_tokens.side_effect = partial(RootRelease.component_tokens, release)
+    repo.release.arch_tokens.side_effect = partial(RootRelease.arch_tokens, release)
+    repo.release.listed_arch_tokens.side_effect = partial(RootRelease.listed_arch_tokens, release)
+    repo.release.merge_components.side_effect = partial(RootRelease.merge_components, release)
     if components:
         comp_indices = component_indices or {}
         for cname, archs in components.items():

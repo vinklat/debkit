@@ -5,12 +5,16 @@ See TESTING.md for the test matrix and conventions.
 
 from __future__ import annotations
 
+import logging
 import os
+import sys
+import threading
 from argparse import Namespace
 from collections.abc import Iterator
 
 import pytest
 
+from debkit._logging import QUIET_LOGGERS
 from debkit.argparser import parse_cli
 
 # Variables that pick botocore's profile or a backend's CA store → TESTING.md#harness-and-gates.
@@ -32,6 +36,8 @@ def _isolated_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     Unsets every ``DEBKIT_*`` and ``TXSTORE_*`` variable and the AWS profile and CA bundle
     variables, and points the AWS config files at ``os.devnull``: each ``StorageS3`` reads them at
     construction, so an unknown profile or an empty CA bundle there would fail every S3 test.
+    Restores ``sys.excepthook``, ``threading.excepthook``, and ``sys.unraisablehook`` after the
+    test.
     """
     for name in list(os.environ):
         if name.startswith(("DEBKIT_", "TXSTORE_")):
@@ -40,6 +46,30 @@ def _isolated_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
     for name in _AWS_FILE_VARS:
         monkeypatch.setenv(name, os.devnull)
+    # `configure_logging` replaces them; `_restore_logging` undoes the rest of it
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)
+    monkeypatch.setattr(threading, "excepthook", threading.excepthook)
+    monkeypatch.setattr(sys, "unraisablehook", sys.unraisablehook)
+
+
+@pytest.fixture(autouse=True)
+def _restore_logging() -> Iterator[None]:
+    """Undo what `configure_logging` set on the root and quiet loggers after every test.
+
+    A test that left the root at `ERROR` would hide the warnings a later `caplog` test reads.
+
+    Yields:
+        Nothing; the test runs between capture and restore.
+    """
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    quiet = {name: logging.getLogger(name).level for name in QUIET_LOGGERS}
+    yield
+    root.handlers[:] = handlers
+    root.setLevel(level)
+    for name, quiet_level in quiet.items():
+        logging.getLogger(name).setLevel(quiet_level)
+    logging.captureWarnings(False)
 
 
 @pytest.fixture(scope="session")

@@ -8,8 +8,8 @@ target commits every change or discards them all. Rules are owned by
 [CRYPTO.md](../../CRYPTO.md#verification-failures) (checksum abort),
 [VALIDATION.md](../../VALIDATION.md#object-sizes) (transfer size caps),
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) (exit groups),
-[STORAGE.md](../../STORAGE.md#construction) (redirect scope),
-[STORAGE.md](../../STORAGE.md#transactions) (transaction behavior), and
+[STYLE.md](../../STYLE.md#logging) (capped warnings), [STORAGE.md](../../STORAGE.md#construction)
+(redirect scope), [STORAGE.md](../../STORAGE.md#transactions) (transaction behavior), and
 [STORAGE.md](../../STORAGE.md#transaction-outcome) (failed-write notes). The user-facing walkthrough
 is in [examples.md](../guides/examples.md#mirror-a-repository).
 
@@ -58,6 +58,9 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
   target object → [CRYPTO.md](../../CRYPTO.md#verification-failures); with digests checked, a
   transfer past its recorded `Size` stops without leaving one, and is not retried; when a cap
   applies → [VALIDATION.md](../../VALIDATION.md#object-sizes).
+- A payload that several source indices list with different digests is copied against the digests of
+  the first package the diff copies for it (added before updated); planning warns once per payload
+  in each pass, capped at `LINES_MAX` lines and then counted → [STYLE.md](../../STYLE.md#logging).
 - Corrupted target indices reset the target, and the sync proceeds →
   [CRYPTO.md](../../CRYPTO.md#verification-failures).
 - A target with neither `Release` nor `InRelease` is synced as empty; any other read failure stops
@@ -84,11 +87,12 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
 its skips, transaction wiring, `--verify-existing`, and the refusal of a payload and an index past
 their recorded `Size` on a real tree; `tests/test_release.py` covers each freshness rule;
 `tests/test_repo_sync.py` covers list building and transfer, including the recorded-`Size` cap and
-its refusal without retry; `tests/test_repo.py` covers `max_recorded_size`;
-`tests/test_action_sync.py` also covers that the source follows redirects and the sync target never
-does; `tests/test_action.py` covers the note `recorded_write` leaves for each transaction outcome
-and the `Transaction closed.` log; `tests/test_action_sync.py` covers a `check --fix` that commits
-and still fails; `tests/test_cli_main.py` covers how the CLI reports the notes →
+its refusal without retry, and the capped warnings for payloads whose source digests disagree;
+`tests/test_repo.py` covers `max_recorded_size`; `tests/test_action_sync.py` also covers that the
+source follows redirects and the sync target never does; `tests/test_action.py` covers the note
+`recorded_write` leaves for each transaction outcome and the `Transaction closed.` log;
+`tests/test_action_sync.py` covers a `check --fix` that commits and still fails;
+`tests/test_cli_main.py` covers how the CLI reports the notes →
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
 [TESTING.md](../../TESTING.md#required-coverage).
 
@@ -98,8 +102,9 @@ and still fails; `tests/test_cli_main.py` covers how the CLI reports the notes �
   [CRYPTO.md](../../CRYPTO.md#release-freshness),
   [CRYPTO.md](../../CRYPTO.md#verification-failures),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),
-  [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STORAGE.md](../../STORAGE.md#construction),
-  [STORAGE.md](../../STORAGE.md#transactions), [STORAGE.md](../../STORAGE.md#transaction-outcome).
+  [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STYLE.md](../../STYLE.md#logging),
+  [STORAGE.md](../../STORAGE.md#construction), [STORAGE.md](../../STORAGE.md#transactions),
+  [STORAGE.md](../../STORAGE.md#transaction-outcome).
 - Sibling pages: [repo_sync_indices.md](repo_sync_indices.md),
   [action_pkg_insert.md](action_pkg_insert.md), [action_pkg_remove.md](action_pkg_remove.md),
   [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.5/docs/development/class.md).

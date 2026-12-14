@@ -42,6 +42,7 @@ from debkit.action.action_sync import MAX_UPDATED_REPO_RETRIES, ActionCheck, Act
 from debkit.repo.component import ComponentException, IndexLoad
 from debkit.repo.hashes import ChecksumException
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
+from debkit.repo.log_cap import LINES_MAX
 from debkit.repo.params import RepoParams
 from debkit.repo.release import ReleaseNotFoundException, ReleaseReadException, RootRelease
 from debkit.repo.repo_diff import RepoDiff
@@ -393,7 +394,7 @@ def test_sync_logs_each_release_token_warning_once(
         action.sync()
 
     assert (tmp_path / "tgt" / "pool/main/f/foo/foo_3_amd64.deb").exists()
-    assert caplog.text.count("'../evil' is not a safe name") == 1
+    assert caplog.text.count("'../evil' in Release Components") == 1
 
 
 @pytest.mark.parametrize("tail", [b"x", b" and an endless tail"], ids=["one-byte-over", "endless"])
@@ -1010,7 +1011,7 @@ def test_sync_refuses_a_selected_component_naming_an_index_directory(tmp_path: P
         StorageFS(str(tmp_path / "src")), tmp_path / "tgt", components=("main", "main/source")
     )
 
-    with pytest.raises(ComponentException, match="Cannot load main/source"):
+    with pytest.raises(ComponentException, match="Cannot load 'main/source'"):
         action.sync()
 
     assert not (tmp_path / "tgt" / _PREFIX).exists()
@@ -1409,6 +1410,23 @@ def _check_action(
     action.history_retention = HistoryRetention(max_age_days=0)
     action.target_repo = RepoRW(storage, RepoParams("bookworm", selected, ["amd64"]))
     return action
+
+
+def test_check_logs_every_listed_file_on_its_own_line(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A long listing is neither joined into one line nor capped: the log is its only listing."""
+    action = _check_action(StorageFS(str(tmp_path)))
+    missing = [f"pool/m{i:02}.deb" for i in range(LINES_MAX + 2)]
+    target = MagicMock()
+    target.check.return_value = CheckReport(missing, ["junk"], 0, 0)
+
+    with caplog.at_level(logging.DEBUG, logger="debkit.action.action_sync"):
+        action._check_target(target)
+
+    listed = [m for m in caplog.messages if m.startswith(("Missing file", "Orphan file"))]
+    assert listed == [*(f"Missing file: '{path}'" for path in missing), "Orphan file: 'junk'"]
+    assert "not logged" not in caplog.text
 
 
 def test_check_finds_a_consistent_repository_consistent(

@@ -58,7 +58,7 @@ Exits outside the groups:
 | -- | -- |
 | Argparse usage error, including `ArgumentTypeError` from a type converter, an invalid `DEBKIT_*` value, a missing required option, or a verification-switch conflict → [CRYPTO.md](CRYPTO.md#verification-switches) | Usage text, status 2 (group Usage) |
 | `check` finds an inconsistent repository | `Repository is not consistent.`, status 1 |
-| A builtin `ValueError` or other programming error | Uncaught: a traceback, never an input-error message |
+| A builtin `ValueError` or other programming error | Uncaught: the exception hooks log it once logging is configured → [STYLE.md](STYLE.md#logging), status 1, never an input-error message |
 
 ## Orchestration vs repo semantics
 

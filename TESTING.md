@@ -14,7 +14,8 @@ not copied here.
   tests use `fake_pars`, both from `tests/conftest.py`.
 - `tests/conftest.py` clears every `DEBKIT_*` and `TXSTORE_*` variable and the AWS profile and CA
   bundle variables, and points the AWS config files at `os.devnull`, before each test; a test sets
-  one with `monkeypatch.setenv`.
+  one with `monkeypatch.setenv`. It restores the root logger, the quiet loggers, and the exception
+  hooks `configure_logging` sets after each test.
 - Factory helpers and storage stubs live in `tests/helpers/`; prefer them over ad-hoc setup. A real
   repository tree on disk comes from `tests/helpers/trees.py`.
 - Import txstore through its façade only; a storage need its public names do not meet goes to
@@ -48,7 +49,8 @@ not copied here.
 | Option precedence | Flag over variable over default; a switch's `--no-` form overrides its variable; an empty variable counts as unset. |
 | Option failures | An invalid variable or one outside the choices → usage error naming it (Usage); a required option resolves from its variable or → usage error naming both (Usage). |
 | Secrets | A secret resolves from its variable and has no flag; no secret value appears in `--help`; a stand-in `zstd` and `gpg` on `PATH` see no `DEBKIT_*` or `TXSTORE_*` variable → [CONFIG.md](CONFIG.md#secrets). |
-| Logging | Plain and JSON lines; the DEBUG format and the quiet third-party loggers. |
+| Logging | Plain and JSON lines; the DEBUG format, the quiet third-party loggers, the message and traceback caps, control- and format-character escaping of messages and tracebacks, the exception hooks, and the per-walk line cap → [STYLE.md](STYLE.md#logging). |
+| Escape table | A scan of every code point fails when the running Python's Unicode adds or retires a format (Cf) or separator (Zl, Zp) character → [STYLE.md](STYLE.md#logging). |
 | Actions | Orchestration, argument combinations, and error propagation. |
 | Action transactions | Begin and commit on success, discard on failure, and no-op on a non-transactional storage. |
 | Action retention | The retention policy built by `Action.__init__` reaches `maybe_transaction` through `recorded_write()`. |
@@ -109,7 +111,7 @@ surface rather than a single module:
 | `test_repo_package.py` | `repo/package.py`. |
 | `test_hashes.py` | `repo/hashes.py`: hash-block parsing and `HexDigests`. |
 | `test_repo_rw.py` | `repo/repo_rw.py`, and `repo/shared_root.py`, whose claims and reconciliation lists `RepoRW` exposes. |
-| `test_logging.py` | `_logging.py`, and the control-character escaping of `_escape.py` through the plain log lines. |
+| `test_logging.py` | `_logging.py`, and the escaping of `_escape.py` through plain and JSON log lines. |
 | `test_action_history.py` | `log` / `revert` / `prune` wiring: brief and JSON output, dry run, guards. |
 | `test_check_docs.py` | Contract-doc checker, loaded from `scripts/check_docs.py` by path. |
 | `test_render_diagrams.py` | Diagram renderer and freshness check, loaded from `scripts/render_diagrams.py` by path. |
@@ -121,3 +123,6 @@ For each change: update the owning contract, add the narrowest test that can fal
 the behavior belongs to that module; add a file only for a new contract surface. Prefer
 representative cases over encyclopedic matrices, and never copy payloads, field limits, or error
 explanations from the owning contract.
+
+A failing escape-table scan is a deliberate gate: update `_escape._FORMAT_ESCAPES` and its version
+note; never skip it.

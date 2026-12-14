@@ -15,6 +15,7 @@ from debian import debfile
 from debian.arfile import ArError
 from txstore import StorageException, StorageTooLargeException, is_unsafe_path
 
+from debkit._escape import quote_brief
 from debkit.repo.compress import CODECS, CorruptStreamError, SizeLimitError, zstd_decompress
 from debkit.repo.package import Package
 from debkit.repo.params import pool_path
@@ -85,23 +86,24 @@ def _control_of(fp: IO[bytes], path: str) -> bytes | None:
         raise
     except ValueError as exc:
         # python-debian reads an ar member header's numeric fields with a bare `int()`
-        raise DebFileException(f"Invalid .deb file {path}: {exc}") from exc
+        raise DebFileException(f"Invalid .deb file {quote_brief(path)}: {exc}") from exc
     # python-debian refuses a .deb without exactly one known `control.tar*` member, so one is
     # always found; the first is read, and an unknown one placed ahead is refused below
     part = next(member for member in deb.getmembers() if member.name.startswith("control.tar"))
+    where = f"{quote_brief(part.name)} of {quote_brief(path)}"
     if part.size > MAX_CONTROL_BYTES:
-        raise DebFileException(f"{part.name} of {path} is larger than {MAX_CONTROL_BYTES} bytes")
+        raise DebFileException(f"{where} is larger than {MAX_CONTROL_BYTES} bytes")
     decode = _CONTROL_DECODERS.get(part.name.removeprefix("control.tar"))
     if decode is None:
-        raise DebFileException(f"{part.name} of {path} has an unknown compression")
+        raise DebFileException(f"{where} has an unknown compression")
     try:
         tar_data = decode(part.read(), MAX_CONTROL_TAR_BYTES)
     except SizeLimitError as exc:
-        raise DebFileException(
-            f"{part.name} of {path} decodes past {MAX_CONTROL_TAR_BYTES} bytes"
-        ) from exc
+        raise DebFileException(f"{where} decodes past {MAX_CONTROL_TAR_BYTES} bytes") from exc
     except CorruptStreamError as exc:
-        raise DebFileException(f"Invalid .deb file {path}: {part.name}: {exc}") from exc
+        raise DebFileException(
+            f"Invalid .deb file {quote_brief(path)}: {quote_brief(part.name)}: {exc}"
+        ) from exc
 
     with tarfile.open(fileobj=BytesIO(tar_data), mode="r|") as tar:
         for member in tar:
@@ -109,7 +111,7 @@ def _control_of(fp: IO[bytes], path: str) -> bytes | None:
                 continue
             if member.size > MAX_CONTROL_BYTES:
                 raise DebFileException(
-                    f"control file of {path} is larger than {MAX_CONTROL_BYTES} bytes"
+                    f"control file of {quote_brief(path)} is larger than {MAX_CONTROL_BYTES} bytes"
                 )
             handle = tar.extractfile(member)
             return handle.read() if handle is not None else None
@@ -160,7 +162,7 @@ class DebFile:
             # before `StorageException`, its base: the caller that chose the cap names it
             raise
         except StorageException as exc:
-            raise DebFileException(f"Cannot read .deb file {path}: {exc}") from exc
+            raise DebFileException(f"Cannot read .deb file {quote_brief(path)}: {exc}") from exc
         # `ArError` is the base of `DebError`; a truncated ar header raises a bare `OSError`, a
         # truncated `control.tar` member an `EOFError` or a `TarError`, and one whose compressed
         # data does not decode past its first tar header an `LZMAError` or a `zlib.error`
@@ -172,7 +174,7 @@ class DebFile:
             lzma.LZMAError,
             zlib.error,
         ) as exc:
-            raise DebFileException(f"Invalid .deb file {path}: {exc}") from exc
+            raise DebFileException(f"Invalid .deb file {quote_brief(path)}: {exc}") from exc
 
     def _read_control(self, max_size: int | None) -> bytes | None:
         """Read the ``control`` file, streaming when the backend can seek.
@@ -190,7 +192,9 @@ class DebFile:
             with self.storage.get_stream(self.path) as fp:
                 return _control_of(fp, self.path)
         except UnsupportedOperation as exc:
-            logger.debug("%s cannot stream (%s); reading it into memory.", self.path, exc)
+            logger.debug(
+                "%s cannot stream (%s); reading it into memory.", quote_brief(self.path), exc
+            )
         with BytesIO(self.storage.get(self.path, max_size=max_size)) as fp:
             return _control_of(fp, self.path)
 
@@ -214,28 +218,40 @@ class DebFile:
         """
         control = self.control
         if not isinstance(control, bytes):
-            raise DebFileException(f"control file of {self.path} is not a bytes object")
+            raise DebFileException(
+                f"control file of {quote_brief(self.path)} is not a bytes object"
+            )
         # Debian Policy 5.1: control data is UTF-8
         # -> [VALIDATION.md](VALIDATION.md#control-file-encoding)
         try:
             control_lines = control.decode("utf-8")
         except UnicodeDecodeError as exc:
-            raise DebFileException(f"control file of {self.path} is not UTF-8: {exc}") from exc
+            raise DebFileException(
+                f"control file of {quote_brief(self.path)} is not UTF-8: {exc}"
+            ) from exc
         package: Package = Package(fields={"Filename": "", "Size": "0"})
         package.parse(control_lines, controls_only=True)
         pkg_name = package.fields.get("Package")
         if not isinstance(pkg_name, str) or not _PACKAGE_NAME.fullmatch(pkg_name):
-            raise DebFileException(f"{self.path} names no valid Package: {pkg_name!r}")
+            raise DebFileException(
+                f"{quote_brief(self.path)} names no valid Package: {quote_brief(pkg_name)}"
+            )
         source = _SOURCE_VERSION.sub("", str(package.fields.get("Source", pkg_name)))
         if not _PACKAGE_NAME.fullmatch(source):
-            raise DebFileException(f"{self.path} names no valid Source: {source!r}")
+            raise DebFileException(
+                f"{quote_brief(self.path)} names no valid Source: {quote_brief(source)}"
+            )
         version = package.fields.get("Version")
         if not isinstance(version, str) or not _VERSION.fullmatch(version):
-            raise DebFileException(f"{self.path} names no valid Version: {version!r}")
+            raise DebFileException(
+                f"{quote_brief(self.path)} names no valid Version: {quote_brief(version)}"
+            )
 
         filename = pool_path(self.comp, source, self.path)
         if is_unsafe_path(filename):
-            raise DebFileException(f"unsafe pool path for {self.path}: {filename!r}")
+            raise DebFileException(
+                f"unsafe pool path for {quote_brief(self.path)}: {quote_brief(filename)}"
+            )
         package.set_filename(filename)
 
         return package

@@ -20,7 +20,8 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 import txstore
 from helpers import trees
-from helpers.factories import make_package, make_params, make_storage_mock
+from helpers.factories import make_package, make_params, make_repo_rw, make_storage_mock
+from helpers.logs import not_logged
 from helpers.storage import CDN_POLICY
 from helpers.trees import payload_path, write_dist
 from txstore import (
@@ -32,10 +33,11 @@ from txstore import (
 )
 
 import debkit.repo as repo_package
-from debkit._escape import BRIEF_MAX
+from debkit._escape import BRIEF_MAX, ERROR_MAX, brief_error, quote_brief
 from debkit.repo import Repo
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
+from debkit.repo.log_cap import LINES_MAX
 from debkit.repo.params import RepoParams
 from debkit.repo.release import RootRelease
 from debkit.repo.repo_rw import CheckReport, RepoRW
@@ -50,13 +52,8 @@ from debkit.repo.shared_root import (
 
 
 def _repo() -> tuple[RepoRW, MagicMock]:
-    storage = make_storage_mock()
-    repo = RepoRW(storage, make_params())
-    release = MagicMock(name="Release")
-    release.fields = {}
-    repo.release = release
-    repo.components = {}
-    return repo, release
+    repo = make_repo_rw(storage=make_storage_mock(), params=make_params())
+    return repo, cast(MagicMock, repo.release)
 
 
 def test_setup_starts_the_root_release() -> None:
@@ -142,6 +139,39 @@ def test_insert_into_one_named_component_keeps_the_others_listed(tmp_path: Path)
     assert repo.save() is True
 
     assert b"\nComponents: main contrib\n" in storage.get("dists/bookworm/Release")
+
+
+def test_load_of_a_real_release_logs_its_dropped_tokens_capped_once_per_repository(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The parsed Release, not assigned fields, feeds the cap and the index-path fallback, and
+    a reload logs only a token it did not log before → STYLE.md#logging."""
+    bad = " ".join(f"../c{i}" for i in range(LINES_MAX + 3))
+    write_dist(tmp_path, "bookworm", release_components=f"main {bad}")
+    release = tmp_path / "dists/bookworm/Release"
+    release.write_bytes(
+        release.read_bytes().replace(b"Architectures: amd64\n", b"Architecture: Bad!\n")
+    )
+    repo = RepoRW(StorageFS(str(tmp_path)), RepoParams("bookworm", None, None, verify_gpg=False))
+
+    with caplog.at_level(logging.WARNING):
+        repo.load()
+        repo.get_archs()
+        repo._get_indices()
+    first = list(caplog.messages)
+    release.write_bytes(release.read_bytes().replace(b"../c0 ", b"../changed "))
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        repo.load()
+
+    assert (repo.get_archs(), list(repo.components)) == (["amd64"], ["main"])
+    dropped = "in Release Components is not a safe name. Skipped."
+    assert first == [
+        *(f"'../c{i}' {dropped}" for i in range(LINES_MAX)),
+        not_logged(3, "invalid tokens in Release Components"),
+        "'Bad!' in Release Architecture is not an architecture. Skipped.",
+    ]
+    assert caplog.messages == [f"'../changed' {dropped}"]
 
 
 def test_save_leaves_the_release_when_no_component_saved() -> None:
@@ -585,16 +615,18 @@ class _FaultyFS(StorageFS):
         unreadable: str = "",
         undeletable: str = "",
         unwritable: str = "",
+        read_error: StorageException | None = None,
     ) -> None:
         super().__init__(base_dir)
         self.unreadable = unreadable
+        self.read_error = read_error
         self.undeletable = undeletable
         self.unwritable = unwritable
         self.metadata_writes: list[tuple[str, dict[str, str], str | None]] = []
 
     def get_digests(self, path: str, *, max_size: int | None = None) -> dict[str, str]:
         if path == self.unreadable:
-            raise StorageException(f"backend down reading {path}")
+            raise self.read_error or StorageException(f"backend down reading {path}")
         return super().get_digests(path, max_size=max_size)
 
     def delete(self, path: str) -> None:
@@ -630,12 +662,13 @@ def test_check_finds_a_clean_tree_clean(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("fix", [False, True])
 def test_check_counts_a_corrupt_payload_and_deletes_it_only_with_fix(
-    tmp_path: Path, fix: bool
+    tmp_path: Path, fix: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
     repo = _checked(tmp_path)
     (tmp_path / _FOO).write_bytes(b"corrupt")
 
     assert repo.check(fix=fix) == CheckReport([], [], 1, 1 if fix else 0)
+    assert f"Checksum verify failed: {_FOO!r}" in caplog.messages
     assert (tmp_path / _FOO).exists() is not fix
     assert (tmp_path / _BAR).exists()
 
@@ -650,7 +683,7 @@ def test_check_fix_keeps_a_corrupt_payload_whose_bytes_another_dist_records(
 
     assert repo.check(fix=True) == CheckReport([], [], 1, 0)
     assert (tmp_path / _FOO).read_bytes() == b"trixie build"
-    assert f"Keep: {_FOO}" in caplog.text
+    assert f"Keep: {_FOO!r}" in caplog.text
 
 
 def test_check_fix_deletes_a_corrupt_payload_no_other_dist_records(tmp_path: Path) -> None:
@@ -956,7 +989,52 @@ def test_check_logs_an_orphan_it_cannot_delete_and_counts_it_unfixed(
     (tmp_path / key).write_bytes(b"orphan")
 
     assert repo.check(fix=True).fixed == 0
-    assert f"Error deleting file: {key}" in caplog.text
+    assert f"Error deleting file: {key!r}" in caplog.text
+
+
+def test_check_cuts_the_storage_error_of_an_orphan_with_a_long_key(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A storage error names its whole key; the line already quotes the key, cut."""
+    key = "pool/main/z/" + "/".join(["y" * 200] * 3) + "/zz_1_amd64.deb"
+    repo = _checked(tmp_path, _FaultyFS(str(tmp_path), undeletable=key))
+    (tmp_path / key).parent.mkdir(parents=True)
+    (tmp_path / key).write_bytes(b"orphan")
+
+    assert repo.check(fix=True).fixed == 0
+    [line] = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Error deleting")]
+    assert brief_error(StorageException(f"denied deleting {key}")) in line
+    assert len(line) < 2 * ERROR_MAX
+
+
+def test_check_logs_a_deleted_orphan_cut_to_the_brief_limit(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A listed storage key can be any length, so the delete line quotes it cut."""
+    repo = _checked(tmp_path)
+    key = "pool/main/" + "z" * 200 + ".deb"
+    (tmp_path / key).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / key).write_bytes(b"orphan")
+
+    with caplog.at_level(logging.INFO, logger="debkit.repo.repo_rw"):
+        repo.check(fix=True)
+
+    assert f"Delete: {key[:BRIEF_MAX]!r}...(+{len(key) - BRIEF_MAX} chars)" in caplog.text
+    assert key not in caplog.text
+
+
+def test_check_cuts_the_storage_error_of_a_payload_it_cannot_read(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A storage error can name a remote key of any length; the line cuts it at `ERROR_MAX`."""
+
+    error = StorageException("backend down reading " + "k" * (ERROR_MAX * 4))
+    repo = _checked(tmp_path, _FaultyFS(str(tmp_path), unreadable=_FOO, read_error=error))
+
+    assert repo.check().failed == 1
+    [line] = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Error checking")]
+    assert brief_error(error) in line
+    assert len(line) < 2 * ERROR_MAX
 
 
 def test_check_counts_a_payload_it_cannot_read_as_failed(tmp_path: Path) -> None:
@@ -1091,6 +1169,25 @@ def test_shared_root_is_unknown_while_another_dist_does_not_load(
     assert reason in caplog.text
 
 
+def test_shared_root_cuts_the_error_of_a_neighbour_that_does_not_load(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A per-dist line shows its caught error cut at `ERROR_MAX` → STYLE.md#logging."""
+    write_dist(tmp_path, "bookworm", {"foo": "2"})
+    write_dist(tmp_path, "bullseye", {"bar": "1"})
+    error = txstore.StorageException("pool/" + "y" * 4000)
+
+    with (
+        patch("debkit.repo.shared_root._claims_of", side_effect=error),
+        caplog.at_level(logging.WARNING),
+    ):
+        RepoRW(StorageFS(str(tmp_path)), make_params()).shared_root()
+
+    [line] = [r.getMessage() for r in caplog.records if "did not load" in r.getMessage()]
+    assert brief_error(error) in line
+    assert len(line) < 2 * ERROR_MAX
+
+
 def test_shared_root_is_unknown_while_another_dist_lists_an_unsafe_component(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1139,6 +1236,49 @@ def test_shared_root_lines_shorten_a_long_unsafe_dist(caplog: pytest.LogCaptureF
     assert f"...(+{len(dist) - BRIEF_MAX} chars)" in caplog.text
     assert "keeping what dists '\\x1b" in caplog.text
     assert "y" * (BRIEF_MAX + 1) not in caplog.text
+
+
+def test_shared_root_caps_the_lines_of_many_unsafe_dists(caplog: pytest.LogCaptureFixture) -> None:
+    """The dist names come from the storage listing, so their walk logs `LINES_MAX` lines, one
+    count line, and a summary naming the first `LINES_MAX` → STYLE.md#logging."""
+    dists = [f"\x1bdist{i:02}" for i in range(LINES_MAX + 3)]
+
+    with caplog.at_level(logging.INFO):
+        shared_root_claims(
+            make_storage_mock(), make_params(), existing={f"dists/{d}/Release" for d in dists}
+        )
+
+    refusals = [m for m in caplog.messages if "is not a safe name" in m]
+    assert len(refusals) == LINES_MAX
+    assert "3 more shared root dists not logged." in caplog.messages
+    [summary] = [m for m in caplog.messages if m.startswith("Shared root: keeping")]
+    assert summary.endswith(f"{quote_brief(dists[LINES_MAX - 1])}, and 3 more claim")
+    assert quote_brief(dists[LINES_MAX]) not in summary
+
+
+def test_shared_root_counts_a_dist_that_did_not_load_past_the_cap_of_unsafe_ones(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Unsafe names sorting first push a load failure into the count line, so one summary
+    keeps both kinds, and what they hold back, visible → STYLE.md#logging."""
+    unsafe = [f"\x1bdist{i:02}" for i in range(LINES_MAX)]
+    existing = {f"dists/{d}/Release" for d in [*unsafe, "zz"]}
+
+    with (
+        patch("debkit.repo.shared_root._claims_of", side_effect=txstore.StorageException("down")),
+        caplog.at_level(logging.WARNING),
+    ):
+        shared = shared_root_claims(make_storage_mock(), make_params(), existing=existing)
+
+    assert not shared.complete
+    refusals = [m for m in caplog.messages if "is not a safe name" in m]
+    assert len(refusals) == LINES_MAX
+    held = "nothing outside dists/bookworm/ is deleted or overwritten."
+    assert sum(held in m for m in caplog.messages) == 1
+    assert not any("did not load" in m for m in caplog.messages)
+    assert caplog.messages[-1] == (
+        f"Shared root incomplete: {LINES_MAX} dists with an unsafe name, 1 failing to load; {held}"
+    )
 
 
 def test_consistency_lists_of_a_flat_layout_on_an_unlisted_storage_share_no_root() -> None:

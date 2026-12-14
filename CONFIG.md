@@ -28,7 +28,7 @@ in `argparser.py`, subcommand flags in the owning `Action*` module.
 | `-V`, `--version` | none | none | Prints `__version__` and exits |
 | `--target-url` | `DEBKIT_TARGET_URL` | — | Target deb source string → [VALIDATION.md](VALIDATION.md#debian-source-strings) |
 | `-l`, `--log-level` | `DEBKIT_LOG_LEVEL` | `INFO` | Values → [VALIDATION.md](VALIDATION.md#log-levels) |
-| `--log-format` | `DEBKIT_LOG_FORMAT` | `plain` | `plain` lines (module and function added at DEBUG) with control characters but tab escaped as `\xNN`, or one `json` object per line |
+| `--log-format` | `DEBKIT_LOG_FORMAT` | `plain` | `plain` lines (plus module and function at DEBUG) or one `json` object per line; escaping, message cut, and tracebacks → [STYLE.md](STYLE.md#logging) |
 | `-n`, `--skip-verify` | `DEBKIT_SKIP_VERIFY` | off | Disables TLS, GPG, and digest verification → [CRYPTO.md](CRYPTO.md#verification-switches) |
 | `--skip-verify-ssl` | `DEBKIT_SKIP_VERIFY_SSL` | off | Disables TLS certificate verification |
 | `--skip-verify-gpg` | `DEBKIT_SKIP_VERIFY_GPG` | off | Disables GPG verification and Release signing → [CRYPTO.md](CRYPTO.md#verification-switches) |
@@ -65,7 +65,7 @@ Accepted by `dump`, `list`, `stats`, `insert`, `remove`, `sync`, `check`, `log`,
 
 | Flag | Variable | Default | Interpretation |
 | -- | -- | -- | -- |
-| `-o`, `--output` | `DEBKIT_OUTPUT` | `brief` | `brief` lines, with control characters in Release fields and storage keys escaped as `\xNN` like plain logs, or `json` |
+| `-o`, `--output` | `DEBKIT_OUTPUT` | `brief` | `brief` lines, with control and format characters in Release fields and storage keys escaped like log messages → [STYLE.md](STYLE.md#logging), or `json` |
 
 ## Insert
 

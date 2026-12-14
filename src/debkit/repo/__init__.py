@@ -15,24 +15,18 @@ from txstore import StorageException, compare_digests, is_unsafe_path
 from debkit._escape import quote_brief
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.hashes import largest_recorded_size, parse_size
-from debkit.repo.index_selection import (
-    MAX_COMPONENT_SEGMENTS,
-    ComponentNames,
-    cut_to_component_depth,
-    ends_in_index_dir,
-    parse_listed_index,
-    select_index_entry,
-)
+from debkit.repo.index_selection import ComponentNames, select_index_entry
+from debkit.repo.log_cap import CappedLines
 from debkit.repo.package import PackageException
 from debkit.repo.packages import diff_packages
-from debkit.repo.params import (
-    ARCH_ANY,
-    FLAT_COMPONENT,
-    RepoParams,
-    is_safe_name,
-    is_valid_arch,
+from debkit.repo.params import RepoParams
+from debkit.repo.release import (
+    ROOT_RELEASE_KEYS,
+    DroppedToken,
+    Release,
+    RootRelease,
+    select_from_release,
 )
-from debkit.repo.release import ROOT_RELEASE_KEYS, Release, RootRelease
 from debkit.repo.repo_diff import RepoDiff
 
 if TYPE_CHECKING:
@@ -40,10 +34,11 @@ if TYPE_CHECKING:
 
     from debkit.repo.gnupg import GnuPG
     from debkit.repo.package import Package
-    from debkit.repo.release import IndexEntry
+    from debkit.repo.release import IndexEntry, ReleaseSelection
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
+
 
 # each component and arch slot -> its package map, by `Filename`, as `Repo.snapshot` takes it
 type RepoSnapshot = dict[tuple[str, str], dict[str, Package]]
@@ -78,7 +73,9 @@ def _package_size(filename: str, package: Package) -> int:
     """
     size = parse_size(package.fields["Size"])
     if size is None:
-        raise PackageException(f"{filename} has a malformed Size: {package.fields['Size']!r}")
+        raise PackageException(
+            f"{quote_brief(filename)} has a malformed Size: {quote_brief(package.fields['Size'])}"
+        )
     return size
 
 
@@ -106,13 +103,10 @@ class Repo:
         self.gpg = gpg
         self.release = RootRelease(storage, params, gpg=gpg)
         self.components: dict[str, Component] = {}
-        # Release-token lines already logged. A sync reloads its source after each pass and
-        # builds the index set again, so each is logged once per repository; the selection is
-        # not cached at load, since a reload, `setup()`, and `save()` change the Release
-        self._release_lines_logged: set[str] = set()
-        # payloads reported as Release-owned. Building the package set again in one run, as a
-        # sync and its check do, reports each once
-        self._owned_payloads_warned: set[str] = set()
+        # lines logged or counted once per repository, keyed by a tag naming the line and what it
+        # reports with tokens whole; a sync reloads and rebuilds each pass
+        # -> [STYLE.md](STYLE.md#logging)
+        self._lines_reported: set[tuple[object, ...]] = set()
 
         logger.debug(
             "Repo: Storage=%s, Dist=%s, Components=%s",
@@ -138,176 +132,118 @@ class Repo:
             for arch, packages in component.packages.items()
         }
 
-    def _log_once(self, level: int, msg: str, *args: object) -> None:
-        """Log a line about the root Release unless this repository already logged it.
+    def _first_report(self, key: tuple[object, ...]) -> bool:
+        """Record `key` as reported, telling whether this repository reports it the first time.
+
+        Args:
+            key: A tag naming the line, then what it reports with each token whole, so two tokens
+                cut to one line are still two lines.
+
+        Returns:
+            True when the key was not reported before; the caller logs or counts the line.
+        """
+        if key in self._lines_reported:
+            return False
+        self._lines_reported.add(key)
+        return True
+
+    def _log_once(self, level: int, key: tuple[object, ...], msg: str, *args: object) -> None:
+        """Log a line about a Release unless this repository already logged its `key`.
 
         Args:
             level: The logging level.
+            key: What the line reports -> `_first_report`.
             msg: The message format.
             *args: The format arguments; a Release token passes through `quote_brief`.
         """
-        line = msg % args
-        if line not in self._release_lines_logged:
-            self._release_lines_logged.add(line)
-            logger.log(level, line)
+        if self._first_report(key):
+            logger.log(level, msg, *args, stacklevel=2)
 
-    def get_components(self) -> Generator[str]:
-        """Get the components of the repo.
+    def _log_dropped(
+        self, walk: str, dropped: list[DroppedToken], *, where: str | None = None
+    ) -> None:
+        """Log the dropped tokens of one Release walk, capped at `LINES_MAX` lines.
 
-        Yields:
-            The name of a component.
-        """
-        # try get from params
-        if isinstance(self.params.components, list):
-            yield from self.params.components
-
-        # try get from Release file
-        elif "Components" in self.release.fields:
-            names = self.release_components()
-            # a flat layout names one index file whatever the component, so a second slot
-            # over it would save last and drop what the first one changed
-            # -> [VALIDATION.md](VALIDATION.md#repository-index-paths)
-            if self.params.is_flat:
-                if len(names) > 1:
-                    self._log_once(
-                        logging.WARNING,
-                        "Flat Release lists %d components; using %s.",
-                        len(names),
-                        quote_brief(names[0]),
-                    )
-                names = names[:1] or [FLAT_COMPONENT]
-            yield from names
-
-        else:
-            yield FLAT_COMPONENT
-
-    def release_components(self) -> list[str]:
-        """Get the root Release `Components` tokens, ignoring the selection.
-
-        Its tokens name storage directories, so an unsafe one is dropped and logged like a bad
-        architecture token -> [VALIDATION.md](VALIDATION.md#debian-source-strings); one ending
-        in an index directory would claim the indices of the component above it, and one deeper
-        than `MAX_COMPONENT_SEGMENTS` would grow the names a key splits against, so each is
-        dropped and logged too -> [VALIDATION.md](VALIDATION.md#index-selection).
-
-        Returns:
-            The `Components` tokens kept, in Release order.
-        """
-        names = []
-        for name in self.release.fields.get("Components", "").split():
-            if not is_safe_name(name):
-                self._log_once(
-                    logging.WARNING,
-                    "Release component %s is not a safe name. Skipped.",
-                    quote_brief(name),
-                )
-            elif ends_in_index_dir(name):
-                self._log_once(
-                    logging.WARNING,
-                    "Release component %s names an index directory. Skipped.",
-                    quote_brief(name),
-                )
-            elif cut_to_component_depth(name) != name:
-                self._log_once(
-                    logging.WARNING,
-                    "Release component %s is deeper than %d segments. Skipped.",
-                    quote_brief(name),
-                    MAX_COMPONENT_SEGMENTS,
-                )
-            else:
-                names.append(name)
-        return names
-
-    def get_archs(self) -> Generator[str]:
-        """Get the architectures of the repo.
-
-        The `--architectures` selection wins; without one the Release tokens decide. A
-        Release without `Architectures` yields the empty arch of a flat repo, or the
-        binary architectures a componented one lists indices for
-        -> [VALIDATION.md](VALIDATION.md#architectures).
-
-        Yields:
-            The name of an arch.
-        """
-        if isinstance(self.params.archs, list) and len(self.params.archs) > 0:
-            yield from self.params.archs
-            return
-
-        archs = list(self.release_archs())
-        if archs or "Architectures" in self.release.fields:
-            yield from archs
-        elif self.params.is_flat:
-            yield ""
-        else:
-            yield from self._listed_binary_archs(self.get_components())
-
-    def _listed_binary_archs(self, components: Iterable[str]) -> list[str]:
-        """Get the binary architectures the root Release lists a `Packages` index for.
-
-        Only the selected components count; a directory name that is not an architecture
-        token, or `all`, is skipped like a Release token.
+        Tokens are compared whole with their reason, not as their cut lines; one this repository
+        already logged or counted is skipped. Lines past the cap are counted in one more line
+        naming the walk -> [STYLE.md](STYLE.md#logging).
 
         Args:
-            components: The selected components.
+            walk: What the walk read: a Release field name, or ``index paths``.
+            dropped: The tokens the walk dropped, in the order read.
+            where: Where each line says the token was read; defaults to ``Release <walk>``.
+        """
+        where = where or f"Release {walk}"
+        with CappedLines(logger, f"invalid tokens in Release {walk}") as lines:
+            for token in dropped:
+                if self._first_report(("dropped", walk, token)):
+                    lines.add(
+                        "%s in %s %s. Skipped.",
+                        quote_brief(token.token),
+                        where,
+                        token.reason.value,
+                    )
+
+    def get_archs(self) -> list[str]:
+        """Select the architectures, logging what the selection dropped -> `_select`.
 
         Returns:
-            Sorted architecture names, without duplicates.
+            The architecture names, as `select_from_release` decides them.
         """
-        selected = set(components)
-        archs: set[str] = set()
-        for key in self.release.digests:
-            listed = parse_listed_index(key)
-            if listed is None or listed.head not in selected:
-                continue
-            arch = listed.arch
-            if arch is None or arch == ARCH_ANY:
-                continue
-            if not is_valid_arch(arch):
-                self._log_once(
-                    logging.WARNING,
-                    "%s in a Release index path is not an architecture.",
-                    quote_brief(arch),
-                )
-                continue
-            archs.add(arch)
-        if archs:
+        return self._select().archs
+
+    def _select(self) -> ReleaseSelection:
+        """Select from the root Release and log what the selection dropped.
+
+        Every `Repo` selection goes through here, so a drop is logged whichever consumer reads
+        the Release first; `_first_report` keeps each line to once per repository.
+
+        Returns:
+            The selection `select_from_release` returns.
+        """
+        selection = select_from_release(self.release, self.params)
+        self._log_selection(selection)
+        return selection
+
+    def _log_selection(self, selection: ReleaseSelection) -> None:
+        """Log what selecting from the root Release dropped, each line once per repository.
+
+        -> [STYLE.md](STYLE.md#logging).
+
+        Args:
+            selection: The selection a consumer uses.
+        """
+        if selection.components_missing:
             self._log_once(
-                logging.INFO,
-                "Release declares no Architectures; using its indices: %s",
-                ", ".join(quote_brief(arch) for arch in sorted(archs)),
+                logging.WARNING,
+                ("no Components",),
+                "Components field not found in Release of non-flat repo.",
             )
-        return sorted(archs)
+        if selection.component_tokens is not None:
+            self._log_dropped("Components", selection.component_tokens.dropped)
+        if selection.flat_listed_count is not None:
+            used = selection.components[0]
+            self._log_once(
+                logging.WARNING,
+                ("flat Components", selection.flat_listed_count, used),
+                "Flat Release lists %d components; using %s.",
+                selection.flat_listed_count,
+                quote_brief(used),
+            )
 
-    def release_archs(self) -> Generator[str]:
-        """Get the architectures the root Release declares, ignoring the selection.
-
-        Reads `Architectures`, else the singular `Architecture`, and skips `all`. A
-        Release token that is not a well-formed architecture name is remote metadata
-        steering a storage path, so it is dropped and logged
-        -> [VALIDATION.md](VALIDATION.md#architectures).
-
-        Yields:
-            The name of an arch.
-        """
-        if "Architectures" in self.release.fields:
-            field = "Architectures"
-        elif "Architecture" in self.release.fields:
-            field = "Architecture"
-        else:
-            return
-
-        for arch in self.release.fields.get(field, "").split():
-            if arch == ARCH_ANY:
-                continue
-            if not is_valid_arch(arch):
+        declared = selection.declared
+        if declared.field is not None:
+            self._log_dropped(declared.field, declared.dropped)
+        listed = selection.listed
+        if listed is not None:
+            self._log_dropped("index paths", listed.dropped, where="a Release index path")
+            if selection.archs:
                 self._log_once(
-                    logging.WARNING,
-                    "%s in Release %s is not an architecture. Skipped.",
-                    quote_brief(arch),
-                    field,
+                    logging.INFO,
+                    ("listed archs", *selection.archs),
+                    "Release declares no Architectures; using its indices: %s",
+                    ", ".join(quote_brief(arch) for arch in selection.archs),
                 )
-                continue
-            yield arch
 
     def load(self, mode: IndexLoad = IndexLoad.WRITABLE) -> None:
         """Load Debian repository.
@@ -336,13 +272,9 @@ class Repo:
         except StorageException as exc:
             raise RepoReadException(str(exc)) from exc
 
-        if not self.params.is_flat and "Components" not in self.release.fields:
-            self._log_once(
-                logging.WARNING, "Components field not found in Release of non-flat repo."
-            )
-
-        # the arch set reads only the selection and the root Release, so it is resolved once
-        archs = list(self.get_archs())
+        # one selection per Release read: the lines logged name what the load uses
+        selection = self._select()
+        archs = selection.archs
         # a strict load that selects no architecture loads nothing, and a sync would plan
         # every target index and payload away -> [VALIDATION.md](VALIDATION.md#architectures)
         if mode is IndexLoad.STRICT and not archs:
@@ -353,7 +285,7 @@ class Repo:
         # a reload replaces the components: one the new Release drops must not survive
         self.components = {}
         pkgs_total = 0
-        for component_name in self.get_components():
+        for component_name in selection.components:
             component = Component(self.storage, self.params, self.release, component_name)
 
             pkgs_total += component.load(archs, mode)
@@ -575,9 +507,11 @@ class Repo:
         """
         ret: dict[str, IndexTarget] = {}
 
-        names = self._component_names()
-        archs = set(self.get_archs())
-        arch_universe = archs | set(self.release_archs())
+        # one selection: the root Release tokens join the selected archs to name the known ones
+        selection = self._select()
+        names = self._component_names(selection.components)
+        archs = set(selection.archs)
+        arch_universe = archs | set(selection.declared.kept)
         excludes = self.params.indices_exclude or []
 
         def selected(key: str) -> bool:
@@ -604,26 +538,36 @@ class Repo:
                     continue
                 ret[path] = IndexTarget(self.release.digests.get(key), known_published=True)
 
-        for entry in self.release.listed_indices():
-            if entry.path in ret:
-                continue
+        # a hostile Release can list many unsafe keys within its size cap
+        with CappedLines(logger, "unsafe index paths in Release") as unsafe:
+            for entry in self.release.listed_indices():
+                if entry.path in ret:
+                    continue
 
-            if not selected(entry.key):
-                continue
+                if not selected(entry.key):
+                    continue
 
-            if not self._index_path_is_safe(entry):
-                continue
+                if not self._index_path_is_safe(entry):
+                    if self._first_report(("unsafe index", entry.key)):
+                        unsafe.add(
+                            "%s listed in Release is an unsafe index path. Skipped.",
+                            quote_brief(entry.key),
+                        )
+                    continue
 
-            # listed is not published; the transfer settles it
-            ret[entry.path] = IndexTarget(entry.digests, known_published=False)
+                # listed is not published; the transfer settles it
+                ret[entry.path] = IndexTarget(entry.digests, known_published=False)
 
         return ret
 
-    def _component_names(self) -> ComponentNames | None:
+    def _component_names(self, components: list[str]) -> ComponentNames | None:
         """Build the names the index keys split against.
 
         A nested component below a selected one owns its keys, so they leave the set with it
         -> `ComponentNames.from_release`.
+
+        Args:
+            components: The selected component names.
 
         Returns:
             The selected and nested component names, or `None` for a flat repo whose keys carry
@@ -631,15 +575,15 @@ class Repo:
         """
         if self.params.is_flat:
             return None
-        return ComponentNames.from_release(frozenset(self.get_components()), self.release.digests)
+        return ComponentNames.from_release(frozenset(components), self.release.digests)
 
     def _index_path_is_safe(self, entry: IndexEntry) -> bool:
         """Report whether a Release-listed index path stays inside the repository.
 
         The digest block is remote metadata, so a hostile or malformed Release can
-        name a key outside the storage root. A rejected entry is dropped from the
-        index set rather than failing the transfer, so one bad record cannot stop a
-        mirror -> [VALIDATION.md](VALIDATION.md#filename-safety).
+        name a key outside the storage root. The caller drops and logs a rejected entry
+        rather than failing the transfer, so one bad record cannot stop a mirror
+        -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
         Args:
             entry: candidate index from the root Release digest block.
@@ -647,12 +591,7 @@ class Repo:
         Returns:
             True when the path is safe to mirror.
         """
-        if is_unsafe_path(entry.key) or is_unsafe_path(entry.path):
-            logger.warning(
-                "%s listed in Release is an unsafe index path. Skipped.", quote_brief(entry.key)
-            )
-            return False
-        return True
+        return not (is_unsafe_path(entry.key) or is_unsafe_path(entry.path))
 
     def _payload_files(self) -> set[str]:
         """Collect the parsed payload paths, dropping any the Release owns.
@@ -680,15 +619,16 @@ class Repo:
         # one walk of the Release blocks, not one per package
         owned_keys = self._release_keys()
 
-        for path in paths:
-            if self.params.release_key(path) in owned_keys:
-                if path not in self._owned_payloads_warned:
-                    self._owned_payloads_warned.add(path)
-                    logger.warning(
-                        "%s is named by a Release digest block, not mirrored as a package",
-                        quote_brief(path),
-                    )
-                continue
-            ret.add(path)
+        # a hostile index can name many Release-owned paths
+        with CappedLines(logger, "Release-owned paths in indices") as owned:
+            for path in paths:
+                if self.params.release_key(path) in owned_keys:
+                    if self._first_report(("Release-owned", path)):
+                        owned.add(
+                            "%s is named by a Release digest block, not mirrored as a package",
+                            quote_brief(path),
+                        )
+                    continue
+                ret.add(path)
 
         return ret

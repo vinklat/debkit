@@ -20,6 +20,7 @@ from helpers.factories import (
     make_repo_sync,
     make_storage_mock,
 )
+from helpers.logs import not_logged
 from txstore import (
     StorageException,
     StorageNotFoundException,
@@ -27,13 +28,22 @@ from txstore import (
     StorageTooLargeException,
 )
 
+from debkit._escape import BRIEF_MAX, ERROR_MAX, brief_error, quote_brief
 from debkit.repo.hashes import ChecksumException
+from debkit.repo.log_cap import LINES_MAX
 from debkit.repo.package import Package
 from debkit.repo.packages import Packages
 from debkit.repo.params import RepoParams
-from debkit.repo.release import IndexEntry
+from debkit.repo.release import IndexEntry, select_from_release
 from debkit.repo.repo_rw import RepoRW
-from debkit.repo.repo_sync import TRANSFER_MAX_ERR_RETRIES, RepoSync, RepoSyncException, SyncPlan
+from debkit.repo.repo_sync import (
+    TRANSFER_MAX_ERR_RETRIES,
+    RepoSync,
+    RepoSyncException,
+    SyncPlan,
+    _settle_overwrites,
+)
+from debkit.repo.shared_root import SharedRoot
 
 INDICES = ["dists/bookworm/Release", "dists/bookworm/main/binary-amd64/Packages"]
 FLAT_INDICES = ["bookworm/Release"]
@@ -149,6 +159,24 @@ def _two_repos(
         listed_indices=tgt_listed,
     )
     return src, tgt
+
+
+def test_factory_release_selects_the_architectures_its_indices_list() -> None:
+    """Regression: the stub left `listed_arch_tokens` a bare mock, so a factory repo without an
+    `Architectures` field selected none of the architectures its digests list."""
+    listed = IndexEntry(
+        "main/binary-amd64/Packages.xz",
+        "dists/bookworm/main/binary-amd64/Packages.xz",
+        {"SHA256": "0" * 64},
+    )
+    repo = make_repo_rw(
+        storage=make_storage_mock(),
+        params=RepoParams("bookworm", None, None),
+        listed_indices=[listed],
+        release_fields={"Components": "main"},
+    )
+
+    assert select_from_release(repo.release, repo.params).archs == ["amd64"]
 
 
 # =========================================================================
@@ -324,7 +352,10 @@ def test_build_sync_lists_existing_target_pkg_with_bad_digest_is_kept_and_warns(
         copy_list, _, _ = src.build_sync_lists(tgt)
 
     assert "p1.deb" in copy_list
-    assert any("have not valid checksums" in r.message for r in caplog.records)
+    assert (
+        "'p1.deb' have not valid checksums in target repo. It will be copied again."
+        in caplog.messages
+    )
 
 
 def test_build_sync_lists_existing_target_pkg_dropped_without_metadata_when_verify_off() -> None:
@@ -455,6 +486,53 @@ def test_build_sync_lists_duplicate_all_deb_inconsistent_digests_warns(
     # the payload is still copied, once, whichever index's digests it then verifies against
     assert copy_list.count("pool/main/c/ca-certs/ca-certs_1.0_all.deb") == 1
     assert any("inconsistent digests" in r.message for r in caplog.records)
+
+
+def test_build_sync_lists_caps_the_inconsistent_digest_warnings(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A hostile source can disagree with itself on every payload → STYLE.md#logging."""
+    paths = [f"pool/main/p/p{i:02}_all.deb" for i in range(LINES_MAX + 2)]
+    src, tgt = _two_repos(
+        src_components={
+            "main": {
+                "amd64": [make_package(path, SHA256="aaa") for path in paths],
+                "arm64": [make_package(path, SHA256="bbb") for path in paths],
+            }
+        },
+        tgt_components={"main": {"amd64": [], "arm64": []}},
+        tgt_list=list(INDICES),
+    )
+
+    with caplog.at_level(logging.WARNING):
+        src.build_sync_lists(tgt)
+
+    assert caplog.text.count("inconsistent digests") == LINES_MAX + 1
+    assert caplog.messages[-1] == not_logged(2, "payloads with inconsistent digests in source repo")
+
+
+def test_build_sync_lists_counts_each_inconsistent_payload_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Regression: a payload disagreeing in three indices was logged or counted twice."""
+    paths = [f"pool/main/p/p{i:02}_all.deb" for i in range(LINES_MAX + 2)]
+    src, tgt = _two_repos(
+        src_components={
+            "main": {
+                arch: [make_package(path, SHA256=digest) for path in paths]
+                for arch, digest in (("amd64", "aaa"), ("arm64", "bbb"), ("i386", "ccc"))
+            }
+        },
+        tgt_components={"main": {"amd64": [], "arm64": [], "i386": []}},
+        tgt_list=list(INDICES),
+    )
+
+    with caplog.at_level(logging.WARNING):
+        src.build_sync_lists(tgt)
+
+    named = [path for path in paths if any(path in message for message in caplog.messages)]
+    assert len(named) == caplog.text.count("inconsistent digests across") == LINES_MAX
+    assert caplog.messages[-1] == not_logged(2, "payloads with inconsistent digests in source repo")
 
 
 def test_build_sync_lists_remove_pkg_reduced_when_not_in_target_existing() -> None:
@@ -844,6 +922,21 @@ def _transfer_setup(
     return src, tgt
 
 
+def test_sync_names_the_first_failed_payloads_and_counts_the_rest(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The paths come from the source index, so the summary names `LINES_MAX` → STYLE.md#logging."""
+    src, tgt = _transfer_setup(transfer_raises=StorageException)
+    names = [f"p{i:02}.deb" for i in range(LINES_MAX + 3)]
+
+    with caplog.at_level(logging.DEBUG), pytest.raises(RepoSyncException):
+        src.sync(tgt, SyncPlan(names, [], set()))
+
+    [summary] = [m for m in caplog.messages if m.startswith("failed packages: ")]
+    assert summary.endswith(f"{quote_brief(names[LINES_MAX - 1])}, and 3 more")
+    assert quote_brief(names[LINES_MAX]) not in summary
+
+
 @pytest.mark.parametrize("file", ["p1.deb", "dists/bookworm/Release"])
 def test_transfer_writes_the_final_path_and_records_its_digests(file: str) -> None:
     src, tgt = _transfer_setup()
@@ -867,6 +960,27 @@ def test_transfer_storage_exception_is_retried_then_fails_the_sync() -> None:
     tgt_storage = _mock_storage(tgt)
     tgt_storage.delete.assert_not_called()
     tgt_storage.add_metadata.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "error", [StorageException, StorageNotFoundException], ids=["failed", "missing"]
+)
+def test_transfer_failure_line_cuts_the_storage_error_naming_a_long_key(
+    caplog: pytest.LogCaptureFixture, error: type[StorageException]
+) -> None:
+    """A storage error names its whole key; the line already quotes the key, cut."""
+    key = "pool/main/" + "x" * 4000 + ".deb"
+    exc = error(f"Error opening {key}: too long")
+    src, tgt = _transfer_setup()
+    _mock_storage(src).transfer.side_effect = exc
+
+    with pytest.raises(RepoSyncException, match="Max retries reached"):
+        src.sync(tgt, SyncPlan([key], [], set()))
+
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Error transfer")]
+    assert len(lines) == TRANSFER_MAX_ERR_RETRIES
+    assert all(brief_error(exc) in line for line in lines)
+    assert all(len(line) < 2 * ERROR_MAX for line in lines)
 
 
 @pytest.mark.parametrize(("verify_digests", "expected"), [(True, 42), (False, None)])
@@ -1021,6 +1135,49 @@ def test_build_sync_lists_unsafe_release_listed_index_is_skipped(
     assert evil.path not in copy_list
     assert safe.path in copy_list
     assert "unsafe index path" in caplog.text
+
+
+def test_build_sync_lists_caps_the_unsafe_index_path_warnings_once_per_repository(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A hostile Release can list many unsafe keys within its size cap; a later pass logs none,
+    not even the keys only counted → STYLE.md#logging."""
+    pkg = make_package("p1.deb")
+    evil = [_entry(f"main/../../../etc/x{i:02}") for i in range(LINES_MAX + 2)]
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [pkg]}},
+        tgt_components={"main": {"amd64": [pkg]}},
+        tgt_list=["p1.deb", *INDICES],
+        listed=evil,
+    )
+
+    with caplog.at_level(logging.WARNING):
+        src.build_sync_lists(tgt)
+        src.build_sync_lists(tgt)
+
+    assert caplog.text.count("is an unsafe index path") == LINES_MAX
+    assert [m for m in caplog.messages if "not logged" in m] == [
+        not_logged(2, "unsafe index paths in Release")
+    ]
+
+
+def test_build_sync_lists_logs_an_unsafe_index_path_once_per_repository(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Each sync pass builds the index set again → STYLE.md#logging."""
+    pkg = make_package("p1.deb")
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [pkg]}},
+        tgt_components={"main": {"amd64": [pkg]}},
+        tgt_list=["p1.deb", *INDICES],
+        listed=[_entry("main/../../../etc/passwd")],
+    )
+
+    with caplog.at_level(logging.WARNING):
+        src.build_sync_lists(tgt)
+        src.build_sync_lists(tgt)
+
+    assert caplog.text.count("is an unsafe index path") == 1
 
 
 def test_build_sync_lists_unsafe_release_key_is_logged_brief(
@@ -1834,3 +1991,62 @@ def test_payload_the_release_owns_is_reported_once_per_run(
 
     reports = [r for r in caplog.records if "named by a Release digest block" in r.message]
     assert len(reports) == 1
+
+
+def test_build_sync_lists_caps_the_release_owned_payload_warnings_once_per_repository(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A hostile index can name many Release-owned paths; a later pass logs none, not even the
+    paths only counted → STYLE.md#logging."""
+    owned = [_entry(f"main/i18n/Translation-x{i:02}.bz2") for i in range(LINES_MAX + 2)]
+    rogues = [make_package(entry.path) for entry in owned]
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": rogues}},
+        tgt_components={"main": {"amd64": rogues}},
+        tgt_list=[*(entry.path for entry in owned), *INDICES],
+        listed=owned,
+        same_hash=True,
+    )
+
+    with caplog.at_level(logging.WARNING):
+        src.build_sync_lists(tgt)
+        src.build_sync_lists(tgt)
+
+    assert caplog.text.count("named by a Release digest block") == LINES_MAX
+    assert [m for m in caplog.messages if "not logged" in m] == [
+        not_logged(2, "Release-owned paths in indices")
+    ]
+
+
+def test_settle_overwrites_quotes_each_held_payload_cut_and_escaped() -> None:
+    """Every conflicting `Filename` is remote and of any length → STYLE.md#logging."""
+    # the escape falls within the kept part, so the quote must escape it
+    names = [f"pool/main/\x1b[2J{c}" + "x" * BRIEF_MAX + ".deb" for c in "ab"]
+    shared = SharedRoot("dists/bookworm/", frozenset(), complete=False)
+    target = MagicMock(spec=RepoRW)
+    target.held_digests.return_value = None
+
+    with pytest.raises(RepoSyncException) as caught:
+        _settle_overwrites(shared, {name: {"SHA256": "0" * 64} for name in names}, target)
+
+    message = str(caught.value)
+    assert all(quote_brief(name) in message for name in names)
+    assert all(name not in message for name in names)
+    assert "\x1b" not in message
+
+
+def test_settle_overwrites_names_the_first_paths_and_counts_the_rest() -> None:
+    """A plan may refuse any number of remote paths; the message stays short → STYLE.md#logging."""
+    names = [f"pool/main/f/foo_{n:02d}.deb" for n in range(LINES_MAX + 2)]
+    shared = SharedRoot("dists/bookworm/", frozenset(), complete=False)
+    target = MagicMock(spec=RepoRW)
+    target.held_digests.return_value = None
+
+    with pytest.raises(RepoSyncException) as caught:
+        _settle_overwrites(shared, {name: {"SHA256": "0" * 64} for name in names}, target)
+
+    message = str(caught.value)
+    assert f"{LINES_MAX + 2} held payload(s)" in message
+    assert all(quote_brief(name) in message for name in names[:LINES_MAX])
+    assert message.endswith("and 2 more")
+    assert all(name not in message for name in names[LINES_MAX:])

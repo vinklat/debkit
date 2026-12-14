@@ -49,7 +49,7 @@ stripped before parsing.
 | Componented repository | Three or more fields: `url`, `dist`, components; `indices_prefix="dists/<dist>"`. | — |
 | Input type | A string. | Non-string → `RepoParamsException` (Generic) |
 | Names | A componented source's dist and every component pass `is_safe_name()`: non-empty, not `.`, and the [unsafe-key rule](#filename-safety); `/` is allowed, as in `updates/main`. A flat dist names a directory only when it is a real dist. | → `RepoParamsException` (Generic) |
-| `--component` | `component_type()` in `argtypes.py` applies the same rule. | → `ArgumentTypeError` (Usage) |
+| `--component` | `component_type()` in `argtypes.py` applies the same rule and also refuses whitespace, which the root Release `Components` field it is written to cannot hold. | → `ArgumentTypeError` (Usage) |
 | Release `Components` token | A root Release token follows the same rule, then the [index directory and depth token rules](#index-selection). | Dropped and logged |
 
 ## Distribution names
@@ -78,6 +78,7 @@ Built by `RepoParams.indices_path()` from the layout prefix, component, and inne
 | Release files | Root `Release`, `Release.gpg`, and `InRelease`, and the per-component `Release` under the architecture directory (`binary-<arch>/` or `source/`), come from `indices_path()`, read and write alike |
 | Component Release | Only a componented repo reads or writes a per-component `Release`; its component and architecture are non-empty; an empty one is a programming error, an uncaught `ValueError`. |
 | Flat component | A flat layout has one component slot: the first `Components` token kept by the [Release `Components` token](#debian-source-strings) and [index selection](#index-selection) token rules, `/` when none is kept; further tokens are dropped, logged as a warning. Insert joins it whatever `--component` says. |
+| Missing Components field | A componented repository whose source string names no components and whose root Release has no `Components` field selects the flat slot `/`, logged as a warning; components the source string names read no field and log nothing. |
 | Flat Components field | A new flat repository is set up without `Components`; a save never rewrites the field, so a loaded one is kept. |
 | Componented Components field | A save keeps every token the loaded field lists, in order, even one the load did not select or dropped, and appends a component the run created. |
 | Flat pool key | `--component` still names the pool key of a flat insert → [Filename safety](#filename-safety). |
@@ -92,9 +93,10 @@ its Release-listed path rather than a built one.
 
 ## Index selection
 
-Implemented by `select_index_entry()` in `repo/index_selection.py`. The sync index set is the
-Release-listed paths, filtered by these rules and by the exclude globs below. Publication is settled
-per entry by its transfer; the source is never probed.
+Implemented by `select_index_entry()` in `repo/index_selection.py`; `RootRelease.component_tokens()`
+applies the index directory and depth token rules to the `Components` field. The sync index set is
+the Release-listed paths, filtered by these rules and by the exclude globs below. Publication is
+settled per entry by its transfer; the source is never probed.
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
@@ -380,7 +382,7 @@ path.
 | Value | Comma-separated string; split on commas, with no trimming or case folding; default → [CONFIG.md](CONFIG.md#sync). | — |
 | Empty token | Dropped, so `amd64,,arm64` selects two architectures; a value of commas alone selects none, and the Release tokens decide. | — |
 | Empty string | No override is applied. | — |
-| Token | Lower-case letters, digits, and `-`, not starting with `-`, e.g. `amd64`, `hurd-i386`; a flag token is checked before any storage is opened. | Flag token → `ActionException` (Generic) |
+| Token | At most `ARCH_MAX` (64) lower-case letters, digits, and `-`, not starting with `-`, e.g. `amd64`, `hurd-i386`; a flag token is checked before any storage is opened. | Flag token → `ActionException` (Generic) |
 | Release token | A root Release `Architectures` or `Architecture` token follows the token rule. | Dropped and logged |
 | Per-arch Release | A component's `binary-<arch>/Release` or `source/Release` reads `Architecture` first, as Debian writes it there, and `Architectures` only when `Architecture` is absent; the slot's arch or `all` is listed. | Neither field → `ComponentException` (Read); mismatch → `ComponentException` (Read) |
 | No Release token | A root Release with neither `Architectures` nor a valid `Architecture` token selects the empty arch in a flat repo; a componented one selects each arch its digest block lists `<component>/binary-<arch>/Packages*` for, under the token rule, `all` skipped. | Bad token dropped and logged |

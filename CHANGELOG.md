@@ -15,6 +15,30 @@ release steps → [SETUP.md](SETUP.md#release).
 | Failed-write messages | An `insert`, `remove`, `sync`, or `check --fix` write that raises after its transaction started ends with what it left on the target, as `The transaction was rolled back; the target is unchanged.` → [STORAGE.md](STORAGE.md#transaction-outcome). |
 | Removed warnings | `Some data may have been left unfinished.` and `Some data may have remained incomplete.` are no longer logged; update log filters matching them. |
 | Closed-write log | A successful write on a transactional target logs `Transaction closed.` at INFO → [STORAGE.md](STORAGE.md#transaction-outcome). |
+| Quoted names in messages | A file name, path, Release key, or field value debkit reads from a `.changes`, a `.deb`, an index, or a Release is quoted and cut at 80 characters where a log line or error message names it, as `Copy (1/3): 'pool/main/f/foo/foo_1_amd64.deb'` → [STYLE.md](STYLE.md#logging). |
+| Quoted names upgrade | Update log filters matching a bare file name or path → [STYLE.md](STYLE.md#logging). |
+| Log message cap | Each log message, in `plain` and `json` format, is cut at 4096 characters with `...(+N chars)` before its control characters are escaped, so a storage error naming a long remote key no longer makes a line as long; each traceback line is cut the same way → [STYLE.md](STYLE.md#logging). |
+| Per-file error lines | A per-file or per-architecture failure line, as `Error transfer file …: …`, shows the storage error cut at 256 characters with `...(+N chars)`, since the error names the whole key the line already quotes cut → [STYLE.md](STYLE.md#logging). |
+| Escaped log text | `json` log messages now escape control characters as `\xNN` like `plain`, so a newline reads `\x0a` in the decoded message; update log filters matching a raw newline → [STYLE.md](STYLE.md#logging). |
+| Escaped format characters | Both log formats and `brief` output also escape Unicode format characters (bidi, zero-width, tag) and U+2028/U+2029 as `\uNNNN`, or `\UNNNNNNNN` above U+FFFF, and a traceback's control characters → [STYLE.md](STYLE.md#logging). |
+| Capped token warnings | A Release with many distinct invalid `Components` or `Architectures` tokens, or index paths naming no architecture, logs the first 10 of each instead of one line per token → [STYLE.md](STYLE.md#logging). |
+| Token count line | Past the first 10, one line counts the rest, as `5 more invalid tokens in Release Architectures not logged.` → [STYLE.md](STYLE.md#logging). |
+| Component name whitespace | `--component` and `DEBKIT_COMPONENT` refuse a name holding whitespace with a usage error; before, `insert --component "a b"` wrote it into `Components`, where it read back as two components → [VALIDATION.md](VALIDATION.md#debian-source-strings). |
+| Architecture length | An architecture token longer than 64 characters, from `--architectures`, a Release, or an upload, is refused or dropped like a malformed one → [VALIDATION.md](VALIDATION.md#architectures). |
+| Token warning wording | A dropped Release `Components` token reads like an architecture one, as `'../x' in Release Components is not a safe name. Skipped.`, and a dropped index-path architecture ends in `Skipped.`; update log filters matching `Release component '…'` → [STYLE.md](STYLE.md#logging). |
+| Capped record warnings | Many unsafe `Filename` stanzas in an index, unsafe index paths in a Release, index paths a Release digest block owns, payloads with inconsistent digests across source indices, or unsafe or unloadable shared-root dists log the first 10 lines of each walk → [STYLE.md](STYLE.md#logging). |
+| Record count line | Past the first 10, one line counts the rest, as `5 more skipped stanzas in an index not logged.` → [STYLE.md](STYLE.md#logging). |
+| Capped name lists | A sync refusing to overwrite many held payloads, the `Shared root: keeping what dists … claim` line, and the DEBUG `failed packages:` line after a sync's retries name the first 10 and count the rest, as `and 5 more` → [STYLE.md](STYLE.md#logging). |
+| Check listing lines | `check` logs each missing file (DEBUG) and orphan file (INFO) on its own line, as `Missing file: 'pool/…'`, instead of one line listing them all; update log filters matching `Missing files:` or `Orphan files:` → [STYLE.md](STYLE.md#logging). |
+| Missing Components warning | `Components field not found in Release of non-flat repo.` is no longer logged when the deb source string names the components, since the field is then never read → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
+| Shared-root refusals | A shared-root dist with an unsafe name or one that does not load logs only what failed, without `its payloads are kept.` or `nothing outside dists/<dist>/ is deleted or overwritten.` → [STYLE.md](STYLE.md#logging). |
+| Shared-root summary | A walk with any such dist ends with `Shared root incomplete: N dists with an unsafe name, M failing to load; nothing outside dists/<dist>/ is deleted or overwritten.` → [STYLE.md](STYLE.md#logging). |
+| Crash traceback | An exception no exit group catches, or one ending a worker thread, a debkit bug, is now logged at CRITICAL through the log handler instead of Python's default report: escaped, one JSON object under `--log-format json`, and indented under its line in `plain` → [STYLE.md](STYLE.md#logging). |
+| Crash exit status | An uncaught exception in the main thread still exits 1 → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups). |
+| Crash traceback upgrade | Update tooling that scrapes a raw Python traceback → [STYLE.md](STYLE.md#logging). |
+| Ignored exception | An exception Python ignores, as one raised in a finalizer, is logged at ERROR through the log handler the same way; a record that fails to format is reported as one escaped `--- Logging error:` line → [STYLE.md](STYLE.md#logging). |
+| Long traceback | A traceback longer than 220 lines keeps its first 200 and last 20 around `...(+N lines)` → [STYLE.md](STYLE.md#logging). |
+| Interrupt | Ctrl-C logs `Interrupted.` at WARNING, one JSON object under `--log-format json`, instead of Python's traceback, which is logged only at DEBUG; update tooling matching `KeyboardInterrupt` → [STYLE.md](STYLE.md#logging). |
 
 ## 0.1.3 - 2026-12-07
 
@@ -23,7 +47,7 @@ stricter input checks. Release → [v0.1.3](https://github.com/vinklat/debkit/re
 
 | Change | Migration |
 | -- | -- |
-| InRelease blank line | An `InRelease` with a blank line before its signature, as repo.dalibo.com publishes, now matches its `Release` instead of failing the load with `ChecksumException` (Distrustful) → [CRYPTO.md](CRYPTO.md#gpg). |
+| InRelease blank line | An `InRelease` with a blank line before its signature now matches its `Release` instead of failing the load with `ChecksumException` (Distrustful) → [CRYPTO.md](CRYPTO.md#gpg). |
 | Components on save | `insert` or `remove` through a URL naming some components, as `URL DIST main`, now keeps every other component the root Release lists in `Components` instead of dropping it, which made apt skip it → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
 | Non-ASCII signed Release | A signed root Release with a non-ASCII field value, as `Description: Dépôt`, now gets an `InRelease` that verifies; before, its body was double-encoded, apt reported a bad signature, and every later `insert` or `remove` failed with `GPGVerifyException` (Read). `Release` and `Release.gpg` stayed valid, so delete such an `InRelease` and the next `insert` or `remove` writes a good one → [CRYPTO.md](CRYPTO.md#gpg). |
 | Malformed `.deb` header | A `.deb` whose ar member header holds a non-numeric field now fails with `DebFileException` (Read) instead of a Python traceback → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups). |

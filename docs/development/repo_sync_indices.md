@@ -7,6 +7,8 @@ rebuilt by name. Rules are owned by [CONFIG.md](../../CONFIG.md#sync) (flags),
 [VALIDATION.md](../../VALIDATION.md#index-selection) (selection and skip rules),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which listed files load),
 [VALIDATION.md](../../VALIDATION.md#index-exclude-globs) (exclude globs),
+[VALIDATION.md](../../VALIDATION.md#filename-safety) (unsafe listed paths dropped),
+[STYLE.md](../../STYLE.md#logging) (capped warnings),
 [CRYPTO.md](../../CRYPTO.md#verification-order) (checksum sources),
 [VALIDATION.md](../../VALIDATION.md#object-sizes) (index copy caps), and
 [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#storage-abi)
@@ -22,9 +24,9 @@ rebuilt by name. Rules are owned by [CONFIG.md](../../CONFIG.md#sync) (flags),
 | Layout inverse | `repo/params.py` | `RepoParams.release_key()` maps a storage path back to its Release key |
 | Path safety | txstore | `is_unsafe_path()` rejects an unsafe index key → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Source payloads | `repo/sources.py` | `Sources` expands each stanza so payload files join the package set, unless a Release lists them |
-| Manifest | `repo/release.py` | `IndexEntry`, `Release.listed_indices()` over the digest block |
+| Manifest | `repo/release.py` | `IndexEntry`, `Release.listed_indices()` over the digest block; `select_from_release()` → `ReleaseSelection`: the selected components and archs, the root Release `declared` tokens, and the `listed` index-path architectures → [VALIDATION.md](../../VALIDATION.md#architectures); it logs nothing → [STYLE.md](../../STYLE.md#logging) |
 | Selection | `repo/index_selection.py` | `select_index_entry()` applies exclude, component, source, unparsed-index, and architecture rules; the last three read the key below its component, which `ComponentNames` splits at the longest selected or nested name |
-| Index set | `repo/__init__.py` | `Repo._get_indices()` builds path → `IndexTarget` (expected digests, and whether a parse proved the path) |
+| Index set | `repo/__init__.py` | `Repo._get_indices()` takes one selection through `Repo._select()`, which logs what it dropped, and builds path → `IndexTarget` (expected digests, and whether a parse proved the path) |
 | Shared root | `repo/shared_root.py` | `shared_root_claims()` loads every other `dists/<dist>/`; `SharedRoot.deletable()` keeps what it claims, `SharedRoot.replaceable()` what it pins |
 | Copy reduction | `repo/repo_sync.py` | `RepoSync._reduce_indices()` drops indices the target already holds unchanged |
 | Transfer skip | `repo/repo_sync.py` | `RepoSync.sync()` skips an unproven index whose transfer finds it missing at the source |
@@ -81,10 +83,12 @@ filtered by selection rules and by what the source actually publishes.
   match the bytes the root Release load fetched and verified, so a source cannot pass the checks
   with one Release and serve another → [CRYPTO.md](../../CRYPTO.md#verification-order).
 - An architecture token is matched only against the architectures the repository knows: the selected
-  set plus the root Release tokens, from `Repo.release_archs()`. A name part that merely looks like
-  one, such as `dep11/icons-64x64.tar.gz`, is left alone, and `all` is always selected. Where
-  several known architectures end at one token the longest owns it, so selecting `kfreebsd-amd64`
-  keeps its indices even while plain `amd64` is unselected →
+  set plus the kept root Release tokens (`ReleaseSelection.declared.kept`), from the one selection
+  `Repo._get_indices()` takes through `Repo._select()`, which logs its dropped tokens once per
+  repository → [STYLE.md](../../STYLE.md#logging). A name part that merely looks like one, such as
+  `dep11/icons-64x64.tar.gz`, is left alone, and `all` is always selected. Where several known
+  architectures end at one token the longest owns it, so selecting `kfreebsd-amd64` keeps its
+  indices even while plain `amd64` is unselected →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
 - Source indices follow the `source` architecture: `<component>/source/` keys, flat `Sources*`
   files, and `-source` tokens are mirrored only when it is selected, so a mirror never carries a
@@ -134,7 +138,8 @@ filtered by selection rules and by what the source actually publishes.
   [VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
 - A Release-listed key that `is_unsafe_path()` rejects is dropped with a warning rather than
   raising, so one malformed or hostile record cannot stop a mirror →
-  [VALIDATION.md](../../VALIDATION.md#filename-safety).
+  [VALIDATION.md](../../VALIDATION.md#filename-safety); the warnings are capped and logged once per
+  repository → [STYLE.md](../../STYLE.md#logging).
 - Only a file the root Release lists loads, so a per-arch `Release` it does not list never joins the
   index set: a sync neither mirrors it nor keeps one an earlier sync left on the target, and a check
   reads one the target holds as an orphan → [VALIDATION.md](../../VALIDATION.md#index-loading).
@@ -153,18 +158,21 @@ covers the index set leaving out a component nested below a selected one, the pi
 deviation, and the dropped index-directory and too-deep `Components` tokens, and
 `tests/test_action_sync.py` the sync that neither mirrors nor keeps its indices and the check that
 reads one as an orphan; `tests/test_repo_sync.py` covers the index set, skip, purge, and flat-layout
-behavior in `build_sync_lists`, and the transfer skip in `sync`; `tests/test_argparser.py` and
-`tests/test_action_sync.py` cover the flag and its hand-off to both repo params;
-`tests/test_repo.py` covers `max_recorded_size` across Release blocks; `tests/test_repo_sync.py`
-covers the transfer cap and its refusal without retry; `tests/test_action_sync.py` refuses a loaded
-index past its recorded `Size` at the source load, before any copy; `tests/test_release.py` covers
-the `load_component` skip of an unlisted per-arch `Release`, and `tests/test_action_sync.py` covers
-the sync that neither mirrors one nor keeps one the target holds, and the check that reads one as an
-orphan → [TESTING.md](../../TESTING.md#required-coverage).
+behavior in `build_sync_lists`, its capped, once-per-repository, and quoted unsafe-path warnings,
+and the transfer skip in `sync`; `tests/test_argparser.py` and `tests/test_action_sync.py` cover the
+flag and its hand-off to both repo params; `tests/test_repo.py` covers `max_recorded_size` across
+Release blocks; `tests/test_repo_sync.py` covers the transfer cap and its refusal without retry;
+`tests/test_action_sync.py` refuses a loaded index past its recorded `Size` at the source load,
+before any copy; `tests/test_release.py` covers the `load_component` skip of an unlisted per-arch
+`Release`, and `tests/test_action_sync.py` covers the sync that neither mirrors one nor keeps one
+the target holds, and the check that reads one as an orphan →
+[TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 
-- [CONFIG.md](../../CONFIG.md#sync), [VALIDATION.md](../../VALIDATION.md#repository-index-paths),
+- [STYLE.md](../../STYLE.md#logging), [CONFIG.md](../../CONFIG.md#sync),
+  [VALIDATION.md](../../VALIDATION.md#repository-index-paths),
+  [VALIDATION.md](../../VALIDATION.md#filename-safety),
   [VALIDATION.md](../../VALIDATION.md#index-selection),
   [VALIDATION.md](../../VALIDATION.md#index-loading),
   [VALIDATION.md](../../VALIDATION.md#index-exclude-globs),

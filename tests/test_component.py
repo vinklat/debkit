@@ -81,7 +81,7 @@ def test_component_load_storage_exception_skips_when_unreadable_may_be_skipped(
     assert total == 0
     # the cause says why the arch is skipped → STORAGE.md#storage-errors
     assert (
-        "Architecture amd64 not available: HTTP GET https://repo.example/x: redirect 302 to "
+        "Architecture 'amd64' not available: HTTP GET https://repo.example/x: redirect 302 to "
         "https://cdn.example/x refused" in caplog.text
     )
 
@@ -93,7 +93,7 @@ def test_component_load_storage_exception_stops_a_load_that_may_save() -> None:
         pkgs_mock = MagicMock(spec=Packages(make_storage_mock(), make_params()))
         pkgs_mock.release.load_component.side_effect = StorageException("timeout")
         PackagesCls.return_value = pkgs_mock
-        with pytest.raises(ComponentException, match="Cannot load main: amd64: timeout"):
+        with pytest.raises(ComponentException, match="Cannot load 'main': 'amd64': timeout"):
             comp.load(["amd64"])
     assert comp.packages == {}
 
@@ -104,7 +104,7 @@ def test_component_load_storage_exception_strict_raises() -> None:
         pkgs_mock = MagicMock(spec=Packages(make_storage_mock(), make_params()))
         pkgs_mock.release.load_component.side_effect = StorageException("not found")
         PackagesCls.return_value = pkgs_mock
-        with pytest.raises(ComponentException, match="Cannot load main"):
+        with pytest.raises(ComponentException, match="Cannot load 'main'"):
             comp.load(["amd64"], IndexLoad.STRICT)
 
 
@@ -152,7 +152,7 @@ def test_component_load_packages_failure_strict_raises() -> None:
         pkgs_mock = MagicMock(spec=Packages(make_storage_mock(), make_params()))
         pkgs_mock.load.side_effect = PackagesException("bad")
         PackagesCls.return_value = pkgs_mock
-        with pytest.raises(ComponentException, match="Cannot load main"):
+        with pytest.raises(ComponentException, match="Cannot load 'main'"):
             comp.load(["amd64"], IndexLoad.STRICT)
 
 
@@ -175,7 +175,7 @@ def test_component_load_stops_on_an_index_that_does_not_load() -> None:
         pkgs_mock = MagicMock(spec=Packages(make_storage_mock(), make_params()))
         pkgs_mock.load.side_effect = PackagesException("Cannot decode indices")
         PackagesCls.return_value = pkgs_mock
-        with pytest.raises(ComponentException, match="amd64: Packages: Cannot decode"):
+        with pytest.raises(ComponentException, match="'amd64': Packages: Cannot decode"):
             comp.load(["amd64"])
     assert comp.packages == {}
 
@@ -191,7 +191,7 @@ def test_component_load_skips_an_unreadable_index_when_asked(
         with caplog.at_level(logging.WARNING):
             assert comp.load(["amd64"], IndexLoad.READ_ONLY) == 0
     assert comp.packages == {}
-    assert "Packages for amd64 failed: Packages: Cannot decode indices" in caplog.text
+    assert "Packages for 'amd64' failed: Packages: Cannot decode indices" in caplog.text
 
 
 @pytest.mark.parametrize("mode", list(IndexLoad))

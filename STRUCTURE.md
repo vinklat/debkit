@@ -14,21 +14,23 @@ Owns: directories, module ownership, internal import directions, and the txstore
 | `src/debkit/argtypes.py` | CLI type converters for flags and their variables → [VALIDATION.md](VALIDATION.md#principles). |
 | `src/debkit/_options.py` | `EnvArgumentParser`: options that fall back to a `DEBKIT_*` variable, then a default → [CONFIG.md](CONFIG.md#resolution). |
 | `src/debkit/_env.py` | Environment access → [CONFIG.md](CONFIG.md#resolution); value rules → [VALIDATION.md](VALIDATION.md#environment-values); the environment of a child process → [CONFIG.md](CONFIG.md#secrets). |
-| `src/debkit/_logging.py` | `configure_logging()`: root handler, plain or JSON lines → [CONFIG.md](CONFIG.md#global-flags). |
-| `src/debkit/_escape.py` | `escape_control()`: control characters in untrusted text bound for a terminal, as `\xNN` → [CONFIG.md](CONFIG.md#output-flag); `quote_brief()`: an untrusted token quoted and cut for a message → [STYLE.md](STYLE.md#logging). |
+| `src/debkit/_logging.py` | `configure_logging()`: root handler, plain or JSON lines, message cut, and escaping exception hooks → [STYLE.md](STYLE.md#logging). |
+| `src/debkit/_escape.py` | `escape_control()`, `escape_traceback()`, `quote_brief()`, `brief_error()`, `cut_text()`: untrusted text escaped, quoted, and cut → [STYLE.md](STYLE.md#logging). |
 | `src/debkit/action/__init__.py` | `ActionException`, `open_storage()`, `storage_url()`, `history_retention()`, `verify_policy()`, `redirect_policy()`, the `attach_storage_*` helpers, `open_repo()`, `open_target_repo()`, `Action` base → [STORAGE.md](STORAGE.md#construction). |
 | `src/debkit/action/__init__.py` writes | `recorded_write()` and its outcome notes → [STORAGE.md](STORAGE.md#transaction-outcome). |
 | `src/debkit/action/action_pkg.py` | `ActionPkg`: list (`list_packages()`), dump, stats, insert, remove. |
 | `src/debkit/action/action_sync.py` | `ActionSync`: sync; `ActionCheck`: check; the selection both read → [CONFIG.md](CONFIG.md#check). |
 | `src/debkit/action/action_history.py` | `ActionHistory`: log, revert, prune → [STORAGE.md](STORAGE.md#history-commands). |
-| `src/debkit/repo/__init__.py` | `Repo` base: index loading and checksum verification → [CRYPTO.md](CRYPTO.md#verification-order); the mirror index set → [VALIDATION.md](VALIDATION.md#index-selection). |
+| `src/debkit/repo/__init__.py` | `Repo` base: index loading and checksum verification → [CRYPTO.md](CRYPTO.md#verification-order); the mirror index set → [VALIDATION.md](VALIDATION.md#index-selection); logging what a root Release selection drops, once per repository (`Repo._select`) → [STYLE.md](STYLE.md#logging). |
 | `src/debkit/repo/params.py` | `RepoParams` value object → [VALIDATION.md](VALIDATION.md#debian-source-strings); index-path layout → [VALIDATION.md](VALIDATION.md#repository-index-paths); pseudo-architectures and `is_valid_arch()` → [VALIDATION.md](VALIDATION.md#architectures). |
 | `src/debkit/repo/repo_rw.py` | `RepoRW`: read/write repository mutations, and `check()` of its own storage against its indices → [CONFIG.md](CONFIG.md#check). |
 | `src/debkit/repo/shared_root.py` | What the other dists of a shared root claim (`SharedRoot`, `shared_root_claims()`) and the reconciliation lists of a target listing → [VALIDATION.md](VALIDATION.md#index-selection). |
 | `src/debkit/repo/repo_sync.py` | `RepoSync`: sync planning into a `SyncPlan` and transfer between repositories. |
 | `src/debkit/repo/index_selection.py` | `select_index_entry()`: which Release-listed indices a mirror carries; `ComponentNames`: the component a key splits at; `parse_listed_index()` → `ListedIndex`, `listed_index_heads()`, `ends_in_index_dir()`, `cut_to_component_depth()`, `MAX_COMPONENT_SEGMENTS`: index-path shape → [VALIDATION.md](VALIDATION.md#index-selection). |
 | `src/debkit/repo/repo_diff.py` | Index and file diffing. |
-| `src/debkit/repo/release.py` | `Release`: per-component Release file parse and write; `RootRelease`: the root one's load, signature verify and sign, and freshness → [CRYPTO.md](CRYPTO.md#gpg). |
+| `src/debkit/repo/log_cap.py` | `CappedLines`, `LINES_MAX`: one walk's per-record lines capped, then counted; `named_first()`: the first `LINES_MAX` names a line or error shows → [STYLE.md](STYLE.md#logging). |
+| `src/debkit/repo/release.py` | `Release`: per-component Release file parse and write; `RootRelease`: the root one's load, signature verify and sign, freshness → [CRYPTO.md](CRYPTO.md#gpg). |
+| `src/debkit/repo/release.py` selection | The root Release `Components` and `Architectures` token reader, `select_from_release()` → `ReleaseSelection`, and the `Components` writer → [VALIDATION.md](VALIDATION.md#index-selection), [VALIDATION.md](VALIDATION.md#architectures). |
 | `src/debkit/repo/packages.py`, `package.py` | Packages index and record. |
 | `src/debkit/repo/sources.py` | `Sources` index expanded into one read-only record per payload file. |
 | `src/debkit/repo/component.py` | Component (suite/component) helpers. |
@@ -62,8 +64,8 @@ cli → argparser → action → repo → txstore
 | -- | -- |
 | `cli` | May import any layer for dispatch and exception grouping. |
 | Leaves | `_env` and `_escape` import no `debkit` module; `_logging` imports only `_escape`; `_options` imports only `_env`; `argtypes` imports only the standard library and txstore. |
-| `action` | Uses `repo`, `_options` for flag registration types, `argtypes` for flag converters, `_escape` for brief output, and txstore; never imports `cli`, `argparser`, or `_logging`. |
-| `repo` | Uses txstore, `debian`, `gnupg`, `_env` for the child-process environment (`child_env`), and `_escape` for quoted tokens; never imports `action`, `cli`, `argparser`, `argtypes`, `_options`, or `_logging`. |
+| `action` | Uses `repo`, `_options` for flag registration types, `argtypes` for flag converters, `_escape` for brief output and quoted tokens, and txstore; never imports `cli`, `argparser`, or `_logging`. |
+| `repo` | Uses txstore, `debian`, `gnupg`, `_env` for the child-process environment (`child_env`), and `_escape` for quoted tokens and cut error messages (`quote_brief`, `brief_error`); never imports `action`, `cli`, `argparser`, `argtypes`, `_options`, or `_logging`. |
 | `repo` internals | `repo/__init__.py` (`Repo`) never imports `shared_root`, `repo_rw`, or `repo_sync`; `shared_root` builds the other dists' `Repo`, and `RepoRW` and `RepoSync` use `shared_root`. |
 | Target storage | `RepoSync` reaches its target's storage only through `RepoRW` methods, never its `storage` attribute. |
 | `debkit` → `txstore` | Every import is `from txstore import ...` of a name in its `__all__`; a `txstore.<module>` import is a boundary violation. |

@@ -42,12 +42,60 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
 - A module that logs does so through `logger = logging.getLogger(__name__)`, never the root logger
   (Ruff `LOG`), and installs `logging.NullHandler()` on it.
 - Use `%` formatting in logger calls, never f-strings or `str.format` (Ruff `G`).
-- Only `cli.main` configures handlers, through `_logging.configure_logging` →
+- Only `cli.main` configures handlers, through `_logging.configure_logging`; format values →
   [CONFIG.md](CONFIG.md#global-flags).
 - Keep messages factual and low-noise; secrets never appear → [CONFIG.md](CONFIG.md#secrets).
 - Quote a token read from a Release or another stored file through `_escape.quote_brief`, which cuts
-  it at `BRIEF_MAX` (80) characters, in a log line or exception message; the logger already escapes
-  control characters, but not length.
+  it at `BRIEF_MAX` (80) characters, in a log line or exception message. The quote delimits and
+  bounds the token; a value built from one (a path naming a Release component or architecture, a key
+  a Release lists) is quoted as a token too. An operator's value (a flag, a variable, a deb source
+  string) needs no quote: the handler escapes it.
+- A per-item log line shows a caught error through `_escape.brief_error`, which cuts its message at
+  `ERROR_MAX` (256) characters: a storage error names its whole key →
+  [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.5/CONFIG.md#secrets).
+- A cut in a message is counted after the kept text as `...(+N chars)`.
+- The CLI handler (`_logging.configure_logging`) cuts each message at `_logging.MESSAGE_MAX` (4096)
+  characters, then escapes it (`_escape.escape_control`), in `plain` and `json` alike, bounding text
+  a call site cannot quote; it is the one terminal-safety layer, so a call site never quotes or cuts
+  for that reason. It counts characters before escaping, so a shown line can reach ten times that
+  (`\UNNNNNNNN`).
+- Escaping turns control characters except tab into `\xNN`, and Unicode format characters (bidi,
+  zero-width, tag), U+2028/U+2029, and lone surrogates (U+D800–DFFF) into `\uNNNN` (`\UNNNNNNNN`
+  above U+FFFF).
+- A record's traceback or stack is escaped with its newlines kept, each line cut at `MESSAGE_MAX`
+  first and, in `plain`, indented so only a record's first line starts at column 0. Past
+  `_logging.TRACEBACK_HEAD` (200) + `TRACEBACK_TAIL` (20) lines, the middle is counted as
+  `...(+N lines)`.
+- `configure_logging` sets `sys.excepthook` and `threading.excepthook`: an uncaught exception logs
+  at CRITICAL through the handler.
+- A KeyboardInterrupt logs `Interrupted.` at WARNING, with its traceback only at DEBUG; a thread
+  ending through `SystemExit` logs nothing.
+- `configure_logging` sets `sys.unraisablehook`: an exception Python ignores, as one raised in a
+  finalizer, logs at ERROR through the handler.
+- A record that fails to format, a debkit bug, logs one escaped `--- Logging error:` line naming the
+  failure and where it was logged.
+- Drop a write to stderr that fails (a closed pipe, a stream that cannot encode the line), as
+  `logging.Handler.handleError` does, so a log call never raises into its caller or an excepthook's
+  unescaped fallback.
+- Make each of the three hooks, when it fails itself (as on a second interrupt), write one fixed
+  `--- Logging error:` line instead of raising into Python's unescaped fallback.
+- Log a walk over untrusted records that warns per record before any work (root Release tokens and
+  listed index paths, index stanzas, Release-owned paths in indices, source digests, shared-root
+  dists) through `log_cap.CappedLines`: at most `LINES_MAX` (10) lines, then one counting the rest.
+- Name the first `LINES_MAX` records in an error or summary naming such records (held payloads a
+  sync would overwrite, the shared-root dists kept, the payloads a sync still failed after its
+  retries) and count the rest.
+- Never cap a per-item line of the work itself (a verify, copy, or check failure, a held payload a
+  sync copies again, a `check` listing) or the `using its indices` line naming the architectures a
+  load selects: each is the only record of which item failed or was selected.
+- End a shared-root walk that leaves the root incomplete with one uncapped line counting its unsafe
+  dist names and the dists failing to load, since a failure past the cap is only counted.
+- Log the root Release token walks of every `Repo` selection (`load`, `get_archs`, the mirror index
+  set) through `Repo._select`, each line once per repository; the selection query
+  (`release.select_from_release`) logs nothing. Log an unsafe index path the root Release lists once
+  per repository too.
+- A Release token reader returns why it dropped a token as a `DropReason`, whose value is the
+  wording `Repo` logs, so the reader's tests compare reasons and the wording lives in one place.
 - Log only a Release's identifying, date, and selection fields on load (`release.py`
   `_LOGGED_FIELDS`), never every field.
 - Exception raising and chaining rules → [EXCEPTIONS.md](EXCEPTIONS.md#rules).

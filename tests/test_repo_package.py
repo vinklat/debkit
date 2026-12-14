@@ -8,13 +8,22 @@ from __future__ import annotations
 
 import pytest
 
+from debkit._escape import BRIEF_MAX
 from debkit.repo.package import Package, PackageException
 
 
-def test_package_parse_missing_mandatory_raises() -> None:
-    pkg = Package()
-    with pytest.raises(PackageException, match="mandatory field"):
-        pkg.parse("Package: foo\nSize: 1\n")
+@pytest.mark.parametrize(
+    ("stanza", "message"),
+    [
+        ("Package: foo\nSize: 1\n", "mandatory field 'Filename' is missing (Package: 'foo')"),
+        ("Filename: pool/a.deb\nSize: 1\n", "mandatory field 'Package' is missing (Package: None)"),
+    ],
+    ids=["named-package", "no-package-field"],
+)
+def test_package_parse_missing_mandatory_raises(stanza: str, message: str) -> None:
+    with pytest.raises(PackageException) as caught:
+        Package().parse(stanza)
+    assert str(caught.value) == f"Package: {message}"
 
 
 @pytest.mark.parametrize("filename", ["pool/main/./foo.deb", "pool/main/foo.deb"])
@@ -91,3 +100,15 @@ def test_package_get_filename_without_a_filename_raises(fields: dict[str, str]) 
 def test_set_filename_refuses_an_empty_filename() -> None:
     with pytest.raises(PackageException, match="filename is empty"):
         Package(fields={"Filename": "pool/x.deb", "Size": "1"}).set_filename("")
+
+
+def test_package_parse_quotes_a_newline_field_cut_to_the_brief_limit() -> None:
+    """An index stanza is remote input, so its message quotes the value cut → STYLE.md#logging."""
+    tail = "2" * 200
+    # the folded value the parser reads: a blank first line, then each continuation
+    value = f"\n 1\n {tail}"
+    pkg = Package()
+    with pytest.raises(PackageException) as excinfo:
+        pkg.parse(f"Package: foo\nFilename: pool/main/foo.deb\nSize:{value}\n")
+    assert f"...(+{len(value) - BRIEF_MAX} chars)" in str(excinfo.value)
+    assert tail not in str(excinfo.value)

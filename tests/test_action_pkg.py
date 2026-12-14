@@ -28,13 +28,14 @@ from txstore import (
     maybe_transaction,
 )
 
+from debkit._escape import quote_brief
 from debkit.action import ROLLED_BACK_NOTE, ActionException, OutputType, recorded_write
 from debkit.action.action_pkg import ActionPkg
 from debkit.argparser import parse_cli
 from debkit.repo.component import ComponentException
 from debkit.repo.debfile import DebFileException
 from debkit.repo.hashes import ChecksumException
-from debkit.repo.params import RepoParams, pool_path
+from debkit.repo.params import ARCH_MAX, RepoParams, pool_path
 from debkit.repo.release import ReleaseNotFoundException, ReleaseReadException
 from debkit.repo.repo_diff import RepoDiff
 from debkit.repo.repo_rw import RepoRW
@@ -614,35 +615,58 @@ def test_insert_refuses_a_deb_whose_control_names_the_source_arch(
 # ---------------------------------------------------------------------------
 
 
+# A token past BRIEF_MAX that carries an escape, so only a cut and escaped quote passes
+_HOSTILE_ARCH = "\x1b[2J" + "a" * 200
+
+
+def _bad_archs(steering: str) -> pytest.MarkDecorator:
+    return pytest.mark.parametrize(
+        "arch",
+        [steering, "a" * (ARCH_MAX + 1), _HOSTILE_ARCH],
+        ids=["steering", "too-long", "hostile"],
+    )
+
+
+def _assert_quotes(message: str, token: str) -> None:
+    """The message names the token through `quote_brief` → STYLE.md#logging."""
+    assert quote_brief(token) in message
+    assert "\x1b" not in message
+
+
+@_bad_archs("../x")
 @patch("debkit.action.action_pkg.DebFile")
 def test_insert_refuses_a_deb_whose_control_arch_is_not_an_architecture(
-    mock_debfile_cls: MagicMock,
+    mock_debfile_cls: MagicMock, arch: str
 ) -> None:
-    """The control arch names the `binary-<arch>/` directory, so `../x` would steer the write."""
+    """The control arch names the `binary-<arch>/` directory, so `../x` would steer the write and
+    a megabyte-long name would become a storage directory."""
     action = _make_pkg_action(storage=TxnStorageStub())
-    _debfile_mock(mock_debfile_cls, arch="../x")
+    _debfile_mock(mock_debfile_cls, arch=arch)
 
-    with pytest.raises(ActionException, match="Invalid architecture"):
+    with pytest.raises(ActionException, match="Invalid architecture") as excinfo:
         action.insert()
 
+    _assert_quotes(str(excinfo.value), arch)
     _target(action).transfer_from.assert_not_called()
 
 
+@_bad_archs("x/../..")
 @patch("debkit.action.action_pkg.Changes")
 def test_insert_refuses_a_changes_whose_arch_is_not_an_architecture(
-    mock_changes_cls: MagicMock,
+    mock_changes_cls: MagicMock, arch: str
 ) -> None:
     """Every `.changes` token is checked, not only the first."""
     action = _make_pkg_action(storage=TxnStorageStub())
     action.deb_filename = None
     action.changes_filename = "hello_1.0_amd64.changes"
     changes = mock_changes_cls.return_value
-    changes.get_archs.return_value = ["amd64", "x/../.."]
+    changes.get_archs.return_value = ["amd64", arch]
     changes.names_source_arch.return_value = False
 
-    with pytest.raises(ActionException, match="Invalid architecture"):
+    with pytest.raises(ActionException, match="Invalid architecture") as excinfo:
         action.insert()
 
+    _assert_quotes(str(excinfo.value), arch)
     _target(action).insert_pkg.assert_not_called()
 
 
@@ -702,6 +726,32 @@ def test_dump_brief_escapes_control_characters_in_release_fields(
     out = capsys.readouterr().out
     assert "\x1b" not in out
     assert "  X-Note: ok\\x1b]0;pwned\\x07\n" in out
+
+
+def test_brief_output_escapes_remote_component_and_file_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`is_safe_name` passes C1 controls and bidi marks, so brief output escapes them."""
+    storage = StorageFS(str(tmp_path))
+    component = "ma\u202ein"
+    filename = "pool/main/h/hello/he\x9bllo_1.0_amd64.deb"
+    params = RepoParams(dist="bookworm", components=None, verify_gpg=False, verify_digests=False)
+    built = RepoRW(storage, params)
+    built.setup({"Architectures": "amd64", "Components": component})
+    built.insert_pkg(component, "amd64", make_package(filename, Version="1.0"))
+    built.save()
+    action = _make_pkg_action()
+    action.target_repo = RepoRW(storage, params)
+
+    action.list_packages()
+    action.stats()
+    action.dump()
+
+    out = capsys.readouterr().out
+    assert "\x9b" not in out
+    assert "\u202e" not in out
+    assert "pool/main/h/hello/he\\x9bllo_1.0_amd64.deb\n" in out
+    assert out.count("  ma\\u202ein:\n") == 2
 
 
 def test_dump_brief_marks_an_arch_without_its_own_release(
@@ -1181,7 +1231,7 @@ def test_insert_refuses_two_arch_builds_under_one_upload_name(tmp_path: Path) ->
         _insert_deb(tmp_path, "bookworm", "foo.deb", arm)
 
     assert str(excinfo.value).endswith(
-        "holds other bytes than foo.deb; upload them under another file name or version"
+        "holds other bytes than 'foo.deb'; upload them under another file name or version"
     )
     assert excinfo.value.__notes__ == [ROLLED_BACK_NOTE]
     assert (tmp_path / "repo" / pool_path("main", "foo", "foo.deb")).read_bytes() == _FOO_V1

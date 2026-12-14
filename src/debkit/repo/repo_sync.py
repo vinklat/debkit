@@ -12,8 +12,10 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from txstore import StorageException, StorageNotFoundException, compare_digests
 
+from debkit._escape import brief_error, quote_brief
 from debkit.repo import IndexTarget, Repo
 from debkit.repo.hashes import ChecksumException, refuse_past_recorded_size
+from debkit.repo.log_cap import CappedLines, named_first
 from debkit.repo.shared_root import SharedRoot, missing_and_unclaimed
 
 if TYPE_CHECKING:
@@ -98,9 +100,10 @@ def _settle_overwrites(
             if shared.complete
             else "another dist of the shared root did not load, so the bytes it records are unknown"
         )
+        # the paths are remote and unbounded in number, so name the first few and count the rest
         raise RepoSyncException(
             f"{len(conflicting)} held payload(s) would be overwritten, but {cause}: "
-            f"{', '.join(conflicting)}"
+            f"{named_first(conflicting)}"
         )
     return unchanged
 
@@ -228,17 +231,24 @@ class RepoSync(Repo):
 
         Returns:
             Payload path -> the digests of its first-seen package; differing digests from
-            another index are logged.
+            another index are logged once per payload.
         """
-        seen: dict[str, dict[str, str]] = {}
-        for package in packages:
-            path = str(package)
-            digests = package.get_digests()
-            if path not in seen:
-                seen[path] = digests
-            elif digests != seen[path]:
-                logger.warning("%s has inconsistent digests across indices in source repo", path)
-        return seen
+        first_digests: dict[str, dict[str, str]] = {}
+        # a payload can disagree in several indices; the cap counts payloads, not indices
+        reported: set[str] = set()
+        with CappedLines(logger, "payloads with inconsistent digests in source repo") as lines:
+            for package in packages:
+                path = str(package)
+                digests = package.get_digests()
+                if path not in first_digests:
+                    first_digests[path] = digests
+                elif digests != first_digests[path] and path not in reported:
+                    reported.add(path)
+                    lines.add(
+                        "%s has inconsistent digests across indices in source repo",
+                        quote_brief(path),
+                    )
+        return first_digests
 
     def _reduce_copies(
         self,
@@ -267,7 +277,8 @@ class RepoSync(Repo):
                 ret.discard(path)
             else:
                 logger.warning(
-                    "%s have not valid checksums in target repo. It will be copied again.", path
+                    "%s have not valid checksums in target repo. It will be copied again.",
+                    quote_brief(path),
                 )
         return ret
 
@@ -334,7 +345,8 @@ class RepoSync(Repo):
                 if target_repo.metadata_agrees(file, target.digests):
                     continue
                 logger.debug(
-                    "%s has different checksums in target repo. It will be copied again.", file
+                    "%s has different checksums in target repo. It will be copied again.",
+                    quote_brief(file),
                 )
 
             ret.append(file)
@@ -369,7 +381,7 @@ class RepoSync(Repo):
             True when the file needs no retry: it was transferred, or `missing_ok` is set and the
             source lacks it. False otherwise.
         """
-        logger.info("Copy (%d/%d): %s", progress[0], progress[1], file)
+        logger.info("Copy (%d/%d): %s", progress[0], progress[1], quote_brief(file))
 
         # a checked record bounds the copy, so an endless source body stops at its `Size`
         # -> [VALIDATION.md](VALIDATION.md#object-sizes)
@@ -383,17 +395,19 @@ class RepoSync(Repo):
                 )
         except StorageNotFoundException as exc:
             if missing_ok:
-                logger.debug("%s listed in Release but missing in source. Skipped.", file)
+                logger.debug(
+                    "%s listed in Release but missing in source. Skipped.", quote_brief(file)
+                )
                 return True
-            logger.error("Error transfer file %s: %s", file, exc)
+            logger.error("Error transfer file %s: %s", quote_brief(file), brief_error(exc))
             return False
         except StorageException as exc:
-            logger.error("Error transfer file %s: %s", file, exc)
+            logger.error("Error transfer file %s: %s", quote_brief(file), brief_error(exc))
             return False
 
         if self.params.verify_digests and not self.verify_checksum(file, digests):
             target_repo.delete(file)
-            raise ChecksumException(f"Content verify mismatch in {file}")
+            raise ChecksumException(f"Content verify mismatch in {quote_brief(file)}")
 
         target_repo.record_digests(file, digests)
 
@@ -434,7 +448,8 @@ class RepoSync(Repo):
             if not pending:
                 break
         else:
-            logger.debug("failed packages: %s", pending)
+            # each failure logged its own line; the paths are remote, so name the first few
+            logger.debug("failed packages: %s", named_first(pending))
             raise RepoSyncException("Max retries reached.")
 
         # delete objects

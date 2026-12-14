@@ -6,6 +6,7 @@ The selection rules are pure functions over Release keys, so each case calls
 
 from __future__ import annotations
 
+import logging
 import timeit
 import tracemalloc
 
@@ -655,3 +656,20 @@ def test_listed_index_heads_collect_each_binary_and_source_head() -> None:
         "contrib/i18n/Translation-en",
     ]
     assert listed_index_heads(keys) == frozenset({"main", "main/debug"})
+
+
+def test_select_index_entry_logs_a_skipped_key_cut_to_the_brief_limit(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A Release key is remote metadata, so the skip line quotes it cut → STYLE.md#logging."""
+    key = "main/" + "d" * 200 + "/Contents-i386.gz"
+    with caplog.at_level(logging.DEBUG, logger="debkit.repo.index_selection"):
+        assert not select_index_entry(
+            key,
+            components=ComponentNames(frozenset({"main"})),
+            archs={"amd64"},
+            arch_universe={"amd64", "i386"},
+            excludes=[],
+        )
+    assert "chars) carries unselected architecture 'i386'" in caplog.text
+    assert key not in caplog.text

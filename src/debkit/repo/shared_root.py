@@ -13,12 +13,13 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from txstore import StorageException, StorageNotSupportedException, compare_digests
 
-from debkit._escape import quote_brief
+from debkit._escape import brief_error, quote_brief
 from debkit.repo import Repo, RepoReadException
 from debkit.repo.component import ComponentException, IndexLoad
 from debkit.repo.gnupg import GPGVerifyException
 from debkit.repo.hashes import ChecksumException, has_sha
 from debkit.repo.index_selection import parse_listed_index
+from debkit.repo.log_cap import CappedLines, named_first
 from debkit.repo.package import PackageException
 from debkit.repo.packages import PackagesException
 from debkit.repo.params import SOURCE_ARCH, RepoParams, is_safe_name
@@ -279,35 +280,43 @@ def shared_root_claims(
     dists = sorted({path.split("/")[1] for path in foreign if path.count("/") >= 2})
     claimed = set(foreign)
     recorded: dict[str, list[dict[str, str]]] = {}
-    complete = True
+    unsafe = failed = 0
 
-    for dist in dists:
-        if not is_safe_name(dist):
-            logger.warning(
-                "Shared root dist %s is not a safe name; its payloads are kept.", quote_brief(dist)
-            )
-            complete = False
-            continue
-        try:
-            claims = _claims_of(storage, dist)
-        except _NOT_LOADED as exc:
-            logger.warning(
-                "Dist %s shares the target root but did not load (%s); "
-                "nothing outside %s is deleted or overwritten.",
-                quote_brief(dist),
-                exc,
-                prefix,
-            )
-            complete = False
-            continue
-        claimed.update(claims)
-        if with_digests:
-            for path, records in claims.items():
-                recorded.setdefault(path, []).extend(records)
+    # the dist names come from the storage listing, so one warning each is capped
+    with CappedLines(logger, "shared root dists") as lines:
+        for dist in dists:
+            if not is_safe_name(dist):
+                lines.add("Shared root dist %s is not a safe name.", quote_brief(dist))
+                unsafe += 1
+                continue
+            try:
+                claims = _claims_of(storage, dist)
+            except _NOT_LOADED as exc:
+                lines.add(
+                    "Dist %s shares the target root but did not load (%s).",
+                    quote_brief(dist),
+                    brief_error(exc),
+                )
+                failed += 1
+                continue
+            claimed.update(claims)
+            if with_digests:
+                for path, records in claims.items():
+                    recorded.setdefault(path, []).extend(records)
 
+    complete = not (unsafe or failed)
+    if not complete:
+        # past the cap, a dist that did not load may be only counted; this line keeps both
+        # kinds visible, and is the one line saying what they hold back
+        logger.warning(
+            "Shared root incomplete: %d dists with an unsafe name, %d failing to load; "
+            "nothing outside %s is deleted or overwritten.",
+            unsafe,
+            failed,
+            prefix,
+        )
     if dists:
-        named = ", ".join(quote_brief(dist) for dist in dists)
-        logger.info("Shared root: keeping what dists %s claim", named)
+        logger.info("Shared root: keeping what dists %s claim", named_first(dists))
     return SharedRoot(
         prefix,
         frozenset(claimed),

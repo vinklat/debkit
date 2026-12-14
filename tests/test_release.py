@@ -13,17 +13,22 @@ from debian.deb822 import Deb822
 from helpers.factories import capped_get, make_clearsigned, make_storage_mock
 from txstore import StorageFS, calc_digests
 
+from debkit._escape import quote_brief
 from debkit.repo import release as release_module
 from debkit.repo.gnupg import cleartext_body
 from debkit.repo.hashes import ChecksumException, HexDigests
+from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
 from debkit.repo.params import RepoParams
 from debkit.repo.release import (
     ROOT_RELEASE_KEYS,
+    DroppedToken,
+    DropReason,
     IndexEntry,
     Release,
     ReleaseFreshnessException,
     ReleaseNotFoundException,
     ReleaseReadException,
+    ReleaseTokens,
     ReleaseWriteException,
     RootRelease,
     SignatureMode,
@@ -250,7 +255,7 @@ def test_load_logs_only_the_identifying_fields_each_shortened(
         "Date='Thu, 01 Oct 2026 00:00:00 UTC' Components='main'" in caplog.text
     )
     assert (
-        f"Component=main Storage=fs Release: {shortened} Component='main' Architecture='amd64'"
+        f"Component='main' Storage=fs Release: {shortened} Component='main' Architecture='amd64'"
         in caplog.text
     )
     for absent in ("SHA256", digest, "hidden description", "Version=", origin[:81]):
@@ -801,7 +806,7 @@ def test_load_root_refuses_a_root_file_past_the_size_cap(monkeypatch: pytest.Mon
     monkeypatch.setattr(release_module, "MAX_RELEASE_BYTES", len(_RELEASE_BODY))
     storage = _root_storage(_ROOT_FILES)
 
-    with pytest.raises(ReleaseReadException, match="InRelease is larger than"):
+    with pytest.raises(ReleaseReadException, match="InRelease' is larger than"):
         RootRelease(storage, _params()).load()
 
 
@@ -1179,8 +1184,9 @@ def test_fresh_refuses_a_malformed_source_date(field: str) -> None:
 
 
 def test_fresh_refuses_a_source_without_date_against_a_dated_target() -> None:
-    with pytest.raises(ReleaseFreshnessException, match="has no Date"):
+    with pytest.raises(ReleaseFreshnessException, match="has no Date") as excinfo:
         _dated({}).check_fresh_against(OLD_DATE, NOW)
+    assert quote_brief(OLD_DATE) in str(excinfo.value)
 
 
 def test_fresh_does_not_compare_with_an_unloaded_target() -> None:
@@ -1241,3 +1247,103 @@ def test_release_reload_of_an_empty_file_drops_the_previous_parse() -> None:
     assert r.hashfuns == []
     # found before the parse, so it outlives the reload
     assert r.filename == "dists/bookworm/main/binary-amd64/Release"
+
+
+def test_components_keeps_safe_tokens_and_drops_each_unsafe_one_with_why() -> None:
+    """Each token names a storage directory → VALIDATION.md#index-selection."""
+    too_deep = "/".join(["a"] * (MAX_COMPONENT_SEGMENTS + 1))
+    release = _dated({"Components": f"main ../x main/source {too_deep} main/debug contrib"})
+
+    assert release.component_tokens() == ReleaseTokens(
+        "Components",
+        ["main", "main/debug", "contrib"],
+        [
+            DroppedToken("../x", DropReason.UNSAFE_NAME),
+            DroppedToken("main/source", DropReason.INDEX_DIR),
+            DroppedToken(too_deep, DropReason.TOO_DEEP),
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({}, ReleaseTokens(None, [], [])),
+        (
+            {"Architectures": "amd64 all Bad! arm64", "Architecture": "i386"},
+            ReleaseTokens(
+                "Architectures",
+                ["amd64", "arm64"],
+                [DroppedToken("Bad!", DropReason.NOT_ARCH)],
+            ),
+        ),
+        ({"Architecture": "i386"}, ReleaseTokens("Architecture", ["i386"], [])),
+        (
+            {"Architecture": "Bad!"},
+            ReleaseTokens("Architecture", [], [DroppedToken("Bad!", DropReason.NOT_ARCH)]),
+        ),
+        ({"Architectures": "", "Architecture": "i386"}, ReleaseTokens("Architectures", [], [])),
+    ],
+    ids=[
+        "no-field",
+        "plural-wins-all-skipped",
+        "singular-fallback",
+        "singular-malformed",
+        "empty-plural-still-wins",
+    ],
+)
+def test_architectures_reads_the_plural_field_first_and_drops_malformed_tokens(
+    fields: dict[str, str], expected: ReleaseTokens
+) -> None:
+    assert _dated(fields).arch_tokens() == expected
+
+
+def test_listed_arch_tokens_reads_selected_components_and_drops_bad_dirs() -> None:
+    """A listed directory names an arch or nothing → VALIDATION.md#architectures."""
+    release = _dated({})
+    for key in (
+        "main/binary-amd64/Packages",
+        "main/binary-all/Packages",
+        "main/binary-Bad!/Packages.xz",
+        "main/binary-arm64/Packages.gz",
+        "contrib/binary-i386/Packages",
+        "main/source/Sources",
+    ):
+        release.update_digests(key, calc_digests(b""))
+
+    assert release.listed_arch_tokens(["main"]) == ReleaseTokens(
+        None, ["amd64", "arm64"], [DroppedToken("Bad!", DropReason.NOT_ARCH)]
+    )
+
+
+def test_merge_components_keeps_every_raw_token_and_appends_new_names() -> None:
+    """A dropped or unselected token survives the save → VALIDATION.md#repository-index-paths."""
+    release = _dated({"Components": "main ../bad contrib"})
+    release.merge_components(["contrib", "extra", "main"])
+    assert release.fields["Components"] == "main ../bad contrib extra"
+
+
+@pytest.mark.parametrize(
+    ("fields", "padded", "target_date"),
+    [
+        ({"Date": OLD_DATE.replace(" ", " " * 10_000, 1)}, "Date", NEW_DATE),
+        (
+            {"Date": NEW_DATE, "Valid-Until": NEW_DATE.replace(" ", " " * 10_000, 1)},
+            "Valid-Until",
+            OLD_DATE,
+        ),
+    ],
+    ids=["older", "expired"],
+)
+def test_fresh_quotes_a_padded_date_cut_to_the_brief_limit(
+    fields: dict[str, str], padded: str, target_date: str
+) -> None:
+    """A padded date still parses, so the message quotes it cut → STYLE.md#logging."""
+    with pytest.raises(ReleaseFreshnessException) as excinfo:
+        _dated(fields).check_fresh_against(target_date, NOW)
+    assert quote_brief(fields[padded]) in str(excinfo.value)
+    assert fields[padded] not in str(excinfo.value)
+
+
+def test_components_without_the_field_reads_nothing() -> None:
+    assert _dated({}).component_tokens() == ReleaseTokens(None, [], [])

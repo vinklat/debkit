@@ -233,7 +233,7 @@ export DEBKIT_TARGET_URL="s3://s3.example.com/debian bookworm main contrib non-f
 export DEBKIT_S3_ACCESS="XXX"
 export DEBKIT_S3_SECRET="YYY"
 export DEBKIT_GNUPG_HOME=/path/to/.gnupg
-# optional: DEBKIT_LOG_LEVEL=DEBUG, DEBKIT_SKIP_VERIFY_GPG=1
+# optional: DEBKIT_LOG_LEVEL=DEBUG, DEBKIT_LOG_FORMAT=json, DEBKIT_SKIP_VERIFY_GPG=1
 
 debkit sync
 ```

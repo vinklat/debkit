@@ -1,6 +1,10 @@
 @startuml
 title Repo._get_indices
 start
+:selection = Repo._select()
+(logs dropped Release tokens once per repository);
+:arch universe = selected archs + declared.kept,
+component names = selected + nested;
 :indices = {};
 :add release.get_indices_paths() with digests = None
 (Release, Release.gpg, InRelease are not self-listed);
@@ -45,7 +49,10 @@ partition "release.listed_indices()" {
           so icons-64x64 is not one
         end note
       elseif (unsafe key or path?) then (yes)
-        :skip, log warning;
+        :skip, log warning
+        (each key once per repository,
+        a walk logs LINES_MAX lines,
+        then counts the rest);
         note right
           a hostile Release cannot
           name a key outside the repo

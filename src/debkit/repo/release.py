@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from enum import Enum
@@ -21,9 +22,18 @@ from debkit.repo.hashes import (
     HexDigests,
     parse_hash_block,
 )
+from debkit.repo.index_selection import (
+    MAX_COMPONENT_SEGMENTS,
+    cut_to_component_depth,
+    ends_in_index_dir,
+    parse_listed_index,
+)
+from debkit.repo.params import ARCH_ANY, FLAT_COMPONENT, is_safe_name, is_valid_arch
 from debkit.repo.stanza import parse_stanza
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from txstore import Storage
 
     from debkit.repo.gnupg import GnuPG
@@ -111,6 +121,65 @@ class IndexEntry(NamedTuple):
     key: str
     path: str
     digests: dict[str, str]
+
+
+class DropReason(Enum):
+    """Why a Release token reader refused a token, worded as the line `Repo` logs ends."""
+
+    UNSAFE_NAME = "is not a safe name"
+    INDEX_DIR = "names an index directory"
+    TOO_DEEP = f"is deeper than {MAX_COMPONENT_SEGMENTS} segments"
+    NOT_ARCH = "is not an architecture"
+
+
+class DroppedToken(NamedTuple):
+    """A Release token the reader refused, with why, for the caller to log.
+
+    Attributes:
+        token: The token as the Release spells it.
+        reason: Why it was dropped.
+    """
+
+    token: str
+    reason: DropReason
+
+
+class ReleaseTokens(NamedTuple):
+    """The tokens of one root Release selection field.
+
+    Attributes:
+        field: The field read; None when no field was read, as for listed index paths.
+        kept: The safe tokens, in Release order.
+        dropped: The refused tokens, in Release order.
+    """
+
+    field: str | None
+    kept: list[str]
+    dropped: list[DroppedToken]
+
+
+def _arch_tokens(names: Iterable[str]) -> tuple[list[str], list[DroppedToken]]:
+    """Split architecture names by the token rule, skipping `all`.
+
+    Every reader of a Release architecture, its field or its listed index paths, applies the same
+    rule -> [VALIDATION.md](VALIDATION.md#architectures).
+
+    Args:
+        names: Architecture names, in the order read.
+
+    Returns:
+        The well-formed names and the dropped ones, each in the order read.
+    """
+    kept: list[str] = []
+    dropped: list[DroppedToken] = []
+    for name in names:
+        if name == ARCH_ANY:
+            continue
+        if is_valid_arch(name):
+            kept.append(name)
+        else:
+            dropped.append(DroppedToken(name, DropReason.NOT_ARCH))
+    return kept, dropped
 
 
 class ReleaseReadException(Exception):
@@ -259,9 +328,9 @@ class Release(HexDigests):
 
         Python's ``email.parser.Parser`` treats ``arm64`` as a new (invalid) field name and
         consumes ``Components: main`` as its value, silently dropping ``Components`` from the
-        parsed result.  Without ``Components``, ``get_components()`` falls through to the
-        flat-repo fallback (``yield "/"``), which then raises
-        ``ComponentException: Cannot load /: <arch>``.
+        parsed result.  Without ``Components``, component selection falls back to the flat
+        slot (``[FLAT_COMPONENT]``, ``/``), which then fails to load with a
+        ``ComponentException``.
 
         This method detects such lines — non-blank, no leading whitespace, no ``:`` — and folds
         them back onto the previous line as space-separated tokens before the parser runs,
@@ -422,10 +491,10 @@ class Release(HexDigests):
         # an unlisted per-arch Release is absent, never probed
         # -> [VALIDATION.md](VALIDATION.md#index-loading)
         if key not in root_release.digests:
-            logger.debug("%s not in Release...", filename)
+            logger.debug("%s not in Release...", quote_brief(filename))
             return False
         if not self.storage.exists(filename):
-            logger.debug("%s not exist...", filename)
+            logger.debug("%s not exist...", quote_brief(filename))
             return False
         self.filename = filename
         self.found_indices_files = [filename]
@@ -440,14 +509,16 @@ class Release(HexDigests):
         except SizeLimitError as exc:
             if recorded is None or recorded > MAX_RELEASE_BYTES:
                 raise ReleaseReadException(f"{exc}.") from exc
-            raise ChecksumException(f"{key} is larger than the root Release records.") from exc
+            raise ChecksumException(
+                f"{quote_brief(key)} is larger than the root Release records."
+            ) from exc
         if checked and not root_release.verify_digests(key, calc_digests(data)):
-            raise ChecksumException(f"{key} checksum mismatch.")
+            raise ChecksumException(f"{quote_brief(key)} checksum mismatch.")
 
         self._parse_loaded(data)
         logger.info(
             "Component=%s Storage=%s Release: %s",
-            comp,
+            quote_brief(comp),
             self.storage.get_type(),
             _brief_fields(self.fields),
         )
@@ -499,7 +570,7 @@ class Release(HexDigests):
             return None
 
         if not self.modified:
-            logger.debug("%s not modified.", self.filename)
+            logger.debug("%s not modified.", quote_brief(self.filename))
             return None
 
         return calc_digests(self._put())
@@ -512,7 +583,7 @@ class Release(HexDigests):
         """
         assert self.filename is not None, "put without a file"
         enc_data = self.serialize().encode("utf-8")
-        logger.info("Save %s...", self.filename)
+        logger.info("Save %s...", quote_brief(self.filename))
         self.storage.put(self.filename, enc_data)
         return enc_data
 
@@ -649,6 +720,88 @@ class RootRelease(Release):
         else:
             self._remove_root_signatures()
         return enc_data
+
+    def component_tokens(self) -> ReleaseTokens:
+        """Read the `Components` tokens, dropping those unsafe as storage directories.
+
+        A token names a storage directory, so an unsafe one is dropped like a bad architecture
+        token -> [VALIDATION.md](VALIDATION.md#debian-source-strings); one ending in an index
+        directory would claim the indices of the component above it, and one deeper than
+        `MAX_COMPONENT_SEGMENTS` would grow the names a key splits against, so each is dropped
+        too -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Returns:
+            The kept and dropped tokens; `field` is None without `Components`.
+        """
+        if "Components" not in self.fields:
+            return ReleaseTokens(None, [], [])
+        kept: list[str] = []
+        dropped: list[DroppedToken] = []
+        for name in self.fields["Components"].split():
+            if not is_safe_name(name):
+                dropped.append(DroppedToken(name, DropReason.UNSAFE_NAME))
+            elif ends_in_index_dir(name):
+                dropped.append(DroppedToken(name, DropReason.INDEX_DIR))
+            elif cut_to_component_depth(name) != name:
+                dropped.append(DroppedToken(name, DropReason.TOO_DEEP))
+            else:
+                kept.append(name)
+        return ReleaseTokens("Components", kept, dropped)
+
+    def arch_tokens(self) -> ReleaseTokens:
+        """Read the declared architectures, skipping `all`, dropping malformed tokens.
+
+        Reads `Architectures`, else the singular `Architecture`. A token that is not a
+        well-formed architecture name is remote metadata steering a storage path, so it is
+        dropped -> [VALIDATION.md](VALIDATION.md#architectures).
+
+        Returns:
+            The kept and dropped tokens; `field` is None without either field.
+        """
+        fields = ("Architectures", "Architecture")
+        field = next((name for name in fields if name in self.fields), None)
+        if field is None:
+            return ReleaseTokens(None, [], [])
+        return ReleaseTokens(field, *_arch_tokens(self.fields[field].split()))
+
+    def listed_arch_tokens(self, components: Iterable[str]) -> ReleaseTokens:
+        """Read the binary architectures this Release lists a `Packages` index for.
+
+        Only the given components count; `all` is skipped and a directory name that is not an
+        architecture token is dropped, as a field token is
+        -> [VALIDATION.md](VALIDATION.md#architectures).
+
+        Args:
+            components: The selected components.
+
+        Returns:
+            The kept and dropped names, in index order; `field` is None.
+        """
+        selected = set(components)
+        listed_archs: list[str] = []
+        for key in self.digests:
+            listed = parse_listed_index(key)
+            if listed is not None and listed.head in selected and listed.arch is not None:
+                listed_archs.append(listed.arch)
+        return ReleaseTokens(None, *_arch_tokens(listed_archs))
+
+    def merge_components(self, names: Iterable[str]) -> None:
+        """Append `names` to the raw `Components` field, keeping every token already listed.
+
+        The raw field is merged, not the kept tokens, so a listed component a load did not
+        select, or dropped, survives the save
+        -> [VALIDATION.md](VALIDATION.md#repository-index-paths).
+
+        `names` already passed the boundary rule, without whitespace
+        -> [VALIDATION.md](VALIDATION.md#debian-source-strings); the reader's index-directory
+        and depth rules are not applied again, since an operator may select `main/source`
+        -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Args:
+            names: The component names to list.
+        """
+        listed = self.fields.get("Components", "").split()
+        self.fields["Components"] = " ".join(dict.fromkeys([*listed, *names]))
 
     @property
     def signature_mode(self) -> SignatureMode:
@@ -899,7 +1052,7 @@ class RootRelease(Release):
 
         if valid_until is not None and valid_until < now:
             raise ReleaseFreshnessException(
-                f"source Release expired at {self.fields['Valid-Until']}"
+                f"source Release expired at {quote_brief(self.fields['Valid-Until'])}"
             )
 
         if target_date is None:
@@ -912,10 +1065,125 @@ class RootRelease(Release):
 
         if source_date is None:
             raise ReleaseFreshnessException(
-                f"source Release has no Date; the target Release is dated {target_date}"
+                "source Release has no Date; the target Release is dated "
+                f"{quote_brief(target_date)}"
             )
         if source_date < target_dated:
             raise ReleaseFreshnessException(
-                f"source Release dated {self.fields['Date']} is older than the target Release "
-                f"dated {target_date}"
+                f"source Release dated {quote_brief(self.fields['Date'])} is older than the "
+                f"target Release dated {quote_brief(target_date)}"
             )
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReleaseSelection:
+    """The components and architectures one read of the root Release selects.
+
+    `Repo.get_archs`, `Repo.load`, and the mirror index set each take one from
+    `select_from_release` and log what it dropped, so the lines logged name what the selection
+    used -> [VALIDATION.md](VALIDATION.md#architectures).
+
+    Attributes:
+        components: The component names selected.
+        archs: The architecture names selected.
+        component_tokens: The `Components` tokens read; None when the source string lists the
+            components or the Release has no such field.
+        declared: The root Release's own architecture tokens, read whatever selects.
+        listed: The listed index paths' architectures; None unless they select.
+        components_missing: The `Components` field decided, but a componented Release has none,
+            so the flat slot stands in.
+        flat_listed_count: How many components a flat Release lists when it lists more than its one
+            slot takes; None otherwise.
+
+    It is not cached: `setup` and `save` rewrite the Release fields, a sync's reload must not
+    log a drop again (the `Repo` walks dedupe per repository instead), and selecting costs one
+    pass over them.
+    """
+
+    components: list[str]
+    archs: list[str]
+    component_tokens: ReleaseTokens | None
+    declared: ReleaseTokens
+    listed: ReleaseTokens | None
+    components_missing: bool
+    flat_listed_count: int | None
+
+
+class _ComponentChoice(NamedTuple):
+    """What `_select_components` decided, for `ReleaseSelection` to carry."""
+
+    names: list[str]
+    tokens: ReleaseTokens | None
+    missing: bool
+    flat_listed_count: int | None
+
+
+def _select_components(release: RootRelease, params: RepoParams) -> _ComponentChoice:
+    """Select the components, reading the Release `Components` field only when it decides.
+
+    Args:
+        release: The loaded root Release.
+        params: The repository parameters.
+
+    Returns:
+        The component names, the `Components` tokens read, or None when none were, whether a
+        componented Release lacked the field, and how many components a flat one cut to one.
+    """
+    if isinstance(params.components, list):
+        return _ComponentChoice(
+            list(params.components), None, missing=False, flat_listed_count=None
+        )
+    if "Components" not in release.fields:
+        return _ComponentChoice(
+            [FLAT_COMPONENT], None, missing=not params.is_flat, flat_listed_count=None
+        )
+    tokens = release.component_tokens()
+    # a flat layout names one index file whatever the component, so a second slot over it
+    # would save last and drop what the first one changed
+    # -> [VALIDATION.md](VALIDATION.md#repository-index-paths)
+    if params.is_flat:
+        listed = len(tokens.kept) if len(tokens.kept) > 1 else None
+        return _ComponentChoice(
+            tokens.kept[:1] or [FLAT_COMPONENT], tokens, missing=False, flat_listed_count=listed
+        )
+    return _ComponentChoice(tokens.kept, tokens, missing=False, flat_listed_count=None)
+
+
+def select_from_release(release: RootRelease, params: RepoParams) -> ReleaseSelection:
+    """Select the components and architectures, reading each Release field once; logs nothing.
+
+    The source string's components win, else the Release `Components` field, else the flat slot.
+    The `--architectures` selection wins; without one the Release tokens decide. A Release whose
+    `Architectures` field keeps no token selects none; one without it selects the empty arch of a
+    flat repo, or the binary architectures a componented one lists indices for
+    -> [VALIDATION.md](VALIDATION.md#architectures).
+
+    Args:
+        release: The loaded root Release.
+        params: The repository parameters.
+
+    Returns:
+        The selection and the tokens read for it.
+    """
+    choice = _select_components(release, params)
+    components = choice.names
+    declared = release.arch_tokens()
+    listed = None
+    if isinstance(params.archs, list) and params.archs:
+        archs = list(params.archs)
+    elif declared.kept or declared.field == "Architectures":
+        archs = list(declared.kept)
+    elif params.is_flat:
+        archs = [""]
+    else:
+        listed = release.listed_arch_tokens(components)
+        archs = sorted(set(listed.kept))
+    return ReleaseSelection(
+        components=components,
+        archs=archs,
+        component_tokens=choice.tokens,
+        declared=declared,
+        listed=listed,
+        components_missing=choice.missing,
+        flat_listed_count=choice.flat_listed_count,
+    )

@@ -73,6 +73,8 @@ select = [
     "ERA", # eradicate: no commented-out code
     "FIX", # flake8-fixme: no TODO/FIXME/XXX/HACK; deviations go to ROADMAP.md
     "PLC0415", # import-outside-toplevel: local imports only for a named cycle or deferral
+    "PLE1205", # logging-too-many-args: a bad record reaches `handleError`, which prints it raw
+    "PLE1206", # logging-too-few-args
     "RUF100",  # unused noqa: every suppression names an enabled rule
 ]
 ignore = [

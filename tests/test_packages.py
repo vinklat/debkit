@@ -16,11 +16,14 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from helpers.factories import make_package, make_packages_block, make_params, make_storage_mock
+from helpers.logs import not_logged
 from txstore import StorageFS, calc_digests
 
+from debkit._escape import BRIEF_MAX
 from debkit.repo import packages as packages_module
 from debkit.repo.compress import codec_for, read_capped
 from debkit.repo.hashes import ChecksumException
+from debkit.repo.log_cap import LINES_MAX
 from debkit.repo.packages import (
     Packages,
     PackagesException,
@@ -97,6 +100,22 @@ def test_packages_parse_indices_drops_an_unsafe_filename(
     assert n == 0
     assert pkgs.packages == {}
     assert "unsafe package path" in caplog.text
+
+
+def test_packages_parse_indices_caps_the_skipped_stanza_warnings(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A hostile index of many unsafe stanzas logs a bounded number of lines → STYLE.md#logging."""
+    pkgs = _new_packages()
+    data = "\n".join(
+        make_packages_block(f"e{i}", filename=f"../e{i}.deb") for i in range(LINES_MAX + 5)
+    )
+
+    with caplog.at_level(logging.WARNING):
+        assert pkgs._parse_indices(data) == 0
+
+    assert caplog.text.count("unsafe package path") == LINES_MAX
+    assert caplog.messages[-1] == not_logged(5, "skipped stanzas in an index")
 
 
 def test_packages_parse_indices_drops_an_empty_filename(caplog: pytest.LogCaptureFixture) -> None:
@@ -406,7 +425,8 @@ _INDEX_PATH = "dists/bookworm/main/binary-amd64/Packages.gz"
 
 @pytest.mark.parametrize(
     "stored",
-    [gzip.compress(make_packages_block("evil").encode(), mtime=0), b"", b"x"],
+    # each body is no longer than the listed one, so its digest refuses it, not its size
+    [gzip.compress(make_packages_block("bar").encode(), mtime=0), b"", b"x"],
     ids=["tampered-gzip", "truncated", "garbage"],
 )
 def test_packages_load_refuses_bytes_the_release_does_not_list(
@@ -421,6 +441,7 @@ def test_packages_load_refuses_bytes_the_release_does_not_list(
     storage.put(_INDEX_PATH, stored)
     pkgs = Packages(storage, params)
 
+    assert len(stored) <= len(listed)
     with pytest.raises(ChecksumException, match="Mismatch"):
         pkgs.load(root, "main", "amd64")
 
@@ -437,8 +458,10 @@ def test_packages_load_refuses_an_index_larger_than_the_release_records(tmp_path
     storage.put("dists/bookworm/main/binary-amd64/Packages", stored + b"\n" * 4096)
     pkgs = Packages(storage, params)
 
-    with pytest.raises(ChecksumException, match="larger than"):
+    with pytest.raises(ChecksumException, match="larger than") as caught:
         pkgs.load(root, "main", "amd64")
+
+    assert str(caught.value).count("dists/bookworm/main/binary-amd64/Packages") == 1
 
 
 def test_packages_load_reads_an_index_a_release_without_a_size_verifies(tmp_path: Path) -> None:
@@ -787,3 +810,18 @@ def test_packages_load_of_a_flat_slot_logs_no_component_or_arch(
 
     assert len(pkgs) == 1
     assert "Found 1 packages." in caplog.messages
+
+
+def test_packages_parse_indices_quotes_an_unsafe_filename_cut_to_the_brief_limit(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A Filename is remote metadata, so the skip line quotes it cut → STYLE.md#logging."""
+    filename = "../" + "x" * 200
+    with caplog.at_level(logging.WARNING):
+        _new_packages()._parse_indices(make_packages_block("evil", filename=filename))
+
+    assert (
+        f"...(+{len(filename) - BRIEF_MAX} chars) named in an index is an unsafe package path"
+        in caplog.text
+    )
+    assert filename not in caplog.text

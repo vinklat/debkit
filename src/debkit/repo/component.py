@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from txstore import StorageException
 
+from debkit._escape import brief_error, quote_brief
 from debkit.repo.packages import Packages, PackagesException, PackagesNotFoundException
 from debkit.repo.params import ARCH_ANY, SOURCE_ARCH, is_valid_arch
 from debkit.repo.release import RootRelease
@@ -196,10 +197,14 @@ class Component:
                     packages.release.load_component(self.name, arch, root_release=self.root_release)
                 except StorageException as exc:
                     if not may_skip_unreadable:
-                        raise ComponentException(f"Cannot load {self.name}: {arch}: {exc}") from exc
+                        raise ComponentException(
+                            f"Cannot load {quote_brief(self.name)}: {quote_brief(arch)}: {exc}"
+                        ) from exc
 
                     # the cause says why it is skipped -> [STORAGE.md](STORAGE.md#storage-errors)
-                    logger.warning("Architecture %s not available: %s", arch, exc)
+                    logger.warning(
+                        "Architecture %s not available: %s", quote_brief(arch), brief_error(exc)
+                    )
                     continue
 
             try:
@@ -207,9 +212,11 @@ class Component:
             except PackagesException as exc:
                 missing = isinstance(exc, PackagesNotFoundException)
                 if mode is IndexLoad.STRICT or not (missing or may_skip_unreadable):
-                    raise ComponentException(f"Cannot load {self.name}: {arch}: {exc}") from exc
+                    raise ComponentException(
+                        f"Cannot load {quote_brief(self.name)}: {quote_brief(arch)}: {exc}"
+                    ) from exc
 
-                logger.warning("Packages for %s failed: %s", arch, exc)
+                logger.warning("Packages for %s failed: %s", quote_brief(arch), brief_error(exc))
                 continue
 
             # a per-arch Release names its own arch in `Architecture`, read first so a copied
@@ -310,11 +317,11 @@ class Component:
         # the arch names the `binary-<arch>/` index path, so a caller that skipped the
         # action-layer check cannot steer it -> [VALIDATION.md](VALIDATION.md#architectures)
         if arch and not is_valid_arch(arch):
-            raise ComponentException(f"invalid architecture: {arch!r}")
+            raise ComponentException(f"invalid architecture: {quote_brief(arch)}")
         if arch not in self.packages:
             self.packages[arch] = self._new_slot(arch)
 
-        logger.info("Insert package: %s %s", package, arch)
+        logger.info("Insert package: %s %s", quote_brief(str(package)), quote_brief(arch))
 
         self.packages[arch].insert(package)
 

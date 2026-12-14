@@ -16,6 +16,7 @@ from helpers.binaries import requires_binary
 from helpers.factories import make_deb, make_tar_gz
 from txstore import StorageFS, StorageTooLargeException
 
+from debkit._escape import BRIEF_MAX
 from debkit.repo import debfile as debfile_module
 from debkit.repo.compress import codec_for
 from debkit.repo.debfile import DebFile, DebFileException
@@ -127,7 +128,7 @@ def test_init_lets_an_unseekable_deb_past_its_cap_through(tmp_path: Path) -> Non
 @pytest.mark.parametrize(
     ("padding", "cap", "match"),
     # a compressible control file inflates past the cap its small member stays under
-    [(4096, 1024, "control file of"), (0, 64, "control.tar.gz of")],
+    [(4096, 1024, "control file of"), (0, 64, "'control.tar.gz' of")],
     ids=["control-file", "control-tar-member"],
 )
 def test_init_refuses_an_oversized_control_and_closes_the_stream(
@@ -437,8 +438,9 @@ def test_init_refuses_a_control_tar_bomb_and_closes_the_stream(
     assert len(tar) < 64 * 1024
     storage = _storage(tmp_path, make_deb(control_tar=tar, control_name=f"control.tar{suffix}"))
 
-    with pytest.raises(DebFileException, match="decodes past"):
+    with pytest.raises(DebFileException, match="decodes past") as excinfo:
         DebFile(storage, _PATH)
+    assert f"'control.tar{suffix}' of '{_PATH}' decodes past" in str(excinfo.value)
     assert storage.all_closed()
 
 
@@ -460,5 +462,16 @@ def test_init_refuses_an_unknown_control_tar_ahead_of_a_known_one(tmp_path: Path
     """The first `control.tar*` member is read, so its compression must be one debkit decodes."""
     deb = make_deb(before_control={"control.tar.lz4": b"x"})
 
-    with pytest.raises(DebFileException, match="unknown compression$"):
+    with pytest.raises(DebFileException, match="unknown compression$") as excinfo:
         DebFile(_storage(tmp_path, deb), _PATH)
+    assert str(excinfo.value).endswith(f"'control.tar.lz4' of '{_PATH}' has an unknown compression")
+
+
+def test_get_package_quotes_an_invalid_control_name_cut_to_the_brief_limit() -> None:
+    """A control field is upload input, so its message quotes it cut → STYLE.md#logging."""
+    name = "F" + "o" * 199
+    deb = DebFile(_streaming(f"Package: {name}\nVersion: 1.0\n".encode()), _PATH, comp="main")
+    with pytest.raises(DebFileException) as excinfo:
+        deb.get_package()
+    assert f"...(+{len(name) - BRIEF_MAX} chars)" in str(excinfo.value)
+    assert name not in str(excinfo.value)
