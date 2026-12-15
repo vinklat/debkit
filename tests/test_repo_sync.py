@@ -198,7 +198,7 @@ def test_factory_release_selects_the_architectures_its_indices_list() -> None:
 def test_sync_plan_is_empty_only_without_copies_or_deletions(
     copy: list[str], delete: list[str], empty: bool
 ) -> None:
-    assert SyncPlan(copy, delete, set()).is_empty() is empty
+    assert SyncPlan(copy, delete, [], set()).is_empty() is empty
 
 
 def test_build_sync_lists_returns_a_sync_plan() -> None:
@@ -225,7 +225,9 @@ def test_build_sync_lists_no_diff_no_changes() -> None:
         same_hash=True,
     )
 
-    copy_list, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+
+    copy_list, delete_list = plan.copy, plan.delete
 
     assert copy_list == []
     assert delete_list == []
@@ -240,7 +242,9 @@ def test_build_sync_lists_added_package_triggers_force_indices_copy() -> None:
         tgt_list=["p1.deb", *INDICES],
     )
 
-    copy_list, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+
+    copy_list, delete_list = plan.copy, plan.delete
 
     assert "p2.deb" in copy_list
     for ix in INDICES:
@@ -257,7 +261,9 @@ def test_build_sync_lists_orphan_in_target_goes_to_delete_list() -> None:
         same_hash=True,
     )
 
-    copy_list, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+
+    copy_list, delete_list = plan.copy, plan.delete
 
     assert delete_list == ["junk.deb"]
     assert copy_list == []
@@ -293,7 +299,7 @@ def test_build_sync_lists_never_purges_a_key_a_refused_stanza_names(
         plan = src.build_sync_lists(tgt, budget=_no_limit())
 
     assert plan.delete == []
-    assert plan.purged == ()
+    assert plan.purge == []
     assert f"{quote_brief(held)} is named by a refused stanza; not purged." in caplog.messages
 
 
@@ -336,7 +342,7 @@ def test_build_sync_lists_reports_only_the_orphans_as_purged() -> None:
     plan = src.build_sync_lists(tgt, budget=_no_limit())
 
     assert plan.delete == ["junk.deb", "p2.deb"]
-    assert plan.purged == ("junk.deb",)
+    assert plan.purge == ["junk.deb"]
 
 
 def _removing_two_of_four() -> tuple[RepoSync, RepoRW]:
@@ -398,10 +404,10 @@ def test_build_sync_lists_never_refuses_a_full_purge_with_no_limit() -> None:
         tgt_list=["junk1.deb", "junk2.deb"],
     )
 
-    assert src.build_sync_lists(tgt, budget=DeletionBudget(100)).purged == (
+    assert src.build_sync_lists(tgt, budget=DeletionBudget(100)).purge == [
         "junk1.deb",
         "junk2.deb",
-    )
+    ]
 
 
 def test_build_sync_lists_deletion_share_leaves_out_what_another_dist_claims(
@@ -556,7 +562,9 @@ def test_build_sync_lists_missing_index_forces_indices_copy() -> None:
         same_hash=True,
     )
 
-    copy_list, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+
+    copy_list, delete_list = plan.copy, plan.delete
 
     assert INDICES[1] in copy_list
     assert INDICES[0] in copy_list
@@ -572,7 +580,9 @@ def test_build_sync_lists_missing_package_goes_to_repair() -> None:
         same_hash=True,
     )
 
-    copy_list, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+
+    copy_list, delete_list = plan.copy, plan.delete
 
     assert "p1.deb" in copy_list
     assert delete_list == []
@@ -589,7 +599,7 @@ def test_build_sync_lists_existing_target_pkg_with_matching_digest_is_skipped() 
         verify_digests=True,
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert "p1.deb" not in copy_list
 
@@ -608,7 +618,7 @@ def test_build_sync_lists_existing_target_pkg_with_bad_digest_is_kept_and_warns(
     )
 
     with caplog.at_level(logging.WARNING):
-        copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+        copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert "p1.deb" in copy_list
     assert (
@@ -627,7 +637,7 @@ def test_build_sync_lists_existing_target_pkg_dropped_without_metadata_when_veri
         verify_digests=False,
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert "p1.deb" not in copy_list
     _mock_storage(tgt).get_metadata.assert_not_called()
@@ -642,7 +652,9 @@ def test_build_sync_lists_non_listable_target_skips_orphan_and_repair() -> None:
         tgt_list_raises=StorageNotSupportedException("list"),
     )
 
-    copy_list, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+
+    copy_list, delete_list = plan.copy, plan.delete
 
     # Only diff-derived copy + forced indices, no repair / no orphan deletion.
     assert "p2.deb" in copy_list
@@ -660,7 +672,9 @@ def test_build_sync_lists_indices_only_forces_indices_and_skips_packages() -> No
         tgt_list=["p1.deb", *INDICES],
     )
 
-    copy_list, delete_list, _, _ = src.build_sync_lists(tgt, indices_only=True, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, indices_only=True, budget=_no_limit())
+
+    copy_list, delete_list = plan.copy, plan.delete
 
     assert sorted(copy_list) == sorted(INDICES)
     assert "p2.deb" not in copy_list
@@ -705,7 +719,9 @@ def test_build_sync_lists_duplicate_all_deb_across_archs() -> None:
         tgt_metadata={"SHA256": "aaa"},
     )
 
-    copy_list, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+
+    copy_list, delete_list = plan.copy, plan.delete
 
     assert "pool/main/c/ca-certs/ca-certs_1.0_all.deb" not in copy_list
     assert delete_list == []
@@ -722,7 +738,7 @@ def test_build_sync_lists_keeps_a_payload_another_source_arch_still_lists() -> N
         tgt_metadata={"SHA256": "aaa"},
     )
 
-    _, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    delete_list = src.build_sync_lists(tgt, budget=_no_limit()).delete
 
     assert "pool/main/c/ca-certs/ca-certs_1.0_all.deb" not in delete_list
 
@@ -740,7 +756,7 @@ def test_build_sync_lists_duplicate_all_deb_inconsistent_digests_warns(
     )
 
     with caplog.at_level(logging.WARNING):
-        copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+        copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     # the payload is still copied, once, whichever index's digests it then verifies against
     assert copy_list.count("pool/main/c/ca-certs/ca-certs_1.0_all.deb") == 1
@@ -805,7 +821,7 @@ def test_build_sync_lists_remove_pkg_reduced_when_not_in_target_existing() -> No
         tgt_list=["p1.deb", *INDICES],  # p_old.deb intentionally not listed
     )
 
-    _, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    delete_list = src.build_sync_lists(tgt, budget=_no_limit()).delete
 
     assert "p_old.deb" not in delete_list
 
@@ -838,7 +854,7 @@ def test_build_sync_lists_release_listed_index_present_at_source_is_copied() -> 
         listed=[dep11, i18n],
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert dep11.path in copy_list
     assert i18n.path in copy_list
@@ -856,7 +872,7 @@ def test_build_sync_lists_release_listed_index_in_target_is_not_purged() -> None
         same_hash=True,
     )
 
-    _, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    delete_list = src.build_sync_lists(tgt, budget=_no_limit()).delete
 
     assert dep11.path not in delete_list
 
@@ -872,7 +888,7 @@ def test_build_sync_lists_release_listed_index_filtered_by_component() -> None:
         same_hash=True,
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert contrib.path not in copy_list
 
@@ -891,7 +907,7 @@ def test_build_sync_lists_release_listed_index_filtered_by_arch() -> None:
         release_fields={"Architectures": "amd64 i386"},
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert i386.path not in copy_list
     assert every.path in copy_list
@@ -910,7 +926,7 @@ def test_build_sync_lists_release_listed_index_filtered_by_the_singular_arch_fie
         release_fields={"Architecture": "i386"},
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert i386.path not in copy_list
 
@@ -927,7 +943,7 @@ def test_build_sync_lists_release_listed_index_filtered_by_exclude_glob() -> Non
         indices_exclude=["*/i18n/*"],
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert i18n.path not in copy_list
     assert dep11.path in copy_list
@@ -944,7 +960,7 @@ def test_build_sync_lists_root_release_files_always_included() -> None:
         same_hash=True,
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert set(INDICES) <= set(copy_list)
 
@@ -962,7 +978,7 @@ def test_build_sync_lists_unchanged_index_with_matching_digest_is_skipped() -> N
         listed=[dep11],
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert dep11.path not in copy_list
     assert "p2.deb" in copy_list
@@ -980,7 +996,7 @@ def test_build_sync_lists_index_with_stale_digest_is_recopied() -> None:
         listed=[dep11],
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert dep11.path in copy_list
 
@@ -996,7 +1012,7 @@ def test_build_sync_lists_root_release_files_copied_without_digests() -> None:
         tgt_metadata={"SHA256": "whatever", "Size": "1"},
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert set(INDICES) <= set(copy_list)
 
@@ -1014,7 +1030,7 @@ def test_build_sync_lists_index_skip_disabled_when_verify_digests_off() -> None:
         verify_digests=False,
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert dep11.path in copy_list
 
@@ -1031,7 +1047,7 @@ def test_build_sync_lists_release_hash_change_forces_indices_without_package_dif
         listed=[i18n],
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert i18n.path in copy_list
 
@@ -1062,7 +1078,7 @@ def test_sync_single_surviving_failure_raises() -> None:
     storage.transfer.side_effect = transfer
 
     with pytest.raises(RepoSyncException, match="^Repo sync: Max retries reached"):
-        src.sync(tgt, SyncPlan(names, ["old.deb"], set()))
+        src.sync(tgt, SyncPlan(names, ["old.deb"], [], set()))
 
     attempts = [call.args[0] for call in storage.transfer.call_args_list]
     assert attempts.count("f7.deb") == TRANSFER_MAX_ERR_RETRIES
@@ -1078,7 +1094,7 @@ def test_sync_transient_storage_error_is_retried_and_deletes_run() -> None:
     digests = {"SHA256": "x", "Size": "1"}
     storage.transfer.side_effect = [digests, StorageException("blip"), digests]
 
-    src.sync(tgt, SyncPlan(["a.deb", "b.deb"], ["old.deb"], set()))
+    src.sync(tgt, SyncPlan(["a.deb", "b.deb"], ["old.deb"], [], set()))
 
     assert [call.args[0] for call in storage.transfer.call_args_list] == ["a.deb", "b.deb", "b.deb"]
     _mock_storage(tgt).delete.assert_called_once_with("old.deb")
@@ -1090,7 +1106,7 @@ def test_sync_checksum_mismatch_is_not_retried_and_skips_the_deletes() -> None:
     src.verify_checksum = MagicMock(return_value=False)  # type: ignore[method-assign]
 
     with pytest.raises(ChecksumException):
-        src.sync(tgt, SyncPlan(["a.deb"], ["old.deb"], set()))
+        src.sync(tgt, SyncPlan(["a.deb"], ["old.deb"], [], set()))
 
     assert _mock_storage(src).transfer.call_count == 1
     assert [call.args[0] for call in _mock_storage(tgt).delete.call_args_list] == ["a.deb"]
@@ -1099,7 +1115,7 @@ def test_sync_checksum_mismatch_is_not_retried_and_skips_the_deletes() -> None:
 def test_sync_empty_copy_list_with_deletes_only() -> None:
     src, tgt = _empty_repos()
 
-    src.sync(tgt, SyncPlan([], ["a", "b"], set()))
+    src.sync(tgt, SyncPlan([], ["a", "b"], [], set()))
 
     _mock_storage(src).transfer.assert_not_called()
     assert [call.args[0] for call in _mock_storage(tgt).delete.call_args_list] == ["a", "b"]
@@ -1189,7 +1205,7 @@ def test_sync_names_the_first_failed_payloads_and_counts_the_rest(
     names = [f"p{i:02}.deb" for i in range(LINES_MAX + 3)]
 
     with caplog.at_level(logging.DEBUG), pytest.raises(RepoSyncException):
-        src.sync(tgt, SyncPlan(names, [], set()))
+        src.sync(tgt, SyncPlan(names, [], [], set()))
 
     [summary] = [m for m in caplog.messages if m.startswith("failed packages: ")]
     assert summary.endswith(f"{quote_brief(names[LINES_MAX - 1])}, and 3 more")
@@ -1200,7 +1216,7 @@ def test_sync_names_the_first_failed_payloads_and_counts_the_rest(
 def test_transfer_writes_the_final_path_and_records_its_digests(file: str) -> None:
     src, tgt = _transfer_setup()
 
-    src.sync(tgt, SyncPlan([file], [], set()))
+    src.sync(tgt, SyncPlan([file], [], [], set()))
 
     src_storage = _mock_storage(src)
     src_storage.transfer.assert_called_once()
@@ -1213,7 +1229,7 @@ def test_transfer_storage_exception_is_retried_then_fails_the_sync() -> None:
     src, tgt = _transfer_setup(transfer_raises=StorageException)
 
     with pytest.raises(RepoSyncException, match="Max retries reached"):
-        src.sync(tgt, SyncPlan(["p1.deb"], [], set()))
+        src.sync(tgt, SyncPlan(["p1.deb"], [], [], set()))
 
     assert _mock_storage(src).transfer.call_count == TRANSFER_MAX_ERR_RETRIES
     tgt_storage = _mock_storage(tgt)
@@ -1234,7 +1250,7 @@ def test_transfer_failure_line_cuts_the_storage_error_naming_a_long_key(
     _mock_storage(src).transfer.side_effect = exc
 
     with pytest.raises(RepoSyncException, match="Max retries reached"):
-        src.sync(tgt, SyncPlan([key], [], set()))
+        src.sync(tgt, SyncPlan([key], [], [], set()))
 
     lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Error transfer")]
     assert len(lines) == TRANSFER_MAX_ERR_RETRIES
@@ -1250,7 +1266,7 @@ def test_transfer_is_capped_at_the_recorded_size_only_when_digests_are_checked(
     src, tgt = _transfer_setup(verify_digests=verify_digests)
     src.max_recorded_size = MagicMock(return_value=42)  # type: ignore[method-assign]
 
-    src.sync(tgt, SyncPlan(["p1.deb"], [], set()))
+    src.sync(tgt, SyncPlan(["p1.deb"], [], [], set()))
 
     assert _mock_storage(src).transfer.call_args.kwargs["max_size"] == expected
 
@@ -1262,7 +1278,7 @@ def test_transfer_past_the_recorded_size_is_distrustful_and_not_retried() -> Non
     _mock_storage(src).transfer.side_effect = StorageTooLargeException("p1.deb too large")
 
     with pytest.raises(ChecksumException, match="larger than the 1 bytes recorded"):
-        src.sync(tgt, SyncPlan(["p1.deb"], [], set()))
+        src.sync(tgt, SyncPlan(["p1.deb"], [], [], set()))
 
     assert _mock_storage(src).transfer.call_count == 1
     tgt_storage = _mock_storage(tgt)
@@ -1275,7 +1291,7 @@ def test_transfer_bad_digest_raises_and_cleans_up() -> None:
     src.verify_checksum = MagicMock(return_value=False)  # type: ignore[method-assign]
 
     with pytest.raises(ChecksumException):
-        src.sync(tgt, SyncPlan(["p1.deb"], [], set()))
+        src.sync(tgt, SyncPlan(["p1.deb"], [], [], set()))
 
     tgt_storage = _mock_storage(tgt)
     tgt_storage.delete.assert_called_once_with("p1.deb")
@@ -1297,7 +1313,7 @@ def test_transfer_verifies_a_dep11_tarball_against_the_release_key() -> None:
         key == dep11.key and digests == dep11.digests
     )
 
-    src.sync(tgt, SyncPlan([dep11.path], [], set()))
+    src.sync(tgt, SyncPlan([dep11.path], [], [], set()))
 
     tgt_storage = _mock_storage(tgt)
     tgt_storage.delete.assert_not_called()
@@ -1308,7 +1324,7 @@ def test_transfer_skips_checksum_when_verify_digests_off() -> None:
     src, tgt = _transfer_setup(verify_digests=False)
     src.verify_checksum = MagicMock(return_value=False)  # type: ignore[method-assign]
 
-    src.sync(tgt, SyncPlan(["p1.deb"], [], set()))
+    src.sync(tgt, SyncPlan(["p1.deb"], [], [], set()))
 
     src.verify_checksum.assert_not_called()
     _mock_storage(tgt).add_metadata.assert_called_once()
@@ -1330,7 +1346,9 @@ def test_build_sync_lists_exclude_glob_drops_component_discovered_index() -> Non
         same_hash=True,
     )
 
-    copy_list, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+
+    copy_list, delete_list = plan.copy, plan.delete
 
     assert discovered not in copy_list
     assert discovered in delete_list
@@ -1346,7 +1364,9 @@ def test_build_sync_lists_root_release_files_survive_exclude_glob() -> None:
         indices_exclude=["*"],
     )
 
-    copy_list, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+
+    copy_list, delete_list = plan.copy, plan.delete
 
     assert set(INDICES) <= set(copy_list)
     assert not set(INDICES) & set(delete_list)
@@ -1365,7 +1385,9 @@ def test_build_sync_lists_excluded_index_is_purged_from_target() -> None:
         same_hash=True,
     )
 
-    copy_list, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+
+    copy_list, delete_list = plan.copy, plan.delete
 
     assert i18n.path not in copy_list
     assert i18n.path in delete_list
@@ -1389,7 +1411,7 @@ def test_build_sync_lists_unsafe_release_listed_index_is_skipped(
     )
 
     with caplog.at_level(logging.WARNING):
-        copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+        copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert evil.path not in copy_list
     assert safe.path in copy_list
@@ -1488,7 +1510,7 @@ def test_build_sync_lists_scheme_form_release_key_is_skipped(
     )
 
     with caplog.at_level(logging.WARNING):
-        copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+        copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert evil.path not in copy_list
     assert "unsafe index path" in caplog.text
@@ -1512,7 +1534,8 @@ def test_build_sync_lists_never_lists_or_probes_the_source() -> None:
         listed=entries,
     )
 
-    copy_list, _, unproven, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list, unproven = plan.copy, plan.unproven
 
     _mock_storage(src).list.assert_not_called()
     _mock_storage(src).exists.assert_not_called()
@@ -1544,10 +1567,10 @@ def test_sync_skips_an_unproven_index_the_source_does_not_publish() -> None:
         tgt_list=["p1.deb", *INDICES],
         listed=[absent],
     )
-    copy_list, delete_list, unproven, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
     src_storage = _serve_all_but(src, absent.path)
 
-    src.sync(tgt, SyncPlan(copy_list, delete_list, unproven))
+    src.sync(tgt, plan)
 
     transferred = [call.args[0] for call in src_storage.transfer.call_args_list]
     assert transferred.count(absent.path) == 1
@@ -1570,12 +1593,13 @@ def test_sync_fails_on_a_proven_index_the_source_stops_serving(held: bool) -> No
         tgt_listed=[_entry("main/binary-amd64/Packages.xz", digest="bbbb")],
         src_component_indices=None if held else {"main": [index.path]},
     )
-    copy_list, delete_list, unproven, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = plan.copy
     _serve_all_but(src, index.path)
 
     assert index.path in copy_list
     with pytest.raises(RepoSyncException, match="^Repo sync: Max retries reached"):
-        src.sync(tgt, SyncPlan(copy_list, delete_list, unproven))
+        src.sync(tgt, plan)
 
 
 def test_build_sync_lists_unpublished_listed_index_in_target_is_not_purged() -> None:
@@ -1591,7 +1615,7 @@ def test_build_sync_lists_unpublished_listed_index_in_target_is_not_purged() -> 
         same_hash=True,
     )
 
-    _, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    delete_list = src.build_sync_lists(tgt, budget=_no_limit()).delete
 
     assert absent.path not in delete_list
 
@@ -1613,7 +1637,9 @@ def test_build_sync_lists_unpublished_index_does_not_force_the_index_pass() -> N
         same_hash=True,
     )
 
-    copy_list, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+
+    copy_list, delete_list = plan.copy, plan.delete
 
     assert copy_list == []
     assert delete_list == []
@@ -1633,13 +1659,11 @@ def test_build_sync_lists_indices_only_recovers_an_absent_index() -> None:
         same_hash=True,
     )
 
-    copy_list, delete_list, unproven, _ = src.build_sync_lists(
-        tgt, indices_only=True, budget=_no_limit()
-    )
+    plan = src.build_sync_lists(tgt, indices_only=True, budget=_no_limit())
 
-    assert recovered.path in copy_list
-    assert recovered.path in unproven
-    assert delete_list == []
+    assert recovered.path in plan.copy
+    assert recovered.path in plan.unproven
+    assert plan.delete == []
 
 
 def test_build_sync_lists_component_index_digest_matches_release_key() -> None:
@@ -1656,7 +1680,7 @@ def test_build_sync_lists_component_index_digest_matches_release_key() -> None:
         src_component_indices={"main": [packages.path]},
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert packages.path not in copy_list
     assert "p2.deb" in copy_list
@@ -1677,7 +1701,7 @@ def test_build_sync_lists_flat_repo_mirrors_dist_prefixed_indices() -> None:
         flat=True,
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert packages.path == "bookworm/Packages.xz"
     assert packages.path not in copy_list
@@ -1699,7 +1723,7 @@ def test_build_sync_lists_flat_repo_recopies_stale_index() -> None:
         flat=True,
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert packages.path in copy_list
 
@@ -1720,7 +1744,7 @@ def test_build_sync_lists_rootless_flat_repo_mirrors_bare_indices() -> None:
         rootless=True,
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert packages.path == "Packages.xz"
     assert packages.path not in copy_list
@@ -1740,7 +1764,7 @@ def test_build_sync_lists_hyphenated_arch_index_is_not_purged_as_an_orphan() -> 
         same_hash=True,
     )
 
-    _, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    delete_list = src.build_sync_lists(tgt, budget=_no_limit()).delete
 
     assert packages.path not in delete_list
 
@@ -1759,7 +1783,7 @@ def test_build_sync_lists_component_named_for_an_arch_is_not_purged() -> None:
         same_hash=True,
     )
 
-    _, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    delete_list = src.build_sync_lists(tgt, budget=_no_limit()).delete
 
     assert packages.path not in delete_list
 
@@ -1780,7 +1804,7 @@ def test_build_sync_lists_agreeing_release_manifests_skip_the_metadata_probe() -
         tgt_listed=[dep11],
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert dep11.path not in copy_list
     cast(MagicMock, tgt.storage).get_metadata.assert_not_called()
@@ -1802,7 +1826,7 @@ def test_build_sync_lists_disagreeing_release_manifests_fall_back_to_metadata() 
         tgt_listed=[stale],
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert dep11.path not in copy_list
     cast(MagicMock, tgt.storage).get_metadata.assert_called()
@@ -1822,7 +1846,7 @@ def test_build_sync_lists_index_absent_from_target_release_is_probed() -> None:
         tgt_listed=[],
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert dep11.path not in copy_list
     cast(MagicMock, tgt.storage).get_metadata.assert_called()
@@ -1843,7 +1867,7 @@ def test_build_sync_lists_stale_index_is_recopied_when_neither_source_agrees() -
         tgt_listed=[stale],
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert dep11.path in copy_list
 
@@ -1863,7 +1887,8 @@ def test_build_sync_lists_held_index_with_changed_digests_is_not_probed() -> Non
         tgt_listed=[stale],
     )
 
-    copy_list, _, unproven, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list, unproven = plan.copy, plan.unproven
 
     assert dep11.path in copy_list
     assert dep11.path not in unproven
@@ -1892,7 +1917,8 @@ def test_build_sync_lists_forced_pass_copies_an_absent_index_unproven(
         tgt_listed=tgt_listed,
     )
 
-    copy_list, _, unproven, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list, unproven = plan.copy, plan.unproven
 
     assert absent.path in copy_list
     assert absent.path in unproven
@@ -1915,7 +1941,7 @@ def test_build_sync_lists_changed_packages_do_not_recopy_an_unchanged_translatio
         tgt_listed=[old_packages, translation],
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert packages.path in copy_list
     assert translation.path not in copy_list
@@ -1941,7 +1967,7 @@ def test_build_sync_lists_reset_target_recopies_every_held_index() -> None:
     )
     tgt.release.content_sha256 = None
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert packages.path in copy_list
     assert dep11.path in copy_list
@@ -1962,7 +1988,7 @@ def test_build_sync_lists_same_hash_unlistable_target_copies_no_index() -> None:
         same_hash=True,
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert copy_list == []
     cast(MagicMock, src.storage).exists.assert_not_called()
@@ -1982,7 +2008,7 @@ def test_build_sync_lists_same_hash_without_digest_verification_copies_no_index(
         verify_digests=False,
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert copy_list == []
 
@@ -2043,7 +2069,9 @@ def test_build_sync_lists_treats_source_payloads_as_ordinary_package_set_members
         src_archs=["amd64", "source"],
     )
 
-    copy_list, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+
+    copy_list, delete_list = plan.copy, plan.delete
 
     assert {str(pkg) for pkg in sources} <= set(copy_list)
     assert not {str(pkg) for pkg in sources} & set(delete_list)
@@ -2065,7 +2093,9 @@ def test_build_sync_lists_omits_source_payloads_when_source_is_unselected() -> N
         same_hash=True,
     )
 
-    copy_list, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+
+    copy_list, delete_list = plan.copy, plan.delete
 
     assert dsc not in copy_list
     assert dsc in delete_list
@@ -2083,7 +2113,7 @@ def test_build_sync_lists_keeps_source_payloads_already_on_the_target() -> None:
         same_hash=True,
     )
 
-    _, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    delete_list = src.build_sync_lists(tgt, budget=_no_limit()).delete
 
     assert delete_list == []
 
@@ -2102,7 +2132,7 @@ def test_build_sync_lists_drops_contents_source_when_the_release_omits_source() 
         same_hash=True,
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert contents.path not in copy_list
 
@@ -2122,7 +2152,9 @@ def test_build_sync_lists_purges_source_objects_when_source_is_unselected() -> N
         same_hash=True,
     )
 
-    copy_list, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+
+    copy_list, delete_list = plan.copy, plan.delete
 
     assert sources_index.path not in copy_list
     assert {sources_index.path, source_release.path, dsc} <= set(delete_list)
@@ -2141,7 +2173,9 @@ def test_build_sync_lists_purges_debian_installer_objects_from_the_target() -> N
         same_hash=True,
     )
 
-    copy_list, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+
+    copy_list, delete_list = plan.copy, plan.delete
 
     assert di_index.path not in copy_list
     assert {di_index.path, udeb} <= set(delete_list)
@@ -2158,7 +2192,7 @@ def test_build_sync_lists_skips_a_payload_the_release_owns() -> None:
         listed=[di_index],
     )
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert di_index.path not in copy_list
 
@@ -2176,7 +2210,7 @@ def test_build_sync_lists_skips_a_payload_a_component_release_owns() -> None:
         di_index.key: dict(di_index.digests)
     }
 
-    copy_list, _, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    copy_list = src.build_sync_lists(tgt, budget=_no_limit()).copy
 
     assert di_index.path not in copy_list
 
@@ -2193,7 +2227,7 @@ def test_build_sync_lists_purges_a_payload_the_release_owns() -> None:
         same_hash=True,
     )
 
-    _, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    delete_list = src.build_sync_lists(tgt, budget=_no_limit()).delete
 
     assert di_index.path in delete_list
 
@@ -2209,7 +2243,9 @@ def test_build_sync_lists_keeps_a_selected_index_a_vanished_target_stanza_named(
         listed=[index],
     )
 
-    copy_list, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+
+    copy_list, delete_list = plan.copy, plan.delete
 
     assert index.path in copy_list
     assert index.path not in delete_list
@@ -2226,7 +2262,9 @@ def test_build_sync_lists_purges_a_dropped_index_a_vanished_target_stanza_named(
         listed=[di_index],
     )
 
-    copy_list, delete_list, _, _ = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+
+    copy_list, delete_list = plan.copy, plan.delete
 
     assert di_index.path not in copy_list
     assert di_index.path in delete_list

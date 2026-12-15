@@ -41,24 +41,29 @@ class SyncPlan(NamedTuple):
 
     Attributes:
         copy: Paths to copy from the source, payloads before indices.
-        delete: Paths to delete from the target.
+        remove: Payloads the package diff drops, sorted.
+        purge: Orphans no index names, sorted; never in `remove`.
         unproven: Paths in `copy` no load or parse proved the source publishes, which `sync` skips
             when the source lacks them.
-        purged: Paths in `delete` that no index names, the orphans, sorted.
     """
 
     copy: list[str]
-    delete: list[str]
+    remove: list[str]
+    purge: list[str]
     unproven: set[str]
-    purged: tuple[str, ...] = ()
+
+    @property
+    def delete(self) -> list[str]:
+        """Paths to delete from the target: the removals and the orphans, sorted."""
+        return sorted(self.remove + self.purge)
 
     def is_empty(self) -> bool:
         """Report whether the pass has nothing to copy or delete.
 
         Returns:
-            True when both `copy` and `delete` are empty.
+            True when `copy`, `remove`, and `purge` are all empty.
         """
-        return not self.copy and not self.delete
+        return not self.copy and not self.remove and not self.purge
 
 
 class _PayloadPlan(NamedTuple):
@@ -219,8 +224,8 @@ class RepoSync(Repo):
                 before any transfer.
 
         Returns:
-            The paths to copy, the paths to delete, the copied index paths no load or parse
-            proved the source publishes, and the orphans among the deletions.
+            The paths to copy, the payloads to remove, the orphans to purge, and the copied
+            index paths no load or parse proved the source publishes.
         """
         # a dist none of whose payloads can be mirrored is misconfigured, as a dist synced
         # under another name; a partly dropped index is reported instead, since one bad record
@@ -238,8 +243,8 @@ class RepoSync(Repo):
         indices = self._get_indices()
 
         copy_list: list[str] = []
-        delete_list: list[str] = []
-        purged: list[str] = []
+        remove: list[str] = []
+        purge: list[str] = []
         forced = True
         if not indices_only:
             diff = self.diff(target_repo.snapshot())
@@ -252,9 +257,7 @@ class RepoSync(Repo):
             payloads = self._plan_payloads(
                 diff, indices, target_repo, existing_files, can_list=can_list, budget=budget
             )
-            copy_list = payloads.copy
-            delete_list = sorted(payloads.remove + payloads.purge)
-            purged = payloads.purge
+            copy_list, remove, purge = payloads
 
         logger.info("     indices: %d objects", len(indices))
         logger.info(" target repo: %d objects already existing", len(existing_files))
@@ -268,7 +271,7 @@ class RepoSync(Repo):
             if not indices[file].known_published and file not in existing_files
         }
 
-        return SyncPlan(copy_list + index_copies, delete_list, unproven, tuple(purged))
+        return SyncPlan(copy_list + index_copies, remove, purge, unproven)
 
     def _plan_payloads(
         self,

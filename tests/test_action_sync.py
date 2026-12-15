@@ -84,7 +84,7 @@ def _make_action(*, storage: object = None) -> ActionSync:
     source.release = MagicMock(spec=RootRelease(MagicMock(), make_params()))
     source.release.content_sha256 = "hash1"
     source.storage = MagicMock()
-    source.build_sync_lists.return_value = SyncPlan(["pkg.deb"], [], set())
+    source.build_sync_lists.return_value = SyncPlan(["pkg.deb"], [], [], set())
     source.refused_payloads.return_value = set()
     source.sync.return_value = []
     unchanged = create_autospec(RepoDiff, instance=True)
@@ -225,9 +225,9 @@ def test_sync_commits_quietly_when_the_last_pass_finds_nothing_to_copy(
         _source(action).release.content_sha256 = next(hashes)
 
     _source(action).load.side_effect = update
-    work = SyncPlan(["pkg.deb"], [], set())
+    work = SyncPlan(["pkg.deb"], [], [], set())
     _source(action).build_sync_lists.side_effect = [work] * (MAX_UPDATED_REPO_RETRIES - 1) + [
-        SyncPlan([], [], set())
+        SyncPlan([], [], [], set())
     ]
 
     with caplog.at_level(logging.WARNING):
@@ -1204,9 +1204,7 @@ def test_sync_prints_purged_and_capped_refused_keys() -> None:
     """The refused keys come from a remote index, so the JSON lists the first few and a total."""
     action = _make_action()
     action.output = OutputType.json
-    _source(action).build_sync_lists.return_value = SyncPlan(
-        ["pkg.deb"], ["junk.deb"], set(), ("junk.deb",)
-    )
+    _source(action).build_sync_lists.return_value = SyncPlan(["pkg.deb"], [], ["junk.deb"], set())
     refused = {f"dists/other/{i:02}.deb" for i in range(LINES_MAX + 2)}
     _source(action).refused_payloads.return_value = refused
 
@@ -1224,9 +1222,7 @@ def test_sync_brief_counts_purged_objects_and_refused_entries(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     action = _make_action()
-    _source(action).build_sync_lists.return_value = SyncPlan(
-        ["pkg.deb"], ["junk.deb"], set(), ("junk.deb",)
-    )
+    _source(action).build_sync_lists.return_value = SyncPlan(["pkg.deb"], [], ["junk.deb"], set())
     _source(action).refused_payloads.return_value = {"dists/other/x.deb"}
 
     action.sync()

@@ -251,7 +251,7 @@ class ActionSync(Action):
             return False
         # a ChecksumException propagates to discard the transaction; cli.py logs it
         self.source_repo.sync(self.target_repo, plan)
-        self._purged.update(plan.purged)
+        self._purged.update(plan.purge)
         return True
 
     def _check_fresh(self, *floors: str | None) -> None:
