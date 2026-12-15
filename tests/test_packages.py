@@ -712,11 +712,8 @@ def test_packages_insert_rewrites_the_kept_stanzas_and_keeps_the_refused_key() -
     pkgs.save()
 
     written = _storage(pkgs).put.call_args.args[1]
-    assert [name in written for name in (b"pool/ok.deb", b"pool/gone.deb", b"pool/new.deb")] == [
-        True,
-        True,
-        True,
-    ]
+    names = (b"pool/ok.deb", b"pool/gone.deb", b"pool/new.deb")
+    assert {name for name in names if name not in written} == set()
     assert b"dists/other/InRelease" not in written
     assert pkgs.refused == {"dists/other/InRelease"}
 
@@ -728,7 +725,8 @@ def test_packages_remove_rewrites_the_kept_stanzas_and_keeps_the_refused_key() -
     pkgs.save()
 
     written = _storage(pkgs).put.call_args.args[1]
-    assert [name in written for name in (b"pool/ok.deb", b"pool/gone.deb")] == [True, False]
+    names = (b"pool/ok.deb", b"pool/gone.deb")
+    assert {name for name in names if name in written} == {b"pool/ok.deb"}
     assert b"dists/other/InRelease" not in written
     assert pkgs.refused == {"dists/other/InRelease"}
 

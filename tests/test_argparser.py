@@ -232,6 +232,25 @@ def test_parse_cli_max_delete_percent_flag_overrides_its_variable(
     assert parse_cli([*_SYNC, "--max-delete-percent", "20"]).max_delete_percent == 20
 
 
+def test_parse_cli_max_delete_percent_reads_an_empty_variable_as_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEBKIT_MAX_DELETE_PERCENT", "")
+
+    assert parse_cli(_SYNC).max_delete_percent == 50
+
+
+def test_parse_cli_max_delete_percent_rejects_an_invalid_variable_naming_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("DEBKIT_MAX_DELETE_PERCENT", "abc")
+
+    with pytest.raises(SystemExit) as excinfo:
+        parse_cli(_SYNC)
+    assert excinfo.value.code == 2
+    assert "DEBKIT_MAX_DELETE_PERCENT: invalid value" in capsys.readouterr().err
+
+
 def test_parse_cli_max_delete_percent_rejects_a_value_past_100(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

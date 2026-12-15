@@ -1199,6 +1199,20 @@ def test_sync_refuses_a_payload_copy_into_a_nested_dist_tree(tmp_path: Path) -> 
     assert not own_release.exists()
 
 
+def test_sync_copies_an_own_tree_payload_beside_a_nested_dist_tree(tmp_path: Path) -> None:
+    """The real-tree twin of the planner case: a payload in `bookworm`'s own tree, outside the
+    tree of the nested `bookworm/mongodb-org/8.0`, is copied, and the nested tree is untouched."""
+    write_dist(tmp_path / "src", packages={"x": "1"}, detached_signature=True, in_dist_tree=True)
+    write_dist(tmp_path / "tgt", "bookworm/mongodb-org/8.0")
+    nested = tmp_path / "tgt/dists/bookworm/mongodb-org"
+    before = {path: path.read_bytes() for path in nested.rglob("*") if path.is_file()}
+
+    _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt").sync()
+
+    assert (tmp_path / "tgt/dists/bookworm" / payload_path("x", "1")).exists()
+    assert {path: path.read_bytes() for path in nested.rglob("*") if path.is_file()} == before
+
+
 @pytest.mark.parametrize("indices_only", [False, True], ids=["full", "indices-only"])
 def test_sync_refuses_an_index_in_a_nested_dist_tree(tmp_path: Path, indices_only: bool) -> None:
     """Regression: component `mongodb-org/8.0/main` of `bookworm` overwrote the index of the
