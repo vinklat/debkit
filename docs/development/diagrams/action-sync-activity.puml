@@ -10,7 +10,7 @@ partition "with maybe_transaction(target.storage)" {
     under history_lock, so a peer commit
     that landed while waiting is seen;
     ReleaseNotFoundException -> log warn, continue
-    ChecksumException    -> log warn, target.reset()
+    ChecksumException -> log warn, target.reset()
   end note
   :run_floor = target.release.fields["Date"]
   (taken before any reset);
