@@ -150,7 +150,7 @@ class ActionSync(Action):
         print(f"Removed {diff.count_pkgs_to_remove()} packages.")
         print(f"Purged {len(self._purged)} objects.")
         if refused := self.source_repo.refused_payloads():
-            print(f"Refused {len(refused)} index entries.")
+            print(f"Refused {len(refused)} index keys.")
         print(
             f"{self._target_metrics.write_objects_total} objects "
             f"({naturalsize(self._target_metrics.write_bytes)}) transferred."

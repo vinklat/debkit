@@ -118,9 +118,13 @@ class DeletionBudget:
             deleting: The deletions the pass plans.
 
         Raises:
-            RepoSyncException: If the run's deletions would exceed the limit.
+            RepoSyncException: If the run's deletions would exceed the limit, or a deletion is
+                charged under a limit before the base was measured.
         """
         total = self.spent + deleting
+        if deleting and self.needs_base:
+            # a caller skipped `measure`; refusing is the safe side, so name the cause
+            raise RepoSyncException("deletion base not measured before charging the limit")
         if self.max_percent < 100 and total * 100 > self.max_percent * (self.base or 0):
             raise RepoSyncException(
                 f"would delete {total} of {self.base} deletable objects, over the deletion "
@@ -203,7 +207,9 @@ def _refuse_unmirrorable(source: Repo) -> None:
         )
 
 
-def _refuse_tree_copies(params: RepoParams, tree_copies: set[str], listed: set[str] | None) -> None:
+def _refuse_tree_copies(
+    params: RepoParams, tree_copies: set[str], existing_files: set[str], *, can_list: bool
+) -> None:
     """Refuse a plan that copies a payload into the `dists/<dist>/` tree of another dist.
 
     A dist nested in the own tree, as `bookworm/mongodb-org/8.0` in `bookworm`, owns its
@@ -214,7 +220,8 @@ def _refuse_tree_copies(params: RepoParams, tree_copies: set[str], listed: set[s
     Args:
         params: The synced dist's parameters.
         tree_copies: The planned payload copies in the `dists/` tree.
-        listed: Paths the target listing returned; None when the target cannot list.
+        existing_files: Paths the target listing returned; empty when it cannot list.
+        can_list: Whether the target can list.
 
     Raises:
         RepoSyncException: If the target cannot list and any copy is planned, or a copy lies
@@ -222,13 +229,13 @@ def _refuse_tree_copies(params: RepoParams, tree_copies: set[str], listed: set[s
     """
     if not tree_copies:
         return
-    if listed is None:
+    if not can_list:
         raise RepoSyncException(
             f"the target cannot list, so its nested dists are unknown, and "
             f"{len(tree_copies)} payload(s) would land in its dists/ tree: "
             f"{named_first(sorted(tree_copies))}"
         )
-    trees = neighbour_trees(params, listed)
+    trees = neighbour_trees(params, existing_files)
     if intruding := sorted(path for path in tree_copies if under_trees(path, trees)):
         raise RepoSyncException(
             f"{len(intruding)} payload(s) would land in another dist's tree: "
@@ -290,7 +297,7 @@ class RepoSync(Repo):
                 or not diff.is_empty()
             )
             copy_list, remove, purge = self._plan_payloads(
-                diff, indices, target_repo, listed, budget=budget
+                diff, indices, target_repo, existing_files, can_list=can_list, budget=budget
             )
 
         logger.info("     indices: %d objects", len(indices))
@@ -312,8 +319,9 @@ class RepoSync(Repo):
         diff: RepoDiff,
         indices: Collection[str],
         target_repo: RepoRW,
-        listed: set[str] | None,
+        existing_files: set[str],
         *,
+        can_list: bool,
         budget: DeletionBudget,
     ) -> tuple[list[str], list[str], list[str]]:
         """Plan the payload copies and deletions a package diff and the target listing call for.
@@ -322,7 +330,8 @@ class RepoSync(Repo):
             diff: This repo against the target.
             indices: Every index path the index set holds.
             target_repo: The target repo to sync with.
-            listed: Paths the target listing returned; None when the target cannot list.
+            existing_files: Paths the target listing returned; empty when it cannot list.
+            can_list: Whether the target can list; one that cannot plans no deletion.
             budget: What the sync run may still delete.
 
         Raises:
@@ -333,8 +342,6 @@ class RepoSync(Repo):
             The payloads to copy, repairs included; the payloads the package diff drops; and the
             orphans no index names, never among the removals; each sorted.
         """
-        # a target that cannot list holds nothing known, so it plans no deletion
-        existing_files = listed if listed is not None else set()
         all_pkg_files = self._payload_files()
         copy_pkg_files = diff.get_filenames_to_copy() & all_pkg_files
         # a vanished stanza naming an index must not delete what the index set keeps, and a
@@ -347,7 +354,7 @@ class RepoSync(Repo):
         # -> [VALIDATION.md](VALIDATION.md#filename-safety)
         repair_files: set[str] = set()
         purge_files: set[str] = set()
-        if listed is not None:
+        if can_list:
             repair_files, purge_files = missing_and_unclaimed(
                 all_pkg_files,
                 indices,
@@ -365,13 +372,13 @@ class RepoSync(Repo):
         tree_copies = {
             path for path in copy_pkg_files | repair_files if self.params.in_index_tree(path)
         }
-        _refuse_tree_copies(self.params, tree_copies, listed)
+        _refuse_tree_copies(self.params, tree_copies, existing_files, can_list=can_list)
         # only what the target holds can be deleted: files a previous failed sync never got to
         remove_pkg_files &= existing_files
         # another dist sharing the root keeps its tree and the payloads it lists, and the bytes
         # its indices pin; reading those claims loads every other dist, so only a pass that
         # deletes or overwrites reads them
-        if listed is not None and (purge_files or remove_pkg_files or replaced):
+        if can_list and (purge_files or remove_pkg_files or replaced):
             shared = target_repo.shared_root(existing_files, with_digests=bool(replaced))
             purge_files = shared.deletable_among(purge_files)
             remove_pkg_files = shared.deletable_among(remove_pkg_files)

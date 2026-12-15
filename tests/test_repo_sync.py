@@ -326,6 +326,15 @@ def _refused_in_two_components() -> RepoSync:
     return src
 
 
+def test_refused_payloads_count_a_key_every_arch_refuses_once() -> None:
+    """An `all` stanza repeats in each arch index; the report counts keys, not stanzas."""
+    src, _ = _two_repos(src_components={"main": {"amd64": [], "arm64": []}}, tgt_components={})
+    for packages in src.components["main"].packages.values():
+        packages.refused.add("dists/a/x_all.deb")
+
+    assert src.refused_payloads() == {"dists/a/x_all.deb"}
+
+
 def test_refused_payloads_cover_every_index_slot() -> None:
     assert _refused_in_two_components().refused_payloads() == {"dists/a/x.deb", "dists/b/y.deb"}
 
@@ -583,6 +592,11 @@ def test_deletion_budget_at_100_percent_never_refuses() -> None:
     budget.charge(3)
 
     assert budget.spent == 13
+
+
+def test_deletion_budget_refuses_a_charge_before_the_base_is_measured() -> None:
+    with pytest.raises(RepoSyncException, match="deletion base not measured"):
+        DeletionBudget(50).charge(1)
 
 
 def test_deletion_budget_needs_no_base_with_no_limit() -> None:

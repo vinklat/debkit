@@ -684,7 +684,7 @@ def test_packages_save_counts_the_refused_stanzas_it_leaves_out(
 
     written = _storage(pkgs).put.call_args.args[1]
     assert b"dists/other/InRelease" not in written
-    assert "1 refused stanzas left out of the rewritten index." in caplog.messages
+    assert "Stanzas naming 1 refused keys left out of the rewritten index." in caplog.messages
     assert "'dists/other/InRelease' left out of the rewritten index." not in caplog.messages
 
 

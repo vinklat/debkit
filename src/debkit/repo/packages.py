@@ -429,7 +429,9 @@ class Packages:
         # than sign it; the load already named each one, so this only counts them
         # -> [VALIDATION.md](VALIDATION.md#filename-safety)
         if self.refused:
-            logger.warning("%d refused stanzas left out of the rewritten index.", len(self.refused))
+            logger.warning(
+                "Stanzas naming %d refused keys left out of the rewritten index.", len(self.refused)
+            )
 
         data = self._serialize_indices()
         raw = data.encode("utf-8")

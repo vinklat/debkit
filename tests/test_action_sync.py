@@ -1293,7 +1293,7 @@ def test_sync_prints_purged_and_capped_refused_keys() -> None:
     assert report["refused_total"] == LINES_MAX + 2
 
 
-def test_sync_brief_counts_purged_objects_and_refused_entries(
+def test_sync_brief_counts_purged_objects_and_refused_keys(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     action = _make_action()
@@ -1304,7 +1304,7 @@ def test_sync_brief_counts_purged_objects_and_refused_entries(
 
     out = capsys.readouterr().out.splitlines()
     assert "Purged 1 objects." in out
-    assert "Refused 1 index entries." in out
+    assert "Refused 1 index keys." in out
 
 
 def test_sync_over_an_older_mirror_replaces_its_stale_payload(tmp_path: Path) -> None:

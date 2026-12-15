@@ -367,11 +367,12 @@ def _unlisted_trees(
 def _lost_tree_of(head: str, own_heads: frozenset[str]) -> str:
     """Guess the own-tree directory an unlisted index head belongs to.
 
-    A nested dist that lost its Release names itself nowhere, so its tree is guessed as the
-    head's parent, one level up: `mongodb-org/8.0/main` -> `mongodb-org/8.0`. A head with no
-    parent, as `contrib`, or whose parent holds a listed head, as `updates/contrib` beside a
-    listed `updates/main`, is a dropped own component and keeps only itself. A nested dist whose
-    component holds `/` is guessed one level short -> [ROADMAP.md](ROADMAP.md#known-deviations).
+    A nested dist that lost its Release names itself nowhere, nor how many segments its
+    component holds, so its tree is guessed as the highest directory above the head that is
+    no listed head and holds none: `mongodb-org/8.0/updates/main` -> `mongodb-org`. The guess
+    errs wide, which only keeps more. A head with no parent, as `contrib`, or whose parent is or
+    holds a listed head, as `updates/contrib` beside a listed `updates/main`, is a dropped own
+    component and keeps only itself -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
         head: An own-tree index head the own root Release does not list.
@@ -380,10 +381,13 @@ def _lost_tree_of(head: str, own_heads: frozenset[str]) -> str:
     Returns:
         The directory relative to the own tree, without a trailing slash.
     """
-    parent = head.rpartition("/")[0]
-    if not parent or any(name.startswith(f"{parent}/") for name in own_heads):
-        return head
-    return parent
+    tree = head
+    while "/" in tree:
+        parent = tree.rpartition("/")[0]
+        if any(name == parent or name.startswith(f"{parent}/") for name in own_heads):
+            break
+        tree = parent
+    return tree
 
 
 def _claims_of(storage: Storage, dist: str) -> dict[str, list[dict[str, str]]]:
@@ -430,6 +434,63 @@ def _claims_of(storage: Storage, dist: str) -> dict[str, list[dict[str, str]]]:
     return claims
 
 
+class _Unknown(NamedTuple):
+    """The trees of a listing whose claims no Release names, and the paths they hold.
+
+    Attributes:
+        unnamed: Each such tree, sorted.
+        claimed: The listed paths in another dist's tree or in such a tree.
+    """
+
+    unnamed: list[str]
+    claimed: set[str]
+
+
+def _unknown_trees(
+    params: RepoParams,
+    existing: Collection[str],
+    topology: _Topology,
+    own_heads: frozenset[str] | None,
+) -> _Unknown:
+    """Claim the listed paths of other trees, and name the trees whose claims are unknown.
+
+    Args:
+        params: The synced dist's parameters, with a `dists/` tree.
+        existing: Paths the target listing returned.
+        topology: The other dists of the listing and their trees.
+        own_heads: The index heads the own root Release lists; None when it did not load.
+
+    Returns:
+        The unknown trees, and every listed path another dist's or an unknown tree holds.
+    """
+    prefix = params.own_tree
+    # a dist nested in the own tree owns its subtree
+    nested = tuple(tree for tree in topology.neighbours if tree.startswith(prefix))
+    # a tree in another case, as `Dists/`, is the `dists/` directory on a case-insensitive
+    # storage, so its paths are claimed too -> [VALIDATION.md](VALIDATION.md#index-selection)
+    foreign = {
+        path
+        for path in existing
+        if params.in_index_tree(path) and (not path.startswith(prefix) or under_trees(path, nested))
+    }
+    # a tree no listed Release names, as a dist that lost its Release or a tree in another
+    # case, holds unknown claims; inside the own tree, an index the own Release does not list
+    # marks one
+    lost = _unlisted_trees(params, existing, nested, own_heads)
+    unnamed = sorted(
+        {
+            _top_tree(path)
+            for path in foreign
+            if path.count("/") >= 2 and not path.startswith(topology.trees)
+        }
+        | lost
+    )
+    claimed = set(foreign)
+    if lost:
+        claimed.update(path for path in existing if path.startswith(tuple(lost)))
+    return _Unknown(unnamed, claimed)
+
+
 def shared_root_claims(
     storage: Storage,
     params: RepoParams,
@@ -469,27 +530,9 @@ def shared_root_claims(
             return unlisted_shared_root(params)
 
     prefix = params.own_tree
-    dists, trees, neighbours = _topology(params, existing)
-    # a dist nested in the own tree owns its subtree
-    nested = tuple(tree for tree in neighbours if tree.startswith(prefix))
-    # a tree in another case, as `Dists/`, is the `dists/` directory on a case-insensitive
-    # storage, so its paths are claimed too -> [VALIDATION.md](VALIDATION.md#index-selection)
-    foreign = {
-        path
-        for path in existing
-        if params.in_index_tree(path) and (not path.startswith(prefix) or under_trees(path, nested))
-    }
-    # a tree no listed Release names, as a dist that lost its Release or a tree in another
-    # case, holds unknown claims; inside the own tree, an index the own Release does not list
-    # marks one
-    lost = _unlisted_trees(params, existing, nested, own_heads)
-    unnamed = sorted(
-        {_top_tree(path) for path in foreign if path.count("/") >= 2 and not path.startswith(trees)}
-        | lost
-    )
-    claimed = set(foreign)
-    if lost:
-        claimed.update(path for path in existing if path.startswith(tuple(lost)))
+    topology = _topology(params, existing)
+    dists, neighbours = topology.dists, topology.neighbours
+    unnamed, claimed = _unknown_trees(params, existing, topology, own_heads)
     recorded: dict[str, list[dict[str, str]]] = {}
     unsafe = failed = 0
 

@@ -1382,29 +1382,45 @@ def test_check_fix_keeps_the_tree_of_a_dist_nested_in_the_own_one(tmp_path: Path
     assert all(path.exists() for path in nested)
 
 
-@pytest.mark.parametrize("in_dist_tree", [True, False], ids=["payload-in-tree", "payload-in-pool"])
-def test_check_fix_keeps_a_nested_dist_that_lost_its_release(
-    tmp_path: Path, in_dist_tree: bool
-) -> None:
-    """No Release names the nested dist, so its index and payload read as own-tree orphans and
-    `check --fix`, which has no deletion limit, deleted them, a `pool/` payload included; a
-    file at the nested dist's root, outside any index directory, is kept only by its tree."""
+def _lost_nested_dist(tmp_path: Path, *, in_dist_tree: bool) -> None:
+    """`bookworm` beside a nested dist whose root Release files are gone, with a root file."""
     write_dist(tmp_path, "bookworm", {"foo": "1"})
     write_dist(tmp_path, _MONGO, {"mongodb-org": "8"}, in_dist_tree=in_dist_tree)
     for name in ("Release", "InRelease", "Release.gpg"):
         (tmp_path / f"dists/{_MONGO}/{name}").unlink(missing_ok=True)
     (tmp_path / f"dists/{_MONGO}/Contents-amd64.gz").write_bytes(b"")
-    held = sorted(path for path in (tmp_path / f"dists/{_MONGO}").rglob("*") if path.is_file())
-    if not in_dist_tree:
-        held.append(tmp_path / payload_path("mongodb-org", "8"))
 
-    repo = _rw(tmp_path, "bookworm")
-    shared = repo.shared_root()
-    report = repo.check(fix=True)
+
+def test_shared_root_is_unknown_beside_a_nested_dist_that_lost_its_release(
+    tmp_path: Path,
+) -> None:
+    _lost_nested_dist(tmp_path, in_dist_tree=True)
+
+    shared = _rw(tmp_path, "bookworm").shared_root()
 
     assert not shared.complete
     assert f"dists/{_MONGO}/main/binary-amd64/Packages.gz" in shared.claimed
-    assert held
+
+
+@pytest.mark.parametrize(
+    ("in_dist_tree", "extra_held"),
+    [(True, []), (False, [payload_path("mongodb-org", "8")])],
+    ids=["payload-in-tree", "payload-in-pool"],
+)
+def test_check_fix_keeps_a_nested_dist_that_lost_its_release(
+    tmp_path: Path, in_dist_tree: bool, extra_held: list[str]
+) -> None:
+    """No Release names the nested dist, so its index and payload read as own-tree orphans and
+    `check --fix`, which has no deletion limit, deleted them, a `pool/` payload included; a
+    file at the nested dist's root, outside any index directory, is kept only by its tree."""
+    _lost_nested_dist(tmp_path, in_dist_tree=in_dist_tree)
+    held = [
+        *(path for path in (tmp_path / f"dists/{_MONGO}").rglob("*") if path.is_file()),
+        *(tmp_path / path for path in extra_held),
+    ]
+
+    report = _rw(tmp_path, "bookworm").check(fix=True)
+
     assert all(path.exists() for path in held)
     assert report.orphans == []
 
@@ -1421,7 +1437,56 @@ def test_shared_root_unlisted_own_component_claims_only_its_directory(tmp_path: 
 
     assert not shared.complete
     assert "dists/bookworm/contrib/binary-amd64/Packages" in shared.claimed
-    assert "dists/bookworm/main/binary-amd64/Packages" not in shared.claimed
+    assert "dists/bookworm/main/binary-amd64/Packages.gz" not in shared.claimed
+
+
+def test_shared_root_unlisted_component_beside_a_listed_head_claims_only_its_directory(
+    tmp_path: Path,
+) -> None:
+    """`updates/contrib` beside a listed `updates/main` is a dropped own component, not a
+    nested dist that lost its Release, so `updates/` is not claimed whole."""
+    write_dist(tmp_path, "bookworm", {"foo": "1"}, component="updates/main")
+    stale = tmp_path / "dists/bookworm/updates/contrib/binary-amd64/Packages"
+    stale.parent.mkdir(parents=True)
+    stale.write_bytes(b"")
+
+    shared = _rw(tmp_path, "bookworm").shared_root()
+
+    assert "dists/bookworm/updates/contrib/binary-amd64/Packages" in shared.claimed
+    assert "dists/bookworm/updates/main/binary-amd64/Packages.gz" not in shared.claimed
+
+
+def test_shared_root_nested_dist_under_a_listed_head_claims_not_that_head(
+    tmp_path: Path,
+) -> None:
+    """A nested dist that lost its Release under the listed `main` keeps its own directory, not
+    every own index of `main`."""
+    write_dist(tmp_path, "bookworm", {"foo": "1"})
+    stale = tmp_path / "dists/bookworm/main/extra/main/binary-amd64/Packages"
+    stale.parent.mkdir(parents=True)
+    stale.write_bytes(b"")
+
+    shared = _rw(tmp_path, "bookworm").shared_root()
+
+    assert "dists/bookworm/main/extra/main/binary-amd64/Packages" in shared.claimed
+    assert "dists/bookworm/main/binary-amd64/Packages.gz" not in shared.claimed
+
+
+def test_check_fix_keeps_the_root_of_a_lost_nested_dist_with_a_slash_component(
+    tmp_path: Path,
+) -> None:
+    """A nested dist whose only component is `updates/main` lost its Release; its root files
+    sit two levels above its index head and are kept all the same."""
+    write_dist(tmp_path, "bookworm", {"foo": "1"})
+    write_dist(tmp_path, _MONGO, {"mongodb-org": "8"}, in_dist_tree=True, component="updates/main")
+    for name in ("Release", "InRelease", "Release.gpg"):
+        (tmp_path / f"dists/{_MONGO}/{name}").unlink(missing_ok=True)
+    contents = tmp_path / f"dists/{_MONGO}/Contents-amd64.gz"
+    contents.write_bytes(b"")
+
+    _rw(tmp_path, "bookworm").check(fix=True)
+
+    assert contents.exists()
 
 
 def test_check_fix_of_a_nested_dist_keeps_the_dist_around_it(tmp_path: Path) -> None:
