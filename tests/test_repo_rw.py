@@ -1346,6 +1346,22 @@ def _rw(root: Path, dist: str) -> RepoRW:
     return repo
 
 
+def test_check_fix_keeps_an_own_tree_key_another_dist_names_but_refuses(tmp_path: Path) -> None:
+    """Regression: trixie's refused key never claimed, so bookworm purged it as an orphan."""
+    key = f"dists/bookworm/{payload_path('x', '1')}"
+    write_dist(tmp_path, "bookworm", {"foo": "1"})
+    write_dist(tmp_path, "trixie", {"x": "1"}, filenames={"x": key})
+    repo = _rw(tmp_path, "bookworm")
+    shared = repo.shared_root(with_digests=True)
+
+    report = repo.check(fix=True)
+
+    assert (tmp_path / key).exists()
+    assert report.orphans == []
+    assert shared.deletable(key) is False
+    assert shared.replaceable(key, {"SHA256": "0" * 64}) is False
+
+
 def test_check_fix_keeps_the_payloads_of_the_own_dists_tree(tmp_path: Path) -> None:
     """Regression #25: a `Filename` under `dists/<dist>/` was dropped, so `check --fix` purged
     the payload as an orphan."""

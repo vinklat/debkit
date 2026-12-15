@@ -42,7 +42,7 @@ class SharedRoot(NamedTuple):
     Attributes:
         prefix: The synced dist's own index tree, `dists/<dist>/`, or empty for a flat layout.
         claimed: Exact paths another dist holds: the listed keys of its `dists/<dist>/` tree
-            and the payloads its indices list, `pool/` ones included.
+            and the payloads its indices list, `pool/` ones and refused keys included.
         complete: Whether every other dist loaded, so `claimed` holds all of its payloads.
         recorded: Payload path -> the digests every index of every other dist records for it;
             None only when the caller did not ask for them.
@@ -433,7 +433,8 @@ def _claims_of(storage: Storage, dist: str) -> dict[str, list[dict[str, str]]]:
 
     Returns:
         Each payload path the dist's binary and source indices list -> the digests each index
-        records, so a path two indices record differently keeps both.
+        records, so a path two indices record differently keeps both; a key a stanza names but
+        the payload-key rule refuses records no digest.
     """
     release = RootRelease(storage, RepoParams(dist=dist, verify_gpg=False, verify_digests=False))
     release.load()
@@ -456,6 +457,10 @@ def _claims_of(storage: Storage, dist: str) -> dict[str, list[dict[str, str]]]:
             for packages in component.packages.values():
                 for package in packages.packages.values():
                     claims.setdefault(str(package), []).append(package.get_digests())
+        # a key its own payload-key rule refused is still named, so it claims with no digest,
+        # which keeps it but never proves bytes
+        for key in repo.refused_payloads():
+            claims.setdefault(key, []).append({})
     return claims
 
 
