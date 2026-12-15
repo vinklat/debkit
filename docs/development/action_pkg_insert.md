@@ -59,8 +59,8 @@ is in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
 - `transfer_from` is the only path that writes package content; index files (`Packages`, `Release`,
   and its signatures) are emitted by `target.save()` only when the diff is non-empty →
   [CRYPTO.md](../../CRYPTO.md#gpg).
-- A rewritten index leaves out the stanzas the index-tree rule refused, and one warning counts their
-  keys; those keys are never deleted → [VALIDATION.md](../../VALIDATION.md#filename-safety).
+- `Packages.save()` leaves the refused stanzas out of a rewritten index and counts them in one
+  warning; their keys stay → [VALIDATION.md](../../VALIDATION.md#filename-safety).
 - An unlisted per-arch `Release` is never read, so it cannot stop a verified insert →
   [VALIDATION.md](../../VALIDATION.md#index-loading).
 - Any in-loop failure (corrupt `.deb`, transport error, digest mismatch) discards every staged
