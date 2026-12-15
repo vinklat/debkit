@@ -374,13 +374,19 @@ def test_refuses_payload_key_refuses_the_whole_tree_without_a_dist() -> None:
     assert RepoParams(components=["main"]).refuses_payload_key("dists/foo/pool/x.deb")
 
 
-def test_refuses_payload_key_leaves_a_flat_layout_alone() -> None:
-    """A flat layout has no `dists/` tree, so the path is an ordinary payload there."""
+def _flat_params() -> RepoParams:
     params = RepoParams(dist="foo", components=["main"])
     params.is_flat = True
+    return params
 
-    assert not params.refuses_payload_key("dists/other/InRelease")
-    assert not params.in_index_tree("Dists/x")
+
+def test_refuses_payload_key_leaves_a_flat_layout_alone() -> None:
+    """A flat layout has no `dists/` tree, so the path is an ordinary payload there."""
+    assert not _flat_params().refuses_payload_key("dists/other/InRelease")
+
+
+def test_in_index_tree_is_false_on_a_flat_layout() -> None:
+    assert not _flat_params().in_index_tree("Dists/x")
 
 
 def _flat(params: RepoParams) -> RepoParams:
@@ -422,7 +428,9 @@ def test_own_tree_is_the_slash_terminated_index_tree(params: RepoParams, expecte
         "case-variant-suffix",
     ],
 )
-def test_is_own_tree_payload(path: str, tree: str, expected: bool) -> None:
+def test_is_own_tree_payload_holds_only_own_tree_binary_packages(
+    path: str, tree: str, expected: bool
+) -> None:
     """The one own-tree payload rule the payload-key refusal and the shared root share."""
     assert is_own_tree_payload(path, tree) is expected
 

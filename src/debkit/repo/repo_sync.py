@@ -94,21 +94,34 @@ class DeletionBudget:
     base: int | None = None
     spent: int = 0
 
-    def charge(self, deleting: int, base: int) -> None:
-        """Charge a pass's deletions against the run's limit.
+    @property
+    def needs_base(self) -> bool:
+        """Report whether a deleting pass still has to measure the base.
+
+        Returns:
+            True until the first deleting pass measured it, and never with no limit.
+        """
+        return self.base is None and self.max_percent < 100
+
+    def measure(self, base: int) -> None:
+        """Fix the base the run's limit is a share of.
+
+        Args:
+            base: The deletable objects the first deleting pass found.
+        """
+        self.base = base
+
+    def charge(self, deleting: int) -> None:
+        """Charge a pass's deletions against the run's limit, after `measure` while `needs_base`.
 
         Args:
             deleting: The deletions the pass plans.
-            base: The objects the pass's limit is a share of, kept only by the first deleting
-                pass.
 
         Raises:
             RepoSyncException: If the run's deletions would exceed the limit.
         """
-        if self.base is None:
-            self.base = base
         total = self.spent + deleting
-        if self.max_percent < 100 and total * 100 > self.max_percent * self.base:
+        if self.max_percent < 100 and total * 100 > self.max_percent * (self.base or 0):
             raise RepoSyncException(
                 f"would delete {total} of {self.base} deletable objects, over the deletion "
                 f"limit of {self.max_percent}%"
@@ -163,7 +176,7 @@ def _settle_overwrites(
     return unchanged
 
 
-def _refuse_unmirrorable(slots: list[str]) -> None:
+def _refuse_unmirrorable(source: Repo) -> None:
     """Refuse a source with an index none of whose payloads can be mirrored.
 
     Such a dist is misconfigured, as a dist synced under another name; a partly dropped index
@@ -171,11 +184,18 @@ def _refuse_unmirrorable(slots: list[str]) -> None:
     -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
     Args:
-        slots: The source's unmirrorable index slots, as `Repo.unmirrorable_slots` names them.
+        source: The loaded source repository.
 
     Raises:
-        RepoSyncException: If any slot is unmirrorable.
+        RepoSyncException: If any index slot had its every stanza dropped as unsafe or refused,
+            naming each as `<component> <arch>`.
     """
+    slots = sorted(
+        f"{comp_name} {arch}"
+        for comp_name, component in source.components.items()
+        for arch, packages in component.packages.items()
+        if packages.unmirrorable()
+    )
     if slots:
         raise RepoSyncException(
             "every stanza of the source index was refused or unsafe, so none of its "
@@ -226,9 +246,10 @@ class RepoSync(Repo):
         *,
         budget: DeletionBudget,
     ) -> SyncPlan:
-        """Build filelists for sync.
+        """Plan one sync pass, and refuse it before any transfer when a guard fails.
 
-        Process some optimizations for reduce copy and remove lists.
+        The plan charges its deletions against the run's `budget`, and settles a payload
+        overwrite another dist pins, so this is not a pure query.
 
         Args:
             target_repo: The target repo to sync with.
@@ -248,7 +269,7 @@ class RepoSync(Repo):
             index paths no load or parse proved the source publishes.
         """
         # each pass reloads the source, so each pass checks it again
-        _refuse_unmirrorable(self.unmirrorable_slots())
+        _refuse_unmirrorable(self)
 
         listed = target_repo.held_paths()
         can_list = listed is not None
@@ -352,14 +373,16 @@ class RepoSync(Repo):
         # deletes or overwrites reads them
         if listed is not None and (purge_files or remove_pkg_files or replaced):
             shared = target_repo.shared_root(existing_files, with_digests=bool(replaced))
-            purge_files = {file for file in purge_files if shared.deletable(file)}
-            remove_pkg_files = {file for file in remove_pkg_files if shared.deletable(file)}
+            purge_files = shared.deletable_among(purge_files)
+            remove_pkg_files = shared.deletable_among(remove_pkg_files)
             if deleting := remove_pkg_files | purge_files:
-                # what the shared-root rules keep, and the index set, are never deleted, so they
-                # would only dilute the base
-                base = sum(1 for file in existing_files - set(indices) if shared.deletable(file))
-                budget.charge(len(deleting), base)
-            # after the charge, so a refused pass records no digest its rollback discards
+                if budget.needs_base:
+                    # what the shared-root rules keep, and the index set, are never deleted, so
+                    # they would only dilute the base
+                    budget.measure(len(shared.deletable_among(existing_files - set(indices))))
+                budget.charge(len(deleting))
+            # after the charge, so a refused pass stages no backup or copy for digests its
+            # rollback discards
             copy_pkg_files -= _settle_overwrites(shared, replaced, target_repo)
 
         logger.info(" source repo: %d packages (total)", len(all_pkg_files))

@@ -7,7 +7,7 @@ participant "Storage\n(source)" as SStor
 participant "Storage\n(target)" as TStor
 
 ActionSync -> Src: build_sync_lists(target, indices_only, budget)
-Src -> Src: _refuse_unmirrorable(unmirrorable_slots()): an index whose every stanza\nwas refused or unsafe raises RepoSyncException
+Src -> Src: _refuse_unmirrorable(self): an index whose every stanza\nwas refused or unsafe raises RepoSyncException
 Src -> Tgt: held_paths()
 Tgt -> TStor: list()
 Tgt --> Src: existing objects, or None\n[StorageNotSupportedException on http]

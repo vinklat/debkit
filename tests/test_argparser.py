@@ -216,11 +216,19 @@ def test_parse_cli_max_delete_percent_defaults_to_half() -> None:
     assert parse_cli(_SYNC).max_delete_percent == 50
 
 
+def test_parse_cli_max_delete_percent_resolves_from_its_variable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEBKIT_MAX_DELETE_PERCENT", "100")
+
+    assert parse_cli(_SYNC).max_delete_percent == 100
+
+
 def test_parse_cli_max_delete_percent_flag_overrides_its_variable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("DEBKIT_MAX_DELETE_PERCENT", "100")
-    assert parse_cli(_SYNC).max_delete_percent == 100
+
     assert parse_cli([*_SYNC, "--max-delete-percent", "20"]).max_delete_percent == 20
 
 

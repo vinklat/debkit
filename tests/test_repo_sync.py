@@ -330,8 +330,12 @@ def test_refused_payloads_cover_every_index_slot() -> None:
     assert _refused_in_two_components().refused_payloads() == {"dists/a/x.deb", "dists/b/y.deb"}
 
 
-def test_unmirrorable_slots_name_only_a_slot_with_nothing_kept() -> None:
-    assert _refused_in_two_components().unmirrorable_slots() == ["contrib i386"]
+def test_build_sync_lists_names_only_the_unmirrorable_slot_with_nothing_kept() -> None:
+    src = _refused_in_two_components()
+    _, tgt = _two_repos(src_components={}, tgt_components={})
+
+    with pytest.raises(RepoSyncException, match=r"mirrored: 'contrib i386'$"):
+        src.build_sync_lists(tgt, budget=_no_limit())
 
 
 def test_build_sync_lists_reports_only_the_orphans_as_purged() -> None:
@@ -400,11 +404,56 @@ def test_build_sync_lists_refuses_orphans_alone_under_a_zero_limit() -> None:
         src.build_sync_lists(tgt, budget=DeletionBudget(0))
 
 
+def _removing_two_and_purging_one() -> tuple[RepoSync, RepoRW]:
+    """`_removing_two_of_four` with an orphan beside: 3 of 5 deletable objects is 60 %."""
+    held = [make_package(f"p{i}.deb") for i in range(1, 5)]
+    return _two_repos(
+        src_components={"main": {"amd64": held[:2]}},
+        tgt_components={"main": {"amd64": held}},
+        tgt_list=[str(pkg) for pkg in held] + ["junk.deb", *INDICES],
+    )
+
+
+def test_build_sync_lists_refuses_removals_and_orphans_together_just_past_the_limit() -> None:
+    src, tgt = _removing_two_and_purging_one()
+
+    with pytest.raises(RepoSyncException, match="would delete 3 of 5 deletable objects"):
+        src.build_sync_lists(tgt, budget=DeletionBudget(59))
+
+
+def test_build_sync_lists_passes_removals_and_orphans_together_at_the_limit() -> None:
+    src, tgt = _removing_two_and_purging_one()
+
+    plan = src.build_sync_lists(tgt, budget=DeletionBudget(60))
+
+    assert plan.delete == ["junk.deb", "p3.deb", "p4.deb"]
+
+
+def test_build_sync_lists_takes_the_base_from_the_first_pass_that_deletes() -> None:
+    """A pass deleting nothing measures no base, so the later pass's 2 of 4 is the share; a base
+    of 1 from the first pass would refuse it."""
+    budget = DeletionBudget(50)
+    p1 = make_package("p1.deb")
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [p1]}},
+        tgt_components={"main": {"amd64": [p1]}},
+        tgt_list=["p1.deb", *INDICES],
+        same_hash=True,
+    )
+    src.build_sync_lists(tgt, budget=budget)
+    src, tgt = _removing_two_of_four()
+
+    src.build_sync_lists(tgt, budget=budget)
+
+    assert budget.base == 4
+
+
 @pytest.mark.parametrize("limit", [0, 100])
 def test_deletion_budget_charges_nothing_against_an_empty_base(limit: int) -> None:
     budget = DeletionBudget(limit)
+    budget.measure(0)
 
-    budget.charge(0, 0)
+    budget.charge(0)
 
     assert (budget.base, budget.spent) == (0, 0)
 
@@ -412,15 +461,19 @@ def test_deletion_budget_charges_nothing_against_an_empty_base(limit: int) -> No
 @pytest.mark.parametrize(("deleting", "limit"), [(1, 33), (2, 66)])
 def test_deletion_budget_refuses_a_share_just_over_the_limit(deleting: int, limit: int) -> None:
     """1 of 3 is 33.3 %, over 33; the check multiplies, so nothing rounds down."""
+    budget = DeletionBudget(limit)
+    budget.measure(3)
+
     with pytest.raises(RepoSyncException):
-        DeletionBudget(limit).charge(deleting, 3)
+        budget.charge(deleting)
 
 
 @pytest.mark.parametrize(("deleting", "limit"), [(1, 34), (2, 67)])
 def test_deletion_budget_passes_a_share_just_under_the_limit(deleting: int, limit: int) -> None:
     budget = DeletionBudget(limit)
+    budget.measure(3)
 
-    budget.charge(deleting, 3)
+    budget.charge(deleting)
 
     assert budget.spent == deleting
 
@@ -512,10 +565,11 @@ def test_build_sync_lists_charges_later_passes_against_the_first_base() -> None:
 
 def test_deletion_budget_spends_nothing_on_a_refused_charge() -> None:
     budget = DeletionBudget(50)
-    budget.charge(2, 4)
+    budget.measure(4)
+    budget.charge(2)
 
     with pytest.raises(RepoSyncException):
-        budget.charge(1, 1)
+        budget.charge(1)
 
     assert (budget.base, budget.spent) == (4, 2)
 
@@ -524,11 +578,26 @@ def test_deletion_budget_at_100_percent_never_refuses() -> None:
     """A later pass may delete objects the first base never counted, as payloads an earlier
     pass copied; 100 sets no limit, so the run is never refused."""
     budget = DeletionBudget(100)
-    budget.charge(10, 10)
+    budget.charge(10)
 
-    budget.charge(3, 7)
+    budget.charge(3)
 
-    assert (budget.base, budget.spent) == (10, 13)
+    assert budget.spent == 13
+
+
+def test_deletion_budget_needs_no_base_with_no_limit() -> None:
+    """100 sets no limit, so no pass scans the listing for a base it would never use."""
+    assert not DeletionBudget(100).needs_base
+
+
+def test_deletion_budget_needs_a_base_only_until_measured() -> None:
+    """Later passes reuse the first base, so they skip the scan."""
+    budget = DeletionBudget(50)
+    needed = budget.needs_base
+
+    budget.measure(4)
+
+    assert (needed, budget.needs_base) == (True, False)
 
 
 _NESTED_RELEASE = "dists/bookworm/mongodb-org/8.0/Release"
@@ -557,6 +626,25 @@ def test_build_sync_lists_refuses_a_copy_into_a_nested_dist_tree(
     with pytest.raises(RepoSyncException, match="would land in another dist's tree"):
         src.build_sync_lists(tgt, budget=_no_limit())
     claims.assert_not_called()
+
+
+def test_build_sync_lists_refuses_a_repair_into_a_nested_dist_tree(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A payload both indices list but the target lacks is repaired, a copy the tree guard
+    refuses like any other."""
+    intruder = make_package("dists/bookworm/mongodb-org/8.0/main/x.deb")
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [intruder]}},
+        tgt_components={"main": {"amd64": [intruder]}},
+        tgt_list=[*INDICES, _NESTED_RELEASE],
+        same_hash=True,
+    )
+    claims = MagicMock(side_effect=AssertionError("claims read"))
+    monkeypatch.setattr(tgt, "shared_root", claims)
+
+    with pytest.raises(RepoSyncException, match="would land in another dist's tree"):
+        src.build_sync_lists(tgt, budget=_no_limit())
 
 
 def test_build_sync_lists_copies_an_own_tree_payload_outside_any_nested_dist(

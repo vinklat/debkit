@@ -1162,6 +1162,26 @@ def test_sync_deletion_share_leaves_out_another_dists_objects(tmp_path: Path) ->
     assert _held_files(tmp_path / "tgt") == before
 
 
+def test_sync_deletion_share_leaves_out_what_an_unknown_root_keeps(tmp_path: Path) -> None:
+    """`trixie` does not load, so nothing outside `dists/bookworm/` is deleted and its payloads
+    would dilute the share: the 2 stale own-tree objects are all `bookworm` may delete."""
+    write_dist(tmp_path / "src", packages={"a": "1"}, detached_signature=True)
+    write_dist(tmp_path / "tgt", packages={"a": "1"}, detached_signature=True)
+    write_dist(tmp_path / "tgt", "trixie", {f"t{n}": "1" for n in range(10)})
+    (tmp_path / "tgt/dists/trixie/main/binary-amd64/Packages.gz").write_bytes(b"corrupt")
+    for name in ("a", "b"):
+        stale = tmp_path / "tgt" / f"dists/bookworm/main/i18n/{name}"
+        stale.parent.mkdir(parents=True, exist_ok=True)
+        stale.write_bytes(b"stale")
+    before = _held_files(tmp_path / "tgt")
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt", max_delete_percent=30)
+
+    with pytest.raises(RepoSyncException, match="would delete 2 of 2 deletable objects"):
+        action.sync()
+
+    assert _held_files(tmp_path / "tgt") == before
+
+
 def test_sync_refuses_a_payload_copy_into_a_nested_dist_tree(tmp_path: Path) -> None:
     """`bookworm` may not plant objects in the tree of `bookworm/mongodb-org/8.0`, which the
     target root holds beside it."""

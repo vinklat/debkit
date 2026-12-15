@@ -7,9 +7,10 @@ dist's indices list keeps a path from deletion or replacement
 
 from __future__ import annotations
 
+import functools
 import logging
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import TYPE_CHECKING, NamedTuple
 
 from txstore import StorageException, StorageNotSupportedException, compare_digests
@@ -40,13 +41,14 @@ class SharedRoot(NamedTuple):
 
     Attributes:
         prefix: The synced dist's own index tree, `dists/<dist>/`, or empty for a flat layout.
-        claimed: Paths another dist holds: its `dists/<dist>/` tree and the payloads its indices
-            list.
+        claimed: Exact paths another dist holds: the listed keys of its `dists/<dist>/` tree
+            and the payloads its indices list, `pool/` ones included.
         complete: Whether every other dist loaded, so `claimed` holds all of its payloads.
         recorded: Payload path -> the digests every index of every other dist records for it;
             None only when the caller did not ask for them.
         neighbours: The `dists/<dist>/` tree of each other dist the listing names, a dist
-            nested in the own tree included and one the own tree is nested in left out.
+            nested in the own tree included and one the own tree is nested in left out; a
+            prefix guard for keys `claimed` cannot hold.
     """
 
     prefix: str
@@ -67,13 +69,26 @@ class SharedRoot(NamedTuple):
             and for a binary package inside it, which a nested dist may list
             -> [VALIDATION.md](VALIDATION.md#index-selection).
         """
-        # `claimed` holds every listed path in another dist's tree; the neighbour trees also
-        # keep one the listing lacks, as a stanza path `RepoRW.remove_pkg` deletes
+        # two guards, neither covering the other: `claimed` matches exact listed or indexed
+        # paths, `pool/` payloads another dist lists among them; the neighbour trees match by
+        # prefix, case-folded, and also keep a key the listing lacks, as a stanza path
+        # `RepoRW.remove_pkg` deletes
         if path in self.claimed or under_trees(path, self.neighbours):
             return False
         if self.complete:
             return True
         return path.startswith(self.prefix) and not is_own_tree_payload(path, self.prefix)
+
+    def deletable_among(self, paths: Iterable[str]) -> set[str]:
+        """Select the paths `deletable` lets the root lose.
+
+        Args:
+            paths: Storage paths in the target root.
+
+        Returns:
+            Each path `deletable` reports True for.
+        """
+        return {path for path in paths if self.deletable(path)}
 
     def corrupt_deletable(self, path: str, digests: dict[str, str]) -> bool:
         """Report whether a payload whose bytes fail the own indices may be deleted.
@@ -247,10 +262,8 @@ def under_trees(path: str, trees: tuple[str, ...]) -> bool:
     """Report whether a key lies in any of the given `dists/<dist>/` trees.
 
     Every refusal of a path in another dist's tree goes through here, so the copy guard and the
-    deletion guard never compare differently. The comparison is case-folded, as
-    `RepoParams.in_index_tree` is, since a case-insensitive storage writes
-    `dists/bookworm/MongoDB-Org/8.0/` into the tree of `bookworm/mongodb-org/8.0`; it only
-    ever refuses more -> [VALIDATION.md](VALIDATION.md#index-selection).
+    deletion guard never compare differently; it only ever refuses more
+    -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
         path: A POSIX-normalized key.
@@ -259,7 +272,20 @@ def under_trees(path: str, trees: tuple[str, ...]) -> bool:
     Returns:
         True for a key under any tree, compared case-folded.
     """
-    return path.casefold().startswith(tuple(tree.casefold() for tree in trees))
+    return path.casefold().startswith(_folded(trees))
+
+
+@functools.lru_cache(maxsize=16)
+def _folded(trees: tuple[str, ...]) -> tuple[str, ...]:
+    """Case-fold a tuple of trees once, since `under_trees` runs per key of a listing.
+
+    Args:
+        trees: Slash-terminated trees.
+
+    Returns:
+        Each tree case-folded, in order.
+    """
+    return tuple(tree.casefold() for tree in trees)
 
 
 def neighbour_trees(params: RepoParams, existing: Collection[str]) -> tuple[str, ...]:
@@ -335,13 +361,29 @@ def _unlisted_trees(
     }
     if not heads or own_heads is None:
         return set()
-    trees = set()
-    for head in heads - own_heads:
-        parent = head.rpartition("/")[0]
-        if not parent or any(name.startswith(f"{parent}/") for name in own_heads):
-            parent = head
-        trees.add(f"{prefix}{parent}/")
-    return trees
+    return {f"{prefix}{_lost_tree_of(head, own_heads)}/" for head in heads - own_heads}
+
+
+def _lost_tree_of(head: str, own_heads: frozenset[str]) -> str:
+    """Guess the own-tree directory an unlisted index head belongs to.
+
+    A nested dist that lost its Release names itself nowhere, so its tree is guessed as the
+    head's parent, one level up: `mongodb-org/8.0/main` -> `mongodb-org/8.0`. A head with no
+    parent, as `contrib`, or whose parent holds a listed head, as `updates/contrib` beside a
+    listed `updates/main`, is a dropped own component and keeps only itself. A nested dist whose
+    component holds `/` is guessed one level short -> [ROADMAP.md](ROADMAP.md#known-deviations).
+
+    Args:
+        head: An own-tree index head the own root Release does not list.
+        own_heads: The index heads the own root Release lists.
+
+    Returns:
+        The directory relative to the own tree, without a trailing slash.
+    """
+    parent = head.rpartition("/")[0]
+    if not parent or any(name.startswith(f"{parent}/") for name in own_heads):
+        return head
+    return parent
 
 
 def _claims_of(storage: Storage, dist: str) -> dict[str, list[dict[str, str]]]:

@@ -353,19 +353,6 @@ class Repo:
             for key in packages.refused
         }
 
-    def unmirrorable_slots(self) -> list[str]:
-        """Name the index slots whose every stanza was dropped as unsafe or refused.
-
-        Returns:
-            Each such slot as `<component> <arch>`, sorted.
-        """
-        return sorted(
-            f"{comp_name} {arch}"
-            for comp_name, component in self.components.items()
-            for arch, packages in component.packages.items()
-            if packages.unmirrorable()
-        )
-
     def get_packages(self) -> Generator[Package]:
         """Get every package of the repository, each payload once.
 

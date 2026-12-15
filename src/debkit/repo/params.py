@@ -56,12 +56,10 @@ OWN_TREE_PAYLOAD_SUFFIXES = (".deb", ".udeb", ".ddeb")
 def is_own_tree_payload(path: str, tree: str) -> bool:
     """Report whether a key is a binary package in a dist's own `dists/<dist>/` tree.
 
-    No index or Release name carries such a suffix, so the shared root's dist names, read from
-    root Release keys, never come from a payload -> [VALIDATION.md](VALIDATION.md#filename-safety).
     The payload-key refusal and `SharedRoot.deletable` share this one rule on purpose: while
     other dists' claims are unknown, the shared root keeps every key a nested dist's `Filename`
-    may name, so widening the ingest rule widens that caution with it. The suffix is compared
-    case-folded, so the caution also keeps an `x.DEB` another tool wrote.
+    may name, so widening the ingest rule widens that caution with it
+    -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
     Args:
         path: A POSIX-normalized key.

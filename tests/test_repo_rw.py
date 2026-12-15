@@ -1387,11 +1387,13 @@ def test_check_fix_keeps_a_nested_dist_that_lost_its_release(
     tmp_path: Path, in_dist_tree: bool
 ) -> None:
     """No Release names the nested dist, so its index and payload read as own-tree orphans and
-    `check --fix`, which has no deletion limit, deleted them, a `pool/` payload included."""
+    `check --fix`, which has no deletion limit, deleted them, a `pool/` payload included; a
+    file at the nested dist's root, outside any index directory, is kept only by its tree."""
     write_dist(tmp_path, "bookworm", {"foo": "1"})
     write_dist(tmp_path, _MONGO, {"mongodb-org": "8"}, in_dist_tree=in_dist_tree)
     for name in ("Release", "InRelease", "Release.gpg"):
         (tmp_path / f"dists/{_MONGO}/{name}").unlink(missing_ok=True)
+    (tmp_path / f"dists/{_MONGO}/Contents-amd64.gz").write_bytes(b"")
     held = sorted(path for path in (tmp_path / f"dists/{_MONGO}").rglob("*") if path.is_file())
     if not in_dist_tree:
         held.append(tmp_path / payload_path("mongodb-org", "8"))
@@ -1547,6 +1549,26 @@ def test_neighbour_trees_match_the_shared_root_neighbours(dist: str) -> None:
 def test_under_trees_folds_case_and_never_matches_a_sibling(path: str, expected: bool) -> None:
     """A case-insensitive storage writes a case variant into the same tree."""
     assert under_trees(path, ("dists/bookworm/mongodb-org/8.0/", "dists/8.0/")) is expected
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["dists/bookworm/mongodb-org/8.0/main/z.deb", "dists/bookworm/MongoDB-Org/8.0/main/z.deb"],
+    ids=["exact", "case-variant"],
+)
+def test_copy_and_deletion_guards_agree_on_an_unlisted_nested_dist_tree_key(path: str) -> None:
+    """A key the listing lacks, as a stanza path `remove_pkg` deletes, is refused as a copy and
+    kept from deletion alike, in any case."""
+    existing = {"dists/bookworm/Release", "dists/bookworm/mongodb-org/8.0/Release"}
+    params = make_params()
+
+    with patch("debkit.repo.shared_root._claims_of", return_value={}):
+        shared = shared_root_claims(make_storage_mock(), params, existing=existing)
+
+    assert (under_trees(path, neighbour_trees(params, existing)), shared.deletable(path)) == (
+        True,
+        False,
+    )
 
 
 def test_shared_root_claims_a_case_variant_key_of_a_nested_dist_tree() -> None:

@@ -282,7 +282,7 @@ class RepoRW(Repo):
         """
         # the loaded components are the own dist's too, whatever the Release lists
         own_heads = (
-            listed_index_heads(self.release.digests) | self.components.keys()
+            listed_index_heads(self.release.digests).union(self.components)
             if self.release.is_loaded
             else None
         )
