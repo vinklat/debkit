@@ -361,10 +361,34 @@ def _unlisted_trees(
     }
     if not heads or own_heads is None:
         return set()
-    return {f"{prefix}{_lost_tree_of(head, own_heads)}/" for head in heads - own_heads}
+    listed_dirs = _dirs_holding(own_heads)
+    return {f"{prefix}{_lost_tree_of(head, listed_dirs)}/" for head in heads - own_heads}
 
 
-def _lost_tree_of(head: str, own_heads: frozenset[str]) -> str:
+def _dirs_holding(heads: Iterable[str]) -> frozenset[str]:
+    """Collect each index head and every directory above it.
+
+    A walk up a head stops at a directory an earlier head added, so the set is built in time
+    linear in the keys it holds -> [STYLE.md](STYLE.md#performance).
+
+    Args:
+        heads: Index heads relative to the own tree.
+
+    Returns:
+        Each head and each of its ancestor directories.
+    """
+    dirs: set[str] = set()
+    for head in heads:
+        tree = head
+        while tree not in dirs:
+            dirs.add(tree)
+            tree, slash, _ = tree.rpartition("/")
+            if not slash:
+                break
+    return frozenset(dirs)
+
+
+def _lost_tree_of(head: str, listed_dirs: frozenset[str]) -> str:
     """Guess the own-tree directory an unlisted index head belongs to.
 
     A nested dist that lost its Release names itself nowhere, nor how many segments its
@@ -376,7 +400,8 @@ def _lost_tree_of(head: str, own_heads: frozenset[str]) -> str:
 
     Args:
         head: An own-tree index head the own root Release does not list.
-        own_heads: The index heads the own root Release lists.
+        listed_dirs: The index heads the own root Release lists and every directory above
+            them, as `_dirs_holding` collects them.
 
     Returns:
         The directory relative to the own tree, without a trailing slash.
@@ -384,7 +409,7 @@ def _lost_tree_of(head: str, own_heads: frozenset[str]) -> str:
     tree = head
     while "/" in tree:
         parent = tree.rpartition("/")[0]
-        if any(name == parent or name.startswith(f"{parent}/") for name in own_heads):
+        if parent in listed_dirs:
             break
         tree = parent
     return tree

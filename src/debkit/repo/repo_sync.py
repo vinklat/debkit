@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -95,41 +95,34 @@ class DeletionBudget:
     spent: int = 0
 
     @property
-    def needs_base(self) -> bool:
-        """Report whether a deleting pass still has to measure the base.
+    def unlimited(self) -> bool:
+        """Report whether the run sets no limit.
 
         Returns:
-            True until the first deleting pass measured it, and never with no limit.
+            True at 100 percent, which never refuses and never measures a base.
         """
-        return self.base is None and self.max_percent < 100
+        return self.max_percent >= 100
 
-    def measure(self, base: int) -> None:
-        """Fix the base the run's limit is a share of.
-
-        Args:
-            base: The deletable objects the first deleting pass found.
-        """
-        self.base = base
-
-    def charge(self, deleting: int) -> None:
-        """Charge a pass's deletions against the run's limit, after `measure` while `needs_base`.
+    def charge(self, deleting: int, base: Callable[[], int]) -> None:
+        """Charge a pass's deletions against the run's limit.
 
         Args:
             deleting: The deletions the pass plans.
+            base: Counts the deletable objects; only the first pass that deletes under a limit
+                calls it, so later passes and a run with no limit skip the scan.
 
         Raises:
-            RepoSyncException: If the run's deletions would exceed the limit, or a deletion is
-                charged under a limit before the base was measured.
+            RepoSyncException: If the run's deletions would exceed the limit.
         """
         total = self.spent + deleting
-        if deleting and self.needs_base:
-            # a caller skipped `measure`; refusing is the safe side, so name the cause
-            raise RepoSyncException("deletion base not measured before charging the limit")
-        if self.max_percent < 100 and total * 100 > self.max_percent * (self.base or 0):
-            raise RepoSyncException(
-                f"would delete {total} of {self.base} deletable objects, over the deletion "
-                f"limit of {self.max_percent}%"
-            )
+        if deleting and not self.unlimited:
+            if self.base is None:
+                self.base = base()
+            if total * 100 > self.max_percent * self.base:
+                raise RepoSyncException(
+                    f"would delete {total} of {self.base} deletable objects, over the deletion "
+                    f"limit of {self.max_percent}%"
+                )
         self.spent = total
 
 
@@ -383,11 +376,12 @@ class RepoSync(Repo):
             purge_files = shared.deletable_among(purge_files)
             remove_pkg_files = shared.deletable_among(remove_pkg_files)
             if deleting := remove_pkg_files | purge_files:
-                if budget.needs_base:
-                    # what the shared-root rules keep, and the index set, are never deleted, so
-                    # they would only dilute the base
-                    budget.measure(len(shared.deletable_among(existing_files - set(indices))))
-                budget.charge(len(deleting))
+                # what the shared-root rules keep, and the index set, are never deleted, so they
+                # would only dilute the base
+                budget.charge(
+                    len(deleting),
+                    lambda: len(shared.deletable_among(existing_files - set(indices))),
+                )
             # after the charge, so a refused pass stages no backup or copy for digests its
             # rollback discards
             copy_pkg_files -= _settle_overwrites(shared, replaced, target_repo)

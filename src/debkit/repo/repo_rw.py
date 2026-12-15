@@ -319,7 +319,7 @@ class RepoRW(Repo):
             payloads, indices, existing_files, keep=self.refused_payloads()
         )
         shared = self.shared_root(existing_files, with_digests=with_digests)
-        orphans = {file for file in orphans if shared.deletable(file)}
+        orphans = shared.deletable_among(orphans)
         parsed = {
             path for component in self.components.values() for path in component.get_indices_paths()
         }

@@ -65,6 +65,11 @@ def _no_limit() -> DeletionBudget:
     return DeletionBudget(100)
 
 
+def _no_base() -> int:
+    """A base count the budget is not to ask for."""
+    raise AssertionError("the budget measured a base it does not need")
+
+
 def _mock_storage(repo: RepoSync | RepoRW) -> MagicMock:
     """Return the underlying ``MagicMock`` for a repo's storage attribute."""
     return cast(MagicMock, repo.storage)
@@ -361,13 +366,14 @@ def test_build_sync_lists_reports_only_the_orphans_as_purged() -> None:
     assert plan.purge == ["junk.deb"]
 
 
-def _removing_two_of_four() -> tuple[RepoSync, RepoRW]:
-    """A source dropping 2 of the 4 packages a target holds beside its 2 index files."""
+def _removing_two_of_four(*, orphans: tuple[str, ...] = ()) -> tuple[RepoSync, RepoRW]:
+    """A source dropping 2 of the 4 packages a target holds beside its 2 index files and any
+    orphans."""
     held = [make_package(f"p{i}.deb") for i in range(1, 5)]
     return _two_repos(
         src_components={"main": {"amd64": held[:2]}},
         tgt_components={"main": {"amd64": held}},
-        tgt_list=[str(pkg) for pkg in held] + INDICES,
+        tgt_list=[*map(str, held), *orphans, *INDICES],
     )
 
 
@@ -415,12 +421,7 @@ def test_build_sync_lists_refuses_orphans_alone_under_a_zero_limit() -> None:
 
 def _removing_two_and_purging_one() -> tuple[RepoSync, RepoRW]:
     """`_removing_two_of_four` with an orphan beside: 3 of 5 deletable objects is 60 %."""
-    held = [make_package(f"p{i}.deb") for i in range(1, 5)]
-    return _two_repos(
-        src_components={"main": {"amd64": held[:2]}},
-        tgt_components={"main": {"amd64": held}},
-        tgt_list=[str(pkg) for pkg in held] + ["junk.deb", *INDICES],
-    )
+    return _removing_two_of_four(orphans=("junk.deb",))
 
 
 def test_build_sync_lists_refuses_removals_and_orphans_together_just_past_the_limit() -> None:
@@ -458,31 +459,28 @@ def test_build_sync_lists_takes_the_base_from_the_first_pass_that_deletes() -> N
 
 
 @pytest.mark.parametrize("limit", [0, 100])
-def test_deletion_budget_charges_nothing_against_an_empty_base(limit: int) -> None:
+def test_deletion_budget_measures_no_base_for_a_charge_of_nothing(limit: int) -> None:
     budget = DeletionBudget(limit)
-    budget.measure(0)
 
-    budget.charge(0)
+    budget.charge(0, _no_base)
 
-    assert (budget.base, budget.spent) == (0, 0)
+    assert (budget.base, budget.spent) == (None, 0)
 
 
 @pytest.mark.parametrize(("deleting", "limit"), [(1, 33), (2, 66)])
 def test_deletion_budget_refuses_a_share_just_over_the_limit(deleting: int, limit: int) -> None:
     """1 of 3 is 33.3 %, over 33; the check multiplies, so nothing rounds down."""
     budget = DeletionBudget(limit)
-    budget.measure(3)
 
     with pytest.raises(RepoSyncException):
-        budget.charge(deleting)
+        budget.charge(deleting, lambda: 3)
 
 
 @pytest.mark.parametrize(("deleting", "limit"), [(1, 34), (2, 67)])
 def test_deletion_budget_passes_a_share_just_under_the_limit(deleting: int, limit: int) -> None:
     budget = DeletionBudget(limit)
-    budget.measure(3)
 
-    budget.charge(deleting)
+    budget.charge(deleting, lambda: 3)
 
     assert budget.spent == deleting
 
@@ -574,44 +572,40 @@ def test_build_sync_lists_charges_later_passes_against_the_first_base() -> None:
 
 def test_deletion_budget_spends_nothing_on_a_refused_charge() -> None:
     budget = DeletionBudget(50)
-    budget.measure(4)
-    budget.charge(2)
+    budget.charge(2, lambda: 4)
 
     with pytest.raises(RepoSyncException):
-        budget.charge(1)
+        budget.charge(1, _no_base)
 
     assert (budget.base, budget.spent) == (4, 2)
 
 
 def test_deletion_budget_at_100_percent_never_refuses() -> None:
     """A later pass may delete objects the first base never counted, as payloads an earlier
-    pass copied; 100 sets no limit, so the run is never refused."""
+    pass copied; 100 sets no limit, so the run is never refused and never scans the listing
+    for a base it would not use."""
     budget = DeletionBudget(100)
-    budget.charge(10)
+    budget.charge(10, _no_base)
 
-    budget.charge(3)
+    budget.charge(3, _no_base)
 
-    assert budget.spent == 13
-
-
-def test_deletion_budget_refuses_a_charge_before_the_base_is_measured() -> None:
-    with pytest.raises(RepoSyncException, match="deletion base not measured"):
-        DeletionBudget(50).charge(1)
+    assert (budget.base, budget.spent) == (None, 13)
 
 
-def test_deletion_budget_needs_no_base_with_no_limit() -> None:
-    """100 sets no limit, so no pass scans the listing for a base it would never use."""
-    assert not DeletionBudget(100).needs_base
-
-
-def test_deletion_budget_needs_a_base_only_until_measured() -> None:
+def test_deletion_budget_measures_the_base_once() -> None:
     """Later passes reuse the first base, so they skip the scan."""
+    counted: list[int] = []
+
+    def count() -> int:
+        counted.append(4)
+        return 4
+
     budget = DeletionBudget(50)
-    needed = budget.needs_base
+    budget.charge(1, count)
 
-    budget.measure(4)
+    budget.charge(1, count)
 
-    assert (needed, budget.needs_base) == (True, False)
+    assert (counted, budget.base, budget.spent) == ([4], 4, 2)
 
 
 _NESTED_RELEASE = "dists/bookworm/mongodb-org/8.0/Release"

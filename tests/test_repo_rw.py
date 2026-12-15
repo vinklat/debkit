@@ -1382,10 +1382,12 @@ def test_check_fix_keeps_the_tree_of_a_dist_nested_in_the_own_one(tmp_path: Path
     assert all(path.exists() for path in nested)
 
 
-def _lost_nested_dist(tmp_path: Path, *, in_dist_tree: bool) -> None:
+def _lost_nested_dist(tmp_path: Path, *, in_dist_tree: bool, component: str = "main") -> None:
     """`bookworm` beside a nested dist whose root Release files are gone, with a root file."""
     write_dist(tmp_path, "bookworm", {"foo": "1"})
-    write_dist(tmp_path, _MONGO, {"mongodb-org": "8"}, in_dist_tree=in_dist_tree)
+    write_dist(
+        tmp_path, _MONGO, {"mongodb-org": "8"}, in_dist_tree=in_dist_tree, component=component
+    )
     for name in ("Release", "InRelease", "Release.gpg"):
         (tmp_path / f"dists/{_MONGO}/{name}").unlink(missing_ok=True)
     (tmp_path / f"dists/{_MONGO}/Contents-amd64.gz").write_bytes(b"")
@@ -1477,12 +1479,8 @@ def test_check_fix_keeps_the_root_of_a_lost_nested_dist_with_a_slash_component(
 ) -> None:
     """A nested dist whose only component is `updates/main` lost its Release; its root files
     sit two levels above its index head and are kept all the same."""
-    write_dist(tmp_path, "bookworm", {"foo": "1"})
-    write_dist(tmp_path, _MONGO, {"mongodb-org": "8"}, in_dist_tree=True, component="updates/main")
-    for name in ("Release", "InRelease", "Release.gpg"):
-        (tmp_path / f"dists/{_MONGO}/{name}").unlink(missing_ok=True)
+    _lost_nested_dist(tmp_path, in_dist_tree=True, component="updates/main")
     contents = tmp_path / f"dists/{_MONGO}/Contents-amd64.gz"
-    contents.write_bytes(b"")
 
     _rw(tmp_path, "bookworm").check(fix=True)
 
