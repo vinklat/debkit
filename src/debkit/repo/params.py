@@ -306,6 +306,16 @@ class RepoParams:
         """
         return "" if self.is_flat or not self.dist else f"dists/{self.dist}"
 
+    @property
+    def own_tree(self) -> str:
+        """The dist's own index tree as a key prefix, so a prefix test never matches a sibling.
+
+        Returns:
+            `dists/<dist>/` when `indices_prefix` is set, else empty, so `dists/8.0/` never
+            prefixes `dists/8.0.1/` -> [VALIDATION.md](VALIDATION.md#repository-index-paths).
+        """
+        return f"{self.indices_prefix}/" if self.indices_prefix else ""
+
     def in_index_tree(self, path: str) -> bool:
         """Report whether a key lands in the `dists/` tree of a componented layout.
 
@@ -339,8 +349,7 @@ class RepoParams:
         """
         if not self.in_index_tree(path):
             return False
-        prefix = self.indices_prefix
-        return not is_own_tree_payload(path, f"{prefix}/" if prefix else "")
+        return not is_own_tree_payload(path, self.own_tree)
 
     @property
     def _flat_dir(self) -> str | None:

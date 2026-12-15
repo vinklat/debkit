@@ -17,7 +17,12 @@ from debkit._escape import brief_error, quote_brief
 from debkit.repo import IndexTarget, Repo
 from debkit.repo.hashes import ChecksumException, refuse_past_recorded_size
 from debkit.repo.log_cap import CappedLines, named_first
-from debkit.repo.shared_root import SharedRoot, missing_and_unclaimed, neighbour_trees
+from debkit.repo.shared_root import (
+    SharedRoot,
+    missing_and_unclaimed,
+    neighbour_trees,
+    under_trees,
+)
 
 if TYPE_CHECKING:
     from debkit.repo.package import Package
@@ -180,7 +185,7 @@ def _refuse_neighbour_copies(trees: tuple[str, ...], tree_copies: set[str]) -> N
     Raises:
         RepoSyncException: If any copy lies in another dist's tree.
     """
-    if intruding := sorted(path for path in tree_copies if path.startswith(trees)):
+    if intruding := sorted(path for path in tree_copies if under_trees(path, trees)):
         raise RepoSyncException(
             f"{len(intruding)} payload(s) would land in another dist's tree: "
             f"{named_first(intruding)}"

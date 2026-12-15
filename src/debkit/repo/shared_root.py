@@ -64,7 +64,7 @@ class SharedRoot(NamedTuple):
         Returns:
             True for a path under any tree in `neighbours`.
         """
-        return path.startswith(self.neighbours)
+        return under_trees(path, self.neighbours)
 
     def deletable(self, path: str) -> bool:
         """Report whether deleting `path` from the root leaves every other dist's claims intact.
@@ -180,7 +180,7 @@ def unlisted_shared_root(params: RepoParams) -> SharedRoot:
     """
     if not _has_dists_tree(params):
         return _FLAT_ROOT
-    return SharedRoot(f"{params.indices_prefix}/", frozenset(), complete=False, recorded={})
+    return SharedRoot(params.own_tree, frozenset(), complete=False, recorded={})
 
 
 # what a neighbour dist's load may raise: `RootRelease.load`, the unsafe-component refusal in
@@ -219,20 +219,29 @@ def _listed_dists(existing: Collection[str]) -> set[str]:
     }
 
 
-def _other_trees(
-    params: RepoParams, existing: Collection[str]
-) -> tuple[list[str], tuple[str, ...]]:
-    """Name the other dists a listing holds, and their `dists/<dist>/` trees.
+def _other_dists(params: RepoParams, existing: Collection[str]) -> list[str]:
+    """Name the other dists a listing holds.
 
     Args:
         params: The synced dist's parameters, with a `dists/` tree.
         existing: Paths the target listing returned.
 
     Returns:
-        The other dists, sorted, and the tree of each, in the same order.
+        The other dists, sorted.
     """
-    dists = sorted(_listed_dists(existing) - {params.dist})
-    return dists, tuple(f"dists/{dist}/" for dist in dists)
+    return sorted(_listed_dists(existing) - {params.dist})
+
+
+def _dist_trees(dists: Collection[str]) -> tuple[str, ...]:
+    """Name the `dists/<dist>/` tree of each dist.
+
+    Args:
+        dists: Dist names.
+
+    Returns:
+        The tree of each, slash-terminated so a dist never prefixes a sibling, in order.
+    """
+    return tuple(f"dists/{dist}/" for dist in dists)
 
 
 def _owning_trees(prefix: str, trees: tuple[str, ...]) -> tuple[str, ...]:
@@ -246,6 +255,22 @@ def _owning_trees(prefix: str, trees: tuple[str, ...]) -> tuple[str, ...]:
         `trees` without one the own tree is nested in, which would cover every own path.
     """
     return tuple(tree for tree in trees if not prefix.startswith(tree))
+
+
+def under_trees(path: str, trees: tuple[str, ...]) -> bool:
+    """Report whether a key lies in any of the given `dists/<dist>/` trees.
+
+    Every refusal of a path in another dist's tree goes through here, so the copy guard and the
+    deletion guard never compare differently -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+    Args:
+        path: A POSIX-normalized key.
+        trees: Slash-terminated trees, as `_dist_trees` names them.
+
+    Returns:
+        True for a key under any tree.
+    """
+    return path.startswith(trees)
 
 
 def neighbour_trees(params: RepoParams, existing: Collection[str]) -> tuple[str, ...]:
@@ -264,7 +289,7 @@ def neighbour_trees(params: RepoParams, existing: Collection[str]) -> tuple[str,
     """
     if not _has_dists_tree(params):
         return ()
-    return _owning_trees(f"{params.indices_prefix}/", _other_trees(params, existing)[1])
+    return _owning_trees(params.own_tree, _dist_trees(_other_dists(params, existing)))
 
 
 def _listed_slots(release: Release) -> dict[str, set[str]]:
@@ -367,8 +392,9 @@ def shared_root_claims(
         except StorageNotSupportedException:
             return unlisted_shared_root(params)
 
-    prefix = f"{params.indices_prefix}/"
-    dists, trees = _other_trees(params, existing)
+    prefix = params.own_tree
+    dists = _other_dists(params, existing)
+    trees = _dist_trees(dists)
     neighbours = _owning_trees(prefix, trees)
     # a dist nested in the own tree owns its subtree
     nested = tuple(tree for tree in neighbours if tree.startswith(prefix))
@@ -377,7 +403,7 @@ def shared_root_claims(
     foreign = {
         path
         for path in existing
-        if params.in_index_tree(path) and (not path.startswith(prefix) or path.startswith(nested))
+        if params.in_index_tree(path) and (not path.startswith(prefix) or under_trees(path, nested))
     }
     # a tree no listed Release names, as a dist that lost its Release or a tree in another
     # case, holds unknown claims

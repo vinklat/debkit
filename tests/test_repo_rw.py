@@ -1475,6 +1475,24 @@ def test_neighbour_trees_come_from_the_listing_alone(dist: str, expected: tuple[
     assert neighbour_trees(make_params(dist=dist), existing) == expected
 
 
+@pytest.mark.parametrize("dist", ["bookworm", "bookworm/mongodb-org/8.0", "8.0", "8.0.1"])
+def test_neighbour_trees_match_the_shared_root_neighbours(dist: str) -> None:
+    """The copy guard reads the trees from the listing alone and the deletion guard from the
+    claims; both name the same trees, and a dist never covers a sibling it prefixes."""
+    existing = {
+        "dists/bookworm/Release",
+        "dists/bookworm/mongodb-org/8.0/InRelease",
+        "dists/8.0/Release",
+        "dists/8.0.1/Release",
+    }
+
+    with patch("debkit.repo.shared_root._claims_of", return_value={}):
+        shared = shared_root_claims(make_storage_mock(), make_params(dist=dist), existing=existing)
+
+    assert neighbour_trees(make_params(dist=dist), existing) == shared.neighbours
+    assert ("dists/8.0.1/" in shared.neighbours) is (dist != "8.0.1")
+
+
 def test_neighbour_trees_of_a_flat_layout_are_none() -> None:
     """A flat layout has no `dists/` tree, so no other dist shares its root."""
     assert neighbour_trees(make_params(flat=True), {"dists/trixie/Release"}) == ()

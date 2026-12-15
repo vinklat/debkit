@@ -377,6 +377,26 @@ def test_refuses_payload_key_leaves_a_flat_layout_alone() -> None:
     assert not params.in_index_tree("Dists/x")
 
 
+def _flat(params: RepoParams) -> RepoParams:
+    params.is_flat = True
+    return params
+
+
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        (RepoParams(dist="8.0", components=["main"]), "dists/8.0/"),
+        (RepoParams(dist=_MONGO_DIST, components=["main"]), f"dists/{_MONGO_DIST}/"),
+        (RepoParams(components=["main"]), ""),
+        (_flat(RepoParams(dist="foo", components=["main"])), ""),
+    ],
+    ids=["dist", "nested-dist", "no-dist", "flat"],
+)
+def test_own_tree_is_the_slash_terminated_index_tree(params: RepoParams, expected: str) -> None:
+    """The slash keeps `dists/8.0/` from prefixing `dists/8.0.1/`."""
+    assert params.own_tree == expected
+
+
 @pytest.mark.parametrize(
     ("path", "tree", "expected"),
     [
