@@ -66,20 +66,6 @@ class SyncPlan(NamedTuple):
         return not self.copy and not self.remove and not self.purge
 
 
-class _PayloadPlan(NamedTuple):
-    """The payload part of one pass, as `RepoSync._plan_payloads` plans it.
-
-    Attributes:
-        copy: Payloads to copy, repairs included, sorted.
-        remove: Payloads the package diff drops, sorted.
-        purge: Orphans no index names, sorted; never in `remove`.
-    """
-
-    copy: list[str]
-    remove: list[str]
-    purge: list[str]
-
-
 class RepoSyncException(Exception):
     """Exception raised for errors in sync to the repository."""
 
@@ -268,10 +254,9 @@ class RepoSync(Repo):
                 self.release.content_sha256 != target_repo.release.content_sha256
                 or not diff.is_empty()
             )
-            payloads = self._plan_payloads(
+            copy_list, remove, purge = self._plan_payloads(
                 diff, indices, target_repo, existing_files, can_list=can_list, budget=budget
             )
-            copy_list, remove, purge = payloads
 
         logger.info("     indices: %d objects", len(indices))
         logger.info(" target repo: %d objects already existing", len(existing_files))
@@ -296,7 +281,7 @@ class RepoSync(Repo):
         *,
         can_list: bool,
         budget: DeletionBudget,
-    ) -> _PayloadPlan:
+    ) -> tuple[list[str], list[str], list[str]]:
         """Plan the payload copies and deletions a package diff and the target listing call for.
 
         Args:
@@ -312,7 +297,8 @@ class RepoSync(Repo):
                 deletions exceed `budget`.
 
         Returns:
-            The payloads to copy, to remove, and to purge.
+            The payloads to copy, repairs included; the payloads the package diff drops; and the
+            orphans no index names, never among the removals; each sorted.
         """
         all_pkg_files = self._payload_files()
         copy_pkg_files = diff.get_filenames_to_copy() & all_pkg_files
@@ -376,8 +362,10 @@ class RepoSync(Repo):
         logger.info("   to repair: %d objects (corrupted or missing)", len(repair_files))
         logger.info("    to purge: %d objects (orphans)", len(purge_files))
 
-        return _PayloadPlan(
-            sorted(copy_pkg_files | repair_files), sorted(remove_pkg_files), sorted(purge_files)
+        return (
+            sorted(copy_pkg_files | repair_files),
+            sorted(remove_pkg_files),
+            sorted(purge_files),
         )
 
     @staticmethod
