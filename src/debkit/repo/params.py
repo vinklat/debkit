@@ -53,7 +53,7 @@ ARCH_MAX = 64
 OWN_TREE_PAYLOAD_SUFFIXES = (".deb", ".udeb", ".ddeb")
 
 
-def is_own_tree_payload(path: str, tree: str) -> bool:
+def is_own_tree_payload(path: str, own_tree: str) -> bool:
     """Report whether a key is a binary package in a dist's own `dists/<dist>/` tree.
 
     The payload-key refusal and `SharedRoot.deletable` share this one rule on purpose: while
@@ -63,14 +63,16 @@ def is_own_tree_payload(path: str, tree: str) -> bool:
 
     Args:
         path: A POSIX-normalized key.
-        tree: The own tree, `dists/<dist>/`; empty when the layout has none.
+        own_tree: The own tree, `dists/<dist>/`; empty when the layout has none.
 
     Returns:
-        True for a key under `tree`, compared in exact case, with a binary package suffix in
+        True for a key under `own_tree`, compared in exact case, with a binary package suffix in
         any case.
     """
     return (
-        bool(tree) and path.startswith(tree) and path.casefold().endswith(OWN_TREE_PAYLOAD_SUFFIXES)
+        bool(own_tree)
+        and path.startswith(own_tree)
+        and path.casefold().endswith(OWN_TREE_PAYLOAD_SUFFIXES)
     )
 
 

@@ -39,9 +39,11 @@ class SharedRoot(NamedTuple):
     The rules are in [VALIDATION.md](VALIDATION.md#index-selection).
 
     Attributes:
-        prefix: The synced dist's own index tree, `dists/<dist>/`, or empty for a flat layout.
+        own_tree: The synced dist's own index tree, `dists/<dist>/`, or empty for a flat layout.
         claimed: Exact paths another dist holds: the listed keys of its `dists/<dist>/` tree
-            and the payloads its indices list, `pool/` ones and refused keys included.
+            and the payloads its indices list, `pool/` ones and refused keys included; and,
+            when its claims are unknown, the listed keys of a `dists/` tree in another letter
+            case or no Release names, and of the own tree frozen beside an unlisted own index.
         complete: Whether every other dist loaded, so `claimed` holds all of its payloads.
         recorded: Payload path -> the digests every index of every other dist records for it;
             None only when the caller did not ask for them.
@@ -50,7 +52,7 @@ class SharedRoot(NamedTuple):
             nested in left out; a prefix guard for keys `claimed` cannot hold.
     """
 
-    prefix: str
+    own_tree: str
     claimed: frozenset[str]
     complete: bool
     recorded: Mapping[str, tuple[dict[str, str], ...]] | None = None
@@ -76,7 +78,7 @@ class SharedRoot(NamedTuple):
             return False
         if self.complete:
             return True
-        return path.startswith(self.prefix) and not is_own_tree_payload(path, self.prefix)
+        return path.startswith(self.own_tree) and not is_own_tree_payload(path, self.own_tree)
 
     def deletable_among(self, paths: Iterable[str]) -> set[str]:
         """Select the paths `deletable` lets the root lose.
@@ -240,8 +242,8 @@ def _topology(params: RepoParams, existing: Collection[str]) -> _Topology:
     """
     dists = sorted(_listed_dists(existing) - {params.dist})
     trees = tuple(f"dists/{dist}/" for dist in dists)
-    own = params.own_tree
-    return _Topology(dists, trees, tuple(tree for tree in trees if not own.startswith(tree)))
+    own_tree = params.own_tree
+    return _Topology(dists, trees, tuple(tree for tree in trees if not own_tree.startswith(tree)))
 
 
 def _top_tree(path: str) -> str:
@@ -352,15 +354,15 @@ def _unlisted_trees(
     """
     if own_heads is None:
         return set()
-    prefix = params.own_tree
+    own_tree = params.own_tree
     heads = {
         listed.head
         for path in existing
-        if path.startswith(prefix)
+        if path.startswith(own_tree)
         and not under_trees(path, nested)
-        and (listed := parse_listed_index(path.removeprefix(prefix)))
+        and (listed := parse_listed_index(path.removeprefix(own_tree)))
     }
-    return {f"{prefix}{head}/" for head in heads - own_heads}
+    return {f"{own_tree}{head}/" for head in heads - own_heads}
 
 
 def _claims_of(storage: Storage, dist: str) -> dict[str, list[dict[str, str]]]:
@@ -417,12 +419,12 @@ class _Unknown(NamedTuple):
 
     Attributes:
         unnamed: Each such tree, sorted.
-        claimed: The listed paths in another dist's tree or in such a tree, and every
-            listed path of the own tree once an own-tree index is unlisted.
+        held: The listed paths in another dist's tree or in such a tree, and every listed path
+            of the own tree once an own-tree index is unlisted.
     """
 
     unnamed: list[str]
-    claimed: set[str]
+    held: set[str]
 
 
 def _unknown_trees(
@@ -444,16 +446,17 @@ def _unknown_trees(
         The unknown trees, and every listed path another dist's or an unknown tree holds,
         the whole own tree once an own-tree index is unlisted.
     """
-    prefix = params.own_tree
+    own_tree = params.own_tree
     # a dist nested in the own tree owns its subtree; it is chosen in exact case, as the own
     # tree is, and compared folded
-    nested = fold_trees(tree for tree in topology.neighbours if tree.startswith(prefix))
+    nested = fold_trees(tree for tree in topology.neighbours if tree.startswith(own_tree))
     # a tree in another case, as `Dists/`, is the `dists/` directory on a case-insensitive
     # storage, so its paths are claimed too -> [VALIDATION.md](VALIDATION.md#index-selection)
     foreign = {
         path
         for path in existing
-        if params.in_index_tree(path) and (not path.startswith(prefix) or under_trees(path, nested))
+        if params.in_index_tree(path)
+        and (not path.startswith(own_tree) or under_trees(path, nested))
     }
     # a tree no listed Release names, as a dist that lost its Release or a tree in another
     # case, holds unknown claims; inside the own tree, an index the own Release does not list
@@ -467,10 +470,10 @@ def _unknown_trees(
         }
         | lost
     )
-    claimed = set(foreign)
+    held = set(foreign)
     if lost:
-        claimed.update(path for path in existing if path.startswith(prefix))
-    return _Unknown(unnamed, claimed)
+        held.update(path for path in existing if path.startswith(own_tree))
+    return _Unknown(unnamed, held)
 
 
 def shared_root_claims(
@@ -513,7 +516,7 @@ def shared_root_claims(
         except StorageNotSupportedException:
             return unlisted_shared_root(params)
 
-    prefix = params.own_tree
+    own_tree = params.own_tree
     topology = _topology(params, existing)
     dists, neighbours = topology.dists, topology.neighbours
     unnamed, claimed = _unknown_trees(params, existing, topology, own_heads)
@@ -555,12 +558,12 @@ def shared_root_claims(
             unsafe,
             failed,
             len(unnamed),
-            prefix,
+            own_tree,
         )
     if dists:
         logger.info("Shared root: keeping what dists %s claim", named_first(dists))
     return SharedRoot(
-        prefix,
+        own_tree,
         frozenset(claimed),
         complete,
         {path: tuple(records) for path, records in recorded.items()} if with_digests else None,
