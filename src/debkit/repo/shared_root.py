@@ -361,34 +361,35 @@ def _unlisted_trees(
     }
     if not heads or own_heads is None:
         return set()
-    listed_dirs = _dirs_holding(own_heads)
-    return {f"{prefix}{_lost_tree_of(head, listed_dirs)}/" for head in heads - own_heads}
+    trie = _head_trie(own_heads)
+    return {f"{prefix}{_lost_tree_of(head, trie)}/" for head in heads - own_heads}
 
 
-def _dirs_holding(heads: Iterable[str]) -> frozenset[str]:
-    """Collect each index head and every directory above it.
+type _HeadTrie = dict[str, _HeadTrie]
 
-    A walk up a head stops at a directory an earlier head added, so the set is built in time
-    linear in the keys it holds -> [STYLE.md](STYLE.md#performance).
+
+def _head_trie(heads: Iterable[str]) -> _HeadTrie:
+    """Store index heads by `/`-separated segment, each head a path from the root.
+
+    A Release may list a head of any depth, so the trie is built in time and memory linear in
+    the heads' total length, never one string per directory -> [STYLE.md](STYLE.md#performance).
 
     Args:
         heads: Index heads relative to the own tree.
 
     Returns:
-        Each head and each of its ancestor directories.
+        Segment -> the trie below it; a head and every directory above it are paths from the
+        root.
     """
-    dirs: set[str] = set()
+    root: _HeadTrie = {}
     for head in heads:
-        tree = head
-        while tree not in dirs:
-            dirs.add(tree)
-            tree, slash, _ = tree.rpartition("/")
-            if not slash:
-                break
-    return frozenset(dirs)
+        node = root
+        for segment in head.split("/"):
+            node = node.setdefault(segment, {})
+    return root
 
 
-def _lost_tree_of(head: str, listed_dirs: frozenset[str]) -> str:
+def _lost_tree_of(head: str, listed: _HeadTrie) -> str:
     """Guess the own-tree directory an unlisted index head belongs to.
 
     A nested dist that lost its Release names itself nowhere, nor how many segments its
@@ -400,19 +401,21 @@ def _lost_tree_of(head: str, listed_dirs: frozenset[str]) -> str:
 
     Args:
         head: An own-tree index head the own root Release does not list.
-        listed_dirs: The index heads the own root Release lists and every directory above
-            them, as `_dirs_holding` collects them.
+        listed: The index heads the own root Release lists, as `_head_trie` stores them.
 
     Returns:
         The directory relative to the own tree, without a trailing slash.
     """
-    tree = head
-    while "/" in tree:
-        parent = tree.rpartition("/")[0]
-        if parent in listed_dirs:
+    segments = head.split("/")
+    # the leading segments that are a listed head or a directory above one
+    node, matched = listed, 0
+    for segment in segments:
+        if segment not in node:
             break
-        tree = parent
-    return tree
+        node = node[segment]
+        matched += 1
+    # one segment below them, never more than the head nor less than its first segment
+    return "/".join(segments[: max(1, min(matched + 1, len(segments)))])
 
 
 def _claims_of(storage: Storage, dist: str) -> dict[str, list[dict[str, str]]]:

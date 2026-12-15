@@ -10,6 +10,7 @@ import inspect
 import logging
 import pkgutil
 import re
+import tracemalloc
 from collections.abc import Callable
 from datetime import UTC
 from email.utils import parsedate_to_datetime
@@ -1441,6 +1442,29 @@ def test_check_fix_keeps_a_nested_dist_that_lost_its_release(
 
     assert all(path.exists() for path in held)
     assert report.orphans == []
+
+
+def test_shared_root_walks_a_deep_listed_head_in_linear_memory() -> None:
+    """Regression: every directory above a listed head was kept as a string, so a Release head
+    of 50 000 segments held about 2.5 GB before guessing an unlisted index's tree."""
+    deep = "/".join(["a"] * 50_000)
+    existing = {
+        "dists/bookworm/Release",
+        "dists/bookworm/a/x/binary-amd64/Packages",
+        f"dists/bookworm/{deep}/binary-amd64/Packages",
+    }
+    tracemalloc.start()
+    try:
+        shared = shared_root_claims(
+            MagicMock(), make_params(), existing, own_heads=frozenset({deep})
+        )
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert peak < len(deep) * 200
+    assert "dists/bookworm/a/x/binary-amd64/Packages" in shared.claimed
+    assert f"dists/bookworm/{deep}/binary-amd64/Packages" not in shared.claimed
 
 
 def test_shared_root_unlisted_own_component_claims_only_its_directory(tmp_path: Path) -> None:
