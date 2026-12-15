@@ -345,7 +345,14 @@ class RepoSync(Repo):
         tree_copies = {
             path for path in copy_pkg_files | repair_files if self.params.in_index_tree(path)
         }
-        if can_list and tree_copies:
+        if tree_copies and not can_list:
+            # an unlisted target names no other dist, so a copy may land in a nested one's tree
+            raise RepoSyncException(
+                f"the target cannot list, so its nested dists are unknown, and "
+                f"{len(tree_copies)} payload(s) would land in its dists/ tree: "
+                f"{named_first(sorted(tree_copies))}"
+            )
+        if tree_copies:
             _refuse_neighbour_copies(neighbour_trees(self.params, existing_files), tree_copies)
         # only what the target holds can be deleted: files a previous failed sync never got to
         remove_pkg_files &= existing_files

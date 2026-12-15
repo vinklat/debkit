@@ -718,6 +718,20 @@ def test_build_sync_lists_non_listable_target_skips_orphan_and_repair() -> None:
     assert delete_list == []
 
 
+def test_build_sync_lists_refuses_a_tree_copy_to_a_target_that_cannot_list() -> None:
+    """Without a listing no nested dist is known, so an own-tree payload could land in one's
+    tree; the copy is refused rather than guessed."""
+    own = make_package("dists/bookworm/mongodb-org/8.0/main/x.deb")
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [own]}},
+        tgt_components={"main": {"amd64": []}},
+        tgt_list_raises=StorageNotSupportedException("list"),
+    )
+
+    with pytest.raises(RepoSyncException, match="the target cannot list"):
+        src.build_sync_lists(tgt, budget=_no_limit())
+
+
 def test_build_sync_lists_indices_only_forces_indices_and_skips_packages() -> None:
     p1 = make_package("p1.deb")
     p2 = make_package("p2.deb")
