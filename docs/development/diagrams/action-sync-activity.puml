@@ -57,6 +57,8 @@ partition "with maybe_transaction(target.storage)" {
       an unproven index the source lacks
       is skipped instead
     end note
+    :purged |= plan.purge;
+    note right: reported as purged across every pass
     if (MAX_UPDATED_REPO_RETRIES passes run?) then (yes)
       :log warning "Source repo still changing";
       note right: commits the last pass;\nthe source is not read again

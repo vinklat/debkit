@@ -7,6 +7,8 @@ target commits every change or discards them all. Rules are owned by
 [CRYPTO.md](../../CRYPTO.md#release-freshness) (source Release freshness),
 [CRYPTO.md](../../CRYPTO.md#verification-failures) (checksum abort),
 [VALIDATION.md](../../VALIDATION.md#object-sizes) (transfer size caps),
+[VALIDATION.md](../../VALIDATION.md#filename-safety) (refused index-tree keys),
+[VALIDATION.md](../../VALIDATION.md#index-selection) (copy guards and deletion limit),
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) (exit groups),
 [STYLE.md](../../STYLE.md#logging) (capped warnings), [STORAGE.md](../../STORAGE.md#construction)
 (redirect scope), [STORAGE.md](../../STORAGE.md#transactions) (transaction behavior), and
@@ -74,13 +76,14 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
   best-effort → [STORAGE.md](../../STORAGE.md#transactions).
 - `build_sync_lists` refuses, before any transfer, a source index whose every stanza the index-tree
   rule refused, a payload copy into another dist's tree or, on a target that cannot list, into any
-  `dists/` tree, and deletions past `--max-delete-percent` of what no other dist claims; a refused
-  key is never purged → [VALIDATION.md](../../VALIDATION.md#filename-safety),
+  `dists/` tree, and deletions past `--max-delete-percent` of the held objects outside the index set
+  that no other dist claims; a refused key is never purged →
+  [VALIDATION.md](../../VALIDATION.md#filename-safety),
   [VALIDATION.md](../../VALIDATION.md#index-selection). The orphans each pass deleted are reported
   as `purged`, every path and across every pass, since it is the only record of what was deleted;
   `refused` lists the final source's refused keys, capped at `LINES_MAX` →
-  [STYLE.md](../../STYLE.md#logging). One `DeletionBudget` spans the run's passes, so a source that
-  changes between passes gets no fresh limit.
+  [STYLE.md](../../STYLE.md#logging). One `DeletionBudget` spans the run's passes →
+  [VALIDATION.md](../../VALIDATION.md#index-selection).
 - Which index files `build_sync_lists` copies is decided from the root Release digest block →
   [repo_sync_indices.md](repo_sync_indices.md).
 - Which of its storages follow redirects → [STORAGE.md](../../STORAGE.md#construction) (Redirect
@@ -101,6 +104,7 @@ its refusal without retry, and the capped warnings for payloads whose source dig
 source follows redirects and the sync target never does; `tests/test_action.py` covers the note
 `recorded_write` leaves for each transaction outcome and the `Transaction closed.` log;
 `tests/test_action_sync.py` covers a `check --fix` that commits and still fails;
+`tests/test_repo_sync.py` covers `DeletionBudget` and its refusal in `build_sync_lists`;
 `tests/test_action_sync.py` covers the deletion-limit refusal that leaves the target, one
 `DeletionBudget` spanning every pass, and the `purged` and `refused` report;
 `tests/test_argparser.py` and `tests/test_argtypes.py` cover `--max-delete-percent`;
@@ -114,6 +118,8 @@ source follows redirects and the sync target never does; `tests/test_action.py` 
   [CRYPTO.md](../../CRYPTO.md#release-freshness),
   [CRYPTO.md](../../CRYPTO.md#verification-failures),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),
+  [VALIDATION.md](../../VALIDATION.md#filename-safety),
+  [VALIDATION.md](../../VALIDATION.md#index-selection),
   [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STYLE.md](../../STYLE.md#logging),
   [STORAGE.md](../../STORAGE.md#construction), [STORAGE.md](../../STORAGE.md#transactions),
   [STORAGE.md](../../STORAGE.md#transaction-outcome).

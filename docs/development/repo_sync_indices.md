@@ -132,9 +132,10 @@ filtered by selection rules and by what the source actually publishes.
   `Size` copies uncapped → [VALIDATION.md](../../VALIDATION.md#object-sizes).
 - Excluding an index with `--indices-exclude` also purges it from the target, because an object
   outside the index set and outside the package set is an orphan, unless another dist sharing the
-  target root claims it → [VALIDATION.md](../../VALIDATION.md#index-selection). The globs reach
-  every candidate, including the `Packages` files found while parsing, so a glob wide enough to
-  match one produces a target apt cannot use →
+  target root claims it; the purge counts toward the run's deletion limit, so a wide exclude can
+  fail the sync before any transfer → [VALIDATION.md](../../VALIDATION.md#index-selection). The
+  globs reach every candidate, including the `Packages` files found while parsing, so a glob wide
+  enough to match one produces a target apt cannot use →
   [VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
 - A Release-listed key that `is_unsafe_path()` rejects is dropped with a warning rather than
   raising, so one malformed or hostile record cannot stop a mirror →
@@ -152,16 +153,17 @@ covers the `indices_path` / `release_key` round trip; `is_unsafe_path` is txstor
 [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#filename-safety);
 `tests/test_sources.py` covers the `Sources` expansion; `tests/test_index_selection.py` covers
 `select_index_entry`, `ComponentNames`, and the head rules (`parse_listed_index`,
-`listed_index_heads`, `ends_in_index_dir`); `tests/test_repo_rw.py` covers `shared_root_claims` and
-the `SharedRoot` keep and replace decisions, nested and capped heads included; `tests/test_repo.py`
-covers the index set leaving out a component nested below a selected one, the pinned index-directory
-deviation, and the dropped index-directory and too-deep `Components` tokens, and
-`tests/test_action_sync.py` the sync that neither mirrors nor keeps its indices and the check that
-reads one as an orphan; `tests/test_repo_sync.py` covers the index set, skip, purge, and flat-layout
-behavior in `build_sync_lists`, its capped, once-per-repository, and quoted unsafe-path warnings,
-and the transfer skip in `sync`; `tests/test_argparser.py` and `tests/test_action_sync.py` cover the
-flag and its hand-off to both repo params; `tests/test_repo.py` covers `max_recorded_size` across
-Release blocks; `tests/test_repo_sync.py` covers the transfer cap and its refusal without retry;
+`listed_index_heads`, `ends_in_index_dir`); `tests/test_repo_rw.py` covers `shared_root_claims`,
+`neighbour_trees`, and the `SharedRoot` keep and replace decisions, nested and capped heads
+included; `tests/test_repo.py` covers the index set leaving out a component nested below a selected
+one, the pinned index-directory deviation, and the dropped index-directory and too-deep `Components`
+tokens, and `tests/test_action_sync.py` the sync that neither mirrors nor keeps its indices and the
+check that reads one as an orphan; `tests/test_repo_sync.py` covers the index set, skip, purge, and
+flat-layout behavior in `build_sync_lists`, the deletion limit it charges to `DeletionBudget`, its
+capped, once-per-repository, and quoted unsafe-path warnings, and the transfer skip in `sync`;
+`tests/test_argparser.py` and `tests/test_action_sync.py` cover the flag and its hand-off to both
+repo params; `tests/test_repo.py` covers `max_recorded_size` across Release blocks;
+`tests/test_repo_sync.py` covers the transfer cap and its refusal without retry;
 `tests/test_action_sync.py` refuses a loaded index past its recorded `Size` at the source load,
 before any copy; `tests/test_release.py` covers the `load_component` skip of an unlisted per-arch
 `Release`, and `tests/test_action_sync.py` covers the sync that neither mirrors one nor keeps one
