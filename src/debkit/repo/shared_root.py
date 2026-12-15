@@ -156,18 +156,6 @@ _ROOT_RELEASE_KEY = re.compile(r"dists/(?P<dist>.+)/(?:In)?Release")
 _FLAT_ROOT = SharedRoot("", frozenset(), complete=True, recorded={})
 
 
-def _has_dists_tree(params: RepoParams) -> bool:
-    """Report whether the repository's indices sit under a `dists/<dist>/` tree.
-
-    Args:
-        params: The repository's parameters.
-
-    Returns:
-        False for a flat layout, and for one with no dist to name the tree.
-    """
-    return not params.is_flat and bool(params.indices_prefix)
-
-
 def unlisted_shared_root(params: RepoParams) -> SharedRoot:
     """The claims of a root whose storage cannot list.
 
@@ -178,7 +166,8 @@ def unlisted_shared_root(params: RepoParams) -> SharedRoot:
         No claims; for a componented layout incomplete, so nothing outside the own index tree,
         and no binary package inside it, is deletable.
     """
-    if not _has_dists_tree(params):
+    # `own_tree` is empty for a flat layout and for one with no dist to name the tree
+    if not params.own_tree:
         return _FLAT_ROOT
     return SharedRoot(params.own_tree, frozenset(), complete=False, recorded={})
 
@@ -219,42 +208,51 @@ def _listed_dists(existing: Collection[str]) -> set[str]:
     }
 
 
-def _other_dists(params: RepoParams, existing: Collection[str]) -> list[str]:
-    """Name the other dists a listing holds.
+class _Topology(NamedTuple):
+    """The other dists a target listing names, and their `dists/<dist>/` trees.
+
+    Attributes:
+        dists: The other dists, sorted.
+        trees: The tree of each, slash-terminated so a dist never prefixes a sibling, in order.
+        neighbours: `trees` without one the own tree is nested in, which would cover every own
+            path.
+    """
+
+    dists: list[str]
+    trees: tuple[str, ...]
+    neighbours: tuple[str, ...]
+
+
+def _topology(params: RepoParams, existing: Collection[str]) -> _Topology:
+    """Name the other dists a listing holds and their trees, for the copy and deletion guards.
+
+    Both guards read this one result, so they never disagree on another dist's tree
+    -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
         params: The synced dist's parameters, with a `dists/` tree.
         existing: Paths the target listing returned.
 
     Returns:
-        The other dists, sorted.
+        The other dists, their trees, and the trees that own their subtree against the own one.
     """
-    return sorted(_listed_dists(existing) - {params.dist})
+    dists = sorted(_listed_dists(existing) - {params.dist})
+    trees = tuple(f"dists/{dist}/" for dist in dists)
+    own = params.own_tree
+    return _Topology(dists, trees, tuple(tree for tree in trees if not own.startswith(tree)))
 
 
-def _dist_trees(dists: Collection[str]) -> tuple[str, ...]:
-    """Name the `dists/<dist>/` tree of each dist.
+def _top_tree(path: str) -> str:
+    """Name the `dists/<segment>/` tree a key with at least two `/` sits in.
 
     Args:
-        dists: Dist names.
+        path: A key in the `dists/` tree.
 
     Returns:
-        The tree of each, slash-terminated so a dist never prefixes a sibling, in order.
+        Its first two segments, slash-terminated.
     """
-    return tuple(f"dists/{dist}/" for dist in dists)
-
-
-def _owning_trees(prefix: str, trees: tuple[str, ...]) -> tuple[str, ...]:
-    """Keep the trees that own their subtree against the own tree.
-
-    Args:
-        prefix: The own tree, `dists/<dist>/`.
-        trees: Other dists' trees.
-
-    Returns:
-        `trees` without one the own tree is nested in, which would cover every own path.
-    """
-    return tuple(tree for tree in trees if not prefix.startswith(tree))
+    head, segment, _ = path.split("/", 2)
+    return f"{head}/{segment}/"
 
 
 def under_trees(path: str, trees: tuple[str, ...]) -> bool:
@@ -268,7 +266,7 @@ def under_trees(path: str, trees: tuple[str, ...]) -> bool:
 
     Args:
         path: A POSIX-normalized key.
-        trees: Slash-terminated trees, as `_dist_trees` names them.
+        trees: Slash-terminated trees, as `_topology` names them.
 
     Returns:
         True for a key under any tree, compared case-folded.
@@ -290,9 +288,10 @@ def neighbour_trees(params: RepoParams, existing: Collection[str]) -> tuple[str,
         The tree of each other dist, a dist nested in the own tree included and one the own
         tree is nested in left out; none for a flat layout or one with no dist.
     """
-    if not _has_dists_tree(params):
+    # `own_tree` is empty for a flat layout and for one with no dist to name the tree
+    if not params.own_tree:
         return ()
-    return _owning_trees(params.own_tree, _dist_trees(_other_dists(params, existing)))
+    return _topology(params, existing).neighbours
 
 
 def _listed_slots(release: Release) -> dict[str, set[str]]:
@@ -387,7 +386,8 @@ def shared_root_claims(
         The claims; none for a flat layout, which has no `dists/` tree, and unknown when the
         storage cannot list.
     """
-    if not _has_dists_tree(params):
+    # `own_tree` is empty for a flat layout and for one with no dist to name the tree
+    if not params.own_tree:
         return _FLAT_ROOT
     if existing is None:
         try:
@@ -396,9 +396,7 @@ def shared_root_claims(
             return unlisted_shared_root(params)
 
     prefix = params.own_tree
-    dists = _other_dists(params, existing)
-    trees = _dist_trees(dists)
-    neighbours = _owning_trees(prefix, trees)
+    dists, trees, neighbours = _topology(params, existing)
     # a dist nested in the own tree owns its subtree
     nested = tuple(tree for tree in neighbours if tree.startswith(prefix))
     # a tree in another case, as `Dists/`, is the `dists/` directory on a case-insensitive
@@ -411,11 +409,7 @@ def shared_root_claims(
     # a tree no listed Release names, as a dist that lost its Release or a tree in another
     # case, holds unknown claims
     unnamed = sorted(
-        {
-            "/".join(path.split("/", 2)[:2]) + "/"
-            for path in foreign
-            if path.count("/") >= 2 and not path.startswith(trees)
-        }
+        {_top_tree(path) for path in foreign if path.count("/") >= 2 and not path.startswith(trees)}
     )
     claimed = set(foreign)
     recorded: dict[str, list[dict[str, str]]] = {}
