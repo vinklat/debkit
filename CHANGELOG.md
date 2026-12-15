@@ -7,7 +7,7 @@ release steps → [SETUP.md](SETUP.md#release).
 
 | Change | Migration |
 | -- | -- |
-| Own-tree payloads | A `Filename` under the own `dists/<dist>/` ending in `.deb`, `.udeb`, or `.ddeb`, as Docker, MongoDB, pgAdmin, and Proxmox publish, is mirrored instead of skipped; 0.1.4 purged such payloads from the target as orphans. Run `debkit revert` on a target a 0.1.4 sync emptied → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Own-tree payloads | A `Filename` under the own `dists/<dist>/` ending in `.deb`, `.udeb`, or `.ddeb` in any letter case, as Docker, MongoDB, pgAdmin, and Proxmox publish, is mirrored instead of skipped; 0.1.4 purged such payloads from the target as orphans. Run `debkit revert` on a target a 0.1.4 sync emptied → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Refused index-tree keys | A `Filename` in another dist's tree, an own-tree name without a binary package suffix, or a `dists` segment in any letter case, as `Dists/`, is refused; its key is never purged by a sync or `check --fix`, and a rewrite by `insert` or `remove` logs the stanza it leaves out → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Unmirrorable index | A sync whose source index holds only refused or unsafe stanzas fails with `Sync failed.` instead of reporting an empty repository → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Deletion limit | A sync deleting more than 50 % of the held objects outside the index set that no other dist claims, removals and orphans together across every pass of the run, fails with `Sync failed.` before any transfer; set `--max-delete-percent` / `DEBKIT_MAX_DELETE_PERCENT` to `100` for the old behavior → [CONFIG.md](CONFIG.md#sync). |

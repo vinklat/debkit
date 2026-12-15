@@ -1522,12 +1522,21 @@ def test_shared_root_claims_a_case_variant_key_of_a_nested_dist_tree() -> None:
     assert not shared.deletable(variant)
 
 
+def test_shared_root_unknown_keeps_a_binary_package_in_any_case() -> None:
+    """The incomplete-root warning promises no binary package of the own tree is deleted; an
+    `x.DEB` another tool wrote is one too."""
+    outer = unlisted_shared_root(make_params(dist="bookworm"))
+
+    assert not outer.deletable("dists/bookworm/sub/x.DEB")
+
+
 @pytest.mark.parametrize(
     "name",
     [
         "x.deb",
         "x.udeb",
         "x-dbgsym.ddeb",
+        "x.DEB",
         "main/binary-amd64/Packages",
         "Release",
         "pool/x.txt",

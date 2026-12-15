@@ -48,7 +48,7 @@ _ARCH_TOKEN = re.compile(r"[a-z0-9][a-z0-9-]*")
 ARCH_MAX = 64
 
 # The only payloads a componented layout keeps in its own `dists/<dist>/` tree: binary packages,
-# as Docker, MongoDB, and Proxmox place them; no index or Release name ends so
+# as Docker, MongoDB, and Proxmox place them; no index or Release name ends so, in any case
 # -> [VALIDATION.md](VALIDATION.md#filename-safety)
 OWN_TREE_PAYLOAD_SUFFIXES = (".deb", ".udeb", ".ddeb")
 
@@ -60,16 +60,20 @@ def is_own_tree_payload(path: str, tree: str) -> bool:
     root Release keys, never come from a payload -> [VALIDATION.md](VALIDATION.md#filename-safety).
     The payload-key refusal and `SharedRoot.deletable` share this one rule on purpose: while
     other dists' claims are unknown, the shared root keeps every key a nested dist's `Filename`
-    may name, so widening the ingest rule widens that caution with it.
+    may name, so widening the ingest rule widens that caution with it. The suffix is compared
+    case-folded, so the caution also keeps an `x.DEB` another tool wrote.
 
     Args:
         path: A POSIX-normalized key.
         tree: The own tree, `dists/<dist>/`; empty when the layout has none.
 
     Returns:
-        True for a key under `tree`, compared in exact case, with a binary package suffix.
+        True for a key under `tree`, compared in exact case, with a binary package suffix in
+        any case.
     """
-    return bool(tree) and path.startswith(tree) and path.endswith(OWN_TREE_PAYLOAD_SUFFIXES)
+    return (
+        bool(tree) and path.startswith(tree) and path.casefold().endswith(OWN_TREE_PAYLOAD_SUFFIXES)
+    )
 
 
 # a real dist names a directory of a flat layout; the empty string names none

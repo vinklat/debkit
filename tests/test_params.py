@@ -310,8 +310,16 @@ _MONGO_DIST = "bookworm/mongodb-org/8.0"
         ("foo", "dists/foo/main/binary-amd64/x-dbgsym.ddeb"),
         (_MONGO_DIST, f"dists/{_MONGO_DIST}/main/binary-amd64/mongodb-org_8.0_amd64.deb"),
         ("foo", "pool/main/x/x.deb"),
+        ("foo", "dists/foo/pool/x.DEB"),
     ],
-    ids=["docker-pool", "udeb", "ddeb", "mongodb-nested-dist", "outside-dists"],
+    ids=[
+        "docker-pool",
+        "udeb",
+        "ddeb",
+        "mongodb-nested-dist",
+        "outside-dists",
+        "upper-case-suffix",
+    ],
 )
 def test_refuses_payload_key_accepts_a_binary_package_of_the_own_tree(dist: str, path: str) -> None:
     """Docker, MongoDB, pgAdmin, and Proxmox keep their `.deb` files under the own dist tree."""
@@ -335,7 +343,6 @@ def test_refuses_payload_key_accepts_a_binary_package_of_the_own_tree(dist: str,
         "dists/foo/main/i18n/Translation-en",
         "dists/foo/main/binary-amd64/by-hash/SHA256/ab",
         "dists/foo/x/Release",
-        "dists/foo/x.DEB",
         "dists/FOO/x.deb",
     ],
     ids=[
@@ -353,7 +360,6 @@ def test_refuses_payload_key_accepts_a_binary_package_of_the_own_tree(dist: str,
         "own-translation",
         "own-by-hash",
         "fabricated-dist",
-        "upper-case-suffix",
         "upper-case-dist",
     ],
 )
@@ -405,8 +411,16 @@ def test_own_tree_is_the_slash_terminated_index_tree(params: RepoParams, expecte
         ("dists/FOO/x.deb", "dists/foo/", False),
         ("pool/x.deb", "dists/foo/", False),
         ("dists/foo/x.deb", "", False),
+        ("dists/foo/pool/x.DEB", "dists/foo/", True),
     ],
-    ids=["own-package", "own-release", "case-variant-dist", "outside-tree", "no-tree"],
+    ids=[
+        "own-package",
+        "own-release",
+        "case-variant-dist",
+        "outside-tree",
+        "no-tree",
+        "case-variant-suffix",
+    ],
 )
 def test_is_own_tree_payload(path: str, tree: str, expected: bool) -> None:
     """The one own-tree payload rule the payload-key refusal and the shared root share."""
