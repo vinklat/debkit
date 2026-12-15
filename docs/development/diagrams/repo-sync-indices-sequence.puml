@@ -29,7 +29,7 @@ group _plan_payloads (skipped with --indices-only)
   Src -> Src: purge and repair passes use the index set;\nthe purge spares a key a refused stanza names
   Src -> Src: _refuse_tree_copies(listing): any payload copy into dists/ when the target cannot list,\nor one into a nested tree neighbour_trees names, raises RepoSyncException
   Src -> Tgt: shared_root(listing), only to delete or overwrite: load every dist a listed dists/<dist>/Release or InRelease names, unverified
-  note right: purge and payload removal keep what another dist claims;\none that does not load limits deletion to the own dists/<dist>/, binary packages kept;\ndeletions past the run's budget raise RepoSyncException;\nthen an overwrite another dist pins with other bytes, or any overwrite\nwhile the shared root is unknown, raises RepoSyncException
+  note right: purge and payload removal keep what another dist claims;\nan unknown shared root limits deletion to the own dists/<dist>/, binary packages kept;\ndeletions past the run's budget raise RepoSyncException;\nthen an overwrite of held bytes that differ from the source's raises RepoSyncException\nwhen another dist records other bytes or no SHA digest, or the shared root is unknown
 end
 
 Src -> Src: _indices_to_copy(forced, can_list)
