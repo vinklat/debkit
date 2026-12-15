@@ -75,9 +75,9 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
 - A non-transactional target skips begin, commit, and discard; atomicity on a failing backend is
   best-effort → [STORAGE.md](../../STORAGE.md#transactions).
 - `build_sync_lists` refuses, before any transfer, a source index whose every stanza the index-tree
-  rule refused, a payload copy into another dist's tree or, on a target that cannot list, into any
-  `dists/` tree, and deletions past `--max-delete-percent` of the held objects outside the index set
-  that no other dist claims; a refused key is never purged →
+  rule refused or was dropped as unsafe, a payload copy into another dist's tree or, on a target
+  that cannot list, into any `dists/` tree, and deletions past `--max-delete-percent` of the held
+  objects outside the index set that no other dist claims; a refused key is never purged →
   [VALIDATION.md](../../VALIDATION.md#filename-safety),
   [VALIDATION.md](../../VALIDATION.md#index-selection). The orphans each pass deleted are reported
   as `purged`, every path and across every pass, since it is the only record of what was deleted;

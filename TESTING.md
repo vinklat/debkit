@@ -80,7 +80,8 @@ not copied here.
 | Sync nested dists copy | A copy into a nested tree is refused without loading another dist → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync deletion limit | Removals alone past the limit, and orphans past it, are refused, also at `0`; a plan at the limit passes; the share leaves out the index set and what another dist claims; a later pass spends the first pass's limit; `100` never refuses → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Index tree payloads | An own-tree `.deb` mirrors on a real root; a case variant of `dists`, another dist's tree, or an own-tree name without a binary package suffix is refused → [VALIDATION.md](VALIDATION.md#filename-safety). |
-| Index tree payload keep | A refused key is never purged by a sync or `check --fix`; an index of refused or unsafe stanzas alone fails the sync → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Index tree payload keep | A refused key is never purged by a sync or `check --fix` → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Unmirrorable index sync | An index of refused or unsafe stanzas alone fails the sync → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Insert pool object refusal | On a real root, an insert whose pool key another dist, or another arch's upload of the same file name, holds with different bytes is refused and leaves the held bytes → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Insert pool object pass | Identical bytes into another dist pass, and so does a re-insert after `check --fix` deleted a corrupt object no index records → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Remove shared root | On a real root holding another dist, `remove` keeps a payload it lists, deletes one only the own dist lists, and keeps every payload while its index is missing → [VALIDATION.md](VALIDATION.md#index-selection). |

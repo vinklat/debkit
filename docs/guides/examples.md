@@ -209,9 +209,10 @@ An excluded index is also removed from the target →
 [VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
 
 A sync fails before it transfers anything if it would delete more than `--max-delete-percent` of the
-target's files; index files and files another dist on the same root uses are not counted. For an
-intended large trim, raise the limit for that run (`100` turns it off) →
-[CONFIG.md](../../CONFIG.md#sync), [VALIDATION.md](../../VALIDATION.md#index-selection).
+target's files; the index files it still mirrors and files another dist on the same root uses are
+not counted, but an index you exclude is. For an intended large trim, raise the limit for that run
+(`100` turns it off) → [CONFIG.md](../../CONFIG.md#sync),
+[VALIDATION.md](../../VALIDATION.md#index-selection).
 
 Several dists can share one target root, as in the Debian archive: sync each into the same URL with
 its own dist. A sync removes only what its own dist drops, and keeps every other dist's
