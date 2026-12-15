@@ -38,8 +38,7 @@ if TYPE_CHECKING:
 
 ARCHITECTURES_DEFAULT = "amd64,arm64"
 INDICES_EXCLUDE_DEFAULT = ""
-# the largest share of the held objects outside the index set that no other dist claims a
-# sync may delete -> [CONFIG.md](CONFIG.md#sync)
+# -> [CONFIG.md](CONFIG.md#sync)
 MAX_DELETE_PERCENT_DEFAULT = 50
 
 logger = logging.getLogger(__name__)
@@ -376,9 +375,8 @@ class ActionSync(Action):
             "--max-delete-percent",
             env="DEBKIT_MAX_DELETE_PERCENT",
             dest="max_delete_percent",
-            help="largest share of the held objects outside the index set that no other dist "
-            "claims a sync may delete, removals and orphans together, in percent; 100 disables "
-            "the limit",
+            help="largest share, in percent, of its deletable objects a sync may delete; 100 "
+            "disables the limit",
             type=percent_type,
             default=MAX_DELETE_PERCENT_DEFAULT,
         )

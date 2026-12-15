@@ -280,9 +280,7 @@ def _fix_shared_root(monkeypatch: pytest.MonkeyPatch, tgt: RepoRW, shared: Share
 
 
 @pytest.mark.parametrize("side", ["source", "target"])
-def test_build_sync_lists_never_purges_a_key_a_refused_stanza_names(
-    side: str, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_build_sync_lists_never_purges_a_key_a_refused_stanza_names(side: str) -> None:
     """Regression #25: a refused stanza left its payload out of the package set, so the purge
     deleted a payload the source index still listed."""
     p1 = make_package("p1.deb")
@@ -295,12 +293,10 @@ def test_build_sync_lists_never_purges_a_key_a_refused_stanza_names(
     )
     _refuse(src if side == "source" else tgt, held)
 
-    with caplog.at_level(logging.WARNING):
-        plan = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
 
     assert plan.delete == []
     assert plan.purge == []
-    assert f"{quote_brief(held)} is named by a refused stanza; not purged." in caplog.messages
 
 
 def test_build_sync_lists_refuses_a_source_index_of_refused_stanzas_alone() -> None:
@@ -367,7 +363,7 @@ def test_build_sync_lists_refuses_removals_past_the_deletion_limit(limit: int) -
     """A source dropping packages removes them, not purges them; the limit counts both."""
     src, tgt = _removing_two_of_four()
 
-    with pytest.raises(RepoSyncException, match="would delete 2 of the 4 held objects"):
+    with pytest.raises(RepoSyncException, match="would delete 2 of 4 deletable objects"):
         src.build_sync_lists(tgt, budget=DeletionBudget(limit))
 
 
@@ -400,7 +396,7 @@ def test_build_sync_lists_refuses_orphans_alone_under_a_zero_limit() -> None:
         same_hash=True,
     )
 
-    with pytest.raises(RepoSyncException, match="would delete 1 of the 2 held objects"):
+    with pytest.raises(RepoSyncException, match="would delete 1 of 2 deletable objects"):
         src.build_sync_lists(tgt, budget=DeletionBudget(0))
 
 
@@ -439,7 +435,7 @@ def test_build_sync_lists_deletion_share_leaves_out_the_index_set() -> None:
         tgt_list=[str(pkg) for pkg in held] + INDICES,
     )
 
-    with pytest.raises(RepoSyncException, match="would delete 2 of the 2 held objects"):
+    with pytest.raises(RepoSyncException, match="would delete 2 of 2 deletable objects"):
         src.build_sync_lists(tgt, budget=DeletionBudget(50))
 
 
@@ -471,7 +467,28 @@ def test_build_sync_lists_deletion_share_leaves_out_what_another_dist_claims(
     )
     _fix_shared_root(monkeypatch, tgt, SharedRoot("dists/bookworm/", frozenset(neighbour), True))
 
-    with pytest.raises(RepoSyncException, match="would delete 2 of the 3 held objects"):
+    with pytest.raises(RepoSyncException, match="would delete 2 of 3 deletable objects"):
+        src.build_sync_lists(tgt, budget=DeletionBudget(30))
+
+
+def test_build_sync_lists_deletion_share_leaves_out_what_an_unknown_root_keeps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """While the root is incomplete nothing outside the own tree is deleted, so `pool/` objects
+    of a dist that did not load would dilute the share: 2 of 8 held objects is 25 %, while both
+    are all this dist may delete."""
+    p1 = make_package("p1.deb")
+    stale = ["dists/bookworm/main/i18n/a", "dists/bookworm/main/i18n/b"]
+    unknown = [f"pool/n/f{i}.deb" for i in range(5)]
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [p1]}},
+        tgt_components={"main": {"amd64": [p1]}},
+        tgt_list=["p1.deb", *stale, *unknown, *INDICES],
+        same_hash=True,
+    )
+    _fix_shared_root(monkeypatch, tgt, SharedRoot("dists/bookworm/", frozenset(), False))
+
+    with pytest.raises(RepoSyncException, match="would delete 2 of 2 deletable objects"):
         src.build_sync_lists(tgt, budget=DeletionBudget(30))
 
 
@@ -489,7 +506,7 @@ def test_build_sync_lists_charges_later_passes_against_the_first_base() -> None:
         tgt_list=["p1.deb", "p2.deb", *INDICES],
     )
 
-    with pytest.raises(RepoSyncException, match="would delete 4 of the 4 held objects"):
+    with pytest.raises(RepoSyncException, match="would delete 4 of 4 deletable objects"):
         src.build_sync_lists(tgt, budget=budget)
 
 
@@ -606,6 +623,25 @@ def test_build_sync_lists_reads_the_digests_of_the_shared_root_claims_only_to_ov
     src.build_sync_lists(tgt, budget=_no_limit())
 
     assert claims.call_args.kwargs["with_digests"] is with_digests
+
+
+def test_build_sync_lists_settles_no_overwrite_in_a_pass_the_deletion_limit_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Settling reads held bytes back and records their digests, which the refusal's rollback
+    would only discard."""
+    src, tgt, _ = _claims_spy(
+        monkeypatch,
+        [make_package("p1.deb", SHA256="republished")],
+        ["p1.deb", "junk.deb", *INDICES],
+    )
+    settle = MagicMock(return_value=set())
+    monkeypatch.setattr("debkit.repo.repo_sync._settle_overwrites", settle)
+
+    with pytest.raises(RepoSyncException, match="deletion limit"):
+        src.build_sync_lists(tgt, budget=DeletionBudget(0))
+
+    settle.assert_not_called()
 
 
 def test_build_sync_lists_missing_index_forces_indices_copy() -> None:
@@ -2239,6 +2275,7 @@ def test_build_sync_lists_purges_debian_installer_objects_from_the_target() -> N
         tgt_components={"main": {"amd64": [deb]}},
         tgt_list=["p1.deb", di_index.path, udeb, *INDICES],
         listed=[di_index],
+        tgt_listed=[di_index],
         same_hash=True,
     )
 
@@ -2293,6 +2330,7 @@ def test_build_sync_lists_purges_a_payload_the_release_owns() -> None:
         tgt_components={"main": {"amd64": [rogue]}},
         tgt_list=[di_index.path, *INDICES],
         listed=[di_index],
+        tgt_listed=[di_index],
         same_hash=True,
     )
 
@@ -2329,6 +2367,7 @@ def test_build_sync_lists_purges_a_dropped_index_a_vanished_target_stanza_named(
         tgt_components={"main": {"amd64": [rogue]}},
         tgt_list=[di_index.path, *INDICES],
         listed=[di_index],
+        tgt_listed=[di_index],
     )
 
     plan = src.build_sync_lists(tgt, budget=_no_limit())

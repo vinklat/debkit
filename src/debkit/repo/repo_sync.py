@@ -26,6 +26,7 @@ from debkit.repo.shared_root import (
 
 if TYPE_CHECKING:
     from debkit.repo.package import Package
+    from debkit.repo.params import RepoParams
     from debkit.repo.repo_diff import RepoDiff
     from debkit.repo.repo_rw import RepoRW
 
@@ -84,8 +85,8 @@ class DeletionBudget:
     Attributes:
         max_percent: The largest share of the base the run may delete, in percent; 100 sets no
             limit.
-        base: The objects the limit is a share of: the held objects outside the index set that no
-            other dist claims, as the first deleting pass found them; None until then.
+        base: The deletable objects the limit is a share of, as the first deleting pass found
+            them -> [VALIDATION.md](VALIDATION.md#index-selection); None until then.
         spent: The deletions the run's passes already planned.
     """
 
@@ -109,8 +110,8 @@ class DeletionBudget:
         total = self.spent + deleting
         if self.max_percent < 100 and total * 100 > self.max_percent * self.base:
             raise RepoSyncException(
-                f"would delete {total} of the {self.base} held objects outside the index set "
-                f"that no other dist claims, over the deletion limit of {self.max_percent}%"
+                f"would delete {total} of {self.base} deletable objects, over the deletion "
+                f"limit of {self.max_percent}%"
             )
         self.spent = total
 
@@ -182,20 +183,32 @@ def _refuse_unmirrorable(slots: list[str]) -> None:
         )
 
 
-def _refuse_neighbour_copies(trees: tuple[str, ...], tree_copies: set[str]) -> None:
+def _refuse_tree_copies(params: RepoParams, tree_copies: set[str], listed: set[str] | None) -> None:
     """Refuse a plan that copies a payload into the `dists/<dist>/` tree of another dist.
 
     A dist nested in the own tree, as `bookworm/mongodb-org/8.0` in `bookworm`, owns its
-    subtree; a parent dist's index could otherwise plant objects there
-    -> [VALIDATION.md](VALIDATION.md#index-selection).
+    subtree; a parent dist's index could otherwise plant objects there. The trees come from the
+    listing alone, so this loads no dist, and a target that cannot list names none, so any copy
+    into its `dists/` tree may land in one -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
-        trees: The other dists' trees, from the target listing.
+        params: The synced dist's parameters.
         tree_copies: The planned payload copies in the `dists/` tree.
+        listed: Paths the target listing returned; None when the target cannot list.
 
     Raises:
-        RepoSyncException: If any copy lies in another dist's tree.
+        RepoSyncException: If the target cannot list and any copy is planned, or a copy lies
+            in another dist's tree.
     """
+    if not tree_copies:
+        return
+    if listed is None:
+        raise RepoSyncException(
+            f"the target cannot list, so its nested dists are unknown, and "
+            f"{len(tree_copies)} payload(s) would land in its dists/ tree: "
+            f"{named_first(sorted(tree_copies))}"
+        )
+    trees = neighbour_trees(params, listed)
     if intruding := sorted(path for path in tree_copies if under_trees(path, trees)):
         raise RepoSyncException(
             f"{len(intruding)} payload(s) would land in another dist's tree: "
@@ -221,7 +234,8 @@ class RepoSync(Repo):
             target_repo: The target repo to sync with.
             indices_only: Force the index pass and plan no payload copy or deletion. Defaults to
                 False.
-            budget: What the sync run may still delete; charged with this pass's deletions
+            budget: What the sync run may still delete, run state the action holds across its
+                passes; charged with this pass's deletions
                 -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Raises:
@@ -255,7 +269,7 @@ class RepoSync(Repo):
                 or not diff.is_empty()
             )
             copy_list, remove, purge = self._plan_payloads(
-                diff, indices, target_repo, existing_files, can_list=can_list, budget=budget
+                diff, indices, target_repo, listed, budget=budget
             )
 
         logger.info("     indices: %d objects", len(indices))
@@ -277,9 +291,8 @@ class RepoSync(Repo):
         diff: RepoDiff,
         indices: Collection[str],
         target_repo: RepoRW,
-        existing_files: set[str],
+        listed: set[str] | None,
         *,
-        can_list: bool,
         budget: DeletionBudget,
     ) -> tuple[list[str], list[str], list[str]]:
         """Plan the payload copies and deletions a package diff and the target listing call for.
@@ -288,8 +301,7 @@ class RepoSync(Repo):
             diff: This repo against the target.
             indices: Every index path the index set holds.
             target_repo: The target repo to sync with.
-            existing_files: Paths the target listing returned.
-            can_list: Whether `existing_files` is a real listing of the target.
+            listed: Paths the target listing returned; None when the target cannot list.
             budget: What the sync run may still delete.
 
         Raises:
@@ -300,6 +312,8 @@ class RepoSync(Repo):
             The payloads to copy, repairs included; the payloads the package diff drops; and the
             orphans no index names, never among the removals; each sorted.
         """
+        # a target that cannot list holds nothing known, so it plans no deletion
+        existing_files = listed if listed is not None else set()
         all_pkg_files = self._payload_files()
         copy_pkg_files = diff.get_filenames_to_copy() & all_pkg_files
         # a vanished stanza naming an index must not delete what the index set keeps, and a
@@ -312,7 +326,7 @@ class RepoSync(Repo):
         # -> [VALIDATION.md](VALIDATION.md#filename-safety)
         repair_files: set[str] = set()
         purge_files: set[str] = set()
-        if can_list:
+        if listed is not None:
             repair_files, purge_files = missing_and_unclaimed(
                 all_pkg_files,
                 indices,
@@ -326,35 +340,27 @@ class RepoSync(Repo):
         )
         # what a copy overwrites: a held payload whose stored digests disagree
         replaced = {path: source_digests[path] for path in copy_pkg_files & existing_files}
-        # an own-tree payload may land in the tree of a dist nested in the own one; the trees
-        # come from the listing alone, so this loads no dist
+        # an own-tree payload may land in the tree of a dist nested in the own one
         tree_copies = {
             path for path in copy_pkg_files | repair_files if self.params.in_index_tree(path)
         }
-        if tree_copies and not can_list:
-            # an unlisted target names no other dist, so a copy may land in a nested one's tree
-            raise RepoSyncException(
-                f"the target cannot list, so its nested dists are unknown, and "
-                f"{len(tree_copies)} payload(s) would land in its dists/ tree: "
-                f"{named_first(sorted(tree_copies))}"
-            )
-        if tree_copies:
-            _refuse_neighbour_copies(neighbour_trees(self.params, existing_files), tree_copies)
+        _refuse_tree_copies(self.params, tree_copies, listed)
         # only what the target holds can be deleted: files a previous failed sync never got to
         remove_pkg_files &= existing_files
         # another dist sharing the root keeps its tree and the payloads it lists, and the bytes
         # its indices pin; reading those claims loads every other dist, so only a pass that
         # deletes or overwrites reads them
-        # a target that cannot list holds no `existing_files`, so it plans no deletion
-        if can_list and (purge_files or remove_pkg_files or replaced):
+        if listed is not None and (purge_files or remove_pkg_files or replaced):
             shared = target_repo.shared_root(existing_files, with_digests=bool(replaced))
             purge_files = {file for file in purge_files if shared.deletable(file)}
             remove_pkg_files = {file for file in remove_pkg_files if shared.deletable(file)}
-            copy_pkg_files -= _settle_overwrites(shared, replaced, target_repo)
             if deleting := remove_pkg_files | purge_files:
-                # the index set is never deleted, so it would only dilute the base
-                base = len(existing_files - shared.claimed - set(indices))
+                # what the shared-root rules keep, and the index set, are never deleted, so they
+                # would only dilute the base
+                base = sum(1 for file in existing_files - set(indices) if shared.deletable(file))
                 budget.charge(len(deleting), base)
+            # after the charge, so a refused pass records no digest its rollback discards
+            copy_pkg_files -= _settle_overwrites(shared, replaced, target_repo)
 
         logger.info(" source repo: %d packages (total)", len(all_pkg_files))
         logger.info("     to copy: %d packages", len(copy_pkg_files))

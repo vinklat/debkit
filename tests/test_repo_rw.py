@@ -1382,6 +1382,46 @@ def test_check_fix_keeps_the_tree_of_a_dist_nested_in_the_own_one(tmp_path: Path
     assert all(path.exists() for path in nested)
 
 
+@pytest.mark.parametrize("in_dist_tree", [True, False], ids=["payload-in-tree", "payload-in-pool"])
+def test_check_fix_keeps_a_nested_dist_that_lost_its_release(
+    tmp_path: Path, in_dist_tree: bool
+) -> None:
+    """No Release names the nested dist, so its index and payload read as own-tree orphans and
+    `check --fix`, which has no deletion limit, deleted them, a `pool/` payload included."""
+    write_dist(tmp_path, "bookworm", {"foo": "1"})
+    write_dist(tmp_path, _MONGO, {"mongodb-org": "8"}, in_dist_tree=in_dist_tree)
+    for name in ("Release", "InRelease", "Release.gpg"):
+        (tmp_path / f"dists/{_MONGO}/{name}").unlink(missing_ok=True)
+    held = sorted(path for path in (tmp_path / f"dists/{_MONGO}").rglob("*") if path.is_file())
+    if not in_dist_tree:
+        held.append(tmp_path / payload_path("mongodb-org", "8"))
+
+    repo = _rw(tmp_path, "bookworm")
+    shared = repo.shared_root()
+    report = repo.check(fix=True)
+
+    assert not shared.complete
+    assert f"dists/{_MONGO}/main/binary-amd64/Packages.gz" in shared.claimed
+    assert held
+    assert all(path.exists() for path in held)
+    assert report.orphans == []
+
+
+def test_shared_root_unlisted_own_component_claims_only_its_directory(tmp_path: Path) -> None:
+    """A component the own Release no longer lists keeps its directory, not its parent, which
+    would cover every own index."""
+    write_dist(tmp_path, "bookworm", {"foo": "1"})
+    stale = tmp_path / "dists/bookworm/contrib/binary-amd64/Packages"
+    stale.parent.mkdir(parents=True)
+    stale.write_bytes(b"")
+
+    shared = _rw(tmp_path, "bookworm").shared_root()
+
+    assert not shared.complete
+    assert "dists/bookworm/contrib/binary-amd64/Packages" in shared.claimed
+    assert "dists/bookworm/main/binary-amd64/Packages" not in shared.claimed
+
+
 def test_check_fix_of_a_nested_dist_keeps_the_dist_around_it(tmp_path: Path) -> None:
     write_dist(tmp_path, "bookworm", {"foo": "1"})
     write_dist(tmp_path, _MONGO, {"mongodb-org": "8"}, in_dist_tree=True)

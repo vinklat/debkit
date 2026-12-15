@@ -426,10 +426,10 @@ class Packages:
             return None
 
         # a refused stanza names no payload this dist may hold, so a rewrite leaves it out rather
-        # than sign it -> [VALIDATION.md](VALIDATION.md#filename-safety)
-        with CappedLines(logger, "refused stanzas left out of a rewritten index") as dropped:
-            for key in sorted(self.refused):
-                dropped.add("%s left out of the rewritten index.", quote_brief(key))
+        # than sign it; the load already named each one, so this only counts them
+        # -> [VALIDATION.md](VALIDATION.md#filename-safety)
+        if self.refused:
+            logger.warning("%d refused stanzas left out of the rewritten index.", len(self.refused))
 
         data = self._serialize_indices()
         raw = data.encode("utf-8")

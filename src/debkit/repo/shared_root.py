@@ -55,17 +55,6 @@ class SharedRoot(NamedTuple):
     recorded: Mapping[str, tuple[dict[str, str], ...]] | None = None
     neighbours: tuple[str, ...] = ()
 
-    def under_neighbour(self, path: str) -> bool:
-        """Report whether `path` lies in the `dists/<dist>/` tree of another dist.
-
-        Args:
-            path: Storage path in the target root.
-
-        Returns:
-            True for a path under any tree in `neighbours`.
-        """
-        return under_trees(path, self.neighbours)
-
     def deletable(self, path: str) -> bool:
         """Report whether deleting `path` from the root leaves every other dist's claims intact.
 
@@ -78,9 +67,9 @@ class SharedRoot(NamedTuple):
             and for a binary package inside it, which a nested dist may list
             -> [VALIDATION.md](VALIDATION.md#index-selection).
         """
-        # `claimed` holds every listed path in another dist's tree; `under_neighbour` also
-        # keeps one the listing lacks, as a stanza path `RepoRW.remove_pkg` deletes
-        if path in self.claimed or self.under_neighbour(path):
+        # `claimed` holds every listed path in another dist's tree; the neighbour trees also
+        # keep one the listing lacks, as a stanza path `RepoRW.remove_pkg` deletes
+        if path in self.claimed or under_trees(path, self.neighbours):
             return False
         if self.complete:
             return True
@@ -166,7 +155,6 @@ def unlisted_shared_root(params: RepoParams) -> SharedRoot:
         No claims; for a componented layout incomplete, so nothing outside the own index tree,
         and no binary package inside it, is deletable.
     """
-    # `own_tree` is empty for a flat layout and for one with no dist to name the tree
     if not params.own_tree:
         return _FLAT_ROOT
     return SharedRoot(params.own_tree, frozenset(), complete=False, recorded={})
@@ -226,8 +214,8 @@ class _Topology(NamedTuple):
 def _topology(params: RepoParams, existing: Collection[str]) -> _Topology:
     """Name the other dists a listing holds and their trees, for the copy and deletion guards.
 
-    Both guards read this one result, so they never disagree on another dist's tree
-    -> [VALIDATION.md](VALIDATION.md#index-selection).
+    Both guards derive the trees through this one function, so they never disagree on another
+    dist's tree -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
         params: The synced dist's parameters, with a `dists/` tree.
@@ -288,7 +276,6 @@ def neighbour_trees(params: RepoParams, existing: Collection[str]) -> tuple[str,
         The tree of each other dist, a dist nested in the own tree included and one the own
         tree is nested in left out; none for a flat layout or one with no dist.
     """
-    # `own_tree` is empty for a flat layout and for one with no dist to name the tree
     if not params.own_tree:
         return ()
     return _topology(params, existing).neighbours
@@ -313,6 +300,48 @@ def _listed_slots(release: Release) -> dict[str, set[str]]:
         if listed := parse_listed_index(key):
             slots.setdefault(listed.head, set()).add(listed.arch or SOURCE_ARCH)
     return slots
+
+
+def _unlisted_trees(
+    params: RepoParams,
+    existing: Collection[str],
+    nested: tuple[str, ...],
+    own_heads: frozenset[str] | None,
+) -> set[str]:
+    """Name the own-tree directories holding an index the own root Release does not list.
+
+    Such an index belongs to a nested dist that lost its Release, or to a component the own dist
+    dropped; either way its payloads are unknown. The tree is the index head's parent, so a
+    nested dist's whole tree is kept, unless a listed head sits under that parent. A target
+    whose own root Release did not load is read as empty, as a sync reads it, so none counts
+    -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+    Args:
+        params: The synced dist's parameters, with a `dists/` tree.
+        existing: Paths the target listing returned.
+        nested: The trees of the named dists nested in the own tree.
+        own_heads: The index heads the own root Release lists; None when it did not load.
+
+    Returns:
+        Each such directory, slash-terminated.
+    """
+    prefix = params.own_tree
+    heads = {
+        listed.head
+        for path in existing
+        if path.startswith(prefix)
+        and not under_trees(path, nested)
+        and (listed := parse_listed_index(path.removeprefix(prefix)))
+    }
+    if not heads or own_heads is None:
+        return set()
+    trees = set()
+    for head in heads - own_heads:
+        parent = head.rpartition("/")[0]
+        if not parent or any(name.startswith(f"{parent}/") for name in own_heads):
+            parent = head
+        trees.add(f"{prefix}{parent}/")
+    return trees
 
 
 def _claims_of(storage: Storage, dist: str) -> dict[str, list[dict[str, str]]]:
@@ -365,6 +394,7 @@ def shared_root_claims(
     existing: set[str] | None = None,
     *,
     with_digests: bool = False,
+    own_heads: frozenset[str] | None = None,
 ) -> SharedRoot:
     """Collect what the other dists of a componented target root claim.
 
@@ -381,12 +411,13 @@ def shared_root_claims(
         with_digests: Also keep the digests each index of each other dist records, which
             `SharedRoot.corrupt_deletable` and `SharedRoot.replaceable` read. Defaults to
             False: a caller that only deletes keeps them out of memory.
+        own_heads: The index heads the own root Release lists, so an own-tree index it does
+            not list marks an unknown tree; None, the default, when it did not load.
 
     Returns:
         The claims; none for a flat layout, which has no `dists/` tree, and unknown when the
         storage cannot list.
     """
-    # `own_tree` is empty for a flat layout and for one with no dist to name the tree
     if not params.own_tree:
         return _FLAT_ROOT
     if existing is None:
@@ -407,11 +438,16 @@ def shared_root_claims(
         if params.in_index_tree(path) and (not path.startswith(prefix) or under_trees(path, nested))
     }
     # a tree no listed Release names, as a dist that lost its Release or a tree in another
-    # case, holds unknown claims
+    # case, holds unknown claims; inside the own tree, an index the own Release does not list
+    # marks one
+    lost = _unlisted_trees(params, existing, nested, own_heads)
     unnamed = sorted(
         {_top_tree(path) for path in foreign if path.count("/") >= 2 and not path.startswith(trees)}
+        | lost
     )
     claimed = set(foreign)
+    if lost:
+        claimed.update(path for path in existing if path.startswith(tuple(lost)))
     recorded: dict[str, list[dict[str, str]]] = {}
     unsafe = failed = 0
 
@@ -467,8 +503,8 @@ def missing_and_unclaimed(
     payloads: set[str],
     indices: Collection[str],
     existing_files: set[str],
-    planned: set[str] | None = None,
     *,
+    planned: set[str] | None = None,
     keep: Collection[str],
 ) -> tuple[set[str], set[str]]:
     """Compare a target listing with the package and index sets.
@@ -489,9 +525,5 @@ def missing_and_unclaimed(
     planned = planned or set()
     repair = payloads - planned - existing_files
     purge = {file for file in existing_files - payloads - planned if file not in indices}
-    kept = purge.intersection(keep)
-    # refused keys come from a remote index, so one line each is capped
-    with CappedLines(logger, "refused paths kept from the purge") as lines:
-        for file in sorted(kept):
-            lines.add("%s is named by a refused stanza; not purged.", quote_brief(file))
-    return repair, purge - kept
+    # the load already logged each refused key
+    return repair, purge.difference(keep)

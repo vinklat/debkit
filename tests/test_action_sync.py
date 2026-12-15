@@ -1147,6 +1147,21 @@ def test_sync_refuses_deletions_past_the_limit_and_leaves_the_target(tmp_path: P
     assert _held_files(tmp_path / "tgt") == before
 
 
+def test_sync_deletion_share_leaves_out_another_dists_objects(tmp_path: Path) -> None:
+    """`trixie` shares the root, so its tree and payloads would dilute the share: 2 of the 3
+    payloads `bookworm` may delete is 67 %, far less of every held object."""
+    write_dist(tmp_path / "src", packages={"a": "1"}, detached_signature=True)
+    write_dist(tmp_path / "tgt", packages={"a": "1", "b": "1", "c": "1"}, detached_signature=True)
+    write_dist(tmp_path / "tgt", "trixie", {f"t{n}": "1" for n in range(10)})
+    before = _held_files(tmp_path / "tgt")
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt", max_delete_percent=50)
+
+    with pytest.raises(RepoSyncException, match="would delete 2 of 3 deletable objects"):
+        action.sync()
+
+    assert _held_files(tmp_path / "tgt") == before
+
+
 def test_sync_refuses_a_payload_copy_into_a_nested_dist_tree(tmp_path: Path) -> None:
     """`bookworm` may not plant objects in the tree of `bookworm/mongodb-org/8.0`, which the
     target root holds beside it."""
@@ -1220,6 +1235,24 @@ def test_sync_charges_every_pass_against_one_deletion_budget() -> None:
     calls = _source(action).build_sync_lists.call_args_list
     assert len(calls) == MAX_UPDATED_REPO_RETRIES
     assert len({id(call.kwargs["budget"]) for call in calls}) == 1
+
+
+def test_sync_reports_the_orphans_every_pass_purged(capsys: pytest.CaptureFixture[str]) -> None:
+    """Each pass of a changing source deletes its own orphans, so the report unites them."""
+    action = _make_action(storage=TxnStorageStub())
+    hashes = iter(f"hash{n}" for n in range(1, 100))
+
+    def update(mode: IndexLoad = IndexLoad.WRITABLE) -> None:
+        _source(action).release.content_sha256 = next(hashes)
+
+    _source(action).load.side_effect = update
+    _source(action).build_sync_lists.side_effect = [
+        SyncPlan([], [], [f"j{n}.deb"], set()) for n in range(MAX_UPDATED_REPO_RETRIES)
+    ]
+
+    action.sync()
+
+    assert f"Purged {MAX_UPDATED_REPO_RETRIES} objects." in capsys.readouterr().out
 
 
 def test_sync_prints_purged_and_capped_refused_keys() -> None:

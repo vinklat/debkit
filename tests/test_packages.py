@@ -668,10 +668,10 @@ def test_packages_save_writes_each_indices_and_release_once() -> None:
     assert "dists/bookworm/main/binary-amd64/Release" in ret
 
 
-def test_packages_save_logs_each_refused_stanza_it_leaves_out(
+def test_packages_save_counts_the_refused_stanzas_it_leaves_out(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A rewrite never signs a refused stanza, but says which ones it left out."""
+    """A rewrite never signs a refused stanza; the load named each, so the rewrite counts them."""
     pkgs = _new_packages()
     pkgs._parse_indices(make_packages_block("evil", filename="dists/other/InRelease"))
     pkgs.modified = True
@@ -684,7 +684,8 @@ def test_packages_save_logs_each_refused_stanza_it_leaves_out(
 
     written = _storage(pkgs).put.call_args.args[1]
     assert b"dists/other/InRelease" not in written
-    assert "'dists/other/InRelease' left out of the rewritten index." in caplog.messages
+    assert "1 refused stanzas left out of the rewritten index." in caplog.messages
+    assert "'dists/other/InRelease' left out of the rewritten index." not in caplog.messages
 
 
 def _with_a_refused_stanza() -> Packages:

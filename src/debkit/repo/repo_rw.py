@@ -20,6 +20,7 @@ from txstore import (
 from debkit._escape import brief_error, quote_brief
 from debkit.repo import Repo
 from debkit.repo.component import Component
+from debkit.repo.index_selection import listed_index_heads
 from debkit.repo.params import FLAT_COMPONENT, SOURCE_ARCH
 from debkit.repo.shared_root import (
     ConsistencyLists,
@@ -279,7 +280,15 @@ class RepoRW(Repo):
             The claims; unknown when the storage cannot list, so only the own index tree is
             deletable.
         """
-        return shared_root_claims(self.storage, self.params, existing, with_digests=with_digests)
+        # the loaded components are the own dist's too, whatever the Release lists
+        own_heads = (
+            listed_index_heads(self.release.digests) | self.components.keys()
+            if self.release.is_loaded
+            else None
+        )
+        return shared_root_claims(
+            self.storage, self.params, existing, with_digests=with_digests, own_heads=own_heads
+        )
 
     def consistency_lists(
         self, payloads: set[str], *, with_digests: bool = False
