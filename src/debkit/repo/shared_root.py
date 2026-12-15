@@ -337,20 +337,22 @@ def _unlisted_trees(
     """Name the own-tree directories holding an index the own root Release does not list.
 
     Such an index belongs to a nested dist that lost its Release, or to a component the own dist
-    dropped; either way its payloads are unknown. The tree is the index head's parent, so a
-    nested dist's whole tree is kept, unless a listed head sits under that parent. A target
-    whose own root Release did not load is read as empty, as a sync reads it, so none counts
-    -> [VALIDATION.md](VALIDATION.md#index-selection).
+    dropped; which one, and how far a nested dist's tree reaches, nothing names, so the caller
+    freezes the whole own tree. A target whose own root Release did not load is read as empty,
+    as a sync reads it, so none counts -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
         params: The synced dist's parameters, with a `dists/` tree.
         existing: Paths the target listing returned.
         nested: The trees of the named dists nested in the own tree.
-        own_heads: The index heads the own root Release lists; None when it did not load.
+        own_heads: The index heads the own root Release lists or the own dist selects; None
+            when the own root Release did not load.
 
     Returns:
-        Each such directory, slash-terminated.
+        The directory of each unlisted index head, slash-terminated.
     """
+    if own_heads is None:
+        return set()
     prefix = params.own_tree
     heads = {
         listed.head
@@ -359,63 +361,7 @@ def _unlisted_trees(
         and not under_trees(path, nested)
         and (listed := parse_listed_index(path.removeprefix(prefix)))
     }
-    if not heads or own_heads is None:
-        return set()
-    trie = _head_trie(own_heads)
-    return {f"{prefix}{_lost_tree_of(head, trie)}/" for head in heads - own_heads}
-
-
-type _HeadTrie = dict[str, _HeadTrie]
-
-
-def _head_trie(heads: Iterable[str]) -> _HeadTrie:
-    """Store index heads by `/`-separated segment, each head a path from the root.
-
-    A Release may list a head of any depth, so the trie is built in time and memory linear in
-    the heads' total length, never one string per directory -> [STYLE.md](STYLE.md#performance).
-
-    Args:
-        heads: Index heads relative to the own tree.
-
-    Returns:
-        Segment -> the trie below it; a head and every directory above it are paths from the
-        root.
-    """
-    root: _HeadTrie = {}
-    for head in heads:
-        node = root
-        for segment in head.split("/"):
-            node = node.setdefault(segment, {})
-    return root
-
-
-def _lost_tree_of(head: str, listed: _HeadTrie) -> str:
-    """Guess the own-tree directory an unlisted index head belongs to.
-
-    A nested dist that lost its Release names itself nowhere, nor how many segments its
-    component holds, so its tree is guessed as the highest directory above the head that is
-    no listed head and holds none: `mongodb-org/8.0/updates/main` -> `mongodb-org`. The guess
-    errs wide, which only keeps more. A head with no parent, as `contrib`, or whose parent is or
-    holds a listed head, as `updates/contrib` beside a listed `updates/main`, is a dropped own
-    component and keeps only itself -> [VALIDATION.md](VALIDATION.md#index-selection).
-
-    Args:
-        head: An own-tree index head the own root Release does not list.
-        listed: The index heads the own root Release lists, as `_head_trie` stores them.
-
-    Returns:
-        The directory relative to the own tree, without a trailing slash.
-    """
-    segments = head.split("/")
-    # the leading segments that are a listed head or a directory above one
-    node, matched = listed, 0
-    for segment in segments:
-        if segment not in node:
-            break
-        node = node[segment]
-        matched += 1
-    # one segment below them, never more than the head nor less than its first segment
-    return "/".join(segments[: max(1, min(matched + 1, len(segments)))])
+    return {f"{prefix}{head}/" for head in heads - own_heads}
 
 
 def _claims_of(storage: Storage, dist: str) -> dict[str, list[dict[str, str]]]:
@@ -472,7 +418,8 @@ class _Unknown(NamedTuple):
 
     Attributes:
         unnamed: Each such tree, sorted.
-        claimed: The listed paths in another dist's tree or in such a tree.
+        claimed: The listed paths in another dist's tree or in such a tree, and every
+            listed path of the own tree once an own-tree index is unlisted.
     """
 
     unnamed: list[str]
@@ -491,10 +438,12 @@ def _unknown_trees(
         params: The synced dist's parameters, with a `dists/` tree.
         existing: Paths the target listing returned.
         topology: The other dists of the listing and their trees.
-        own_heads: The index heads the own root Release lists; None when it did not load.
+        own_heads: The index heads the own root Release lists or the own dist selects; None
+            when the own root Release did not load.
 
     Returns:
-        The unknown trees, and every listed path another dist's or an unknown tree holds.
+        The unknown trees, and every listed path another dist's or an unknown tree holds,
+        the whole own tree once an own-tree index is unlisted.
     """
     prefix = params.own_tree
     # a dist nested in the own tree owns its subtree
@@ -508,7 +457,7 @@ def _unknown_trees(
     }
     # a tree no listed Release names, as a dist that lost its Release or a tree in another
     # case, holds unknown claims; inside the own tree, an index the own Release does not list
-    # marks one
+    # marks one, and freezes the own tree
     lost = _unlisted_trees(params, existing, nested, own_heads)
     unnamed = sorted(
         {
@@ -520,7 +469,7 @@ def _unknown_trees(
     )
     claimed = set(foreign)
     if lost:
-        claimed.update(path for path in existing if path.startswith(tuple(lost)))
+        claimed.update(path for path in existing if path.startswith(prefix))
     return _Unknown(unnamed, claimed)
 
 
@@ -530,7 +479,7 @@ def shared_root_claims(
     existing: set[str] | None = None,
     *,
     with_digests: bool = False,
-    own_heads: frozenset[str] | None = None,
+    own_heads: frozenset[str] | None,
 ) -> SharedRoot:
     """Collect what the other dists of a componented target root claim.
 
@@ -547,8 +496,10 @@ def shared_root_claims(
         with_digests: Also keep the digests each index of each other dist records, which
             `SharedRoot.corrupt_deletable` and `SharedRoot.replaceable` read. Defaults to
             False: a caller that only deletes keeps them out of memory.
-        own_heads: The index heads the own root Release lists, so an own-tree index it does
-            not list marks an unknown tree; None, the default, when it did not load.
+        own_heads: The index heads the own root Release lists or the own dist selects, so an
+            own-tree index outside them marks an unknown tree and freezes the own tree; None
+            when the own root Release did not load, so none does. Required, so no caller
+            turns the guard off by leaving it out.
 
     Returns:
         The claims; none for a flat layout, which has no `dists/` tree, and unknown when the

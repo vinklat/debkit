@@ -220,7 +220,9 @@ its own dist. A sync removes only what its own dist drops, and keeps every other
 `bookworm/mongodb-org/8.0`, is one too: a sync that would copy into its tree fails and copies
 nothing. A dist on the root that does not load, or a `dists` tree listed in another letter case such
 as `Dists/`, leaves the root unknown: the sync then deletes nothing outside its own `dists/<dist>/`,
-and fails rather than replace a held `pool/` file with different bytes →
+and fails rather than replace a held `pool/` file with different bytes. An index in its own tree
+that its Release does not list, as one of a nested dist that lost its Release or of a component you
+dropped, also freezes that tree: nothing in it is deleted until you remove the index →
 [VALIDATION.md](../../VALIDATION.md#index-selection).
 
 Source packages are mirrored only when you select the `source` architecture, which brings both the

@@ -143,7 +143,7 @@ settled per entry by its transfer; the source is never probed.
 | Shared root components | An index key claims with its head before `binary-<arch>/` or `source/` as the component, so a component may hold `/`, as `updates/main`; the `Components` field is not read | — |
 | Shared root unselected heads | Every listed head of another dist claims, selected or not | — |
 | Shared root unknown | Another dist whose name is not safe, or whose Release or a listed index does not load or is missing, leaves its payloads unknown; so do a `dists/<x>/` tree holding paths no listed Release names, an unlisted own-tree index (next row), and a storage that cannot list → [Filename safety](#filename-safety) | → nothing outside the own `dists/<dist>/` is deleted, nor a key inside it a nested dist's index may name as its payload; logged as a warning |
-| Shared root unlisted own index | An own-tree index whose head neither a loaded own root Release lists nor the own dist selects claims its directory, or the highest directory above it that neither is nor holds a listed or selected head, where a nested dist sits | — |
+| Shared root unlisted own index | An own-tree index whose head neither a loaded own root Release lists nor the own dist selects, as one of a nested dist that lost its Release or of a dropped own component, freezes the own tree: every listed key in it is claimed | — |
 | Shared root unloaded own Release | An own root Release that did not load makes no index unlisted | — |
 | Sync deletion limit | A sync deletes at most `--max-delete-percent` of its deletable objects → [CONFIG.md](CONFIG.md#sync) | → `RepoSyncException` (Sync), before any transfer |
 | Sync deletion limit count | Removals and orphans count together, checked once the claims are read | — |

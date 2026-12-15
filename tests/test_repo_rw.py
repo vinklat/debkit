@@ -10,7 +10,6 @@ import inspect
 import logging
 import pkgutil
 import re
-import tracemalloc
 from collections.abc import Callable
 from datetime import UTC
 from email.utils import parsedate_to_datetime
@@ -397,7 +396,7 @@ def test_shared_root_never_loads_other_dists_from_a_storage_that_follows_redirec
     storage = StorageHTTP("https://repo.example/debian", redirects=CDN_POLICY)
 
     with patch("debkit.repo.shared_root._claims_of") as claims_of:
-        shared = shared_root_claims(storage, make_params())
+        shared = shared_root_claims(storage, make_params(), own_heads=None)
 
     claims_of.assert_not_called()
     assert not shared.complete
@@ -772,8 +771,10 @@ def test_shared_root_claims_keep_digests_only_when_asked(tmp_path: Path) -> None
     storage = StorageFS(str(tmp_path))
     listing = set(storage.list())
 
-    assert shared_root_claims(storage, make_params(), listing).recorded is None
-    recorded = shared_root_claims(storage, make_params(), listing, with_digests=True).recorded
+    assert shared_root_claims(storage, make_params(), listing, own_heads=None).recorded is None
+    recorded = shared_root_claims(
+        storage, make_params(), listing, with_digests=True, own_heads=None
+    ).recorded
     assert recorded is not None
     assert list(recorded) == [_FOO]
     assert recorded[_FOO][0]["SHA256"] == hashlib.sha256(b"deb 1").hexdigest()
@@ -920,7 +921,7 @@ def test_corrupt_deletable_keeps_a_claimed_payload_without_collected_digests(
     write_dist(tmp_path, "bookworm", {"bar": "1"})
     write_dist(tmp_path, "trixie", {"foo": "1"})
     storage = StorageFS(str(tmp_path))
-    shared = shared_root_claims(storage, make_params(), set(storage.list()))
+    shared = shared_root_claims(storage, make_params(), set(storage.list()), own_heads=None)
 
     assert not shared.corrupt_deletable(_FOO, {"SHA256": hashlib.sha256(b"deb 1").hexdigest()})
 
@@ -1232,7 +1233,7 @@ def test_shared_root_lines_shorten_a_long_unsafe_dist(caplog: pytest.LogCaptureF
 
     with caplog.at_level(logging.INFO):
         shared = shared_root_claims(
-            make_storage_mock(), make_params(), existing={f"dists/{dist}/Release"}
+            make_storage_mock(), make_params(), existing={f"dists/{dist}/Release"}, own_heads=None
         )
 
     assert not shared.complete
@@ -1249,7 +1250,10 @@ def test_shared_root_caps_the_lines_of_many_unsafe_dists(caplog: pytest.LogCaptu
 
     with caplog.at_level(logging.INFO):
         shared_root_claims(
-            make_storage_mock(), make_params(), existing={f"dists/{d}/Release" for d in dists}
+            make_storage_mock(),
+            make_params(),
+            existing={f"dists/{d}/Release" for d in dists},
+            own_heads=None,
         )
 
     refusals = [m for m in caplog.messages if "is not a safe name" in m]
@@ -1272,7 +1276,9 @@ def test_shared_root_counts_a_dist_that_did_not_load_past_the_cap_of_unsafe_ones
         patch("debkit.repo.shared_root._claims_of", side_effect=txstore.StorageException("down")),
         caplog.at_level(logging.WARNING),
     ):
-        shared = shared_root_claims(make_storage_mock(), make_params(), existing=existing)
+        shared = shared_root_claims(
+            make_storage_mock(), make_params(), existing=existing, own_heads=None
+        )
 
     assert not shared.complete
     refusals = [m for m in caplog.messages if "is not a safe name" in m]
@@ -1444,74 +1450,44 @@ def test_check_fix_keeps_a_nested_dist_that_lost_its_release(
     assert report.orphans == []
 
 
-def test_shared_root_walks_a_deep_listed_head_in_linear_memory() -> None:
-    """Regression: every directory above a listed head was kept as a string, so a Release head
-    of 50 000 segments held about 2.5 GB before guessing an unlisted index's tree."""
-    deep = "/".join(["a"] * 50_000)
-    existing = {
-        "dists/bookworm/Release",
-        "dists/bookworm/a/x/binary-amd64/Packages",
-        f"dists/bookworm/{deep}/binary-amd64/Packages",
-    }
-    tracemalloc.start()
-    try:
-        shared = shared_root_claims(
-            MagicMock(), make_params(), existing, own_heads=frozenset({deep})
-        )
-        _, peak = tracemalloc.get_traced_memory()
-    finally:
-        tracemalloc.stop()
-
-    assert peak < len(deep) * 200
-    assert "dists/bookworm/a/x/binary-amd64/Packages" in shared.claimed
-    assert f"dists/bookworm/{deep}/binary-amd64/Packages" not in shared.claimed
-
-
-def test_shared_root_unlisted_own_component_claims_only_its_directory(tmp_path: Path) -> None:
-    """A component the own Release no longer lists keeps its directory, not its parent, which
-    would cover every own index."""
-    write_dist(tmp_path, "bookworm", {"foo": "1"})
-    stale = tmp_path / "dists/bookworm/contrib/binary-amd64/Packages"
-    stale.parent.mkdir(parents=True)
+def _beside_a_dropped_component(root: Path) -> tuple[Path, Path]:
+    """`bookworm` holding a `contrib` index its Release no longer lists, and a stale root file."""
+    write_dist(root, "bookworm", {"foo": "1"})
+    unlisted = root / "dists/bookworm/contrib/binary-amd64/Packages"
+    unlisted.parent.mkdir(parents=True)
+    unlisted.write_bytes(b"")
+    stale = root / "dists/bookworm/Contents-amd64.gz"
     stale.write_bytes(b"")
+    return unlisted, stale
 
-    shared = _rw(tmp_path, "bookworm").shared_root()
+
+def test_check_fix_freezes_the_own_tree_beside_an_unlisted_own_index(tmp_path: Path) -> None:
+    """Nothing names how far a lost nested dist's tree reaches, so an unlisted own-tree index
+    keeps every own-tree key, a stale one outside its directory included."""
+    unlisted, stale = _beside_a_dropped_component(tmp_path)
+    repo = _rw(tmp_path, "bookworm")
+
+    shared = repo.shared_root()
+    report = repo.check(fix=True)
 
     assert not shared.complete
-    assert "dists/bookworm/contrib/binary-amd64/Packages" in shared.claimed
-    assert "dists/bookworm/main/binary-amd64/Packages.gz" not in shared.claimed
+    assert unlisted.exists()
+    assert stale.exists()
+    assert report.orphans == []
 
 
-def test_shared_root_unlisted_component_beside_a_listed_head_claims_only_its_directory(
+def test_shared_root_reads_no_index_as_unlisted_while_the_own_release_did_not_load(
     tmp_path: Path,
 ) -> None:
-    """`updates/contrib` beside a listed `updates/main` is a dropped own component, not a
-    nested dist that lost its Release, so `updates/` is not claimed whole."""
-    write_dist(tmp_path, "bookworm", {"foo": "1"}, component="updates/main")
-    stale = tmp_path / "dists/bookworm/updates/contrib/binary-amd64/Packages"
-    stale.parent.mkdir(parents=True)
-    stale.write_bytes(b"")
+    unlisted, _ = _beside_a_dropped_component(tmp_path)
+    repo = RepoRW(
+        StorageFS(str(tmp_path)), RepoParams("bookworm", ["main"], ["amd64"], verify_gpg=False)
+    )
 
-    shared = _rw(tmp_path, "bookworm").shared_root()
+    shared = repo.shared_root()
 
-    assert "dists/bookworm/updates/contrib/binary-amd64/Packages" in shared.claimed
-    assert "dists/bookworm/updates/main/binary-amd64/Packages.gz" not in shared.claimed
-
-
-def test_shared_root_nested_dist_under_a_listed_head_claims_not_that_head(
-    tmp_path: Path,
-) -> None:
-    """A nested dist that lost its Release under the listed `main` keeps its own directory, not
-    every own index of `main`."""
-    write_dist(tmp_path, "bookworm", {"foo": "1"})
-    stale = tmp_path / "dists/bookworm/main/extra/main/binary-amd64/Packages"
-    stale.parent.mkdir(parents=True)
-    stale.write_bytes(b"")
-
-    shared = _rw(tmp_path, "bookworm").shared_root()
-
-    assert "dists/bookworm/main/extra/main/binary-amd64/Packages" in shared.claimed
-    assert "dists/bookworm/main/binary-amd64/Packages.gz" not in shared.claimed
+    assert shared.complete
+    assert str(unlisted.relative_to(tmp_path)) not in shared.claimed
 
 
 def test_check_fix_keeps_the_root_of_a_lost_nested_dist_with_a_slash_component(
@@ -1582,7 +1558,9 @@ def test_shared_root_is_unknown_while_a_dists_tree_lies_in_another_case() -> Non
     existing = {"Dists/trixie/InRelease", "Dists/trixie/main/binary-amd64/Packages", "pool/t.deb"}
 
     with patch("debkit.repo.shared_root._claims_of") as claims_of:
-        shared = shared_root_claims(make_storage_mock(), make_params(), existing=existing)
+        shared = shared_root_claims(
+            make_storage_mock(), make_params(), existing=existing, own_heads=None
+        )
 
     claims_of.assert_not_called()
     assert not shared.complete
@@ -1595,7 +1573,9 @@ def test_shared_root_names_a_dist_by_its_inrelease_alone() -> None:
     existing = {"dists/trixie/InRelease", "dists/trixie/main/binary-amd64/Packages"}
 
     with patch("debkit.repo.shared_root._claims_of", return_value={}) as claims_of:
-        shared = shared_root_claims(make_storage_mock(), make_params(), existing=existing)
+        shared = shared_root_claims(
+            make_storage_mock(), make_params(), existing=existing, own_heads=None
+        )
 
     claims_of.assert_called_once_with(ANY, "trixie")
     assert shared.complete
@@ -1633,7 +1613,9 @@ def test_neighbour_trees_match_the_shared_root_neighbours(dist: str) -> None:
     }
 
     with patch("debkit.repo.shared_root._claims_of", return_value={}):
-        shared = shared_root_claims(make_storage_mock(), make_params(dist=dist), existing=existing)
+        shared = shared_root_claims(
+            make_storage_mock(), make_params(dist=dist), existing=existing, own_heads=None
+        )
 
     assert neighbour_trees(make_params(dist=dist), existing) == shared.neighbours
     assert ("dists/8.0.1/" in shared.neighbours) is (dist != "8.0.1")
@@ -1666,7 +1648,7 @@ def test_copy_and_deletion_guards_agree_on_an_unlisted_nested_dist_tree_key(path
     params = make_params()
 
     with patch("debkit.repo.shared_root._claims_of", return_value={}):
-        shared = shared_root_claims(make_storage_mock(), params, existing=existing)
+        shared = shared_root_claims(make_storage_mock(), params, existing=existing, own_heads=None)
 
     assert (under_trees(path, neighbour_trees(params, existing)), shared.deletable(path)) == (
         True,
@@ -1681,7 +1663,9 @@ def test_shared_root_claims_a_case_variant_key_of_a_nested_dist_tree() -> None:
     existing = {"dists/bookworm/Release", "dists/bookworm/mongodb-org/8.0/Release", variant}
 
     with patch("debkit.repo.shared_root._claims_of", return_value={}):
-        shared = shared_root_claims(make_storage_mock(), make_params(), existing=existing)
+        shared = shared_root_claims(
+            make_storage_mock(), make_params(), existing=existing, own_heads=None
+        )
 
     assert variant in shared.claimed
     assert not shared.deletable(variant)
@@ -1727,7 +1711,9 @@ def test_shared_root_names_no_dist_by_a_per_component_release() -> None:
     existing = {"dists/trixie/Release", "dists/trixie/main/binary-amd64/Release"}
 
     with patch("debkit.repo.shared_root._claims_of", return_value={}) as claims_of:
-        shared = shared_root_claims(make_storage_mock(), make_params(), existing=existing)
+        shared = shared_root_claims(
+            make_storage_mock(), make_params(), existing=existing, own_heads=None
+        )
 
     claims_of.assert_called_once_with(ANY, "trixie")
     assert shared.complete
