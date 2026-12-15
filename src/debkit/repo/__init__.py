@@ -349,7 +349,7 @@ class Repo:
         return {
             key
             for component in self.components.values()
-            for packages in component.packages.values()
+            for packages in component.containers()
             for key in packages.refused
         }
 

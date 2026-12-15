@@ -105,7 +105,11 @@ class Packages:
         params: The parameters for the Packages object.
         release: The release object.
         packages: The packages objects from Packages indices file.
-        refused: Keys of the stanzas the payload-key rule refused, never mirrored nor purged.
+        refused: Keys of the stanzas the payload-key rule refused, never mirrored nor purged;
+            a binary index alone records them, since a `Sources` stanza in the index tree fails
+            its load instead -> [VALIDATION.md](VALIDATION.md#filename-safety).
+        unsafe_total: The number of stanzas dropped for an unsafe `Filename`; counted, not
+            kept, since their keys could never land in storage.
         used_indices_path: The Packages file used for self.packages.
         found_indices_paths: Every index form the Release lists that this container reads or
             writes: found by `load`, planned by `setup`.

@@ -176,6 +176,26 @@ def _settle_overwrites(
     return unchanged
 
 
+def _refuse_unmirrorable(slots: list[str]) -> None:
+    """Refuse a source with an index none of whose payloads can be mirrored.
+
+    Such a dist is misconfigured, as a dist synced under another name; a partly dropped index
+    is reported instead, since one bad record must not stop a mirror
+    -> [VALIDATION.md](VALIDATION.md#filename-safety).
+
+    Args:
+        slots: The source's unmirrorable index slots, as `Repo.unmirrorable_slots` names them.
+
+    Raises:
+        RepoSyncException: If any slot is unmirrorable.
+    """
+    if slots:
+        raise RepoSyncException(
+            "every stanza of the source index was refused or unsafe, so none of its "
+            f"payloads can be mirrored: {named_first(slots)}"
+        )
+
+
 def _refuse_neighbour_copies(trees: tuple[str, ...], tree_copies: set[str]) -> None:
     """Refuse a plan that copies a payload into the `dists/<dist>/` tree of another dist.
 
@@ -227,14 +247,8 @@ class RepoSync(Repo):
             The paths to copy, the payloads to remove, the orphans to purge, and the copied
             index paths no load or parse proved the source publishes.
         """
-        # a dist none of whose payloads can be mirrored is misconfigured, as a dist synced
-        # under another name; a partly dropped index is reported instead, since one bad record
-        # must not stop a mirror -> [VALIDATION.md](VALIDATION.md#filename-safety)
-        if slots := self.unmirrorable_slots():
-            raise RepoSyncException(
-                "every stanza of the source index was refused or unsafe, so none of its "
-                f"payloads can be mirrored: {named_first(slots)}"
-            )
+        # each pass reloads the source, so each pass checks it again
+        _refuse_unmirrorable(self.unmirrorable_slots())
 
         listed = target_repo.held_paths()
         can_list = listed is not None
