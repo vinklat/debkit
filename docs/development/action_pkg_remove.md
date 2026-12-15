@@ -64,8 +64,9 @@ and without digest verification; `tests/test_packages.py` covers `Packages.remov
 filename-safety check; `tests/test_repo_rw.py` removes an `all` payload from a real `StorageFS` and
 keeps a payload another dist lists; `tests/test_action.py` covers that only a target opened with a
 `GnuPG` follows redirects, the note `recorded_write` leaves for each transaction outcome, and the
-`Transaction closed.` log; `tests/test_cli_main.py` covers how the CLI reports the notes →
-[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
+`Transaction closed.` log; `tests/test_packages.py` covers the refused stanzas a rewrite leaves out
+and the one warning counting their keys; `tests/test_cli_main.py` covers how the CLI reports the
+notes → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
 [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts

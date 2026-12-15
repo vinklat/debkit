@@ -90,8 +90,9 @@ one when the insert starts the arch's index; `tests/test_debfile.py` covers the 
 read of a backend that cannot seek; `tests/test_repo_rw.py` covers `transfer_from` forwarding the
 cap; `tests/test_action_pkg.py` covers that the target follows redirects and the incoming upload
 never does; `tests/test_action.py` covers the note `recorded_write` leaves for each transaction
-outcome and the `Transaction closed.` log; `tests/test_cli_main.py` covers how the CLI reports the
-notes → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
+outcome and the `Transaction closed.` log; `tests/test_packages.py` covers the refused stanzas a
+rewrite leaves out and the one warning counting their keys; `tests/test_cli_main.py` covers how the
+CLI reports the notes → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
 [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts

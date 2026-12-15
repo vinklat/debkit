@@ -208,19 +208,18 @@ debkit sync --indices-exclude '*/Contents-all,*/Contents-amd64,*/Contents-arm64'
 An excluded index is also removed from the target →
 [VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
 
-A sync fails if it would delete more than `--max-delete-percent` of the target's files; the index
-files it still mirrors and files another dist on the same root uses, or that the sync keeps while
-such a dist is unknown, are not counted, but an index you exclude is. It checks before it copies
-anything; a sync that retries because the source changed counts every retry against the same limit,
-so a retry can fail after an earlier one copied files. For an intended large trim, raise the limit
-for that run (`100` turns it off) → [CONFIG.md](../../CONFIG.md#sync),
-[VALIDATION.md](../../VALIDATION.md#index-selection).
+A sync fails, and leaves the target unchanged, if it would delete more than `--max-delete-percent`
+of the target's files; the index files it still mirrors and files another dist on the same root
+uses, or that the sync keeps while such a dist is unknown, are not counted, but an index you exclude
+is. For an intended large trim, raise the limit for that run (`100` turns it off) →
+[CONFIG.md](../../CONFIG.md#sync), [VALIDATION.md](../../VALIDATION.md#index-selection).
 
 Several dists can share one target root, as in the Debian archive: sync each into the same URL with
 its own dist. A sync removes only what its own dist drops, and keeps every other dist's
 `dists/<dist>/` tree and the `pool/` files that dist lists. A dist nested in another's tree, as
-`bookworm/mongodb-org/8.0`, is one too: a sync never copies into its tree. A repository that keeps
-packages under its own `dists/<dist>/`, as Docker does, needs a target the sync can list →
+`bookworm/mongodb-org/8.0`, is one too: a sync that would copy into its tree fails and copies
+nothing. A repository that keeps packages under its own `dists/<dist>/`, as Docker does, needs a
+target the sync can list; on one that cannot, such a sync fails the same way →
 [VALIDATION.md](../../VALIDATION.md#index-selection).
 
 Source packages are mirrored only when you select the `source` architecture, which brings both the

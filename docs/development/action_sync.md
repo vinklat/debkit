@@ -74,16 +74,11 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
   closed one logs `Transaction closed.` → [STORAGE.md](../../STORAGE.md#transaction-outcome).
 - A non-transactional target skips begin, commit, and discard; atomicity on a failing backend is
   best-effort → [STORAGE.md](../../STORAGE.md#transactions).
-- `build_sync_lists` refuses, before any transfer, a source index whose every stanza was refused by
-  the index-tree rule or dropped as unsafe, a payload copy into another dist's tree or, on a target
-  that cannot list, into any `dists/` tree, and deletions past `--max-delete-percent` of the
-  deletable objects; a refused key is never purged →
-  [VALIDATION.md](../../VALIDATION.md#filename-safety),
-  [VALIDATION.md](../../VALIDATION.md#index-selection). The run reports every pass's `purged`
-  orphans and the final source's `refused` keys →
-  [VALIDATION.md](../../VALIDATION.md#filename-safety), capping →
-  [STYLE.md](../../STYLE.md#logging). One `DeletionBudget` spans the run's passes →
-  [VALIDATION.md](../../VALIDATION.md#index-selection).
+- `build_sync_lists` raises `RepoSyncException` (Sync) for the unmirrorable-index rule →
+  [VALIDATION.md](../../VALIDATION.md#filename-safety) and for the copy guards and deletion limit →
+  [VALIDATION.md](../../VALIDATION.md#index-selection); one `DeletionBudget` spans the run's passes.
+  Report contents → [VALIDATION.md](../../VALIDATION.md#filename-safety), capping →
+  [STYLE.md](../../STYLE.md#logging).
 - Which index files `build_sync_lists` copies is decided from the root Release digest block →
   [repo_sync_indices.md](repo_sync_indices.md).
 - Which of its storages follow redirects → [STORAGE.md](../../STORAGE.md#construction) (Redirect
@@ -104,7 +99,9 @@ its refusal without retry, and the capped warnings for payloads whose source dig
 source follows redirects and the sync target never does; `tests/test_action.py` covers the note
 `recorded_write` leaves for each transaction outcome and the `Transaction closed.` log;
 `tests/test_action_sync.py` covers a `check --fix` that commits and still fails;
-`tests/test_repo_sync.py` covers `DeletionBudget` and its refusal in `build_sync_lists`;
+`tests/test_repo_sync.py` covers `DeletionBudget` and its refusal in `build_sync_lists`, the
+unmirrorable slot, and the copy, repair, and unlisted-target tree-copy refusals;
+`tests/test_action_sync.py` covers a copy into a nested dist tree refused on a real tree;
 `tests/test_action_sync.py` covers the deletion-limit refusal that leaves the target, one
 `DeletionBudget` spanning every pass, and the `purged` and `refused` report;
 `tests/test_argparser.py` and `tests/test_argtypes.py` cover `--max-delete-percent`;

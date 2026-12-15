@@ -71,7 +71,7 @@ Src --> ActionSync: ret_diff
 ActionSync --> Caller: brief / json output
 
 alt ChecksumException from sync, RepoSyncException from build_sync_lists or sync, or ReleaseFreshnessException from check_fresh_against
-  Src --> ActionSync: ChecksumException / ReleaseFreshnessException
+  Src --> ActionSync: ChecksumException / RepoSyncException / ReleaseFreshnessException
   ActionSync -> CM: __exit__(exc)
   CM -> TStor: transaction_discard()
   CM -> TStor: history_lock release\n[no history record written]
