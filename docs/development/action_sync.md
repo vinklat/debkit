@@ -98,12 +98,11 @@ its refusal without retry, and the capped warnings for payloads whose source dig
 `tests/test_repo.py` covers `max_recorded_size`; `tests/test_action_sync.py` also covers that the
 source follows redirects and the sync target never does; `tests/test_action.py` covers the note
 `recorded_write` leaves for each transaction outcome and the `Transaction closed.` log;
-`tests/test_action_sync.py` covers a `check --fix` that commits and still fails;
+`tests/test_action_sync.py` covers a `check --fix` that commits and still fails, a copy into a
+nested dist tree refused on a real tree, the deletion-limit refusal that leaves the target, one
+`DeletionBudget` spanning every pass, and the `purged` and `refused` report;
 `tests/test_repo_sync.py` covers `DeletionBudget` and its refusal in `build_sync_lists`, the
 unmirrorable slot, and the copy, repair, and unlisted-target tree-copy refusals;
-`tests/test_action_sync.py` covers a copy into a nested dist tree refused on a real tree;
-`tests/test_action_sync.py` covers the deletion-limit refusal that leaves the target, one
-`DeletionBudget` spanning every pass, and the `purged` and `refused` report;
 `tests/test_argparser.py` and `tests/test_argtypes.py` cover `--max-delete-percent`;
 `tests/test_cli_main.py` covers how the CLI reports the notes →
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →

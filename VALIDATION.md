@@ -142,8 +142,8 @@ settled per entry by its transfer; the source is never probed.
 | Shared root tree case | A listed key in the index tree whose first segment is not exactly `dists` is claimed → [Filename safety](#filename-safety) | — |
 | Shared root components | An index key claims with its head before `binary-<arch>/` or `source/` as the component, so a component may hold `/`, as `updates/main`; the `Components` field is not read | — |
 | Shared root unselected heads | Every listed head of another dist claims, selected or not | — |
-| Shared root unknown | Another dist whose name is not safe, or whose Release or a listed index does not load or is missing, leaves its payloads unknown; so do a `dists/<x>/` tree holding paths no listed Release names, an own-tree index unlisted per Shared root unlisted own index, and a storage that cannot list → [Filename safety](#filename-safety) | → nothing outside the own `dists/<dist>/` is deleted, nor a key inside it a nested dist's index may name as its payload; logged as a warning |
-| Shared root unlisted own index | An own-tree index whose head neither a loaded own root Release lists nor the own dist selects claims its directory, or the highest directory above it that neither is nor holds such a head, where a nested dist sits | — |
+| Shared root unknown | Another dist whose name is not safe, or whose Release or a listed index does not load or is missing, leaves its payloads unknown; so do a `dists/<x>/` tree holding paths no listed Release names, an unlisted own-tree index (next row), and a storage that cannot list → [Filename safety](#filename-safety) | → nothing outside the own `dists/<dist>/` is deleted, nor a key inside it a nested dist's index may name as its payload; logged as a warning |
+| Shared root unlisted own index | An own-tree index whose head neither a loaded own root Release lists nor the own dist selects claims its directory, or the highest directory above it that neither is nor holds a listed or selected head, where a nested dist sits | — |
 | Shared root unloaded own Release | An own root Release that did not load makes no index unlisted | — |
 | Sync deletion limit | A sync deletes at most `--max-delete-percent` of its deletable objects → [CONFIG.md](CONFIG.md#sync) | → `RepoSyncException` (Sync), before any transfer |
 | Sync deletion limit count | Removals and orphans count together, checked once the claims are read | — |
@@ -289,8 +289,8 @@ checks below constrain both; unsafe names fail before any storage mutation.
 | Refused payload keep | The key of a refused stanza is never purged as an orphan by a sync or `check --fix`. | — |
 | Refused payload rewrite | A refused stanza is left out of an index a write rewrites. | Its distinct keys counted in one warning |
 | `Sources` directory in the index tree | A stanza `Directory` is not in the index tree; source file names fit no suffix rule. | → `PackagesException` (Read) |
-| Unmirrorable index | A sync source index that holds stanzas, every one refused by the `Packages` index-tree rule or dropped as an unsafe path, mirrors none of the dist's payloads, as a dist synced under another name. | → `RepoSyncException` (Sync), before any transfer |
-| Partly refused index | A sync source index with some kept stanzas syncs them; its refused keys are counted in the sync report, its unsafe stanzas only logged. | — |
+| Unmirrorable index | A sync source index that holds stanzas, every one refused under `Packages` payload in the index tree or dropped as an unsafe path, mirrors none of the dist's payloads, as a dist synced under another name. | → `RepoSyncException` (Sync), before any transfer |
+| Partly refused index | A sync source index with some kept stanzas syncs them; its unsafe stanzas are only logged. | — |
 | Refused key report | The sync report counts the distinct refused keys of every source index the run last loaded, a key several archs name counted once, and the purged orphans of every pass. | — |
 | `Sources` payload | Stanza `Directory`, each listed file name, and the joined payload key → [Sources stanzas](#sources-stanzas). | → `PackagesException` (Read) |
 | Insert `Package` name | The `.deb` control `Package` field is present and a Debian Policy name, `^[a-z0-9][a-z0-9+.-]+$`, checked before the transfer. | → `DebFileException` (Read) |

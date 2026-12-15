@@ -39,7 +39,7 @@ partition "with maybe_transaction(target.storage)" {
       RepoSyncException before any transfer:
       an index whose every stanza was refused or unsafe,
       a copy into another dist's tree,
-      a dists/ copy on a target that cannot list,
+      a payload copy into dists/ on a target that cannot list,
       or deletions past the run's budget
     end note
     if (plan.is_empty()?) then (yes)
