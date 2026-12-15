@@ -49,6 +49,7 @@ from debkit.repo.shared_root import (
     _listed_slots,
     neighbour_trees,
     shared_root_claims,
+    under_trees,
 )
 
 
@@ -1491,6 +1492,34 @@ def test_neighbour_trees_match_the_shared_root_neighbours(dist: str) -> None:
 
     assert neighbour_trees(make_params(dist=dist), existing) == shared.neighbours
     assert ("dists/8.0.1/" in shared.neighbours) is (dist != "8.0.1")
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("dists/bookworm/mongodb-org/8.0/main/x.deb", True),
+        ("dists/bookworm/MongoDB-Org/8.0/main/x.deb", True),
+        ("dists/8.0.1/x.deb", False),
+        ("dists/bookworm/pool/x.deb", False),
+    ],
+    ids=["exact", "case-variant", "sibling-prefix", "own-tree"],
+)
+def test_under_trees_folds_case_and_never_matches_a_sibling(path: str, expected: bool) -> None:
+    """A case-insensitive storage writes a case variant into the same tree."""
+    assert under_trees(path, ("dists/bookworm/mongodb-org/8.0/", "dists/8.0/")) is expected
+
+
+def test_shared_root_claims_a_case_variant_key_of_a_nested_dist_tree() -> None:
+    """On a case-insensitive storage the key lies in the nested dist's tree, so it is that
+    dist's and never deleted as an own orphan."""
+    variant = "dists/bookworm/Mongodb-org/8.0/main/z.deb"
+    existing = {"dists/bookworm/Release", "dists/bookworm/mongodb-org/8.0/Release", variant}
+
+    with patch("debkit.repo.shared_root._claims_of", return_value={}):
+        shared = shared_root_claims(make_storage_mock(), make_params(), existing=existing)
+
+    assert variant in shared.claimed
+    assert not shared.deletable(variant)
 
 
 def test_neighbour_trees_of_a_flat_layout_are_none() -> None:

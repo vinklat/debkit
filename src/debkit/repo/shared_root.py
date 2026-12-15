@@ -261,16 +261,19 @@ def under_trees(path: str, trees: tuple[str, ...]) -> bool:
     """Report whether a key lies in any of the given `dists/<dist>/` trees.
 
     Every refusal of a path in another dist's tree goes through here, so the copy guard and the
-    deletion guard never compare differently -> [VALIDATION.md](VALIDATION.md#index-selection).
+    deletion guard never compare differently. The comparison is case-folded, as
+    `RepoParams.in_index_tree` is, since a case-insensitive storage writes
+    `dists/bookworm/MongoDB-Org/8.0/` into the tree of `bookworm/mongodb-org/8.0`; it only
+    ever refuses more -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
         path: A POSIX-normalized key.
         trees: Slash-terminated trees, as `_dist_trees` names them.
 
     Returns:
-        True for a key under any tree.
+        True for a key under any tree, compared case-folded.
     """
-    return path.startswith(trees)
+    return path.casefold().startswith(tuple(tree.casefold() for tree in trees))
 
 
 def neighbour_trees(params: RepoParams, existing: Collection[str]) -> tuple[str, ...]:

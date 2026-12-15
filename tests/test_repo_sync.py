@@ -465,12 +465,18 @@ def test_deletion_budget_at_100_percent_never_refuses() -> None:
 _NESTED_RELEASE = "dists/bookworm/mongodb-org/8.0/Release"
 
 
+@pytest.mark.parametrize(
+    "path",
+    ["dists/bookworm/mongodb-org/8.0/main/x.deb", "dists/bookworm/MongoDB-Org/8.0/main/x.deb"],
+    ids=["exact-case", "case-variant"],
+)
 def test_build_sync_lists_refuses_a_copy_into_a_nested_dist_tree(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
-    """`bookworm` may not plant objects in the tree of `bookworm/mongodb-org/8.0`; the trees
-    come from the listing, so the refusal loads no other dist."""
-    intruder = make_package("dists/bookworm/mongodb-org/8.0/main/x.deb")
+    """`bookworm` may not plant objects in the tree of `bookworm/mongodb-org/8.0`, in any case,
+    which a case-insensitive storage writes into that tree; the trees come from the listing,
+    so the refusal loads no other dist."""
+    intruder = make_package(path)
     src, tgt = _two_repos(
         src_components={"main": {"amd64": [intruder]}},
         tgt_components={"main": {"amd64": []}},
