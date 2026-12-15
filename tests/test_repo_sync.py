@@ -316,7 +316,8 @@ def test_build_sync_lists_refuses_a_source_index_of_refused_stanzas_alone() -> N
         src.build_sync_lists(tgt, budget=_no_limit())
 
 
-def test_refused_payloads_and_unmirrorable_slots_cover_every_index_slot() -> None:
+def _refused_in_two_components() -> RepoSync:
+    """A source refusing a key in `main amd64`, beside kept packages, and in `contrib i386`."""
     src, _ = _two_repos(
         src_components={
             "main": {"amd64": [make_package("p1.deb")]},
@@ -326,9 +327,15 @@ def test_refused_payloads_and_unmirrorable_slots_cover_every_index_slot() -> Non
     )
     src.components["main"].packages["amd64"].refused.add("dists/a/x.deb")
     src.components["contrib"].packages["i386"].refused.add("dists/b/y.deb")
+    return src
 
-    assert src.refused_payloads() == {"dists/a/x.deb", "dists/b/y.deb"}
-    assert src.unmirrorable_slots() == ["contrib i386"]
+
+def test_refused_payloads_cover_every_index_slot() -> None:
+    assert _refused_in_two_components().refused_payloads() == {"dists/a/x.deb", "dists/b/y.deb"}
+
+
+def test_unmirrorable_slots_name_only_a_slot_with_nothing_kept() -> None:
+    assert _refused_in_two_components().unmirrorable_slots() == ["contrib i386"]
 
 
 def test_build_sync_lists_reports_only_the_orphans_as_purged() -> None:
@@ -381,6 +388,45 @@ def test_build_sync_lists_passes_a_pass_that_deletes_nothing_under_a_zero_limit(
     )
 
     assert src.build_sync_lists(tgt, budget=DeletionBudget(0)).delete == []
+
+
+def test_build_sync_lists_refuses_orphans_alone_under_a_zero_limit() -> None:
+    """The limit counts an orphan like a removal, so a pass that only purges is refused too."""
+    p1 = make_package("p1.deb")
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [p1]}},
+        tgt_components={"main": {"amd64": [p1]}},
+        tgt_list=["p1.deb", "junk.deb", *INDICES],
+        same_hash=True,
+    )
+
+    with pytest.raises(RepoSyncException, match="would delete 1 of 2 target objects"):
+        src.build_sync_lists(tgt, budget=DeletionBudget(0))
+
+
+@pytest.mark.parametrize("limit", [0, 100])
+def test_deletion_budget_charges_nothing_against_an_empty_base(limit: int) -> None:
+    budget = DeletionBudget(limit)
+
+    budget.charge(0, 0)
+
+    assert (budget.base, budget.spent) == (0, 0)
+
+
+@pytest.mark.parametrize(("deleting", "limit"), [(1, 33), (2, 66)])
+def test_deletion_budget_refuses_a_share_just_over_the_limit(deleting: int, limit: int) -> None:
+    """1 of 3 is 33.3 %, over 33; the check multiplies, so nothing rounds down."""
+    with pytest.raises(RepoSyncException):
+        DeletionBudget(limit).charge(deleting, 3)
+
+
+@pytest.mark.parametrize(("deleting", "limit"), [(1, 34), (2, 67)])
+def test_deletion_budget_passes_a_share_just_under_the_limit(deleting: int, limit: int) -> None:
+    budget = DeletionBudget(limit)
+
+    budget.charge(deleting, 3)
+
+    assert budget.spent == deleting
 
 
 def test_build_sync_lists_deletion_share_leaves_out_the_index_set() -> None:
@@ -512,45 +558,54 @@ def test_build_sync_lists_copies_an_own_tree_payload_outside_any_nested_dist(
     assert str(own) in src.build_sync_lists(tgt, budget=_no_limit()).copy
 
 
-@pytest.mark.parametrize(
-    ("tgt_list", "src_sha", "with_digests"),
-    [
-        (["p1.deb", *INDICES], "held", None),
-        (["p1.deb", "junk.deb", *INDICES], "held", False),
-        (["p1.deb", *INDICES], "republished", True),
-        (["p1.deb", *INDICES], "own-tree-copy", None),
-    ],
-    ids=[
-        "nothing-to-delete-or-overwrite",
-        "orphan",
-        "held-payload-overwrite",
-        "own-tree-copy",
-    ],
-)
-def test_build_sync_lists_reads_the_shared_root_claims_only_to_delete_or_overwrite(
-    monkeypatch: pytest.MonkeyPatch, tgt_list: list[str], src_sha: str, with_digests: bool | None
-) -> None:
-    """The claims load every other dist, so a pass that neither deletes nor overwrites a held
-    payload skips them, a copy into the own dists/ tree included; only an overwrite needs the
-    digests the other dists record."""
-    packages = [make_package("p1.deb", SHA256="held" if src_sha == "own-tree-copy" else src_sha)]
-    if src_sha == "own-tree-copy":
-        packages.append(make_package("dists/bookworm/pool/x.deb"))
+def _claims_spy(
+    monkeypatch: pytest.MonkeyPatch, src_packages: list[Package], tgt_list: list[str]
+) -> tuple[RepoSync, RepoRW, MagicMock]:
+    """Two repos whose target holds `p1.deb` with SHA256 `held`, its shared root spied on."""
     src, tgt = _two_repos(
-        src_components={"main": {"amd64": packages}},
+        src_components={"main": {"amd64": src_packages}},
         tgt_components={"main": {"amd64": [make_package("p1.deb", SHA256="held")]}},
         tgt_list=tgt_list,
         tgt_metadata={"SHA256": "held"},
     )
     claims = MagicMock(wraps=tgt.shared_root)
     monkeypatch.setattr(tgt, "shared_root", claims)
+    return src, tgt, claims
+
+
+@pytest.mark.parametrize(
+    "extra", [[], [make_package("dists/bookworm/pool/x.deb")]], ids=["nothing", "own-tree-copy"]
+)
+def test_build_sync_lists_skips_the_shared_root_claims_with_nothing_to_delete_or_overwrite(
+    monkeypatch: pytest.MonkeyPatch, extra: list[Package]
+) -> None:
+    """The claims load every other dist, so a pass that neither deletes nor overwrites a held
+    payload skips them, a copy into the own dists/ tree included."""
+    src, tgt, claims = _claims_spy(
+        monkeypatch, [make_package("p1.deb", SHA256="held"), *extra], ["p1.deb", *INDICES]
+    )
 
     src.build_sync_lists(tgt, budget=_no_limit())
 
-    if with_digests is None:
-        claims.assert_not_called()
-    else:
-        assert claims.call_args.kwargs["with_digests"] is with_digests
+    claims.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("src_sha", "tgt_list", "with_digests"),
+    [
+        ("held", ["p1.deb", "junk.deb", *INDICES], False),
+        ("republished", ["p1.deb", *INDICES], True),
+    ],
+    ids=["orphan", "held-payload-overwrite"],
+)
+def test_build_sync_lists_reads_the_digests_of_the_shared_root_claims_only_to_overwrite(
+    monkeypatch: pytest.MonkeyPatch, src_sha: str, tgt_list: list[str], with_digests: bool
+) -> None:
+    src, tgt, claims = _claims_spy(monkeypatch, [make_package("p1.deb", SHA256=src_sha)], tgt_list)
+
+    src.build_sync_lists(tgt, budget=_no_limit())
+
+    assert claims.call_args.kwargs["with_digests"] is with_digests
 
 
 def test_build_sync_lists_missing_index_forces_indices_copy() -> None:

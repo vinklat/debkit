@@ -687,10 +687,8 @@ def test_packages_save_logs_each_refused_stanza_it_leaves_out(
     assert "'dists/other/InRelease' left out of the rewritten index." in caplog.messages
 
 
-@pytest.mark.parametrize("change", ["insert", "remove"])
-def test_packages_rewrite_keeps_the_kept_stanzas_and_the_refused_keys(change: str) -> None:
-    """An insert or remove rewrites only the kept stanzas; the refused key stays known, so no
-    later purge takes it for an orphan."""
+def _with_a_refused_stanza() -> Packages:
+    """Packages keeping `ok` and `gone` and refusing a stanza naming another dist's Release."""
     pkgs = _new_packages()
     pkgs._parse_indices(
         make_packages_block("ok", filename="pool/ok.deb")
@@ -702,17 +700,34 @@ def test_packages_rewrite_keeps_the_kept_stanzas_and_the_refused_keys(change: st
     pkgs.found_indices_paths = ["dists/bookworm/main/binary-amd64/Packages"]
     pkgs.release = MagicMock(spec=Release)
     pkgs.release.save.return_value = None
-    if change == "insert":
-        pkgs.insert(make_package("pool/new.deb"))
-    else:
-        pkgs.remove({"Package": re.compile("^gone$")})
+    return pkgs
+
+
+def test_packages_insert_rewrites_the_kept_stanzas_and_keeps_the_refused_key() -> None:
+    """The refused key stays known, so no later purge takes it for an orphan."""
+    pkgs = _with_a_refused_stanza()
+    pkgs.insert(make_package("pool/new.deb"))
 
     pkgs.save()
 
     written = _storage(pkgs).put.call_args.args[1]
-    assert b"pool/ok.deb" in written
-    assert (b"pool/new.deb" in written) is (change == "insert")
-    assert (b"pool/gone.deb" in written) is (change == "insert")
+    assert [name in written for name in (b"pool/ok.deb", b"pool/gone.deb", b"pool/new.deb")] == [
+        True,
+        True,
+        True,
+    ]
+    assert b"dists/other/InRelease" not in written
+    assert pkgs.refused == {"dists/other/InRelease"}
+
+
+def test_packages_remove_rewrites_the_kept_stanzas_and_keeps_the_refused_key() -> None:
+    pkgs = _with_a_refused_stanza()
+    pkgs.remove({"Package": re.compile("^gone$")})
+
+    pkgs.save()
+
+    written = _storage(pkgs).put.call_args.args[1]
+    assert [name in written for name in (b"pool/ok.deb", b"pool/gone.deb")] == [True, False]
     assert b"dists/other/InRelease" not in written
     assert pkgs.refused == {"dists/other/InRelease"}
 

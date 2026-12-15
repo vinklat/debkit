@@ -345,12 +345,14 @@ def _fs_action(
     verify_digests: bool = True,
     components: tuple[str, ...] | None = ("main",),
     archs: tuple[str, ...] = ("amd64",),
+    max_delete_percent: int = 100,
 ) -> ActionSync:
     """A real ActionSync between two storages, every source signature accepted.
 
     The target is a `StorageFS` on `target_dir` unless `target_storage` is given; both ends
     select `components`, or read them from the Release when it is None, select `archs`, and
-    verify digests unless `verify_digests` is False.
+    verify digests unless `verify_digests` is False. The run deletes at most
+    `max_delete_percent`, by default with no limit.
     """
     from debkit.repo.repo_rw import RepoRW
     from debkit.repo.repo_sync import RepoSync
@@ -364,7 +366,7 @@ def _fs_action(
     action.verify_existing = False
     action.indices_only = False
     action.allow_release_rollback = False
-    action._budget = DeletionBudget(100)
+    action._budget = DeletionBudget(max_delete_percent)
     action._purged = set()
     action.history_retention = HistoryRetention(max_age_days=0)
     action.source_url = "fs:///source"
@@ -1110,8 +1112,7 @@ def test_sync_keeps_a_held_payload_of_the_own_dists_tree(
     held = tmp_path / "tgt" / deb
     held.parent.mkdir(parents=True)
     held.write_bytes((tmp_path / "src" / deb).read_bytes())
-    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt")
-    action._budget = DeletionBudget(50)
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt", max_delete_percent=50)
     action.output = OutputType.json
 
     action.sync()
@@ -1122,6 +1123,28 @@ def test_sync_keeps_a_held_payload_of_the_own_dists_tree(
     assert report["refused"] == []
     assert report["refused_total"] == 0
     assert report["packages"]["added"]["main"]["amd64"][0]["Filename"] == deb
+
+
+def _held_files(root: Path) -> list[Path]:
+    """Every file under `root` but txstore's transaction records."""
+    return sorted(
+        path.relative_to(root)
+        for path in root.rglob("*")
+        if path.is_file() and not path.name.startswith(".transactions")
+    )
+
+
+def test_sync_refuses_deletions_past_the_limit_and_leaves_the_target(tmp_path: Path) -> None:
+    """The limit is checked before any transfer, so a refused run leaves every held object."""
+    write_dist(tmp_path / "src", packages={"a": "1"}, detached_signature=True)
+    write_dist(tmp_path / "tgt", packages={"a": "1", "b": "1", "c": "1"}, detached_signature=True)
+    before = _held_files(tmp_path / "tgt")
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt", max_delete_percent=10)
+
+    with pytest.raises(RepoSyncException, match="over the deletion limit of 10%"):
+        action.sync()
+
+    assert _held_files(tmp_path / "tgt") == before
 
 
 def test_sync_refuses_a_payload_copy_into_a_nested_dist_tree(tmp_path: Path) -> None:

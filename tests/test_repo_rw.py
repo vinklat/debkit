@@ -1359,15 +1359,14 @@ def test_check_fix_keeps_the_payloads_of_the_own_dists_tree(tmp_path: Path) -> N
 
 
 def test_check_fix_never_purges_a_key_a_refused_stanza_names(tmp_path: Path) -> None:
-    write_dist(tmp_path, "bookworm")
-    stray = tmp_path / "dists/bookworm/stray"
-    stray.write_bytes(b"x")
-    repo = _rw(tmp_path, "bookworm")
-    repo.components["main"].packages["amd64"].refused.add("dists/bookworm/stray")
+    """The stanza names an own-tree key with no binary package suffix, which the parse refuses;
+    the held object stays, since the index still names it."""
+    stray = "dists/bookworm/stray.txt"
+    write_dist(tmp_path, "bookworm", {"foo": "1", "stray": "1"}, filenames={"stray": stray})
 
-    repo.check(fix=True)
+    _rw(tmp_path, "bookworm").check(fix=True)
 
-    assert stray.exists()
+    assert (tmp_path / stray).exists()
 
 
 def test_check_fix_keeps_the_tree_of_a_dist_nested_in_the_own_one(tmp_path: Path) -> None:
