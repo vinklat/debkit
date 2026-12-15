@@ -367,7 +367,7 @@ def test_build_sync_lists_refuses_removals_past_the_deletion_limit(limit: int) -
     """A source that empties its index removes, not purges; the limit counts both."""
     src, tgt = _removing_two_of_four()
 
-    with pytest.raises(RepoSyncException, match="would delete 2 of 4 target objects"):
+    with pytest.raises(RepoSyncException, match="would delete 2 of the 4 held objects"):
         src.build_sync_lists(tgt, budget=DeletionBudget(limit))
 
 
@@ -400,7 +400,7 @@ def test_build_sync_lists_refuses_orphans_alone_under_a_zero_limit() -> None:
         same_hash=True,
     )
 
-    with pytest.raises(RepoSyncException, match="would delete 1 of 2 target objects"):
+    with pytest.raises(RepoSyncException, match="would delete 1 of the 2 held objects"):
         src.build_sync_lists(tgt, budget=DeletionBudget(0))
 
 
@@ -439,7 +439,7 @@ def test_build_sync_lists_deletion_share_leaves_out_the_index_set() -> None:
         tgt_list=[str(pkg) for pkg in held] + INDICES,
     )
 
-    with pytest.raises(RepoSyncException, match="would delete 2 of 2 target objects"):
+    with pytest.raises(RepoSyncException, match="would delete 2 of the 2 held objects"):
         src.build_sync_lists(tgt, budget=DeletionBudget(50))
 
 
@@ -471,7 +471,7 @@ def test_build_sync_lists_deletion_share_leaves_out_what_another_dist_claims(
     )
     _fix_shared_root(monkeypatch, tgt, SharedRoot("dists/bookworm/", frozenset(neighbour), True))
 
-    with pytest.raises(RepoSyncException, match="would delete 2 of 3 target objects"):
+    with pytest.raises(RepoSyncException, match="would delete 2 of the 3 held objects"):
         src.build_sync_lists(tgt, budget=DeletionBudget(30))
 
 
@@ -489,7 +489,7 @@ def test_build_sync_lists_charges_later_passes_against_the_first_base() -> None:
         tgt_list=["p1.deb", "p2.deb", *INDICES],
     )
 
-    with pytest.raises(RepoSyncException, match="would delete 4 of 4 target objects"):
+    with pytest.raises(RepoSyncException, match="would delete 4 of the 4 held objects"):
         src.build_sync_lists(tgt, budget=budget)
 
 

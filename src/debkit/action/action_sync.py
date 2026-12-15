@@ -38,7 +38,8 @@ if TYPE_CHECKING:
 
 ARCHITECTURES_DEFAULT = "amd64,arm64"
 INDICES_EXCLUDE_DEFAULT = ""
-# the largest share of its target objects a sync may delete -> [CONFIG.md](CONFIG.md#sync)
+# the largest share of the held objects outside the index set that no other dist claims a
+# sync may delete -> [CONFIG.md](CONFIG.md#sync)
 MAX_DELETE_PERCENT_DEFAULT = 50
 
 logger = logging.getLogger(__name__)

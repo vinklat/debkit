@@ -123,8 +123,8 @@ class DeletionBudget:
         total = self.spent + deleting
         if self.max_percent < 100 and total * 100 > self.max_percent * self.base:
             raise RepoSyncException(
-                f"would delete {total} of {self.base} target objects, over the deletion limit "
-                f"of {self.max_percent}%"
+                f"would delete {total} of the {self.base} held objects outside the index set "
+                f"that no other dist claims, over the deletion limit of {self.max_percent}%"
             )
         self.spent = total
 
