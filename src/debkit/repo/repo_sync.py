@@ -82,37 +82,38 @@ class RepoSyncException(Exception):
 class DeletionBudget:
     """What one sync run may still delete, across every pass of its transaction.
 
-    The share is measured once, by the first pass that deletes, so a source that keeps changing
+    The base is measured once, by the first pass that deletes, so a source that keeps changing
     cannot spend a fresh limit in each pass -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Attributes:
-        max_percent: The largest share of the target objects the run may delete, in percent;
-            100 sets no limit.
-        share: The objects the run may delete at most: the held objects outside the index set
-            that no other dist claims, as the first deleting pass found them; None until then.
+        max_percent: The largest share of the base the run may delete, in percent; 100 sets no
+            limit.
+        base: The objects the limit is a share of: the held objects outside the index set that no
+            other dist claims, as the first deleting pass found them; None until then.
         spent: The deletions the run's passes already planned.
     """
 
     max_percent: int
-    share: int | None = None
+    base: int | None = None
     spent: int = 0
 
-    def charge(self, deleting: int, share: int) -> None:
+    def charge(self, deleting: int, base: int) -> None:
         """Charge a pass's deletions against the run's limit.
 
         Args:
             deleting: The deletions the pass plans.
-            share: What the pass may delete at most, kept only by the first deleting pass.
+            base: The objects the pass's limit is a share of, kept only by the first deleting
+                pass.
 
         Raises:
-            RepoSyncException: If the run's deletions would exceed the share.
+            RepoSyncException: If the run's deletions would exceed the limit.
         """
-        if self.share is None:
-            self.share = share
+        if self.base is None:
+            self.base = base
         total = self.spent + deleting
-        if total * 100 > self.max_percent * self.share:
+        if self.max_percent < 100 and total * 100 > self.max_percent * self.base:
             raise RepoSyncException(
-                f"would delete {total} of {self.share} target objects, over the deletion limit "
+                f"would delete {total} of {self.base} target objects, over the deletion limit "
                 f"of {self.max_percent}%"
             )
         self.spent = total
@@ -329,18 +330,16 @@ class RepoSync(Repo):
         # another dist sharing the root keeps its tree and the payloads it lists, and the bytes
         # its indices pin; reading those claims loads every other dist, so only a pass that
         # deletes or overwrites reads them
-        shared: SharedRoot | None = None
+        # a target that cannot list holds no `existing_files`, so it plans no deletion
         if can_list and (purge_files or remove_pkg_files or replaced):
             shared = target_repo.shared_root(existing_files, with_digests=bool(replaced))
             purge_files = {file for file in purge_files if shared.deletable(file)}
             remove_pkg_files = {file for file in remove_pkg_files if shared.deletable(file)}
             copy_pkg_files -= _settle_overwrites(shared, replaced, target_repo)
-        if deleting := remove_pkg_files | purge_files:
-            # a deletion is planned only from a listing, which reads the claims above
-            assert shared is not None, "deletions planned without the shared root's claims"
-            # the index set is never deleted, so it would only dilute the share
-            share = len(existing_files - shared.claimed - set(indices))
-            budget.charge(len(deleting), share)
+            if deleting := remove_pkg_files | purge_files:
+                # the index set is never deleted, so it would only dilute the base
+                base = len(existing_files - shared.claimed - set(indices))
+                budget.charge(len(deleting), base)
 
         logger.info(" source repo: %d packages (total)", len(all_pkg_files))
         logger.info("     to copy: %d packages", len(copy_pkg_files))

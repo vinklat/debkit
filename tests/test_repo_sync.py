@@ -423,7 +423,7 @@ def test_build_sync_lists_deletion_share_leaves_out_what_another_dist_claims(
         src.build_sync_lists(tgt, budget=DeletionBudget(30))
 
 
-def test_build_sync_lists_charges_later_passes_against_the_first_share() -> None:
+def test_build_sync_lists_charges_later_passes_against_the_first_base() -> None:
     """Each pass of one run sees the target the previous pass shrank; a fresh limit per pass
     would let a source that keeps changing delete far past it."""
     budget = DeletionBudget(50)
@@ -448,7 +448,18 @@ def test_deletion_budget_spends_nothing_on_a_refused_charge() -> None:
     with pytest.raises(RepoSyncException):
         budget.charge(1, 1)
 
-    assert (budget.share, budget.spent) == (4, 2)
+    assert (budget.base, budget.spent) == (4, 2)
+
+
+def test_deletion_budget_at_100_percent_never_refuses() -> None:
+    """A later pass may delete objects the first base never counted, as payloads an earlier
+    pass copied; 100 sets no limit, so the run is never refused."""
+    budget = DeletionBudget(100)
+    budget.charge(10, 10)
+
+    budget.charge(3, 7)
+
+    assert (budget.base, budget.spent) == (10, 13)
 
 
 _NESTED_RELEASE = "dists/bookworm/mongodb-org/8.0/Release"
