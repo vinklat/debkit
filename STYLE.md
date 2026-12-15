@@ -81,7 +81,8 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   `--- Logging error:` line instead of raising into Python's unescaped fallback.
 - Log a walk over untrusted records that warns per record before any work (root Release tokens and
   listed index paths, index stanzas, Release-owned paths in indices, source digests, shared-root
-  dists) through `log_cap.CappedLines`: at most `LINES_MAX` (10) lines, then one counting the rest.
+  dists, `dists/` trees no Release names) through `log_cap.CappedLines`: at most `LINES_MAX` (10)
+  lines, then one counting the rest.
 - Name the first `LINES_MAX` records in an error or summary naming such records (held payloads a
   sync would overwrite, the shared-root dists kept, the payloads a sync still failed after its
   retries) and count the rest.
@@ -89,7 +90,8 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   sync copies again, a `check` listing) or the `using its indices` line naming the architectures a
   load selects: each is the only record of which item failed or was selected.
 - End a shared-root walk that leaves the root incomplete with one uncapped line counting its unsafe
-  dist names and the dists failing to load, since a failure past the cap is only counted.
+  dist names, the dists failing to load, and the `dists/` trees no listed Release names, since a
+  failure past the cap is only counted.
 - Log the root Release token walks of every `Repo` selection (`load`, `get_archs`, the mirror index
   set) through `Repo._select`, each line once per repository; the selection query
   (`release.select_from_release`) logs nothing. Log an unsafe index path the root Release lists once
