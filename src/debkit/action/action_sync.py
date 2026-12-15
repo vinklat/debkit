@@ -21,8 +21,10 @@ from debkit.action import (
     open_target_repo,
     recorded_write,
 )
+from debkit.argtypes import percent_type
 from debkit.repo.component import IndexLoad
 from debkit.repo.hashes import ChecksumException
+from debkit.repo.log_cap import LINES_MAX
 from debkit.repo.params import is_valid_arch
 from debkit.repo.release import ReleaseNotFoundException
 from debkit.repo.repo_sync import RepoSync
@@ -36,6 +38,8 @@ if TYPE_CHECKING:
 
 ARCHITECTURES_DEFAULT = "amd64,arm64"
 INDICES_EXCLUDE_DEFAULT = ""
+# the largest share of its target objects a sync may delete -> [CONFIG.md](CONFIG.md#sync)
+MAX_PURGE_PERCENT_DEFAULT = 50
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -114,6 +118,8 @@ class ActionSync(Action):
         self.verify_existing: bool = pars.verify_existing
         self.indices_only: bool = pars.indices_only
         self.allow_release_rollback: bool = pars.allow_release_rollback
+        self.max_purge_percent: int = pars.max_purge_percent
+        self._purged: set[str] = set()
         self.source_url: str = pars.source_url
         self.target_url: str = pars.target_url
 
@@ -141,6 +147,9 @@ class ActionSync(Action):
         """
         print(f"Added {diff.count_pkgs_to_copy()} packages.")
         print(f"Removed {diff.count_pkgs_to_remove()} packages.")
+        print(f"Purged {len(self._purged)} objects.")
+        if refused := self.source_repo.refused_payloads():
+            print(f"Refused {len(refused)} index entries.")
         print(
             f"{self._target_metrics.write_objects_total} objects "
             f"({naturalsize(self._target_metrics.write_bytes)}) transferred."
@@ -153,8 +162,14 @@ class ActionSync(Action):
             diff: Repository diff object.
             source: The source repository the sync read.
         """
+        # refused keys come from a remote index and are unbounded, so only the first are listed
+        # -> [VALIDATION.md](VALIDATION.md#filename-safety)
+        refused = sorted(source.refused_payloads())
         json_dict: dict[str, Any] = {
             "packages": diff.dump(),
+            "purged": sorted(self._purged),
+            "refused": refused[:LINES_MAX],
+            "refused_total": len(refused),
             "transfer": {"metrics": {}},
         }
         json_dict["transfer"]["metrics"]["source_storage"] = source.storage.metrics.dump()
@@ -225,12 +240,17 @@ class ActionSync(Action):
             False when the plan was empty, so nothing was synced.
         """
         logger.info("Building filelists...")
-        plan = self.source_repo.build_sync_lists(self.target_repo, indices_only=self.indices_only)
+        plan = self.source_repo.build_sync_lists(
+            self.target_repo,
+            indices_only=self.indices_only,
+            max_purge_percent=self.max_purge_percent,
+        )
         if plan.is_empty():
             logger.info("Nothing to sync.")
             return False
         # a ChecksumException propagates to discard the transaction; cli.py logs it
         self.source_repo.sync(self.target_repo, plan)
+        self._purged.update(plan.purged)
         return True
 
     def _check_fresh(self, *floors: str | None) -> None:
@@ -348,6 +368,16 @@ class ActionSync(Action):
             help="accept a source Release older than the target or past its Valid-Until",
             action=BooleanOptionalAction,
             default=False,
+        )
+
+        parser.add_env_argument(
+            "--max-purge-percent",
+            env="DEBKIT_MAX_PURGE_PERCENT",
+            dest="max_purge_percent",
+            help="largest share of the dist's target objects a sync may delete, in percent; "
+            "100 disables the limit",
+            type=percent_type,
+            default=MAX_PURGE_PERCENT_DEFAULT,
         )
 
         parser.add_argument(

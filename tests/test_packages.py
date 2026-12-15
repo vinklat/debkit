@@ -130,17 +130,57 @@ def test_packages_parse_indices_drops_an_empty_filename(caplog: pytest.LogCaptur
     assert "unsafe package path" in caplog.text
 
 
-@pytest.mark.parametrize("filename", ["dists/bullseye/InRelease", "dists"])
-def test_packages_parse_indices_drops_a_filename_in_the_dists_tree(
+@pytest.mark.parametrize(
+    "filename",
+    ["dists/bullseye/InRelease", "dists", "Dists/bullseye/InRelease", "dists/bookworm/InRelease"],
+    ids=["other-dist", "tree-root", "case-variant", "own-metadata"],
+)
+def test_packages_parse_indices_refuses_a_filename_the_index_tree_rule_refuses(
     filename: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Every dist sharing a componented root keeps its metadata under `dists/`."""
+    """A refused stanza is not mirrored, but its key is kept so no purge takes it for an orphan."""
     pkgs = _new_packages()
     with caplog.at_level(logging.WARNING):
         n = pkgs._parse_indices(make_packages_block("evil", filename=filename))
 
     assert n == 0
-    assert "dists/ tree" in caplog.text
+    assert pkgs.packages == {}
+    assert pkgs.refused == {filename}
+    assert pkgs.unmirrorable()
+    assert "no payload of this dist's dists/ tree" in caplog.text
+
+
+def test_packages_parse_indices_keeps_a_binary_package_of_the_own_dists_tree() -> None:
+    """Docker keeps its `.deb` files in `dists/<dist>/pool/`, a payload like any other."""
+    pkgs = _new_packages()
+    filename = "dists/bookworm/pool/stable/amd64/containerd.io_1.7_amd64.deb"
+
+    assert pkgs._parse_indices(make_packages_block("containerd.io", filename=filename)) == 1
+    assert filename in pkgs.packages
+    assert pkgs.refused == set()
+    assert not pkgs.unmirrorable()
+
+
+def test_packages_unsafe_filename_is_not_recorded_as_refused() -> None:
+    """Storage can never hold an unsafe key, so it needs no keeping from the purge."""
+    pkgs = _new_packages()
+    pkgs._parse_indices(make_packages_block("evil", filename="../escape.deb"))
+
+    assert pkgs.refused == set()
+    assert not pkgs.unmirrorable()
+
+
+def test_packages_with_one_kept_stanza_is_mirrorable() -> None:
+    pkgs = _new_packages()
+    data = (
+        make_packages_block("ok")
+        + "\n"
+        + make_packages_block("evil", filename="dists/other/InRelease")
+    )
+    pkgs._parse_indices(data)
+
+    assert len(pkgs) == 1
+    assert not pkgs.unmirrorable()
 
 
 def test_packages_parse_indices_keeps_a_dists_filename_of_a_flat_layout() -> None:
@@ -616,6 +656,25 @@ def test_packages_save_writes_each_indices_and_release_once() -> None:
     pkgs.release.save.assert_called_once()  # regression: was called once per file
     assert ret is not None
     assert "dists/bookworm/main/binary-amd64/Release" in ret
+
+
+def test_packages_save_logs_each_refused_stanza_it_leaves_out(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A rewrite never signs a refused stanza, but says which ones it left out."""
+    pkgs = _new_packages()
+    pkgs._parse_indices(make_packages_block("evil", filename="dists/other/InRelease"))
+    pkgs.modified = True
+    pkgs.found_indices_paths = ["dists/bookworm/main/binary-amd64/Packages"]
+    pkgs.release = MagicMock(spec=Release)
+    pkgs.release.save.return_value = None
+
+    with caplog.at_level(logging.WARNING):
+        pkgs.save()
+
+    written = _storage(pkgs).put.call_args.args[1]
+    assert b"dists/other/InRelease" not in written
+    assert "'dists/other/InRelease' left out of the rewritten index." in caplog.messages
 
 
 def test_packages_save_rewrites_the_uncompressed_index_the_release_lists(tmp_path: Path) -> None:

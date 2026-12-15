@@ -296,3 +296,88 @@ def test_pool_path_follows_the_debian_source_pool_layout(
 )
 def test_remove_prefix_from_path_strips_only_the_prefix_directory(path: str, expected: str) -> None:
     assert remove_prefix_from_path(path, "dists/bookworm") == expected
+
+
+_MONGO_DIST = "bookworm/mongodb-org/8.0"
+
+
+@pytest.mark.parametrize(
+    ("dist", "path"),
+    [
+        ("foo", "dists/foo/pool/main/x.deb"),
+        ("foo", "dists/foo/main/binary-amd64/x.udeb"),
+        ("foo", "dists/foo/main/binary-amd64/x-dbgsym.ddeb"),
+        (_MONGO_DIST, f"dists/{_MONGO_DIST}/main/binary-amd64/mongodb-org_8.0_amd64.deb"),
+        ("foo", "pool/main/x/x.deb"),
+    ],
+    ids=["docker-pool", "udeb", "ddeb", "mongodb-nested-dist", "outside-dists"],
+)
+def test_refuses_payload_key_accepts_a_binary_package_of_the_own_tree(dist: str, path: str) -> None:
+    """Docker, MongoDB, pgAdmin, and Proxmox keep their `.deb` files under the own dist tree."""
+    assert not RepoParams(dist=dist, components=["main"]).refuses_payload_key(path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "dists",
+        "dists/other/x.deb",
+        "dists/fooo/x.deb",
+        "Dists/other/InRelease",
+        "DISTS/foo/x.deb",
+        "Dists/foo/x.deb",
+        "diſts/other/x.deb",
+        "dists/foo/InRelease",
+        "dists/foo/inrelease",
+        "dists/foo/Release.gpg",
+        "dists/foo/main/binary-amd64/Packages.gz",
+        "dists/foo/main/i18n/Translation-en",
+        "dists/foo/main/binary-amd64/by-hash/SHA256/ab",
+        "dists/foo/x/Release",
+        "dists/foo/x.DEB",
+    ],
+    ids=[
+        "tree-root",
+        "other-dist",
+        "dist-name-prefix",
+        "case-variant-other",
+        "upper-case-own",
+        "case-variant-own",
+        "long-s",
+        "own-inrelease",
+        "own-inrelease-lower",
+        "own-signature",
+        "own-index",
+        "own-translation",
+        "own-by-hash",
+        "fabricated-dist",
+        "upper-case-suffix",
+    ],
+)
+def test_refuses_payload_key_refuses_every_other_key_of_the_index_tree(path: str) -> None:
+    """Only an own-tree binary package is a payload; anything else could overwrite metadata, also
+    through a case-insensitive storage."""
+    assert RepoParams(dist="foo", components=["main"]).refuses_payload_key(path)
+
+
+def test_refuses_payload_key_refuses_the_whole_tree_without_a_dist() -> None:
+    """A layout with no dist has no own tree, so no key in `dists/` is its payload."""
+    assert RepoParams(components=["main"]).refuses_payload_key("dists/foo/pool/x.deb")
+
+
+def test_refuses_payload_key_leaves_a_flat_layout_alone() -> None:
+    """A flat layout has no `dists/` tree, so the path is an ordinary payload there."""
+    params = RepoParams(dist="foo", components=["main"])
+    params.is_flat = True
+
+    assert not params.refuses_payload_key("dists/other/InRelease")
+    assert not params.in_index_tree("Dists/x")
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [("dists/x", True), ("Dists/x", True), ("diſts", True), ("pool/dists/x", False)],
+    ids=["exact", "case-variant", "long-s", "nested-segment"],
+)
+def test_in_index_tree_folds_the_first_segment(path: str, expected: bool) -> None:
+    assert RepoParams(dist="foo", components=["main"]).in_index_tree(path) is expected

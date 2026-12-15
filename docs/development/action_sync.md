@@ -72,6 +72,12 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
   closed one logs `Transaction closed.` → [STORAGE.md](../../STORAGE.md#transaction-outcome).
 - A non-transactional target skips begin, commit, and discard; atomicity on a failing backend is
   best-effort → [STORAGE.md](../../STORAGE.md#transactions).
+- `build_sync_lists` refuses, before any transfer, a source index whose every stanza the index-tree
+  rule refused, a payload copy into another dist's tree, and deletions past `--max-purge-percent` of
+  what no other dist claims; a refused key is never purged →
+  [VALIDATION.md](../../VALIDATION.md#filename-safety),
+  [VALIDATION.md](../../VALIDATION.md#index-selection). The orphans each pass deleted are reported
+  as `purged`.
 - Which index files `build_sync_lists` copies is decided from the root Release digest block →
   [repo_sync_indices.md](repo_sync_indices.md).
 - Which of its storages follow redirects → [STORAGE.md](../../STORAGE.md#construction) (Redirect

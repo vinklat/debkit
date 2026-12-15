@@ -5,6 +5,15 @@ release steps → [SETUP.md](SETUP.md#release).
 
 ## Unreleased
 
+| Change | Migration |
+| -- | -- |
+| Own-tree payloads | A `Filename` under the own `dists/<dist>/` ending in `.deb`, `.udeb`, or `.ddeb`, as Docker, MongoDB, pgAdmin, and Proxmox publish, is mirrored instead of skipped; 0.1.4 purged such payloads from the target as orphans. Run `debkit revert` on a target a 0.1.4 sync emptied → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Refused index-tree keys | A `Filename` in another dist's tree, an own-tree name without a binary package suffix, or a `dists` segment in any letter case, as `Dists/`, is refused; its key is never purged by a sync or `check --fix`, and a rewrite by `insert` or `remove` logs the stanza it leaves out → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Unmirrorable index | A sync whose source index holds only refused stanzas fails with `Sync failed.` instead of reporting an empty repository → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Deletion limit | A sync deleting more than 50 % of the target objects no other dist claims, removals and orphans together, fails with `Sync failed.` before any transfer; set `--max-purge-percent` / `DEBKIT_MAX_PURGE_PERCENT` to `100` for the old behavior → [CONFIG.md](CONFIG.md#sync). |
+| Nested dists | A shared root names other dists by their root Release files, so a dist holding `/`, as `bookworm/mongodb-org/8.0`, loads, and one nested in the synced dist's tree keeps its tree and payloads; a copy into it fails the sync → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync output | `sync -o json` adds `purged`, the orphans deleted, and `refused` with `refused_total`, the refused index keys, the first 10 listed; brief output adds `Purged N objects.` and, when any, `Refused N index entries.` |
+
 ## 0.1.4 - 2026-12-14
 
 Approved redirects of GPG-verified repositories, the transaction outcome after a failed write, and

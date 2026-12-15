@@ -15,7 +15,7 @@ from datetime import UTC
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import IO, cast
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import ANY, MagicMock, call, patch
 
 import pytest
 import txstore
@@ -1273,7 +1273,10 @@ def test_shared_root_counts_a_dist_that_did_not_load_past_the_cap_of_unsafe_ones
     assert not shared.complete
     refusals = [m for m in caplog.messages if "is not a safe name" in m]
     assert len(refusals) == LINES_MAX
-    held = "nothing outside dists/bookworm/ is deleted or overwritten."
+    held = (
+        "nothing outside dists/bookworm/, and no binary package inside it, is deleted or "
+        "overwritten."
+    )
     assert sum(held in m for m in caplog.messages) == 1
     assert not any("did not load" in m for m in caplog.messages)
     assert caplog.messages[-1] == (
@@ -1324,3 +1327,123 @@ def test_binary_archs_drops_the_source_arch_and_a_componented_empty_one(
     repo = RepoRW(make_storage_mock(), params)
 
     assert repo.binary_archs() == expected
+
+
+# ---------------------------------------------------------------------------
+# payloads in the own dists/ tree, refused keys, and nested dists (#25)
+# ---------------------------------------------------------------------------
+
+_MONGO = "bookworm/mongodb-org/8.0"
+
+
+def _rw(root: Path, dist: str) -> RepoRW:
+    repo = RepoRW(StorageFS(str(root)), RepoParams(dist, ["main"], ["amd64"], verify_gpg=False))
+    repo.load()
+    return repo
+
+
+def test_check_fix_keeps_the_payloads_of_the_own_dists_tree(tmp_path: Path) -> None:
+    """Regression #25: a `Filename` under `dists/<dist>/` was dropped, so `check --fix` purged
+    the payload as an orphan."""
+    write_dist(tmp_path, "bookworm", {"foo": "1"}, in_dist_tree=True)
+    payload = tmp_path / "dists/bookworm" / payload_path("foo", "1")
+
+    report = _rw(tmp_path, "bookworm").check(fix=True)
+
+    assert payload.exists()
+    assert report.orphans == []
+
+
+def test_check_fix_never_purges_a_key_a_refused_stanza_names(tmp_path: Path) -> None:
+    write_dist(tmp_path, "bookworm")
+    stray = tmp_path / "dists/bookworm/stray"
+    stray.write_bytes(b"x")
+    repo = _rw(tmp_path, "bookworm")
+    repo.components["main"].packages["amd64"].refused.add("dists/bookworm/stray")
+
+    repo.check(fix=True)
+
+    assert stray.exists()
+
+
+def test_check_fix_keeps_the_tree_of_a_dist_nested_in_the_own_one(tmp_path: Path) -> None:
+    """`dists/bookworm/` holds the whole tree of `bookworm/mongodb-org/8.0`, which the old
+    first-segment parse never loaded, so its Release, index, and payload read as orphans."""
+    write_dist(tmp_path, "bookworm", {"foo": "1"})
+    write_dist(tmp_path, _MONGO, {"mongodb-org": "8"}, in_dist_tree=True)
+    nested = sorted(path for path in (tmp_path / f"dists/{_MONGO}").rglob("*") if path.is_file())
+
+    _rw(tmp_path, "bookworm").check(fix=True)
+
+    assert nested
+    assert all(path.exists() for path in nested)
+
+
+def test_check_fix_of_a_nested_dist_keeps_the_dist_around_it(tmp_path: Path) -> None:
+    write_dist(tmp_path, "bookworm", {"foo": "1"})
+    write_dist(tmp_path, _MONGO, {"mongodb-org": "8"}, in_dist_tree=True)
+    outer = [tmp_path / "dists/bookworm/Release", tmp_path / payload_path("foo", "1")]
+
+    repo = _rw(tmp_path, _MONGO)
+    shared = repo.shared_root()
+    repo.check(fix=True)
+
+    assert shared.complete
+    assert shared.neighbours == ()
+    assert all(path.exists() for path in outer)
+
+
+def test_shared_root_loads_sibling_dists_whose_names_hold_a_slash(tmp_path: Path) -> None:
+    """The first-segment parse probed `bookworm`, which has no Release, so every such root read
+    as incomplete."""
+    write_dist(tmp_path, _MONGO, {"mongodb-org": "8"}, in_dist_tree=True)
+    write_dist(tmp_path, "bookworm/mongodb-org/7.0", {"mongodb-org": "7"}, in_dist_tree=True)
+    sibling = f"dists/bookworm/mongodb-org/7.0/{payload_path('mongodb-org', '7')}"
+
+    shared = _rw(tmp_path, _MONGO).shared_root()
+
+    assert shared.complete
+    assert sibling in shared.claimed
+    assert shared.neighbours == ("dists/bookworm/mongodb-org/7.0/",)
+
+
+def test_shared_root_is_unknown_while_a_dists_tree_holds_no_release(tmp_path: Path) -> None:
+    write_dist(tmp_path, "bookworm")
+    (tmp_path / "dists/leftover/main").mkdir(parents=True)
+    (tmp_path / "dists/leftover/main/old").write_bytes(b"x")
+
+    shared = _rw(tmp_path, "bookworm").shared_root()
+
+    assert not shared.complete
+    assert "dists/leftover/main/old" in shared.claimed
+
+
+def test_shared_root_names_no_dist_by_a_per_component_release() -> None:
+    existing = {"dists/trixie/Release", "dists/trixie/main/binary-amd64/Release"}
+
+    with patch("debkit.repo.shared_root._claims_of", return_value={}) as claims_of:
+        shared = shared_root_claims(make_storage_mock(), make_params(), existing=existing)
+
+    claims_of.assert_called_once_with(ANY, "trixie")
+    assert shared.complete
+    assert shared.neighbours == ("dists/trixie/",)
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("dists/foo/main/binary-amd64/Packages.old", True),
+        ("dists/foo/pool/x.deb", False),
+        ("dists/foo/x.udeb", False),
+        ("pool/x.deb", False),
+        ("dists/foo/nested/x", False),
+    ],
+    ids=["own-index", "own-deb", "own-udeb", "pool", "nested-tree"],
+)
+def test_deletable_keeps_own_tree_binary_packages_while_claims_are_unknown(
+    path: str, expected: bool
+) -> None:
+    """A dist nested in the own tree may list an own-tree binary package the listing missed."""
+    shared = SharedRoot("dists/foo/", frozenset(), False, None, ("dists/foo/nested/",))
+
+    assert shared.deletable(path) is expected

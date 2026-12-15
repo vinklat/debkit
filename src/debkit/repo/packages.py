@@ -105,6 +105,7 @@ class Packages:
         params: The parameters for the Packages object.
         release: The release object.
         packages: The packages objects from Packages indices file.
+        refused: Keys of the stanzas the payload-key rule refused, never mirrored nor purged.
         used_indices_path: The Packages file used for self.packages.
         found_indices_paths: Every index form the Release lists that this container reads or
             writes: found by `load`, planned by `setup`.
@@ -126,6 +127,7 @@ class Packages:
         self.params = params
         self.release = Release(storage, params)
         self.packages: dict[str, Package] = {}
+        self.refused: set[str] = set()
         self.used_indices_path = ""
         self.found_indices_paths: list[str] = []
         self.modified = False
@@ -206,13 +208,16 @@ class Packages:
                         quote_brief(pkg_name),
                     )
                     continue
-                # a payload under `dists/` would overwrite the metadata of any dist sharing the
-                # root -> [VALIDATION.md](VALIDATION.md#filename-safety)
-                if self.params.is_index_tree_key(pkg_name):
+                # a key in the `dists/` tree outside the own tree, or one there that is no binary
+                # package, could overwrite the metadata of any dist sharing the root; its key is
+                # kept so no purge takes it for an orphan
+                # -> [VALIDATION.md](VALIDATION.md#filename-safety)
+                if self.params.refuses_payload_key(pkg_name):
                     skipped.add(
-                        "%s named in an index lies in the dists/ tree. Skipped.",
+                        "%s named in an index is no payload of this dist's dists/ tree. Skipped.",
                         quote_brief(pkg_name),
                     )
+                    self.refused.add(pkg_name)
                     continue
 
                 self.packages[pkg_name] = package
@@ -414,6 +419,12 @@ class Packages:
         if not self.modified:
             return None
 
+        # a refused stanza names no payload this dist may hold, so a rewrite leaves it out rather
+        # than sign it -> [VALIDATION.md](VALIDATION.md#filename-safety)
+        with CappedLines(logger, "refused stanzas left out of a rewritten index") as dropped:
+            for key in sorted(self.refused):
+                dropped.add("%s left out of the rewritten index.", quote_brief(key))
+
         data = self._serialize_indices()
         raw = data.encode("utf-8")
         ret: dict[str, dict[str, str]] = {}
@@ -533,6 +544,14 @@ class Packages:
         if package is None:
             return None
         return {**package.get_digests(), "Size": str(package.fields.get("Size", ""))}
+
+    def unmirrorable(self) -> bool:
+        """Report whether the payload-key rule refused every stanza of the index.
+
+        Returns:
+            True when the index holds refused stanzas and no kept one.
+        """
+        return not self.packages and bool(self.refused)
 
     def __len__(self) -> int:
         """Return the number of packages.

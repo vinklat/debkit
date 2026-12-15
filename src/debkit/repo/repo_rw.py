@@ -289,8 +289,8 @@ class RepoRW(Repo):
         Missing are the payloads and the parsed component indices the listing lacks:
         the root Release files were just read and nothing is probed, so a listing that
         disagrees with a read cannot make them missing. Orphans are listed paths that
-        neither the package set nor the index set holds, and no other dist sharing the root
-        claims -> [CONFIG.md](CONFIG.md#check).
+        neither the package set nor the index set holds, no refused stanza names, and no other
+        dist sharing the root claims -> [CONFIG.md](CONFIG.md#check).
 
         Args:
             payloads: The payload paths the indices list, from `_payload_files()`.
@@ -306,7 +306,9 @@ class RepoRW(Repo):
             return ConsistencyLists([], [], unlisted_shared_root(self.params))
 
         indices = self._get_indices()
-        missing, orphans = missing_and_unclaimed(payloads, indices, existing_files)
+        missing, orphans = missing_and_unclaimed(
+            payloads, indices, existing_files, keep=self.refused_payloads()
+        )
         shared = self.shared_root(existing_files, with_digests=with_digests)
         orphans = {file for file in orphans if shared.deletable(file)}
         parsed = {

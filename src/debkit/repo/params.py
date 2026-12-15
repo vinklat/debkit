@@ -47,6 +47,11 @@ _ARCH_TOKEN = re.compile(r"[a-z0-9][a-z0-9-]*")
 # would otherwise name a storage directory -> [VALIDATION.md](VALIDATION.md#architectures)
 ARCH_MAX = 64
 
+# The only payloads a componented layout keeps in its own `dists/<dist>/` tree: binary packages,
+# as Docker, MongoDB, and Proxmox place them; no index or Release name ends so
+# -> [VALIDATION.md](VALIDATION.md#filename-safety)
+OWN_TREE_PAYLOAD_SUFFIXES = (".deb", ".udeb", ".ddeb")
+
 # a real dist names a directory of a flat layout; the empty string names none
 # -> [VALIDATION.md](VALIDATION.md#distribution-names)
 _REAL_DIST = re.compile(r"[A-Za-z0-9]+")
@@ -284,20 +289,43 @@ class RepoParams:
         """
         return "" if self.is_flat or not self.dist else f"dists/{self.dist}"
 
-    def is_index_tree_key(self, path: str) -> bool:
-        """Report whether a payload key lands in the `dists/` tree of a componented layout.
+    def in_index_tree(self, path: str) -> bool:
+        """Report whether a key lands in the `dists/` tree of a componented layout.
 
-        Every dist sharing the root keeps its Release and indices there, so a remote
-        `Filename` or `Directory` naming that tree would overwrite another dist's metadata
-        -> [VALIDATION.md](VALIDATION.md#filename-safety). A flat layout has no such tree.
+        Every dist sharing the root keeps its Release and indices there. The first segment is
+        compared case-folded, since a case-insensitive storage writes `Dists/` or `diſts/`
+        into the same tree -> [VALIDATION.md](VALIDATION.md#filename-safety). A flat layout
+        has no such tree.
+
+        Args:
+            path: A POSIX-normalized key.
+
+        Returns:
+            True for a key whose first segment folds to `dists` in a componented layout.
+        """
+        return not self.is_flat and path.split("/", 1)[0].casefold() == "dists"
+
+    def refuses_payload_key(self, path: str) -> bool:
+        """Report whether a remote `Filename` may not name a payload key.
+
+        A key in the `dists/` tree is a payload only under the exact own `dists/<dist>/`
+        prefix and with a binary package suffix, which no index, Release, signature, or
+        `by-hash` object carries; anything else there could overwrite metadata of this dist
+        or another one sharing the root -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
         Args:
             path: A POSIX-normalized payload key.
 
         Returns:
-            True for `dists` or a key under `dists/` in a componented layout.
+            True for a key in the `dists/` tree outside the own tree, or inside it without a
+            binary package suffix.
         """
-        return not self.is_flat and (path == "dists" or path.startswith("dists/"))
+        if not self.in_index_tree(path):
+            return False
+        prefix = self.indices_prefix
+        if not prefix or not path.startswith(f"{prefix}/"):
+            return True
+        return not path.endswith(OWN_TREE_PAYLOAD_SUFFIXES)
 
     @property
     def _flat_dir(self) -> str | None:

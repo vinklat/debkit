@@ -70,6 +70,8 @@ def _make_action(*, storage: object = None) -> ActionSync:
     action.verify_existing = False
     action.indices_only = False
     action.allow_release_rollback = False
+    action.max_purge_percent = 100
+    action._purged = set()
     action.history_retention = HistoryRetention(max_age_days=0)
     action.source_url = "fs:///src"
     action.target_url = "s3:///tgt"
@@ -83,6 +85,7 @@ def _make_action(*, storage: object = None) -> ActionSync:
     source.release.content_sha256 = "hash1"
     source.storage = MagicMock()
     source.build_sync_lists.return_value = SyncPlan(["pkg.deb"], [], set())
+    source.refused_payloads.return_value = set()
     source.sync.return_value = []
     unchanged = create_autospec(RepoDiff, instance=True)
     unchanged.is_empty.return_value = True
@@ -361,6 +364,8 @@ def _fs_action(
     action.verify_existing = False
     action.indices_only = False
     action.allow_release_rollback = False
+    action.max_purge_percent = 100
+    action._purged = set()
     action.history_retention = HistoryRetention(max_age_days=0)
     action.source_url = "fs:///source"
     action.target_url = "fs:///target"
@@ -1093,6 +1098,77 @@ def test_sync_prints_json_report(tmp_path: Path, capsys: pytest.CaptureFixture[s
     assert report["transfer"]["metrics"]["target_storage"]["write_objects_total"] > 0
 
 
+def test_sync_keeps_a_held_payload_of_the_own_dists_tree(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Regression #25: a source keeping its `.deb` files under `dists/<dist>/`, as Docker does,
+    read as empty, and the sync purged every payload the target already held, exiting 0."""
+    write_dist(
+        tmp_path / "src", packages={"hello": "1.0"}, detached_signature=True, in_dist_tree=True
+    )
+    deb = f"dists/bookworm/{payload_path('hello', '1.0')}"
+    held = tmp_path / "tgt" / deb
+    held.parent.mkdir(parents=True)
+    held.write_bytes((tmp_path / "src" / deb).read_bytes())
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt")
+    action.max_purge_percent = 50
+    action.output = OutputType.json
+
+    action.sync()
+
+    report = json.loads(capsys.readouterr().out)
+    assert held.exists()
+    assert report["purged"] == []
+    assert report["refused"] == []
+    assert report["refused_total"] == 0
+    assert report["packages"]["added"]["main"]["amd64"][0]["Filename"] == deb
+
+
+def test_sync_passes_the_deletion_limit_to_every_pass() -> None:
+    action = _make_action()
+    action.max_purge_percent = 37
+
+    action.sync()
+
+    assert _source(action).build_sync_lists.call_args.kwargs["max_purge_percent"] == 37
+
+
+def test_sync_prints_purged_and_capped_refused_keys() -> None:
+    """The refused keys come from a remote index, so the JSON lists the first few and a total."""
+    action = _make_action()
+    action.output = OutputType.json
+    _source(action).build_sync_lists.return_value = SyncPlan(
+        ["pkg.deb"], ["junk.deb"], set(), ("junk.deb",)
+    )
+    refused = {f"dists/other/{i:02}.deb" for i in range(LINES_MAX + 2)}
+    _source(action).refused_payloads.return_value = refused
+
+    # the mocked storages carry no real metrics, so the report is read before it is serialized
+    with patch("debkit.action.action_sync.dump_json", return_value="{}") as dumped:
+        action.sync()
+
+    report = dumped.call_args.args[0]
+    assert report["purged"] == ["junk.deb"]
+    assert report["refused"] == sorted(refused)[:LINES_MAX]
+    assert report["refused_total"] == LINES_MAX + 2
+
+
+def test_sync_brief_counts_purged_objects_and_refused_entries(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    action = _make_action()
+    _source(action).build_sync_lists.return_value = SyncPlan(
+        ["pkg.deb"], ["junk.deb"], set(), ("junk.deb",)
+    )
+    _source(action).refused_payloads.return_value = {"dists/other/x.deb"}
+
+    action.sync()
+
+    out = capsys.readouterr().out.splitlines()
+    assert "Purged 1 objects." in out
+    assert "Refused 1 index entries." in out
+
+
 def test_sync_over_an_older_mirror_replaces_its_stale_payload(tmp_path: Path) -> None:
     """A real fs→fs v2→v3 sync deletes the payload v3 no longer lists, in one transaction."""
     _write_tree(tmp_path / "src", "Wed, 01 Oct 2025 00:00:00 UTC", "2")
@@ -1635,6 +1711,7 @@ def _sync_pars(**flags: object) -> Namespace:
         "verify_existing": False,
         "indices_only": False,
         "allow_release_rollback": False,
+        "max_purge_percent": 50,
     }
     fields.update(flags)
     return storage_namespace(**fields)
@@ -1728,13 +1805,18 @@ def test_init_selects_the_target_architecture_for_a_check_namespace() -> None:
 
 
 def test_init_reads_the_sync_flags() -> None:
-    """Non-default `--verify-existing` and `--allow-release-rollback` survive `__init__`."""
+    """Non-default `--verify-existing`, `--allow-release-rollback`, and `--max-purge-percent`
+    survive `__init__`."""
     action, _ = _init_action(
-        verify_existing=True, allow_release_rollback=True, output=OutputType.json
+        verify_existing=True,
+        allow_release_rollback=True,
+        max_purge_percent=7,
+        output=OutputType.json,
     )
 
     assert action.verify_existing is True
     assert action.allow_release_rollback is True
+    assert action.max_purge_percent == 7
     assert action.output is OutputType.json
 
 

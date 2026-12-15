@@ -127,14 +127,18 @@ settled per entry by its transfer; the source is never probed.
 | Payload deletion | A payload dropped from one source index is deleted from the target only when no selected source index still lists it, so a shared `all` payload survives its removal from one architecture | — |
 | Shared root | A componented root may hold other dists beside the own one, sharing `pool/`: a sync, `check --fix`, or `remove` never deletes a path under another `dists/<dist>/` | — |
 | Shared root payload | A sync, `check --fix`, or `remove` never deletes a payload another dist's index lists, except a corrupt one under the corrupt-payload row | — |
-| Shared root payload key | No source payload key lands under `dists/` → [Filename safety](#filename-safety) | — |
+| Shared root payload key | A source payload key in the `dists/` tree lands only in the own `dists/<dist>/` → [Filename safety](#filename-safety) | — |
+| Shared root nested tree | A sync never copies a payload into the `dists/<dist>/` tree of another dist, as `dists/bookworm/mongodb-org/8.0/` nested in `bookworm`; such a copy reads the claims, which load every other dist | → `RepoSyncException` (Sync), before any transfer |
+| Deletion limit | A sync deletes at most `--max-purge-percent` of the target objects no other dist claims, removals and orphans counted together; checked once the claims are read, before any transfer → [CONFIG.md](CONFIG.md#sync) | → `RepoSyncException` (Sync) |
 | Shared root payload replace | A sync overwrites a held payload whose stored digests differ from the source only when every index of every other dist that lists it records the source's bytes with a SHA digest; skipping the copy would leave the own Release naming bytes the target lacks | Another dist records other bytes, no SHA digest, or did not load → `RepoSyncException` (Sync), before any transfer |
 | Shared root held bytes | A held payload the replace rule refuses is read back first: bytes that are already the source's have their digests recorded and are kept without a copy, so a neighbour that does not load blocks only a real change | — |
 | Shared root corrupt payload | `check --fix` deletes a payload whose bytes fail the own indices unless a record of it in any index of another dist matches those bytes or carries no SHA digest, which cannot tell; bytes no index records serve no dist, so a later sync or insert places the payload again | — |
 | Shared root claims | Each other dist loads exactly the binary and source indices its root Release lists, without signature or digest checks, since its claims and the digests each of its indices records only keep paths; a flat layout has no `dists/` tree, so the shared root rules do not apply | — |
+| Shared root dists | Another dist is named by each listed `dists/<dist>/Release` or `InRelease`, matched in exact case, whose `<dist>` does not end in an index directory; a name may hold `/`, so a dist may sit inside another's tree. A payload key never takes that name → [Filename safety](#filename-safety) | — |
+| Shared root own tree | The own tree is `dists/<dist>/` without the tree of any dist nested in it; everything else under `dists/` is claimed | — |
 | Shared root components | An index key claims with its head before `binary-<arch>/` or `source/` as the component, so a component may hold `/`, as `updates/main`; the `Components` field is not read | — |
 | Shared root unselected heads | Every listed head of another dist claims, selected or not | — |
-| Shared root unknown | Another dist whose name is not safe, or whose Release or a listed index does not load or is missing, leaves its payloads unknown; so does a storage that cannot list | → nothing outside the own `dists/<dist>/` is deleted, logged as a warning |
+| Shared root unknown | Another dist whose name is not safe, or whose Release or a listed index does not load or is missing, leaves its payloads unknown; so do a `dists/<x>/` tree holding paths no listed Release names and a storage that cannot list | → nothing outside the own `dists/<dist>/` is deleted, nor a `.deb`, `.udeb`, or `.ddeb` inside it, which a nested dist may list; logged as a warning |
 | Absent entry | A selected path the target lacks and no parse proved is copied by a forced pass without a source probe, even when both root Releases record its digest alike: the last sync copies the Release whether or not it copied the object | Missing at the source → skipped at transfer, logged at debug, never retried |
 | Absent entry recovery | An absent entry never forces the index pass, so a run with nothing else to sync copies nothing; one the source 404ed once is recovered by the next forced pass or `--indices-only` | — |
 | Parse-proven entry | A selected path a load found at the source (a root Release file, a component `Packages` or `Sources` form, or the per-arch `Release` beside it) is copied without a source probe when the target lacks it: the load already found it there → [Index loading](#index-loading) | A source that stops publishing it fails the transfer → `RepoSyncException` (Sync) |
@@ -267,7 +271,10 @@ checks below constrain both; unsafe names fail before any storage mutation.
 | `Packages.remove()` | Matched package filename passes the unsafe-key rule. | → `PackagesException` (Read) |
 | `RepoSync` index set | Release-listed index key and path pass the unsafe-key rule. | Entry dropped from the index set and logged |
 | `Packages` index parse | Stanza `Filename`, POSIX-normalized, passes `is_safe_name()`: not empty, not `.`, and the unsafe-key rule. | Stanza dropped from the container and logged |
-| Index tree | In a componented layout, a stanza `Filename` or `Directory` is not `dists` nor under `dists/`, where every dist sharing the root keeps its Release and indices. | `Packages`: stanza dropped and logged; `Sources` → `PackagesException` (Read) |
+| Index tree | In a componented layout, a key is in the `dists/` tree when its first segment folds to `dists` under Unicode case folding, as `Dists/` or `diſts/`, since a case-insensitive storage writes it there; every dist sharing the root keeps its Release and indices in that tree. | — |
+| `Packages` payload in the index tree | A stanza `Filename` in the index tree starts with the exact own `dists/<dist>/` and ends in `.deb`, `.udeb`, or `.ddeb`, which no index, Release, signature, or `by-hash` object does; a layout with no dist has no own tree. | Stanza refused and logged: never mirrored, its key never purged as an orphan by a sync or `check --fix`, and left out of an index a write rewrites, logged |
+| `Sources` directory in the index tree | A stanza `Directory` is not in the index tree; source file names fit no suffix rule. | → `PackagesException` (Read) |
+| Unmirrorable index | A sync source index that holds stanzas, every one refused by the `Packages` index-tree rule, would publish payloads the mirror never holds. | → `RepoSyncException` (Sync), before any transfer |
 | `Sources` payload | Stanza `Directory`, each listed file name, and the joined payload key → [Sources stanzas](#sources-stanzas). | → `PackagesException` (Read) |
 | Insert `Package` name | The `.deb` control `Package` field is present and a Debian Policy name, `^[a-z0-9][a-z0-9+.-]+$`, checked before the transfer. | → `DebFileException` (Read) |
 | Insert source name | The control `Source` field, a trailing ` (<version>)` stripped, else the `Package` field, is a Debian Policy name as above, checked before the transfer. | → `DebFileException` (Read) |
@@ -332,6 +339,15 @@ Implemented by `positive_int_type()` and `history_max_age_type()` in `argtypes.p
 | Integer | Plain ASCII decimal, optional sign, surrounding whitespace ignored; `1_0` and non-ASCII digits are refused. | → `ArgumentTypeError` (Usage) |
 | `--history-keep` | 1 or greater. | Below 1 → `ArgumentTypeError` (Usage) |
 | `--history-max-age` | 0 to 36500 days, txstore's bound; meaning of `0` → [CONFIG.md](CONFIG.md#global-flags). | Outside → `ArgumentTypeError` (Usage) |
+
+## Deletion limit
+
+Implemented by `percent_type()` in `argtypes.py`; flag → [CONFIG.md](CONFIG.md#sync), rule →
+[Index selection](#index-selection).
+
+| Rule | Constraint | Failure |
+| -- | -- | -- |
+| `--max-purge-percent` | An [integer](#history-retention) from 0 to 100. | Outside → `ArgumentTypeError` (Usage) |
 
 ## Environment values
 

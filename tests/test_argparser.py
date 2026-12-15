@@ -207,6 +207,32 @@ def test_parse_cli_selection_env_fallback_is_shared(
     assert ns.indices_exclude == "*/dep11/*"
 
 
+# ---------- deletion limit flag
+
+_SYNC = ["--target-url", "fs:///tmp dist main", "sync", "--source-url", "fs:///src dist main"]
+
+
+def test_parse_cli_max_purge_percent_defaults_to_half() -> None:
+    assert parse_cli(_SYNC).max_purge_percent == 50
+
+
+def test_parse_cli_max_purge_percent_flag_overrides_its_variable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEBKIT_MAX_PURGE_PERCENT", "100")
+    assert parse_cli(_SYNC).max_purge_percent == 100
+    assert parse_cli([*_SYNC, "--max-purge-percent", "20"]).max_purge_percent == 20
+
+
+def test_parse_cli_max_purge_percent_rejects_a_value_past_100(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        parse_cli([*_SYNC, "--max-purge-percent", "101"])
+    assert excinfo.value.code == 2
+    assert "must be 100 or less, got 101" in capsys.readouterr().err
+
+
 # ---------- history retention flags
 
 

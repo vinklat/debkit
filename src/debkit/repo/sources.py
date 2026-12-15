@@ -92,9 +92,10 @@ class Sources(Packages):
             raise PackagesException(
                 f"no usable Directory in Sources stanza: {quote_brief(fields.get('Package'))}"
             )
-        # a payload under `dists/` would overwrite the metadata of any dist sharing the root
-        # -> [VALIDATION.md](VALIDATION.md#filename-safety)
-        if self.params.is_index_tree_key(directory):
+        # a payload under `dists/`, in any letter case, would overwrite the metadata of any dist
+        # sharing the root; source file names fit no suffix allowlist, so the whole tree stays
+        # refused -> [VALIDATION.md](VALIDATION.md#filename-safety)
+        if self.params.in_index_tree(directory):
             raise PackagesException(
                 f"Sources stanza Directory lies in the dists/ tree: {quote_brief(directory)}"
             )

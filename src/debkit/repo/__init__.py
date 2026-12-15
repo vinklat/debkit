@@ -339,6 +339,33 @@ class Repo:
                 }
         return stats
 
+    def refused_payloads(self) -> set[str]:
+        """Collect the keys the payload-key rule refused in any index of the repository.
+
+        Returns:
+            Every refused `Filename` key, which no purge treats as an orphan
+            -> [VALIDATION.md](VALIDATION.md#filename-safety).
+        """
+        return {
+            key
+            for component in self.components.values()
+            for packages in component.packages.values()
+            for key in packages.refused
+        }
+
+    def unmirrorable_slots(self) -> list[str]:
+        """Name the index slots whose every stanza the payload-key rule refused.
+
+        Returns:
+            Each such slot as `<component> <arch>`, sorted.
+        """
+        return sorted(
+            f"{comp_name} {arch}"
+            for comp_name, component in self.components.items()
+            for arch, packages in component.packages.items()
+            if packages.unmirrorable()
+        )
+
     def get_packages(self) -> Generator[Package]:
         """Get every package of the repository, each payload once.
 
