@@ -7,9 +7,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from txstore import StorageException, StorageNotFoundException, compare_digests
 
@@ -26,7 +26,6 @@ from debkit.repo.shared_root import (
 
 if TYPE_CHECKING:
     from debkit.repo.package import Package
-    from debkit.repo.params import RepoParams
     from debkit.repo.repo_diff import RepoDiff
     from debkit.repo.repo_rw import RepoRW
 
@@ -200,52 +199,36 @@ def _refuse_unmirrorable(source: Repo) -> None:
         )
 
 
-def _refuse_tree_copies(
-    params: RepoParams, tree_copies: set[str], existing_files: set[str], *, can_list: bool
+def _refuse_intruders(
+    paths: Collection[str],
+    trees: tuple[str, ...] | None,
+    kind: Literal["index file(s)", "payload(s)"],
 ) -> None:
-    """Refuse a plan that copies a payload into the `dists/<dist>/` tree of another dist.
+    """Refuse a plan whose paths land in the `dists/<dist>/` tree of another dist.
 
     A dist nested in the own tree, as `bookworm/mongodb-org/8.0` in `bookworm`, owns its
     subtree; a parent dist's index could otherwise plant objects there. The trees come from the
-    listing alone, so this loads no dist, and a target that cannot list names none, so any copy
-    into its `dists/` tree may land in one -> [VALIDATION.md](VALIDATION.md#index-selection).
+    listing alone, so this loads no dist, and a target that cannot list names none, so any path
+    in its `dists/` tree may land in one -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
-        params: The synced dist's parameters.
-        tree_copies: The planned payload copies in the `dists/` tree.
-        existing_files: Paths the target listing returned; empty when it cannot list.
-        can_list: Whether the target can list.
+        paths: Planned paths in the `dists/` tree.
+        trees: The other dists' trees, as `neighbour_trees` names them; None when the target
+            cannot list.
+        kind: What the paths are, as the message names them: an index points into a nested
+            tree through its component, a payload through its `Filename`.
 
     Raises:
-        RepoSyncException: If the target cannot list and any copy is planned, or a copy lies
+        RepoSyncException: If the target cannot list and any path is planned, or a path lies
             in another dist's tree.
     """
-    if not tree_copies:
+    if not paths:
         return
-    if not can_list:
+    if trees is None:
         raise RepoSyncException(
             f"the target cannot list, so its nested dists are unknown, and "
-            f"{len(tree_copies)} payload(s) would land in its dists/ tree: "
-            f"{named_first(sorted(tree_copies))}"
+            f"{len(paths)} {kind} would land in its dists/ tree: {named_first(sorted(paths))}"
         )
-    _refuse_intruders(params, tree_copies, existing_files, "payload(s)")
-
-
-def _refuse_intruders(
-    params: RepoParams, paths: Iterable[str], existing_files: set[str], kind: str
-) -> None:
-    """Refuse a plan whose paths lie in the `dists/<dist>/` tree of another dist the listing names.
-
-    Args:
-        params: The synced dist's parameters.
-        paths: Planned paths.
-        existing_files: Paths the target listing returned.
-        kind: What the paths are, as the message names them.
-
-    Raises:
-        RepoSyncException: If any path lies in another dist's tree.
-    """
-    trees = neighbour_trees(params, existing_files)
     if intruding := sorted(path for path in paths if under_trees(path, trees)):
         raise RepoSyncException(
             f"{len(intruding)} {kind} would land in another dist's tree: {named_first(intruding)}"
@@ -292,11 +275,14 @@ class RepoSync(Repo):
         existing_files = listed if listed is not None else set()
 
         indices = self._get_indices()
+        # the other dists' trees, read once per pass for the index and payload guards
+        trees = neighbour_trees(self.params, existing_files) if can_list else None
         # a component holding `/` may name the tree of a nested dist, so every index, copied
-        # this pass or not, is checked; a target that cannot list names no nested dist
+        # this pass or not, is checked; a target that cannot list names no nested dist, and
+        # every own index lies in its dists/ tree, so the index check needs a listing
         # -> [VALIDATION.md](VALIDATION.md#index-selection)
-        if can_list:
-            _refuse_intruders(self.params, indices, existing_files, "index file(s)")
+        if trees is not None:
+            _refuse_intruders(indices, trees, "index file(s)")
 
         copy_list: list[str] = []
         remove: list[str] = []
@@ -311,7 +297,13 @@ class RepoSync(Repo):
                 or not diff.is_empty()
             )
             copy_list, remove, purge = self._plan_payloads(
-                diff, indices, target_repo, existing_files, can_list=can_list, budget=budget
+                diff,
+                indices,
+                target_repo,
+                existing_files,
+                can_list=can_list,
+                trees=trees,
+                budget=budget,
             )
 
         logger.info("     indices: %d objects", len(indices))
@@ -336,6 +328,7 @@ class RepoSync(Repo):
         existing_files: set[str],
         *,
         can_list: bool,
+        trees: tuple[str, ...] | None,
         budget: DeletionBudget,
     ) -> tuple[list[str], list[str], list[str]]:
         """Plan the payload copies and deletions a package diff and the target listing call for.
@@ -346,6 +339,8 @@ class RepoSync(Repo):
             target_repo: The target repo to sync with.
             existing_files: Paths the target listing returned; empty when it cannot list.
             can_list: Whether the target can list; one that cannot plans no deletion.
+            trees: The other dists' trees, as `neighbour_trees` names them; None when the
+                target cannot list.
             budget: What the sync run may still delete.
 
         Raises:
@@ -387,7 +382,7 @@ class RepoSync(Repo):
         tree_copies = {
             path for path in copy_pkg_files | repair_files if self.params.in_index_tree(path)
         }
-        _refuse_tree_copies(self.params, tree_copies, existing_files, can_list=can_list)
+        _refuse_intruders(tree_copies, trees, "payload(s)")
         # only what the target holds can be deleted: files a previous failed sync never got to
         remove_pkg_files &= existing_files
         # another dist sharing the root keeps its tree and the payloads it lists, and the bytes

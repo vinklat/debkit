@@ -47,6 +47,7 @@ from debkit.repo.shared_root import (
     SharedRoot,
     _claims_of,
     _listed_slots,
+    fold_trees,
     neighbour_trees,
     shared_root_claims,
     under_trees,
@@ -1633,7 +1634,21 @@ def test_neighbour_trees_match_the_shared_root_neighbours(dist: str) -> None:
 )
 def test_under_trees_folds_case_and_never_matches_a_sibling(path: str, expected: bool) -> None:
     """A case-insensitive storage writes a case variant into the same tree."""
-    assert under_trees(path, ("dists/bookworm/mongodb-org/8.0/", "dists/8.0/")) is expected
+    folded = fold_trees(("dists/bookworm/MongoDB-Org/8.0/", "dists/8.0/"))
+
+    assert under_trees(path, folded) is expected
+
+
+def test_neighbour_trees_and_the_shared_root_fold_a_dist_named_in_upper_case() -> None:
+    """Both guards hold the trees folded once, so a key in another case is caught by either."""
+    existing = {"dists/bookworm/Release", "dists/Trixie/Release"}
+    params = make_params()
+
+    with patch("debkit.repo.shared_root._claims_of", return_value={}):
+        shared = shared_root_claims(make_storage_mock(), params, existing=existing, own_heads=None)
+
+    assert neighbour_trees(params, existing) == shared.neighbours == ("dists/trixie/",)
+    assert not shared.deletable("dists/TRIXIE/main/x.deb")
 
 
 @pytest.mark.parametrize(

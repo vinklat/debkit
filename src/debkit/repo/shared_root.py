@@ -7,7 +7,6 @@ dist's indices list keeps a path from deletion or replacement
 
 from __future__ import annotations
 
-import functools
 import logging
 import re
 from collections.abc import Collection, Iterable, Mapping
@@ -46,9 +45,9 @@ class SharedRoot(NamedTuple):
         complete: Whether every other dist loaded, so `claimed` holds all of its payloads.
         recorded: Payload path -> the digests every index of every other dist records for it;
             None only when the caller did not ask for them.
-        neighbours: The `dists/<dist>/` tree of each other dist the listing names, a dist
-            nested in the own tree included and one the own tree is nested in left out; a
-            prefix guard for keys `claimed` cannot hold.
+        neighbours: The `dists/<dist>/` tree of each other dist the listing names, case-folded
+            for `under_trees`, a dist nested in the own tree included and one the own tree is
+            nested in left out; a prefix guard for keys `claimed` cannot hold.
     """
 
     prefix: str
@@ -258,7 +257,19 @@ def _top_tree(path: str) -> str:
     return f"{head}/{segment}/"
 
 
-def under_trees(path: str, trees: tuple[str, ...]) -> bool:
+def fold_trees(trees: Iterable[str]) -> tuple[str, ...]:
+    """Case-fold trees once, so `under_trees`, which runs per key of a listing, never does.
+
+    Args:
+        trees: Slash-terminated trees, as `_topology` names them.
+
+    Returns:
+        Each tree case-folded, in order.
+    """
+    return tuple(tree.casefold() for tree in trees)
+
+
+def under_trees(path: str, folded: tuple[str, ...]) -> bool:
     """Report whether a key lies in any of the given `dists/<dist>/` trees.
 
     Every refusal of a path in another dist's tree goes through here, so the copy guard and the
@@ -267,25 +278,12 @@ def under_trees(path: str, trees: tuple[str, ...]) -> bool:
 
     Args:
         path: A POSIX-normalized key.
-        trees: Slash-terminated trees, as `_topology` names them.
+        folded: Slash-terminated trees, as `fold_trees` returns them.
 
     Returns:
         True for a key under any tree, compared case-folded.
     """
-    return path.casefold().startswith(_folded(trees))
-
-
-@functools.lru_cache(maxsize=16)
-def _folded(trees: tuple[str, ...]) -> tuple[str, ...]:
-    """Case-fold a tuple of trees once, since `under_trees` runs per key of a listing.
-
-    Args:
-        trees: Slash-terminated trees.
-
-    Returns:
-        Each tree case-folded, in order.
-    """
-    return tuple(tree.casefold() for tree in trees)
+    return path.casefold().startswith(folded)
 
 
 def neighbour_trees(params: RepoParams, existing: Collection[str]) -> tuple[str, ...]:
@@ -299,12 +297,13 @@ def neighbour_trees(params: RepoParams, existing: Collection[str]) -> tuple[str,
         existing: Paths the target listing returned.
 
     Returns:
-        The tree of each other dist, a dist nested in the own tree included and one the own
-        tree is nested in left out; none for a flat layout or one with no dist.
+        The tree of each other dist, case-folded for `under_trees`, a dist nested in the own
+        tree included and one the own tree is nested in left out; none for a flat layout or one
+        with no dist.
     """
     if not params.own_tree:
         return ()
-    return _topology(params, existing).neighbours
+    return fold_trees(_topology(params, existing).neighbours)
 
 
 def _listed_slots(release: Release) -> dict[str, set[str]]:
@@ -344,7 +343,7 @@ def _unlisted_trees(
     Args:
         params: The synced dist's parameters, with a `dists/` tree.
         existing: Paths the target listing returned.
-        nested: The trees of the named dists nested in the own tree.
+        nested: The trees of the named dists nested in the own tree, case-folded.
         own_heads: The index heads the own root Release lists or the own dist selects; None
             when the own root Release did not load.
 
@@ -446,8 +445,9 @@ def _unknown_trees(
         the whole own tree once an own-tree index is unlisted.
     """
     prefix = params.own_tree
-    # a dist nested in the own tree owns its subtree
-    nested = tuple(tree for tree in topology.neighbours if tree.startswith(prefix))
+    # a dist nested in the own tree owns its subtree; it is chosen in exact case, as the own
+    # tree is, and compared folded
+    nested = fold_trees(tree for tree in topology.neighbours if tree.startswith(prefix))
     # a tree in another case, as `Dists/`, is the `dists/` directory on a case-insensitive
     # storage, so its paths are claimed too -> [VALIDATION.md](VALIDATION.md#index-selection)
     foreign = {
@@ -564,7 +564,7 @@ def shared_root_claims(
         frozenset(claimed),
         complete,
         {path: tuple(records) for path, records in recorded.items()} if with_digests else None,
-        neighbours,
+        fold_trees(neighbours),
     )
 
 
