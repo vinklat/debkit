@@ -85,10 +85,12 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   (10) lines, then one counting the rest.
 - Name the first `LINES_MAX` records in an error or summary naming such records (held payloads a
   sync would overwrite, the shared-root dists kept, the payloads a sync still failed after its
-  retries) and count the rest.
+  retries, the refused index slots, the payloads a sync would copy into a `dists/` tree, the refused
+  keys of a sync report) and count the rest.
 - Never cap a per-item line of the work itself (a verify, copy, or check failure, a held payload a
-  sync copies again, a `check` listing) or the `using its indices` line naming the architectures a
-  load selects: each is the only record of which item failed or was selected.
+  sync copies again, a `check` listing), the `purged` list of a sync report, or the
+  `using its indices` line naming the architectures a load selects: each is the only record of which
+  item failed, was deleted, or was selected.
 - End a shared-root walk that leaves the root incomplete with one uncapped line counting its unsafe
   dist names, the dists failing to load, and the `dists/` trees no listed Release names, since a
   failure past the cap is only counted.

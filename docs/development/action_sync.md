@@ -79,9 +79,9 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
   that cannot list, into any `dists/` tree, and deletions past `--max-delete-percent` of the
   deletable objects; a refused key is never purged →
   [VALIDATION.md](../../VALIDATION.md#filename-safety),
-  [VALIDATION.md](../../VALIDATION.md#index-selection). The orphans each pass deleted are reported
-  as `purged`, every path and across every pass, since it is the only record of what was deleted;
-  `refused` lists the final source's refused keys, capped at `LINES_MAX` →
+  [VALIDATION.md](../../VALIDATION.md#index-selection). The run reports every pass's `purged`
+  orphans and the final source's `refused` keys →
+  [VALIDATION.md](../../VALIDATION.md#filename-safety), capping →
   [STYLE.md](../../STYLE.md#logging). One `DeletionBudget` spans the run's passes →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
 - Which index files `build_sync_lists` copies is decided from the root Release digest block →

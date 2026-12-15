@@ -70,7 +70,7 @@ ActionSync -> Src: diff(target_before)
 Src --> ActionSync: ret_diff
 ActionSync --> Caller: brief / json output
 
-alt ChecksumException from sync, or ReleaseFreshnessException from check_fresh_against
+alt ChecksumException from sync, RepoSyncException from build_sync_lists or sync, or ReleaseFreshnessException from check_fresh_against
   Src --> ActionSync: ChecksumException / ReleaseFreshnessException
   ActionSync -> CM: __exit__(exc)
   CM -> TStor: transaction_discard()
