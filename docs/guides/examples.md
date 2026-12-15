@@ -218,7 +218,10 @@ Several dists can share one target root, as in the Debian archive: sync each int
 its own dist. A sync removes only what its own dist drops, and keeps every other dist's
 `dists/<dist>/` tree and the `pool/` files that dist lists. A dist nested in another's tree, as
 `bookworm/mongodb-org/8.0`, is one too: a sync that would copy into its tree fails and copies
-nothing → [VALIDATION.md](../../VALIDATION.md#index-selection).
+nothing. A dist on the root that does not load, or a `dists` tree listed in another letter case such
+as `Dists/`, leaves the root unknown: the sync then deletes nothing outside its own `dists/<dist>/`,
+and fails rather than replace a held `pool/` file with different bytes →
+[VALIDATION.md](../../VALIDATION.md#index-selection).
 
 Source packages are mirrored only when you select the `source` architecture, which brings both the
 `Sources` indices and every `.dsc`, `.orig.tar.*`, and `.debian.tar.*` payload they name:
