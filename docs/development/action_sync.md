@@ -99,8 +99,8 @@ its refusal without retry, and the capped warnings for payloads whose source dig
 source follows redirects and the sync target never does; `tests/test_action.py` covers the note
 `recorded_write` leaves for each transaction outcome and the `Transaction closed.` log;
 `tests/test_action_sync.py` covers a `check --fix` that commits and still fails, a copy into a
-nested dist tree refused on a real tree, the deletion-limit refusal that leaves the target, one
-`DeletionBudget` spanning every pass, and the `purged` and `refused` report;
+nested dist tree refused on a real tree, the deletion-limit refusal that leaves the target
+unchanged, one `DeletionBudget` spanning every pass, and the `purged` and `refused` report;
 `tests/test_repo_sync.py` covers `DeletionBudget` and its refusal in `build_sync_lists`, the
 unmirrorable slot, and the copy, repair, and unlisted-target tree-copy refusals;
 `tests/test_argparser.py` and `tests/test_argtypes.py` cover `--max-delete-percent`;
