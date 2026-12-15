@@ -40,7 +40,7 @@ partition "with maybe_transaction(target.storage)" {
       an index whose every stanza was refused or unsafe,
       a copy into another dist's tree,
       a payload copy into dists/ on a target that cannot list,
-      an overwrite of a payload another dist pins,
+      an overwrite another dist pins or an unknown shared root forbids,
       or deletions past the run's budget
     end note
     if (plan.is_empty()?) then (yes)
