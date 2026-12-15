@@ -386,6 +386,17 @@ def test_build_sync_lists_refuses_removals_past_the_deletion_limit(limit: int) -
         src.build_sync_lists(tgt, budget=DeletionBudget(limit))
 
 
+@pytest.mark.parametrize("side", ["source", "target"])
+def test_build_sync_lists_leaves_refused_keys_out_of_the_deletion_base(side: str) -> None:
+    """A refused key is never purged, so counting it diluted the share: 2 of 4 passed as 2 of 6."""
+    refused = ("dists/bookworm/main/r1.deb", "dists/bookworm/main/r2.deb")
+    src, tgt = _removing_two_of_four(orphans=refused)
+    _refuse(src if side == "source" else tgt, *refused)
+
+    with pytest.raises(RepoSyncException, match="would delete 2 of 4 deletable objects"):
+        src.build_sync_lists(tgt, budget=DeletionBudget(49))
+
+
 @pytest.mark.parametrize("limit", [50, 100])
 def test_build_sync_lists_passes_deletions_at_or_under_the_limit(limit: int) -> None:
     src, tgt = _removing_two_of_four()

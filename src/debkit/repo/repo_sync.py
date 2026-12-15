@@ -368,13 +368,14 @@ class RepoSync(Repo):
         # -> [VALIDATION.md](VALIDATION.md#filename-safety)
         repair_files: set[str] = set()
         purge_files: set[str] = set()
+        keep = self.refused_payloads() | target_repo.refused_payloads()
         if can_list:
             repair_files, purge_files = missing_and_unclaimed(
                 all_pkg_files,
                 indices,
                 existing_files,
                 planned=copy_pkg_files | remove_pkg_files,
-                keep=self.refused_payloads() | target_repo.refused_payloads(),
+                keep=keep,
             )
         source_digests = self._source_digests(diff.get_pkgs_to_copy())
         copy_pkg_files = self._reduce_copies(
@@ -397,11 +398,11 @@ class RepoSync(Repo):
             purge_files = shared.deletable_among(purge_files)
             remove_pkg_files = shared.deletable_among(remove_pkg_files)
             if deleting := remove_pkg_files | purge_files:
-                # what the shared-root rules keep, and the index set, are never deleted, so they
-                # would only dilute the base
+                # what the shared-root rules keep, the index set, and the refused keys are never
+                # deleted, so they would only dilute the base
                 budget.charge(
                     len(deleting),
-                    lambda: len(shared.deletable_among(existing_files - set(indices))),
+                    lambda: len(shared.deletable_among(existing_files - set(indices) - keep)),
                 )
             # after the charge, so a refused pass stages no backup or copy for digests its
             # rollback discards

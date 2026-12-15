@@ -147,7 +147,7 @@ settled per entry by its transfer; the source is never probed.
 | Shared root unloaded own Release | An own root Release that did not load makes no index unlisted | — |
 | Sync deletion limit | A sync deletes at most `--max-delete-percent` of its deletable objects → [CONFIG.md](CONFIG.md#sync) | → `RepoSyncException` (Sync), before any transfer |
 | Sync deletion limit count | Removals and orphans count together, checked once the claims are read | — |
-| Sync deletion limit base | Deletable objects are the held objects outside the index set that the shared-root rows let a sync delete, so neither another dist's claims nor what an unknown root keeps dilutes the share | — |
+| Sync deletion limit base | Deletable objects are the held objects outside the index set that the shared-root rows let a sync delete and no refused stanza names, so neither another dist's claims, nor what an unknown root keeps, nor a refused key dilutes the share | — |
 | Sync deletion limit scope | A `sync --verify-existing` deletion of a payload whose digest does not match is not counted | — |
 | Sync deletion limit run | Every pass of one sync run spends the same limit, measured against the deletable objects the first deleting pass found, so a source changing between passes gets no fresh limit | → `RepoSyncException` (Sync) |
 | Absent entry | A selected path the target lacks and no parse proved is copied by a forced pass without a source probe, even when both root Releases record its digest alike: the last sync copies the Release whether or not it copied the object | Missing at the source → skipped at transfer, logged at debug, never retried |
