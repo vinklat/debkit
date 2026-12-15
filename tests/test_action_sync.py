@@ -1208,7 +1208,6 @@ def test_sync_fails_on_a_source_index_of_refused_stanzas_alone(tmp_path: Path) -
 def test_sync_charges_every_pass_against_one_deletion_budget() -> None:
     """A source that keeps changing gets one limit for the run, not a fresh one per pass."""
     action = _make_action(storage=TxnStorageStub())
-    action._budget = DeletionBudget(37)
     hashes = iter(f"hash{n}" for n in range(1, 100))
 
     def update(mode: IndexLoad = IndexLoad.WRITABLE) -> None:
@@ -1220,7 +1219,7 @@ def test_sync_charges_every_pass_against_one_deletion_budget() -> None:
 
     calls = _source(action).build_sync_lists.call_args_list
     assert len(calls) == MAX_UPDATED_REPO_RETRIES
-    assert all(call.kwargs["budget"] is action._budget for call in calls)
+    assert len({id(call.kwargs["budget"]) for call in calls}) == 1
 
 
 def test_sync_prints_purged_and_capped_refused_keys() -> None:

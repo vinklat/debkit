@@ -364,7 +364,7 @@ def _removing_two_of_four() -> tuple[RepoSync, RepoRW]:
 
 @pytest.mark.parametrize("limit", [0, 49])
 def test_build_sync_lists_refuses_removals_past_the_deletion_limit(limit: int) -> None:
-    """A source that empties its index removes, not purges; the limit counts both."""
+    """A source dropping packages removes them, not purges them; the limit counts both."""
     src, tgt = _removing_two_of_four()
 
     with pytest.raises(RepoSyncException, match="would delete 2 of the 4 held objects"):
