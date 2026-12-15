@@ -568,6 +568,25 @@ def shared_root_claims(
     )
 
 
+def deletion_candidates(
+    existing_files: Collection[str], indices: Collection[str], keep: Collection[str]
+) -> set[str]:
+    """Select the listed paths a pass may ever delete: neither an index nor a refused key.
+
+    The purge and the deletion-limit base both start here, so neither forgets a rule the other
+    applies -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+    Args:
+        existing_files: Paths the target listing returned.
+        indices: Every index path the index set holds.
+        keep: Paths a refused stanza names -> [VALIDATION.md](VALIDATION.md#filename-safety).
+
+    Returns:
+        The listed paths outside `indices` and `keep`.
+    """
+    return {file for file in existing_files if file not in indices and file not in keep}
+
+
 def missing_and_unclaimed(
     payloads: set[str],
     indices: Collection[str],
@@ -593,6 +612,6 @@ def missing_and_unclaimed(
     """
     planned = planned or set()
     repair = payloads - planned - existing_files
-    purge = {file for file in existing_files - payloads - planned if file not in indices}
     # the load already logged each refused key
-    return repair, purge.difference(keep)
+    purge = deletion_candidates(existing_files, indices, keep) - payloads - planned
+    return repair, purge

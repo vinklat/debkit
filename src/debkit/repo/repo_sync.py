@@ -19,6 +19,7 @@ from debkit.repo.hashes import ChecksumException, refuse_past_recorded_size
 from debkit.repo.log_cap import CappedLines, named_first
 from debkit.repo.shared_root import (
     SharedRoot,
+    deletion_candidates,
     missing_and_unclaimed,
     neighbour_trees,
     under_trees,
@@ -397,7 +398,9 @@ class RepoSync(Repo):
                 # deleted, so they would only dilute the base
                 budget.charge(
                     len(deleting),
-                    lambda: len(shared.deletable_among(existing_files - set(indices) - keep)),
+                    lambda: len(
+                        shared.deletable_among(deletion_candidates(existing_files, indices, keep))
+                    ),
                 )
             # after the charge, so a refused pass stages no backup or copy for digests its
             # rollback discards
