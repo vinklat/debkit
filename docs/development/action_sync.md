@@ -74,8 +74,8 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
   closed one logs `Transaction closed.` → [STORAGE.md](../../STORAGE.md#transaction-outcome).
 - A non-transactional target skips begin, commit, and discard; atomicity on a failing backend is
   best-effort → [STORAGE.md](../../STORAGE.md#transactions).
-- `build_sync_lists` refuses, before any transfer, a source index whose every stanza the index-tree
-  rule refused or was dropped as unsafe, a payload copy into another dist's tree or, on a target
+- `build_sync_lists` refuses, before any transfer, a source index whose every stanza was refused by
+  the index-tree rule or dropped as unsafe, a payload copy into another dist's tree or, on a target
   that cannot list, into any `dists/` tree, and deletions past `--max-delete-percent` of the held
   objects outside the index set that no other dist claims; a refused key is never purged →
   [VALIDATION.md](../../VALIDATION.md#filename-safety),
