@@ -14,6 +14,7 @@ from debkit.repo.params import (
     SOURCE_ARCH,
     RepoParams,
     RepoParamsException,
+    is_own_tree_payload,
     is_valid_arch,
     pool_path,
     remove_prefix_from_path,
@@ -335,6 +336,7 @@ def test_refuses_payload_key_accepts_a_binary_package_of_the_own_tree(dist: str,
         "dists/foo/main/binary-amd64/by-hash/SHA256/ab",
         "dists/foo/x/Release",
         "dists/foo/x.DEB",
+        "dists/FOO/x.deb",
     ],
     ids=[
         "tree-root",
@@ -352,6 +354,7 @@ def test_refuses_payload_key_accepts_a_binary_package_of_the_own_tree(dist: str,
         "own-by-hash",
         "fabricated-dist",
         "upper-case-suffix",
+        "upper-case-dist",
     ],
 )
 def test_refuses_payload_key_refuses_every_other_key_of_the_index_tree(path: str) -> None:
@@ -372,6 +375,22 @@ def test_refuses_payload_key_leaves_a_flat_layout_alone() -> None:
 
     assert not params.refuses_payload_key("dists/other/InRelease")
     assert not params.in_index_tree("Dists/x")
+
+
+@pytest.mark.parametrize(
+    ("path", "tree", "expected"),
+    [
+        ("dists/foo/pool/x.deb", "dists/foo/", True),
+        ("dists/foo/x/Release", "dists/foo/", False),
+        ("dists/FOO/x.deb", "dists/foo/", False),
+        ("pool/x.deb", "dists/foo/", False),
+        ("dists/foo/x.deb", "", False),
+    ],
+    ids=["own-package", "own-release", "case-variant-dist", "outside-tree", "no-tree"],
+)
+def test_is_own_tree_payload(path: str, tree: str, expected: bool) -> None:
+    """The one own-tree payload rule the payload-key refusal and the shared root share."""
+    assert is_own_tree_payload(path, tree) is expected
 
 
 @pytest.mark.parametrize(

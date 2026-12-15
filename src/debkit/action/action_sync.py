@@ -27,7 +27,7 @@ from debkit.repo.hashes import ChecksumException
 from debkit.repo.log_cap import LINES_MAX
 from debkit.repo.params import is_valid_arch
 from debkit.repo.release import ReleaseNotFoundException
-from debkit.repo.repo_sync import RepoSync
+from debkit.repo.repo_sync import DeletionBudget, RepoSync
 
 if TYPE_CHECKING:
     from argparse import Namespace
@@ -118,7 +118,8 @@ class ActionSync(Action):
         self.verify_existing: bool = pars.verify_existing
         self.indices_only: bool = pars.indices_only
         self.allow_release_rollback: bool = pars.allow_release_rollback
-        self.max_purge_percent: int = pars.max_purge_percent
+        # one budget for every pass of the run -> [VALIDATION.md](VALIDATION.md#index-selection)
+        self._budget = DeletionBudget(pars.max_purge_percent)
         self._purged: set[str] = set()
         self.source_url: str = pars.source_url
         self.target_url: str = pars.target_url
@@ -243,7 +244,7 @@ class ActionSync(Action):
         plan = self.source_repo.build_sync_lists(
             self.target_repo,
             indices_only=self.indices_only,
-            max_purge_percent=self.max_purge_percent,
+            budget=self._budget,
         )
         if plan.is_empty():
             logger.info("Nothing to sync.")

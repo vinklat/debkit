@@ -354,7 +354,7 @@ class Repo:
         }
 
     def unmirrorable_slots(self) -> list[str]:
-        """Name the index slots whose every stanza the payload-key rule refused.
+        """Name the index slots whose every stanza was dropped as unsafe or refused.
 
         Returns:
             Each such slot as `<component> <arch>`, sorted.

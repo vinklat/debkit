@@ -41,12 +41,13 @@ from debkit.repo.log_cap import LINES_MAX
 from debkit.repo.params import RepoParams
 from debkit.repo.release import RootRelease
 from debkit.repo.repo_rw import CheckReport, RepoRW
-from debkit.repo.repo_sync import RepoSync
+from debkit.repo.repo_sync import DeletionBudget, RepoSync
 from debkit.repo.shared_root import (
     _NOT_LOADED,
     SharedRoot,
     _claims_of,
     _listed_slots,
+    neighbour_trees,
     shared_root_claims,
 )
 
@@ -567,7 +568,7 @@ def test_flat_sync_of_an_arch_subset_copies_a_changed_payload_of_another_arch(
     target = RepoRW(StorageFS(str(dst)), _flat_params(dst, ["amd64", "arm64"]))
     target.load(IndexLoad.READ_ONLY)
 
-    assert "pool/b_1_i386.deb" in source.build_sync_lists(target).copy
+    assert "pool/b_1_i386.deb" in source.build_sync_lists(target, budget=DeletionBudget(100)).copy
 
 
 @pytest.mark.parametrize("archs", [["amd64"], ["amd64", "i386"]], ids=["one-arch", "two-arch"])
@@ -1280,7 +1281,8 @@ def test_shared_root_counts_a_dist_that_did_not_load_past_the_cap_of_unsafe_ones
     assert sum(held in m for m in caplog.messages) == 1
     assert not any("did not load" in m for m in caplog.messages)
     assert caplog.messages[-1] == (
-        f"Shared root incomplete: {LINES_MAX} dists with an unsafe name, 1 failing to load; {held}"
+        f"Shared root incomplete: {LINES_MAX} dists with an unsafe name, 1 failing to load, "
+        f"0 dists trees with no Release; {held}"
     )
 
 
@@ -1407,15 +1409,75 @@ def test_shared_root_loads_sibling_dists_whose_names_hold_a_slash(tmp_path: Path
     assert shared.neighbours == ("dists/bookworm/mongodb-org/7.0/",)
 
 
-def test_shared_root_is_unknown_while_a_dists_tree_holds_no_release(tmp_path: Path) -> None:
+def test_shared_root_is_unknown_while_a_dists_tree_holds_no_release(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Such a tree is no dist that failed to load, so the summary counts it apart."""
     write_dist(tmp_path, "bookworm")
     (tmp_path / "dists/leftover/main").mkdir(parents=True)
     (tmp_path / "dists/leftover/main/old").write_bytes(b"x")
 
-    shared = _rw(tmp_path, "bookworm").shared_root()
+    with caplog.at_level(logging.WARNING):
+        shared = _rw(tmp_path, "bookworm").shared_root()
 
     assert not shared.complete
     assert "dists/leftover/main/old" in shared.claimed
+    assert "Dists tree 'dists/leftover/' holds no Release of a dist." in caplog.messages
+    assert caplog.messages[-1].startswith(
+        "Shared root incomplete: 0 dists with an unsafe name, 0 failing to load, "
+        "1 dists trees with no Release;"
+    )
+
+
+def test_shared_root_is_unknown_while_a_dists_tree_lies_in_another_case() -> None:
+    """On a case-insensitive storage `Dists/` is the `dists/` directory, so a listing naming it
+    so would otherwise read as a complete root claiming nothing, and another dist's Release,
+    indices, and payloads as orphans."""
+    existing = {"Dists/trixie/InRelease", "Dists/trixie/main/binary-amd64/Packages", "pool/t.deb"}
+
+    with patch("debkit.repo.shared_root._claims_of") as claims_of:
+        shared = shared_root_claims(make_storage_mock(), make_params(), existing=existing)
+
+    claims_of.assert_not_called()
+    assert not shared.complete
+    assert "Dists/trixie/InRelease" in shared.claimed
+    assert not shared.deletable("Dists/trixie/main/binary-amd64/Packages")
+    assert not shared.deletable("pool/t.deb")
+
+
+def test_shared_root_names_a_dist_by_its_inrelease_alone() -> None:
+    existing = {"dists/trixie/InRelease", "dists/trixie/main/binary-amd64/Packages"}
+
+    with patch("debkit.repo.shared_root._claims_of", return_value={}) as claims_of:
+        shared = shared_root_claims(make_storage_mock(), make_params(), existing=existing)
+
+    claims_of.assert_called_once_with(ANY, "trixie")
+    assert shared.complete
+    assert shared.neighbours == ("dists/trixie/",)
+
+
+@pytest.mark.parametrize(
+    ("dist", "expected"),
+    [
+        ("bookworm", ("dists/bookworm/mongodb-org/8.0/", "dists/trixie/")),
+        ("bookworm/mongodb-org/8.0", ("dists/trixie/",)),
+    ],
+    ids=["nested-in-own", "own-nested-in-another"],
+)
+def test_neighbour_trees_come_from_the_listing_alone(dist: str, expected: tuple[str, ...]) -> None:
+    """A tree the own one is nested in would cover every own path, so it is left out."""
+    existing = {
+        "dists/bookworm/Release",
+        "dists/bookworm/mongodb-org/8.0/InRelease",
+        "dists/trixie/Release",
+    }
+
+    assert neighbour_trees(make_params(dist=dist), existing) == expected
+
+
+def test_neighbour_trees_of_a_flat_layout_are_none() -> None:
+    """A flat layout has no `dists/` tree, so no other dist shares its root."""
+    assert neighbour_trees(make_params(flat=True), {"dists/trixie/Release"}) == ()
 
 
 def test_shared_root_names_no_dist_by_a_per_component_release() -> None:

@@ -77,7 +77,10 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
   what no other dist claims; a refused key is never purged →
   [VALIDATION.md](../../VALIDATION.md#filename-safety),
   [VALIDATION.md](../../VALIDATION.md#index-selection). The orphans each pass deleted are reported
-  as `purged`.
+  as `purged`, every path and across every pass, since it is the only record of what was deleted;
+  `refused` lists the final source's refused keys, capped at `LINES_MAX` →
+  [STYLE.md](../../STYLE.md#logging). One `DeletionBudget` spans the run's passes, so a source that
+  changes between passes gets no fresh limit.
 - Which index files `build_sync_lists` copies is decided from the root Release digest block →
   [repo_sync_indices.md](repo_sync_indices.md).
 - Which of its storages follow redirects → [STORAGE.md](../../STORAGE.md#construction) (Redirect

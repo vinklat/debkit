@@ -23,7 +23,7 @@ from debkit.repo.index_selection import ends_in_index_dir, parse_listed_index
 from debkit.repo.log_cap import CappedLines, named_first
 from debkit.repo.package import PackageException
 from debkit.repo.packages import PackagesException
-from debkit.repo.params import OWN_TREE_PAYLOAD_SUFFIXES, SOURCE_ARCH, RepoParams, is_safe_name
+from debkit.repo.params import SOURCE_ARCH, RepoParams, is_own_tree_payload, is_safe_name
 from debkit.repo.release import Release, ReleaseReadException, RootRelease
 
 if TYPE_CHECKING:
@@ -78,11 +78,13 @@ class SharedRoot(NamedTuple):
             and for a binary package inside it, which a nested dist may list
             -> [VALIDATION.md](VALIDATION.md#index-selection).
         """
+        # `claimed` holds every listed path in another dist's tree; `under_neighbour` also
+        # keeps one the listing lacks, as a stanza path `RepoRW.remove_pkg` deletes
         if path in self.claimed or self.under_neighbour(path):
             return False
         if self.complete:
             return True
-        return path.startswith(self.prefix) and not path.endswith(OWN_TREE_PAYLOAD_SUFFIXES)
+        return path.startswith(self.prefix) and not is_own_tree_payload(path, self.prefix)
 
     def corrupt_deletable(self, path: str, digests: dict[str, str]) -> bool:
         """Report whether a payload whose bytes fail the own indices may be deleted.
@@ -217,6 +219,54 @@ def _listed_dists(existing: Collection[str]) -> set[str]:
     }
 
 
+def _other_trees(
+    params: RepoParams, existing: Collection[str]
+) -> tuple[list[str], tuple[str, ...]]:
+    """Name the other dists a listing holds, and their `dists/<dist>/` trees.
+
+    Args:
+        params: The synced dist's parameters, with a `dists/` tree.
+        existing: Paths the target listing returned.
+
+    Returns:
+        The other dists, sorted, and the tree of each, in the same order.
+    """
+    dists = sorted(_listed_dists(existing) - {params.dist})
+    return dists, tuple(f"dists/{dist}/" for dist in dists)
+
+
+def _owning_trees(prefix: str, trees: tuple[str, ...]) -> tuple[str, ...]:
+    """Keep the trees that own their subtree against the own tree.
+
+    Args:
+        prefix: The own tree, `dists/<dist>/`.
+        trees: Other dists' trees.
+
+    Returns:
+        `trees` without one the own tree is nested in, which would cover every own path.
+    """
+    return tuple(tree for tree in trees if not prefix.startswith(tree))
+
+
+def neighbour_trees(params: RepoParams, existing: Collection[str]) -> tuple[str, ...]:
+    """Name the `dists/<dist>/` trees of the other dists a target listing holds.
+
+    The names come from the listing alone, so a caller refusing a copy into another dist's
+    tree loads no dist -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+    Args:
+        params: The synced dist's parameters.
+        existing: Paths the target listing returned.
+
+    Returns:
+        The tree of each other dist, a dist nested in the own tree included and one the own
+        tree is nested in left out; none for a flat layout or one with no dist.
+    """
+    if not _has_dists_tree(params):
+        return ()
+    return _owning_trees(f"{params.indices_prefix}/", _other_trees(params, existing)[1])
+
+
 def _listed_slots(release: Release) -> dict[str, set[str]]:
     """Map each index head of a root Release to the archs whose indices it lists.
 
@@ -318,21 +368,24 @@ def shared_root_claims(
             return unlisted_shared_root(params)
 
     prefix = f"{params.indices_prefix}/"
-    dists = sorted(_listed_dists(existing) - {params.indices_prefix.removeprefix("dists/")})
-    neighbours = tuple(f"dists/{dist}/" for dist in dists)
-    # a dist nested in the own tree owns its subtree; one the own tree is nested in does not
+    dists, trees = _other_trees(params, existing)
+    neighbours = _owning_trees(prefix, trees)
+    # a dist nested in the own tree owns its subtree
     nested = tuple(tree for tree in neighbours if tree.startswith(prefix))
+    # a tree in another case, as `Dists/`, is the `dists/` directory on a case-insensitive
+    # storage, so its paths are claimed too -> [VALIDATION.md](VALIDATION.md#index-selection)
     foreign = {
         path
         for path in existing
-        if path.startswith("dists/") and (not path.startswith(prefix) or path.startswith(nested))
+        if params.in_index_tree(path) and (not path.startswith(prefix) or path.startswith(nested))
     }
-    # a tree no listed Release names, as a dist that lost its Release, holds unknown claims
+    # a tree no listed Release names, as a dist that lost its Release or a tree in another
+    # case, holds unknown claims
     unnamed = sorted(
         {
-            path.split("/")[1]
+            "/".join(path.split("/", 2)[:2]) + "/"
             for path in foreign
-            if path.count("/") >= 2 and not path.startswith(neighbours)
+            if path.count("/") >= 2 and not path.startswith(trees)
         }
     )
     claimed = set(foreign)
@@ -342,8 +395,7 @@ def shared_root_claims(
     # the dist names come from the storage listing, so one warning each is capped
     with CappedLines(logger, "shared root dists") as lines:
         for tree in unnamed:
-            lines.add("Dists tree %s holds no Release of a dist.", quote_brief(f"dists/{tree}/"))
-            failed += 1
+            lines.add("Dists tree %s holds no Release of a dist.", quote_brief(tree))
         for dist in dists:
             if not is_safe_name(dist):
                 lines.add("Shared root dist %s is not a safe name.", quote_brief(dist))
@@ -364,15 +416,17 @@ def shared_root_claims(
                 for path, records in claims.items():
                     recorded.setdefault(path, []).extend(records)
 
-    complete = not (unsafe or failed)
+    complete = not (unsafe or failed or unnamed)
     if not complete:
-        # past the cap, a dist that did not load may be only counted; this line keeps both
-        # kinds visible, and is the one line saying what they hold back
+        # past the cap, a dist that did not load may be only counted; this line keeps every
+        # kind visible, and is the one line saying what they hold back
         logger.warning(
-            "Shared root incomplete: %d dists with an unsafe name, %d failing to load; "
-            "nothing outside %s, and no binary package inside it, is deleted or overwritten.",
+            "Shared root incomplete: %d dists with an unsafe name, %d failing to load, "
+            "%d dists trees with no Release; nothing outside %s, and no binary package inside "
+            "it, is deleted or overwritten.",
             unsafe,
             failed,
+            len(unnamed),
             prefix,
         )
     if dists:
@@ -382,8 +436,7 @@ def shared_root_claims(
         frozenset(claimed),
         complete,
         {path: tuple(records) for path, records in recorded.items()} if with_digests else None,
-        # a tree the own one is nested in would cover every own path
-        tuple(tree for tree in neighbours if not prefix.startswith(tree)),
+        neighbours,
     )
 
 
@@ -392,7 +445,8 @@ def missing_and_unclaimed(
     indices: Collection[str],
     existing_files: set[str],
     planned: set[str] | None = None,
-    keep: Collection[str] = (),
+    *,
+    keep: Collection[str],
 ) -> tuple[set[str], set[str]]:
     """Compare a target listing with the package and index sets.
 
@@ -403,7 +457,8 @@ def missing_and_unclaimed(
         planned: Paths a package diff already copies or removes, left out of both results.
             Defaults to None (nothing planned).
         keep: Paths a refused stanza names, never purged as orphans
-            -> [VALIDATION.md](VALIDATION.md#filename-safety). Defaults to none.
+            -> [VALIDATION.md](VALIDATION.md#filename-safety); required, so no purge path
+            forgets them.
 
     Returns:
         The payloads the listing lacks, and the listed paths neither set holds nor `keep` names.

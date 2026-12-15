@@ -128,6 +128,7 @@ class Packages:
         self.release = Release(storage, params)
         self.packages: dict[str, Package] = {}
         self.refused: set[str] = set()
+        self.unsafe_total = 0
         self.used_indices_path = ""
         self.found_indices_paths: list[str] = []
         self.modified = False
@@ -207,6 +208,7 @@ class Packages:
                         "%s named in an index is an unsafe package path. Skipped.",
                         quote_brief(pkg_name),
                     )
+                    self.unsafe_total += 1
                     continue
                 # a key in the `dists/` tree outside the own tree, or one there that is no binary
                 # package, could overwrite the metadata of any dist sharing the root; its key is
@@ -546,12 +548,12 @@ class Packages:
         return {**package.get_digests(), "Size": str(package.fields.get("Size", ""))}
 
     def unmirrorable(self) -> bool:
-        """Report whether the payload-key rule refused every stanza of the index.
+        """Report whether every stanza of the index was dropped as unsafe or refused.
 
         Returns:
-            True when the index holds refused stanzas and no kept one.
+            True when the index holds dropped stanzas and no kept one.
         """
-        return not self.packages and bool(self.refused)
+        return not self.packages and bool(self.refused or self.unsafe_total)
 
     def __len__(self) -> int:
         """Return the number of packages.

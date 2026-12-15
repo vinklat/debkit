@@ -47,7 +47,7 @@ from debkit.repo.params import RepoParams
 from debkit.repo.release import ReleaseNotFoundException, ReleaseReadException, RootRelease
 from debkit.repo.repo_diff import RepoDiff
 from debkit.repo.repo_rw import CheckReport, RepoRW
-from debkit.repo.repo_sync import RepoSync, RepoSyncException, SyncPlan
+from debkit.repo.repo_sync import DeletionBudget, RepoSync, RepoSyncException, SyncPlan
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -70,7 +70,7 @@ def _make_action(*, storage: object = None) -> ActionSync:
     action.verify_existing = False
     action.indices_only = False
     action.allow_release_rollback = False
-    action.max_purge_percent = 100
+    action._budget = DeletionBudget(100)
     action._purged = set()
     action.history_retention = HistoryRetention(max_age_days=0)
     action.source_url = "fs:///src"
@@ -364,7 +364,7 @@ def _fs_action(
     action.verify_existing = False
     action.indices_only = False
     action.allow_release_rollback = False
-    action.max_purge_percent = 100
+    action._budget = DeletionBudget(100)
     action._purged = set()
     action.history_retention = HistoryRetention(max_age_days=0)
     action.source_url = "fs:///source"
@@ -1111,7 +1111,7 @@ def test_sync_keeps_a_held_payload_of_the_own_dists_tree(
     held.parent.mkdir(parents=True)
     held.write_bytes((tmp_path / "src" / deb).read_bytes())
     action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt")
-    action.max_purge_percent = 50
+    action._budget = DeletionBudget(50)
     action.output = OutputType.json
 
     action.sync()
@@ -1124,13 +1124,80 @@ def test_sync_keeps_a_held_payload_of_the_own_dists_tree(
     assert report["packages"]["added"]["main"]["amd64"][0]["Filename"] == deb
 
 
-def test_sync_passes_the_deletion_limit_to_every_pass() -> None:
-    action = _make_action()
-    action.max_purge_percent = 37
+def test_sync_refuses_a_payload_copy_into_a_nested_dist_tree(tmp_path: Path) -> None:
+    """`bookworm` may not plant objects in the tree of `bookworm/mongodb-org/8.0`, which the
+    target root holds beside it."""
+    intruder = "dists/bookworm/mongodb-org/8.0/pool/x_1_amd64.deb"
+    write_dist(
+        tmp_path / "src", packages={"x": "1"}, filenames={"x": intruder}, detached_signature=True
+    )
+    write_dist(tmp_path / "tgt", "bookworm/mongodb-org/8.0")
+    own_release = tmp_path / "tgt" / "dists/bookworm/Release"
+
+    with pytest.raises(RepoSyncException, match="would land in another dist's tree"):
+        _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt").sync()
+
+    assert not (tmp_path / "tgt" / intruder).exists()
+    assert not own_release.exists()
+
+
+def test_sync_keeps_a_held_key_its_source_index_names_in_a_refused_stanza(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Regression #25: a refused stanza's key read as an orphan, so the sync purged it."""
+    stray = "dists/bookworm/stray.txt"
+    write_dist(
+        tmp_path / "src",
+        packages={"foo": "1", "stray": "1"},
+        filenames={"stray": stray},
+        detached_signature=True,
+    )
+    write_dist(tmp_path / "tgt", detached_signature=True)
+    held = tmp_path / "tgt" / stray
+    held.write_bytes(b"held")
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt")
+    action.output = OutputType.json
 
     action.sync()
 
-    assert _source(action).build_sync_lists.call_args.kwargs["max_purge_percent"] == 37
+    report = json.loads(capsys.readouterr().out)
+    assert held.read_bytes() == b"held"
+    assert report["purged"] == []
+    assert report["refused"] == [stray]
+
+
+def test_sync_fails_on_a_source_index_of_refused_stanzas_alone(tmp_path: Path) -> None:
+    """Such a dist mirrors nothing, so it is refused rather than reported as synced."""
+    write_dist(
+        tmp_path / "src",
+        packages={"x": "1"},
+        filenames={"x": "dists/other/x.deb"},
+        detached_signature=True,
+    )
+    (tmp_path / "tgt").mkdir()
+
+    with pytest.raises(RepoSyncException, match="every stanza of the source index"):
+        _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt").sync()
+
+    assert not (tmp_path / "tgt" / "dists").exists()
+
+
+def test_sync_charges_every_pass_against_one_deletion_budget() -> None:
+    """A source that keeps changing gets one limit for the run, not a fresh one per pass."""
+    action = _make_action(storage=TxnStorageStub())
+    action._budget = DeletionBudget(37)
+    hashes = iter(f"hash{n}" for n in range(1, 100))
+
+    def update(mode: IndexLoad = IndexLoad.WRITABLE) -> None:
+        _source(action).release.content_sha256 = next(hashes)
+
+    _source(action).load.side_effect = update
+
+    action.sync()
+
+    calls = _source(action).build_sync_lists.call_args_list
+    assert len(calls) == MAX_UPDATED_REPO_RETRIES
+    assert all(call.kwargs["budget"] is action._budget for call in calls)
 
 
 def test_sync_prints_purged_and_capped_refused_keys() -> None:
@@ -1816,7 +1883,7 @@ def test_init_reads_the_sync_flags() -> None:
 
     assert action.verify_existing is True
     assert action.allow_release_rollback is True
-    assert action.max_purge_percent == 7
+    assert action._budget == DeletionBudget(7)
     assert action.output is OutputType.json
 
 

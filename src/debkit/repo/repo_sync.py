@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Collection
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, NamedTuple
 
 from txstore import StorageException, StorageNotFoundException, compare_digests
@@ -16,7 +17,7 @@ from debkit._escape import brief_error, quote_brief
 from debkit.repo import IndexTarget, Repo
 from debkit.repo.hashes import ChecksumException, refuse_past_recorded_size
 from debkit.repo.log_cap import CappedLines, named_first
-from debkit.repo.shared_root import SharedRoot, missing_and_unclaimed
+from debkit.repo.shared_root import SharedRoot, missing_and_unclaimed, neighbour_trees
 
 if TYPE_CHECKING:
     from debkit.repo.package import Package
@@ -55,12 +56,66 @@ class SyncPlan(NamedTuple):
         return not self.copy and not self.delete
 
 
+class _PayloadPlan(NamedTuple):
+    """The payload part of one pass, as `RepoSync._plan_payloads` plans it.
+
+    Attributes:
+        copy: Payloads to copy, repairs included, sorted.
+        remove: Payloads the package diff drops, sorted.
+        purge: Orphans no index names, sorted; never in `remove`.
+    """
+
+    copy: list[str]
+    remove: list[str]
+    purge: list[str]
+
+
 class RepoSyncException(Exception):
     """Exception raised for errors in sync to the repository."""
 
     def __init__(self, message: str) -> None:
         """Initialize with error message."""
         super().__init__(f"Repo sync: {message}")
+
+
+@dataclass
+class DeletionBudget:
+    """What one sync run may still delete, across every pass of its transaction.
+
+    The share is measured once, by the first pass that deletes, so a source that keeps changing
+    cannot spend a fresh limit in each pass -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+    Attributes:
+        max_percent: The largest share of the target objects the run may delete, in percent;
+            100 sets no limit.
+        share: The objects the run may delete at most: the held objects outside the index set
+            that no other dist claims, as the first deleting pass found them; None until then.
+        spent: The deletions the run's passes already planned.
+    """
+
+    max_percent: int
+    share: int | None = None
+    spent: int = 0
+
+    def charge(self, deleting: int, share: int) -> None:
+        """Charge a pass's deletions against the run's limit.
+
+        Args:
+            deleting: The deletions the pass plans.
+            share: What the pass may delete at most, kept only by the first deleting pass.
+
+        Raises:
+            RepoSyncException: If the run's deletions would exceed the share.
+        """
+        if self.share is None:
+            self.share = share
+        total = self.spent + deleting
+        if total * 100 > self.max_percent * self.share:
+            raise RepoSyncException(
+                f"would delete {total} of {self.share} target objects, over the deletion limit "
+                f"of {self.max_percent}%"
+            )
+        self.spent = total
 
 
 def _settle_overwrites(
@@ -110,7 +165,7 @@ def _settle_overwrites(
     return unchanged
 
 
-def _refuse_neighbour_copies(shared: SharedRoot, tree_copies: set[str]) -> None:
+def _refuse_neighbour_copies(trees: tuple[str, ...], tree_copies: set[str]) -> None:
     """Refuse a plan that copies a payload into the `dists/<dist>/` tree of another dist.
 
     A dist nested in the own tree, as `bookworm/mongodb-org/8.0` in `bookworm`, owns its
@@ -118,42 +173,16 @@ def _refuse_neighbour_copies(shared: SharedRoot, tree_copies: set[str]) -> None:
     -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
-        shared: The claims of the other dists, with their trees.
+        trees: The other dists' trees, from the target listing.
         tree_copies: The planned payload copies in the `dists/` tree.
 
     Raises:
         RepoSyncException: If any copy lies in another dist's tree.
     """
-    if intruding := sorted(path for path in tree_copies if shared.under_neighbour(path)):
+    if intruding := sorted(path for path in tree_copies if path.startswith(trees)):
         raise RepoSyncException(
             f"{len(intruding)} payload(s) would land in another dist's tree: "
             f"{named_first(intruding)}"
-        )
-
-
-def _refuse_past_limit(
-    shared: SharedRoot, deleting: set[str], existing_files: set[str], max_percent: int
-) -> None:
-    """Refuse a plan that deletes more than `max_percent` of what this dist may delete.
-
-    Removals count with orphans, so a source that empties its index trips the limit too; the
-    share leaves out what other dists claim, which would otherwise dilute it
-    -> [VALIDATION.md](VALIDATION.md#index-selection).
-
-    Args:
-        shared: The claims of the other dists.
-        deleting: Every payload the plan deletes.
-        existing_files: Paths the target listing returned.
-        max_percent: The largest share, in percent; 100 sets no limit.
-
-    Raises:
-        RepoSyncException: If the deletions exceed the share.
-    """
-    own_share = len(existing_files - shared.claimed)
-    if len(deleting) * 100 > max_percent * own_share:
-        raise RepoSyncException(
-            f"would delete {len(deleting)} of {own_share} target objects, over the deletion "
-            f"limit of {max_percent}%"
         )
 
 
@@ -165,7 +194,7 @@ class RepoSync(Repo):
         target_repo: RepoRW,
         indices_only: bool = False,
         *,
-        max_purge_percent: int = 100,
+        budget: DeletionBudget,
     ) -> SyncPlan:
         """Build filelists for sync.
 
@@ -175,25 +204,25 @@ class RepoSync(Repo):
             target_repo: The target repo to sync with.
             indices_only: Force the index pass and plan no payload copy or deletion. Defaults to
                 False.
-            max_purge_percent: The largest share of the target objects this dist may delete,
-                in percent -> [VALIDATION.md](VALIDATION.md#index-selection). Defaults to 100,
-                no limit.
+            budget: What the sync run may still delete; charged with this pass's deletions
+                -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Raises:
-            RepoSyncException: If every stanza of a source index was refused, a payload copy
-                lands in another dist's tree, or the deletions exceed `max_purge_percent`;
-                raised before any transfer.
+            RepoSyncException: If every stanza of a source index was dropped, a payload copy
+                lands in another dist's tree, or the run's deletions exceed `budget`; raised
+                before any transfer.
 
         Returns:
             The paths to copy, the paths to delete, the copied index paths no load or parse
             proved the source publishes, and the orphans among the deletions.
         """
-        # the mirror would publish an index naming payloads it never holds
-        # -> [VALIDATION.md](VALIDATION.md#filename-safety)
+        # a dist none of whose payloads can be mirrored is misconfigured, as a dist synced
+        # under another name; a partly dropped index is reported instead, since one bad record
+        # must not stop a mirror -> [VALIDATION.md](VALIDATION.md#filename-safety)
         if slots := self.unmirrorable_slots():
             raise RepoSyncException(
-                "every stanza of the source index was refused, so none of its payloads can be "
-                f"mirrored: {named_first(slots)}"
+                "every stanza of the source index was refused or unsafe, so none of its "
+                f"payloads can be mirrored: {named_first(slots)}"
             )
 
         listed = target_repo.held_paths()
@@ -214,14 +243,12 @@ class RepoSync(Repo):
                 self.release.content_sha256 != target_repo.release.content_sha256
                 or not diff.is_empty()
             )
-            copy_list, delete_list, purged = self._plan_payloads(
-                diff,
-                indices,
-                target_repo,
-                existing_files,
-                can_list=can_list,
-                max_purge_percent=max_purge_percent,
+            payloads = self._plan_payloads(
+                diff, indices, target_repo, existing_files, can_list=can_list, budget=budget
             )
+            copy_list = payloads.copy
+            delete_list = sorted(payloads.remove + payloads.purge)
+            purged = payloads.purge
 
         logger.info("     indices: %d objects", len(indices))
         logger.info(" target repo: %d objects already existing", len(existing_files))
@@ -245,8 +272,8 @@ class RepoSync(Repo):
         existing_files: set[str],
         *,
         can_list: bool,
-        max_purge_percent: int = 100,
-    ) -> tuple[list[str], list[str], list[str]]:
+        budget: DeletionBudget,
+    ) -> _PayloadPlan:
         """Plan the payload copies and deletions a package diff and the target listing call for.
 
         Args:
@@ -255,16 +282,14 @@ class RepoSync(Repo):
             target_repo: The target repo to sync with.
             existing_files: Paths the target listing returned.
             can_list: Whether `existing_files` is a real listing of the target.
-            max_purge_percent: The largest share of the target objects this dist may delete,
-                in percent. Defaults to 100, no limit.
+            budget: What the sync run may still delete.
 
         Raises:
-            RepoSyncException: If a payload copy lands in another dist's tree, or the deletions
-                exceed `max_purge_percent`.
+            RepoSyncException: If a payload copy lands in another dist's tree, or the run's
+                deletions exceed `budget`.
 
         Returns:
-            Payloads to copy, repairs included; payloads to delete, orphans included; and the
-            orphans alone; each sorted.
+            The payloads to copy, to remove, and to purge.
         """
         all_pkg_files = self._payload_files()
         copy_pkg_files = diff.get_filenames_to_copy() & all_pkg_files
@@ -292,26 +317,30 @@ class RepoSync(Repo):
         )
         # what a copy overwrites: a held payload whose stored digests disagree
         replaced = {path: source_digests[path] for path in copy_pkg_files & existing_files}
-        # an own-tree payload may land in the tree of a dist nested in the own one
+        # an own-tree payload may land in the tree of a dist nested in the own one; the trees
+        # come from the listing alone, so this loads no dist
         tree_copies = {
             path for path in copy_pkg_files | repair_files if self.params.in_index_tree(path)
         }
+        if can_list and tree_copies:
+            _refuse_neighbour_copies(neighbour_trees(self.params, existing_files), tree_copies)
+        # only what the target holds can be deleted: files a previous failed sync never got to
+        remove_pkg_files &= existing_files
         # another dist sharing the root keeps its tree and the payloads it lists, and the bytes
         # its indices pin; reading those claims loads every other dist, so only a pass that
-        # deletes, overwrites, or copies into the dists/ tree reads them
+        # deletes or overwrites reads them
         shared: SharedRoot | None = None
-        if can_list and (purge_files or remove_pkg_files or replaced or tree_copies):
+        if can_list and (purge_files or remove_pkg_files or replaced):
             shared = target_repo.shared_root(existing_files, with_digests=bool(replaced))
-            _refuse_neighbour_copies(shared, tree_copies)
             purge_files = {file for file in purge_files if shared.deletable(file)}
             remove_pkg_files = {file for file in remove_pkg_files if shared.deletable(file)}
             copy_pkg_files -= _settle_overwrites(shared, replaced, target_repo)
-        # files a previous failed sync never got to delete
-        remove_pkg_files &= existing_files
-        if shared is not None:
-            _refuse_past_limit(
-                shared, remove_pkg_files | purge_files, existing_files, max_purge_percent
-            )
+        if deleting := remove_pkg_files | purge_files:
+            # a deletion is planned only from a listing, which reads the claims above
+            assert shared is not None, "deletions planned without the shared root's claims"
+            # the index set is never deleted, so it would only dilute the share
+            share = len(existing_files - shared.claimed - set(indices))
+            budget.charge(len(deleting), share)
 
         logger.info(" source repo: %d packages (total)", len(all_pkg_files))
         logger.info("     to copy: %d packages", len(copy_pkg_files))
@@ -319,10 +348,8 @@ class RepoSync(Repo):
         logger.info("   to repair: %d objects (corrupted or missing)", len(repair_files))
         logger.info("    to purge: %d objects (orphans)", len(purge_files))
 
-        return (
-            sorted(copy_pkg_files | repair_files),
-            sorted(remove_pkg_files | purge_files),
-            sorted(purge_files),
+        return _PayloadPlan(
+            sorted(copy_pkg_files | repair_files), sorted(remove_pkg_files), sorted(purge_files)
         )
 
     @staticmethod

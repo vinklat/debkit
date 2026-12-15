@@ -162,11 +162,21 @@ def test_packages_parse_indices_keeps_a_binary_package_of_the_own_dists_tree() -
 
 
 def test_packages_unsafe_filename_is_not_recorded_as_refused() -> None:
-    """Storage can never hold an unsafe key, so it needs no keeping from the purge."""
+    """Storage can never hold an unsafe key, so it needs no keeping from the purge; an index
+    of unsafe stanzas alone still mirrors nothing → VALIDATION.md#filename-safety."""
     pkgs = _new_packages()
     pkgs._parse_indices(make_packages_block("evil", filename="../escape.deb"))
 
     assert pkgs.refused == set()
+    assert pkgs.unsafe_total == 1
+    assert pkgs.unmirrorable()
+
+
+def test_packages_with_no_stanza_is_mirrorable() -> None:
+    """An empty index drops nothing, so it is a dist with no packages yet."""
+    pkgs = _new_packages()
+    pkgs._parse_indices("")
+
     assert not pkgs.unmirrorable()
 
 
@@ -675,6 +685,36 @@ def test_packages_save_logs_each_refused_stanza_it_leaves_out(
     written = _storage(pkgs).put.call_args.args[1]
     assert b"dists/other/InRelease" not in written
     assert "'dists/other/InRelease' left out of the rewritten index." in caplog.messages
+
+
+@pytest.mark.parametrize("change", ["insert", "remove"])
+def test_packages_rewrite_keeps_the_kept_stanzas_and_the_refused_keys(change: str) -> None:
+    """An insert or remove rewrites only the kept stanzas; the refused key stays known, so no
+    later purge takes it for an orphan."""
+    pkgs = _new_packages()
+    pkgs._parse_indices(
+        make_packages_block("ok", filename="pool/ok.deb")
+        + "\n"
+        + make_packages_block("gone", filename="pool/gone.deb")
+        + "\n"
+        + make_packages_block("evil", filename="dists/other/InRelease")
+    )
+    pkgs.found_indices_paths = ["dists/bookworm/main/binary-amd64/Packages"]
+    pkgs.release = MagicMock(spec=Release)
+    pkgs.release.save.return_value = None
+    if change == "insert":
+        pkgs.insert(make_package("pool/new.deb"))
+    else:
+        pkgs.remove({"Package": re.compile("^gone$")})
+
+    pkgs.save()
+
+    written = _storage(pkgs).put.call_args.args[1]
+    assert b"pool/ok.deb" in written
+    assert (b"pool/new.deb" in written) is (change == "insert")
+    assert (b"pool/gone.deb" in written) is (change == "insert")
+    assert b"dists/other/InRelease" not in written
+    assert pkgs.refused == {"dists/other/InRelease"}
 
 
 def test_packages_save_rewrites_the_uncompressed_index_the_release_lists(tmp_path: Path) -> None:

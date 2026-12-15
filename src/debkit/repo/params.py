@@ -52,6 +52,23 @@ ARCH_MAX = 64
 # -> [VALIDATION.md](VALIDATION.md#filename-safety)
 OWN_TREE_PAYLOAD_SUFFIXES = (".deb", ".udeb", ".ddeb")
 
+
+def is_own_tree_payload(path: str, tree: str) -> bool:
+    """Report whether a key is a binary package in a dist's own `dists/<dist>/` tree.
+
+    No index or Release name carries such a suffix, so the shared root's dist names, read from
+    root Release keys, never come from a payload -> [VALIDATION.md](VALIDATION.md#filename-safety).
+
+    Args:
+        path: A POSIX-normalized key.
+        tree: The own tree, `dists/<dist>/`; empty when the layout has none.
+
+    Returns:
+        True for a key under `tree`, compared in exact case, with a binary package suffix.
+    """
+    return bool(tree) and path.startswith(tree) and path.endswith(OWN_TREE_PAYLOAD_SUFFIXES)
+
+
 # a real dist names a directory of a flat layout; the empty string names none
 # -> [VALIDATION.md](VALIDATION.md#distribution-names)
 _REAL_DIST = re.compile(r"[A-Za-z0-9]+")
@@ -323,9 +340,7 @@ class RepoParams:
         if not self.in_index_tree(path):
             return False
         prefix = self.indices_prefix
-        if not prefix or not path.startswith(f"{prefix}/"):
-            return True
-        return not path.endswith(OWN_TREE_PAYLOAD_SUFFIXES)
+        return not is_own_tree_payload(path, f"{prefix}/" if prefix else "")
 
     @property
     def _flat_dir(self) -> str | None:
