@@ -12,6 +12,7 @@ release steps → [SETUP.md](SETUP.md#release).
 | Unmirrorable index | A sync whose source index holds only refused or unsafe stanzas fails with `Sync failed.` instead of reporting an empty repository → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Deletion limit | A sync deleting more than 50 % of the held objects outside the index set that no other dist claims, removals and orphans together across every pass of the run, fails with `Sync failed.` before any transfer; set `--max-delete-percent` / `DEBKIT_MAX_DELETE_PERCENT` to `100` for the old behavior → [CONFIG.md](CONFIG.md#sync). |
 | Nested dists | A shared root names other dists by their root Release files, so a dist holding `/`, as `bookworm/mongodb-org/8.0`, loads, and one nested in the synced dist's tree keeps its tree and payloads; a copy into it, in any letter case, fails the sync. A `dists` tree listed in another letter case, as `Dists/`, makes the shared root unknown, so nothing outside the own tree is deleted → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Unlisted target | On a target that cannot list, a sync that would copy an own-tree payload fails with `Sync failed.` before any transfer, since its nested dists are unknown; grant list access to mirror such payloads → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync output | `sync -o json` adds `purged`, the orphans deleted, and `refused` with `refused_total`, the refused index keys, the first 10 listed; brief output adds `Purged N objects.` and, when any, `Refused N index entries.` |
 
 ## 0.1.4 - 2026-12-14

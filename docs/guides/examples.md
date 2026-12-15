@@ -208,6 +208,10 @@ debkit sync --indices-exclude '*/Contents-all,*/Contents-amd64,*/Contents-arm64'
 An excluded index is also removed from the target →
 [VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
 
+A sync refuses, before any transfer, to delete more than `--max-delete-percent` (default 50) of what
+it would otherwise purge or remove; raise it for an intended large trim →
+[CONFIG.md](../../CONFIG.md#sync).
+
 Several dists can share one target root, as in the Debian archive: sync each into the same URL with
 its own dist. A sync removes only what its own dist drops, and keeps every other dist's
 `dists/<dist>/` tree and the `pool/` files that dist lists →

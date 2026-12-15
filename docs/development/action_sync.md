@@ -73,9 +73,9 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
 - A non-transactional target skips begin, commit, and discard; atomicity on a failing backend is
   best-effort → [STORAGE.md](../../STORAGE.md#transactions).
 - `build_sync_lists` refuses, before any transfer, a source index whose every stanza the index-tree
-  rule refused, a payload copy into another dist's tree, and deletions past `--max-delete-percent`
-  of what no other dist claims; a refused key is never purged →
-  [VALIDATION.md](../../VALIDATION.md#filename-safety),
+  rule refused, a payload copy into another dist's tree or, on a target that cannot list, into any
+  `dists/` tree, and deletions past `--max-delete-percent` of what no other dist claims; a refused
+  key is never purged → [VALIDATION.md](../../VALIDATION.md#filename-safety),
   [VALIDATION.md](../../VALIDATION.md#index-selection). The orphans each pass deleted are reported
   as `purged`, every path and across every pass, since it is the only record of what was deleted;
   `refused` lists the final source's refused keys, capped at `LINES_MAX` →
@@ -101,6 +101,9 @@ its refusal without retry, and the capped warnings for payloads whose source dig
 source follows redirects and the sync target never does; `tests/test_action.py` covers the note
 `recorded_write` leaves for each transaction outcome and the `Transaction closed.` log;
 `tests/test_action_sync.py` covers a `check --fix` that commits and still fails;
+`tests/test_action_sync.py` covers the deletion-limit refusal that leaves the target, one
+`DeletionBudget` spanning every pass, and the `purged` and `refused` report;
+`tests/test_argparser.py` and `tests/test_argtypes.py` cover `--max-delete-percent`;
 `tests/test_cli_main.py` covers how the CLI reports the notes →
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
 [TESTING.md](../../TESTING.md#required-coverage).
