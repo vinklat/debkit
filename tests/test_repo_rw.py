@@ -50,6 +50,7 @@ from debkit.repo.shared_root import (
     neighbour_trees,
     shared_root_claims,
     under_trees,
+    unlisted_shared_root,
 )
 
 
@@ -1520,6 +1521,28 @@ def test_shared_root_claims_a_case_variant_key_of_a_nested_dist_tree() -> None:
 
     assert variant in shared.claimed
     assert not shared.deletable(variant)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "x.deb",
+        "x.udeb",
+        "x-dbgsym.ddeb",
+        "main/binary-amd64/Packages",
+        "Release",
+        "pool/x.txt",
+    ],
+)
+def test_shared_root_unknown_keeps_every_payload_a_nested_dist_may_name(name: str) -> None:
+    """The deletion caution and the payload-key rule are one rule: a key a nested dist may take
+    in as its payload is never deleted by the outer dist while the claims are unknown."""
+    nested = RepoParams(dist="bookworm/mongodb-org/8.0", components=["main"])
+    key = f"dists/bookworm/mongodb-org/8.0/{name}"
+
+    outer = unlisted_shared_root(make_params(dist="bookworm"))
+
+    assert nested.refuses_payload_key(key) or not outer.deletable(key)
 
 
 def test_neighbour_trees_of_a_flat_layout_are_none() -> None:

@@ -58,6 +58,9 @@ def is_own_tree_payload(path: str, tree: str) -> bool:
 
     No index or Release name carries such a suffix, so the shared root's dist names, read from
     root Release keys, never come from a payload -> [VALIDATION.md](VALIDATION.md#filename-safety).
+    The payload-key refusal and `SharedRoot.deletable` share this one rule on purpose: while
+    other dists' claims are unknown, the shared root keeps every key a nested dist's `Filename`
+    may name, so widening the ingest rule widens that caution with it.
 
     Args:
         path: A POSIX-normalized key.
