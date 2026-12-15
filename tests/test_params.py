@@ -389,18 +389,13 @@ def test_in_index_tree_is_false_on_a_flat_layout() -> None:
     assert not _flat_params().in_index_tree("Dists/x")
 
 
-def _flat(params: RepoParams) -> RepoParams:
-    params.is_flat = True
-    return params
-
-
 @pytest.mark.parametrize(
     ("params", "expected"),
     [
         (RepoParams(dist="8.0", components=["main"]), "dists/8.0/"),
         (RepoParams(dist=_MONGO_DIST, components=["main"]), f"dists/{_MONGO_DIST}/"),
         (RepoParams(components=["main"]), ""),
-        (_flat(RepoParams(dist="foo", components=["main"])), ""),
+        (_flat_params(), ""),
     ],
     ids=["dist", "nested-dist", "no-dist", "flat"],
 )

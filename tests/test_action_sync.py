@@ -188,17 +188,22 @@ def test_sync_reloads_the_target_before_a_later_pass() -> None:
     assert _source(action).release.check_fresh_against.call_count == 3
 
 
-def test_sync_commits_the_last_pass_and_warns_when_the_source_never_settles(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    txn = TxnStorageStub()
-    action = _make_action(storage=txn)
+def _source_keeps_changing(action: ActionSync) -> None:
+    """Give each source load a new Release digest, so the source never settles."""
     hashes = iter(f"hash{n}" for n in range(1, 100))
 
     def update(mode: IndexLoad = IndexLoad.WRITABLE) -> None:
         _source(action).release.content_sha256 = next(hashes)
 
     _source(action).load.side_effect = update
+
+
+def test_sync_commits_the_last_pass_and_warns_when_the_source_never_settles(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    txn = TxnStorageStub()
+    action = _make_action(storage=txn)
+    _source_keeps_changing(action)
 
     with caplog.at_level(logging.WARNING):
         action.sync()
@@ -219,12 +224,7 @@ def test_sync_commits_quietly_when_the_last_pass_finds_nothing_to_copy(
     """An earlier pass may already have copied the bytes the source changed to mid-pass."""
     txn = TxnStorageStub()
     action = _make_action(storage=txn)
-    hashes = iter(f"hash{n}" for n in range(1, 100))
-
-    def update(mode: IndexLoad = IndexLoad.WRITABLE) -> None:
-        _source(action).release.content_sha256 = next(hashes)
-
-    _source(action).load.side_effect = update
+    _source_keeps_changing(action)
     work = SyncPlan(["pkg.deb"], [], [], set())
     _source(action).build_sync_lists.side_effect = [work] * (MAX_UPDATED_REPO_RETRIES - 1) + [
         SyncPlan([], [], [], set())
@@ -1243,12 +1243,7 @@ def test_sync_fails_on_a_source_index_of_refused_stanzas_alone(tmp_path: Path) -
 def test_sync_charges_every_pass_against_one_deletion_budget() -> None:
     """A source that keeps changing gets one limit for the run, not a fresh one per pass."""
     action = _make_action(storage=TxnStorageStub())
-    hashes = iter(f"hash{n}" for n in range(1, 100))
-
-    def update(mode: IndexLoad = IndexLoad.WRITABLE) -> None:
-        _source(action).release.content_sha256 = next(hashes)
-
-    _source(action).load.side_effect = update
+    _source_keeps_changing(action)
 
     action.sync()
 
@@ -1260,12 +1255,7 @@ def test_sync_charges_every_pass_against_one_deletion_budget() -> None:
 def test_sync_reports_the_orphans_every_pass_purged(capsys: pytest.CaptureFixture[str]) -> None:
     """Each pass of a changing source deletes its own orphans, so the report unites them."""
     action = _make_action(storage=TxnStorageStub())
-    hashes = iter(f"hash{n}" for n in range(1, 100))
-
-    def update(mode: IndexLoad = IndexLoad.WRITABLE) -> None:
-        _source(action).release.content_sha256 = next(hashes)
-
-    _source(action).load.side_effect = update
+    _source_keeps_changing(action)
     _source(action).build_sync_lists.side_effect = [
         SyncPlan([], [], [f"j{n}.deb"], set()) for n in range(MAX_UPDATED_REPO_RETRIES)
     ]

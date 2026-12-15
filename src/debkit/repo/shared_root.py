@@ -564,7 +564,7 @@ def shared_root_claims(
     # the dist names come from the storage listing, so one warning each is capped
     with CappedLines(logger, "shared root dists") as lines:
         for tree in unnamed:
-            lines.add("Dists tree %s holds no Release of a dist.", quote_brief(tree))
+            lines.add("Tree %s holds no Release of a dist.", quote_brief(tree))
         for dist in dists:
             if not is_safe_name(dist):
                 lines.add("Shared root dist %s is not a safe name.", quote_brief(dist))
@@ -591,7 +591,7 @@ def shared_root_claims(
         # kind visible, and is the one line saying what they hold back
         logger.warning(
             "Shared root incomplete: %d dists with an unsafe name, %d failing to load, "
-            "%d dists trees with no Release; nothing outside %s, and no binary package inside "
+            "%d dists/ trees with no Release; nothing outside %s, and no binary package inside "
             "it, is deleted or overwritten.",
             unsafe,
             failed,

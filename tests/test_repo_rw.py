@@ -1284,7 +1284,7 @@ def test_shared_root_counts_a_dist_that_did_not_load_past_the_cap_of_unsafe_ones
     assert not any("did not load" in m for m in caplog.messages)
     assert caplog.messages[-1] == (
         f"Shared root incomplete: {LINES_MAX} dists with an unsafe name, 1 failing to load, "
-        f"0 dists trees with no Release; {held}"
+        f"0 dists/ trees with no Release; {held}"
     )
 
 
@@ -1528,10 +1528,10 @@ def test_shared_root_is_unknown_while_a_dists_tree_holds_no_release(
 
     assert not shared.complete
     assert "dists/leftover/main/old" in shared.claimed
-    assert "Dists tree 'dists/leftover/' holds no Release of a dist." in caplog.messages
+    assert "Tree 'dists/leftover/' holds no Release of a dist." in caplog.messages
     assert caplog.messages[-1].startswith(
         "Shared root incomplete: 0 dists with an unsafe name, 0 failing to load, "
-        "1 dists trees with no Release;"
+        "1 dists/ trees with no Release;"
     )
 
 
