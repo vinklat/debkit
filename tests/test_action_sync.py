@@ -1778,7 +1778,7 @@ def _sync_pars(**flags: object) -> Namespace:
         "verify_existing": False,
         "indices_only": False,
         "allow_release_rollback": False,
-        "max_purge_percent": 50,
+        "max_delete_percent": 50,
     }
     fields.update(flags)
     return storage_namespace(**fields)
@@ -1872,12 +1872,12 @@ def test_init_selects_the_target_architecture_for_a_check_namespace() -> None:
 
 
 def test_init_reads_the_sync_flags() -> None:
-    """Non-default `--verify-existing`, `--allow-release-rollback`, and `--max-purge-percent`
+    """Non-default `--verify-existing`, `--allow-release-rollback`, and `--max-delete-percent`
     survive `__init__`."""
     action, _ = _init_action(
         verify_existing=True,
         allow_release_rollback=True,
-        max_purge_percent=7,
+        max_delete_percent=7,
         output=OutputType.json,
     )
 

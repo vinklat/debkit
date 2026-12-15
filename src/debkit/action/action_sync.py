@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 ARCHITECTURES_DEFAULT = "amd64,arm64"
 INDICES_EXCLUDE_DEFAULT = ""
 # the largest share of its target objects a sync may delete -> [CONFIG.md](CONFIG.md#sync)
-MAX_PURGE_PERCENT_DEFAULT = 50
+MAX_DELETE_PERCENT_DEFAULT = 50
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -119,7 +119,7 @@ class ActionSync(Action):
         self.indices_only: bool = pars.indices_only
         self.allow_release_rollback: bool = pars.allow_release_rollback
         # one budget for every pass of the run -> [VALIDATION.md](VALIDATION.md#index-selection)
-        self._budget = DeletionBudget(pars.max_purge_percent)
+        self._budget = DeletionBudget(pars.max_delete_percent)
         self._purged: set[str] = set()
         self.source_url: str = pars.source_url
         self.target_url: str = pars.target_url
@@ -372,13 +372,14 @@ class ActionSync(Action):
         )
 
         parser.add_env_argument(
-            "--max-purge-percent",
-            env="DEBKIT_MAX_PURGE_PERCENT",
-            dest="max_purge_percent",
-            help="largest share of the dist's target objects a sync may delete, in percent; "
-            "100 disables the limit",
+            "--max-delete-percent",
+            env="DEBKIT_MAX_DELETE_PERCENT",
+            dest="max_delete_percent",
+            help="largest share of the held objects outside the index set that no other dist "
+            "claims a sync may delete, removals and orphans together, in percent; 100 disables "
+            "the limit",
             type=percent_type,
-            default=MAX_PURGE_PERCENT_DEFAULT,
+            default=MAX_DELETE_PERCENT_DEFAULT,
         )
 
         parser.add_argument(
