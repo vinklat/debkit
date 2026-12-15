@@ -128,7 +128,7 @@ settled per entry by its transfer; the source is never probed.
 | Shared root | A componented root may hold other dists beside the own one, sharing `pool/`: a sync, `check --fix`, or `remove` never deletes a path under another `dists/<dist>/` | — |
 | Shared root payload | A sync, `check --fix`, or `remove` never deletes a payload another dist's index lists, except a corrupt one under the corrupt-payload row | — |
 | Shared root payload key | A source payload key in the `dists/` tree lands only in the own `dists/<dist>/` → [Filename safety](#filename-safety) | — |
-| Shared root nested tree | A sync never copies a payload into the `dists/<dist>/` tree of another dist, as `dists/bookworm/mongodb-org/8.0/` nested in `bookworm` | → `RepoSyncException` (Sync), before any transfer |
+| Shared root nested tree | A sync never copies a payload into the `dists/<dist>/` tree of another dist, as `dists/bookworm/mongodb-org/8.0/` nested in `bookworm`, nor plans an index there, as one of component `mongodb-org/8.0/main`, copied this pass or not | → `RepoSyncException` (Sync), before any transfer |
 | Shared root nested tree source | The nested trees come from the target listing alone, so the refusal loads no dist | — |
 | Shared root nested tree case | A key is compared with the nested trees case-folded, as `dists/bookworm/MongoDB-Org/8.0/` | → `RepoSyncException` (Sync), before any transfer |
 | Shared root unlisted copy | On a target that cannot list, a sync copies no payload into the `dists/` tree, since no nested dist is known there | → `RepoSyncException` (Sync), before any transfer |

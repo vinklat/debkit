@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -228,11 +228,27 @@ def _refuse_tree_copies(
             f"{len(tree_copies)} payload(s) would land in its dists/ tree: "
             f"{named_first(sorted(tree_copies))}"
         )
+    _refuse_intruders(params, tree_copies, existing_files, "payload(s)")
+
+
+def _refuse_intruders(
+    params: RepoParams, paths: Iterable[str], existing_files: set[str], kind: str
+) -> None:
+    """Refuse a plan whose paths lie in the `dists/<dist>/` tree of another dist the listing names.
+
+    Args:
+        params: The synced dist's parameters.
+        paths: Planned paths.
+        existing_files: Paths the target listing returned.
+        kind: What the paths are, as the message names them.
+
+    Raises:
+        RepoSyncException: If any path lies in another dist's tree.
+    """
     trees = neighbour_trees(params, existing_files)
-    if intruding := sorted(path for path in tree_copies if under_trees(path, trees)):
+    if intruding := sorted(path for path in paths if under_trees(path, trees)):
         raise RepoSyncException(
-            f"{len(intruding)} payload(s) would land in another dist's tree: "
-            f"{named_first(intruding)}"
+            f"{len(intruding)} {kind} would land in another dist's tree: {named_first(intruding)}"
         )
 
 
@@ -260,9 +276,9 @@ class RepoSync(Repo):
                 -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Raises:
-            RepoSyncException: If every stanza of a source index was dropped, a payload copy
-                lands in another dist's tree, or the run's deletions exceed `budget`; raised
-                before any transfer.
+            RepoSyncException: If every stanza of a source index was dropped, an index or a
+                payload copy lands in another dist's tree, or the run's deletions exceed
+                `budget`; raised before any transfer.
 
         Returns:
             The paths to copy, the payloads to remove, the orphans to purge, and the copied
@@ -276,6 +292,11 @@ class RepoSync(Repo):
         existing_files = listed if listed is not None else set()
 
         indices = self._get_indices()
+        # a component holding `/` may name the tree of a nested dist, so every index, copied
+        # this pass or not, is checked; a target that cannot list names no nested dist
+        # -> [VALIDATION.md](VALIDATION.md#index-selection)
+        if can_list:
+            _refuse_intruders(self.params, indices, existing_files, "index file(s)")
 
         copy_list: list[str] = []
         remove: list[str] = []

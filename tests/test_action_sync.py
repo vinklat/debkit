@@ -1199,6 +1199,29 @@ def test_sync_refuses_a_payload_copy_into_a_nested_dist_tree(tmp_path: Path) -> 
     assert not own_release.exists()
 
 
+@pytest.mark.parametrize("indices_only", [False, True], ids=["full", "indices-only"])
+def test_sync_refuses_an_index_in_a_nested_dist_tree(tmp_path: Path, indices_only: bool) -> None:
+    """Regression: component `mongodb-org/8.0/main` of `bookworm` overwrote the index of the
+    nested `bookworm/mongodb-org/8.0`, whose Release then failed its clients' digest checks."""
+    write_dist(
+        tmp_path / "src",
+        packages={"x": "1"},
+        component="mongodb-org/8.0/main",
+        detached_signature=True,
+    )
+    write_dist(tmp_path / "tgt", "bookworm/mongodb-org/8.0")
+    before = _held_files(tmp_path / "tgt")
+    action = _fs_action(
+        StorageFS(str(tmp_path / "src")), tmp_path / "tgt", components=("mongodb-org/8.0/main",)
+    )
+    action.indices_only = indices_only
+
+    with pytest.raises(RepoSyncException, match=r"index file\(s\) would land in another dist"):
+        action.sync()
+
+    assert _held_files(tmp_path / "tgt") == before
+
+
 def test_sync_keeps_a_held_key_its_source_index_names_in_a_refused_stanza(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
