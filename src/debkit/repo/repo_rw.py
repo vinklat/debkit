@@ -182,9 +182,9 @@ class RepoRW(Repo):
     def refuse_nested_dists(self, existing: set[str] | None) -> None:
         """Refuse a root where another dist nests in this one's `dists/` tree, or the reverse.
 
-        The one nesting guard of every write and `check`, run before any claim is read, since
-        a nested dist's tree would read as the own one's. A listing names every other dist;
-        without one, a dist is found by probing its root Release
+        The one nesting guard of every write and of a `check` that lists, run before any claim
+        is read, since a nested dist's tree would read as the own one's. A listing names every
+        other dist; without one, a dist is found by probing its root Release
         -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
@@ -355,7 +355,8 @@ class RepoRW(Repo):
 
         Returns:
             Missing and orphan paths, sorted, and the shared root claims from the same
-            listing; both lists empty and the claims unknown when the storage cannot list.
+            listing; both lists empty and the claims unknown when the storage cannot list,
+            which reads no claim and so probes for no nesting dist either.
         """
         existing_files = self.held_paths()
         if existing_files is None:

@@ -907,12 +907,15 @@ def test_consistency_lists_keeps_every_held_index_and_payload() -> None:
 
 
 def test_consistency_lists_proves_nothing_on_a_storage_that_cannot_list() -> None:
+    """It reads no claim and deletes nothing, so it probes for no nesting dist: a probe could
+    only fail a read-only check of an `http(s)` root."""
     src = _self_check_repo([])
     _mock_storage(src).list.side_effect = StorageNotSupportedException("list")
 
     lists = src.consistency_lists(src.named_keys())
     assert (lists.missing, lists.orphans) == ([], [])
     assert not lists.shared.deletable("pool/main/p/p1/p1_1_amd64.deb")
+    _mock_storage(src).exists.assert_not_called()
 
 
 # =========================================================================

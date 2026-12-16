@@ -139,6 +139,7 @@ settled per entry by its transfer; the source is never probed.
 | Nested dists | No dist's name is a `/`-segment prefix of another's: each would write and delete in the other's tree. `RepoRW.refuse_nested_dists()` guards a sync, `remove`, and `check` before any claim is read: a listing names every dist | → `RepoReadException` (Read), before any write |
 | Nested dist probes | An `insert`, and a `remove` or sync whose target cannot list, probe the root Release of each dist that would nest with the own dist or the components they write; `RepoRW.probe_nested_dists()` | → `RepoReadException` (Read), before any write |
 | Nested dist creation | An `insert` that creates its dist also lists the root when the target can: no probe names a dist below a head the insert does not write, as `bookworm/mongodb-org/8.0` below a new `bookworm` | → `RepoReadException` (Read), before any write |
+| Unlisted check | A `check` whose target cannot list reads no other dist's claim and deletes nothing, so it probes no dist and passes on a nested root | — |
 | Shared root payload | A sync, `check --fix`, or `remove` never deletes a payload another dist's index lists or refuses, except a corrupt one under the corrupt-payload row | — |
 | Withheld deletion | A sync deletion another dist may claim is kept, counted in the report | — |
 | Shared root payload key | A source payload key lands under `dists/` only as a binary package of the own tree → [Filename safety](#filename-safety) | — |
