@@ -264,8 +264,8 @@ def unlisted_shared_root(params: RepoParams) -> SharedRoot:
     return SharedRoot(params.own_tree, frozenset(), complete=False, recorded={})
 
 
-# what a neighbour dist's load may raise: `RootRelease.load`, the unsafe-component refusal in
-# `_claims_of`, and `Repo.load` and its Raises; every one leaves that dist's payloads unknown
+# what a neighbour dist's load may raise: `RootRelease.load`, the refusals in `_index_claims`,
+# and `Repo.load` and its Raises; every one leaves that dist's payloads unknown
 _NOT_LOADED = (
     RepoReadException,
     ReleaseReadException,
@@ -518,17 +518,26 @@ def _listed_slots(release: Release) -> dict[str, set[str]]:
     return slots
 
 
+class _DistClaims(NamedTuple):
+    """What another dist of the root claims, and why its indices did not load, if they did not.
+
+    Attributes:
+        claims: Claimed path -> the digests each claim records.
+        error: What stopped the dist's indices loading; None once all of them loaded.
+    """
+
+    claims: dict[str, list[dict[str, str]]]
+    error: Exception | None
+
+
 def _claims_of(
     storage: Storage, dist: str, found_slots: Collection[tuple[str, str]]
-) -> dict[str, list[dict[str, str]]]:
-    """Load another dist of the root and return the payloads its indices list.
+) -> _DistClaims:
+    """Load another dist of the root and return what its root Release and its indices claim.
 
-    Exactly the indices its root Release lists are loaded, and each must load: one skipped
-    would leave its payloads unclaimed, so they would read as orphans. Every key the Release
-    lists claims too, since one may lie in the tree of a dist nested in it, which the listing
-    alone counts as that dist's own. An index in its tree the
-    Release does not list belongs to a dist nested in it that lost its Release, or to a component
-    or arch it dropped; nothing names that index's payloads, so the dist does not load
+    Every key the root Release lists claims, since one may lie in the tree of a dist nested in
+    it, which the listing alone counts as that dist's own; they claim even when an index then
+    fails to load, as the Release still names them
     -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
@@ -538,19 +547,54 @@ def _claims_of(
             outside any dist nested in it.
 
     Raises:
+        ReleaseReadException: The dist has no root Release, or it does not parse, so it
+            claims nothing.
+
+    Returns:
+        Each key the root Release lists -> no record, as it is no payload whose bytes a caller
+        judges; once every index loads, also what `_index_claims` returns, and otherwise the
+        error that stopped them.
+    """
+    release = RootRelease(storage, RepoParams(dist=dist, verify_gpg=False, verify_digests=False))
+    release.load()
+    claims: dict[str, list[dict[str, str]]] = {f"dists/{dist}/{key}": [] for key in release.digests}
+    try:
+        indexed = _index_claims(storage, dist, release, found_slots)
+    except _NOT_LOADED as exc:
+        return _DistClaims(claims, exc)
+    for path, records in indexed.items():
+        claims.setdefault(path, []).extend(records)
+    return _DistClaims(claims, None)
+
+
+def _index_claims(
+    storage: Storage, dist: str, release: RootRelease, found_slots: Collection[tuple[str, str]]
+) -> dict[str, list[dict[str, str]]]:
+    """Load the indices another dist's root Release lists and return the payloads they list.
+
+    Exactly the indices its root Release lists are loaded, and each must load: one skipped
+    would leave its payloads unclaimed, so they would read as orphans. An index in its tree the
+    Release does not list belongs to a dist nested in it that lost its Release, or to a component
+    or arch it dropped; nothing names that index's payloads, so the dist does not load
+    -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+    Args:
+        storage: The target storage.
+        dist: The other dist.
+        release: Its loaded root Release.
+        found_slots: The index slots, head and arch, the listing holds in the dist's tree,
+            outside any dist nested in it.
+
+    Raises:
         RepoReadException: A listed component is not a safe name, or a found slot is unlisted.
-        ReleaseReadException: The dist has no root Release, or it does not parse.
         ComponentException: A listed index is missing or does not load.
 
     Returns:
         Each payload path the dist's binary and source indices list -> the digests each index
         records, so a path two indices record differently keeps both; a key a stanza names but
-        the payload-key rule refuses records no digest; and each key the root Release lists ->
-        no record, as it is no payload whose bytes a caller judges.
+        the payload-key rule refuses records no digest.
     """
-    release = RootRelease(storage, RepoParams(dist=dist, verify_gpg=False, verify_digests=False))
-    release.load()
-    claims: dict[str, list[dict[str, str]]] = {f"dists/{dist}/{key}": [] for key in release.digests}
+    claims: dict[str, list[dict[str, str]]] = {}
     slots = _listed_slots(release)
     # the arch counts too: a stale index of an arch the dist dropped shares a listed head, and
     # only the listed archs load -> [VALIDATION.md](VALIDATION.md#index-selection)
@@ -737,15 +781,16 @@ def shared_root_claims(
                 unsafe += 1
                 continue
             try:
-                claims = _claims_of(storage, dist, frozenset(found_slots.get(tree, ())))
+                claims, error = _claims_of(storage, dist, frozenset(found_slots.get(tree, ())))
             except _NOT_LOADED as exc:
+                claims, error = {}, exc
+            if error is not None:
                 lines.add(
                     "Dist %s shares the target root but did not load (%s).",
                     quote_brief(dist),
-                    brief_error(exc),
+                    brief_error(error),
                 )
                 failed += 1
-                continue
             claimed.update(claims)
             if with_digests:
                 # a Release-listed key carries no record, so it never joins the payload digests

@@ -54,6 +54,8 @@ from debkit.repo.shared_root import (
     SharedRoot,
     TreeIndex,
     _claims_of,
+    _DistClaims,
+    _index_claims,
     _listed_slots,
     fold_trees,
     neighbour_trees,
@@ -928,6 +930,7 @@ def test_shared_root_neighbour_dist_load_failure_degrades_on_every_documented_ra
     documented = (
         _documented_raises(Repo.load)
         | _documented_raises(_claims_of)
+        | _documented_raises(_index_claims)
         | _documented_raises(RootRelease.load)
     )
 
@@ -1582,7 +1585,7 @@ def test_shared_root_names_a_nested_tree_in_another_case_not_the_own_tree(
     }
 
     with (
-        patch("debkit.repo.shared_root._claims_of", return_value={}),
+        patch("debkit.repo.shared_root._claims_of", return_value=_DistClaims({}, None)),
         caplog.at_level(logging.WARNING),
     ):
         shared = shared_root_claims(
@@ -1708,18 +1711,26 @@ def test_shared_root_reads_the_pass_heads_while_the_own_release_did_not_load(
     assert (str(unlisted.relative_to(tmp_path)) in shared.claimed) is frozen
 
 
+@pytest.mark.parametrize(
+    "parent_loads", [True, False], ids=["parent-loads", "parent-index-missing"]
+)
 def test_check_fix_of_a_nested_dist_keeps_an_index_the_dist_around_it_lists(
-    tmp_path: Path,
+    tmp_path: Path, parent_loads: bool
 ) -> None:
     """Regression: `bookworm` lists a translation of its component `mongodb-org/8.0/main`, which
     lies in the tree of `bookworm/mongodb-org/8.0`, so `check --fix` of the nested dist deleted
-    it as an orphan; both dists publish the one `Packages.gz` there alike."""
+    it as an orphan; both dists publish the one `Packages.gz` there alike. A listed index of
+    `bookworm` that is missing leaves its payloads unknown, yet its Release still names the
+    translation."""
     translation = "mongodb-org/8.0/main/i18n/Translation-en"
+    indices: dict[str, bytes | None] = {translation: b"Package: x\n"}
+    if not parent_loads:
+        indices["main/binary-amd64/Packages.gz"] = None
     write_dist(
         tmp_path,
         packages={"x": "1"},
         component="mongodb-org/8.0/main",
-        indices={translation: b"Package: x\n"},
+        indices=indices,
     )
     write_dist(
         tmp_path,
@@ -1876,7 +1887,7 @@ def test_neighbour_trees_match_the_shared_root_neighbours(dist: str) -> None:
         "dists/8.0.1/Release",
     }
 
-    with patch("debkit.repo.shared_root._claims_of", return_value={}):
+    with patch("debkit.repo.shared_root._claims_of", return_value=_DistClaims({}, None)):
         shared = shared_root_claims(
             make_storage_mock(), make_params(dist=dist), existing=existing, own_heads=None
         )
@@ -1955,7 +1966,7 @@ def test_neighbour_trees_and_the_shared_root_fold_a_dist_named_in_upper_case() -
     existing = {"dists/bookworm/Release", "dists/Trixie/Release"}
     params = make_params()
 
-    with patch("debkit.repo.shared_root._claims_of", return_value={}):
+    with patch("debkit.repo.shared_root._claims_of", return_value=_DistClaims({}, None)):
         shared = shared_root_claims(make_storage_mock(), params, existing=existing, own_heads=None)
 
     assert neighbour_trees(params, existing).trees == shared.neighbours.trees
@@ -1970,7 +1981,7 @@ def test_copy_and_deletion_guards_agree_on_an_unlisted_nested_dist_tree_key() ->
     existing = {"dists/bookworm/Release", "dists/bookworm/mongodb-org/8.0/Release"}
     params = make_params()
 
-    with patch("debkit.repo.shared_root._claims_of", return_value={}):
+    with patch("debkit.repo.shared_root._claims_of", return_value=_DistClaims({}, None)):
         shared = shared_root_claims(make_storage_mock(), params, existing=existing, own_heads=None)
 
     assert (under_trees(path, neighbour_trees(params, existing)), shared.deletable(path)) == (
@@ -1985,7 +1996,7 @@ def test_shared_root_claims_a_case_variant_key_of_a_nested_dist_tree() -> None:
     variant = "dists/bookworm/Mongodb-org/8.0/main/z.deb"
     existing = {"dists/bookworm/Release", "dists/bookworm/mongodb-org/8.0/Release", variant}
 
-    with patch("debkit.repo.shared_root._claims_of", return_value={}):
+    with patch("debkit.repo.shared_root._claims_of", return_value=_DistClaims({}, None)):
         shared = shared_root_claims(
             make_storage_mock(), make_params(), existing=existing, own_heads=None
         )
