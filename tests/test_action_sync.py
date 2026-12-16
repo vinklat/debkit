@@ -38,7 +38,12 @@ from txstore import (
 )
 
 from debkit.action import ROLLED_BACK_NOTE, ActionException, OutputType, recorded_write
-from debkit.action.action_sync import MAX_UPDATED_REPO_RETRIES, ActionCheck, ActionSync
+from debkit.action.action_sync import (
+    MAX_DELETE_PERCENT_DEFAULT,
+    MAX_UPDATED_REPO_RETRIES,
+    ActionCheck,
+    ActionSync,
+)
 from debkit.repo.component import ComponentException, IndexLoad
 from debkit.repo.hashes import ChecksumException
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
@@ -70,7 +75,7 @@ def _make_action(*, storage: object = None) -> ActionSync:
     action.verify_existing = False
     action.indices_only = False
     action.allow_release_rollback = False
-    action._budget = DeletionBudget(100)
+    action._budget = DeletionBudget(MAX_DELETE_PERCENT_DEFAULT)
     action._purged = set()
     action.history_retention = HistoryRetention(max_age_days=0)
     action.source_url = "fs:///src"
@@ -313,6 +318,28 @@ def test_sync_allow_release_rollback_warns_once_across_passes(
     assert _source(action).sync.call_count == 2
     _source(action).release.check_fresh_against.assert_not_called()
     assert sum("--allow-release-rollback" in r.getMessage() for r in caplog.records) == 1
+
+
+@pytest.mark.parametrize(("limit", "warned"), [(100, 1), (50, 0)])
+def test_sync_warns_once_per_run_when_the_deletion_limit_is_off(
+    caplog: pytest.LogCaptureFixture, limit: int, warned: int
+) -> None:
+    """`100` turns the guard off; a value left in a CI variable is named once, as the rollback
+    override is."""
+    action = _make_action(storage=TxnStorageStub())
+    action._budget = DeletionBudget(limit)
+    hashes = iter(["hash1", "hash2", "hash2"])
+
+    def update(mode: IndexLoad = IndexLoad.WRITABLE) -> None:
+        _source(action).release.content_sha256 = next(hashes)
+
+    _source(action).load.side_effect = update
+
+    with caplog.at_level(logging.WARNING):
+        action.sync()
+
+    assert _source(action).sync.call_count == 2
+    assert sum("Deletion limit off" in r.getMessage() for r in caplog.records) == warned
 
 
 def test_sync_reports_against_the_target_before_the_first_pass() -> None:

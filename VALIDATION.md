@@ -146,7 +146,7 @@ settled per entry by its transfer; the source is never probed.
 | Shared root unlisted own index | An own-tree index whose head neither a loaded own root Release lists nor the own dist selects, as one of a nested dist that lost its Release or of a dropped own component, freezes the own tree: every listed key in it is claimed | — |
 | Shared root unlisted neighbour index | An index in another dist's tree, outside any dist nested in it, whose head that dist's root Release does not list, as one of a dist nested in it that lost its Release or of a component it dropped, leaves that dist's payloads unknown | — |
 | Shared root unloaded own Release | An own root Release that did not load makes no index unlisted | — |
-| Sync deletion limit | A sync deletes at most `--max-delete-percent` of its deletable objects → [CONFIG.md](CONFIG.md#sync) | → `RepoSyncException` (Sync), before any transfer |
+| Sync deletion limit | A sync deletes at most `--max-delete-percent` of its deletable objects → [CONFIG.md](CONFIG.md#sync); `100` sets no limit, logged as a warning once per run | → `RepoSyncException` (Sync), before any transfer |
 | Sync deletion limit count | Removals and orphans count together, checked once the claims are read | — |
 | Sync deletion limit base | Deletable objects are the held objects outside the index set that the shared-root rows let a sync delete and no refused stanza names, so neither another dist's claims, nor what an unknown root keeps, nor a refused key dilutes the share | — |
 | Sync deletion limit scope | A `sync --verify-existing` deletion of a payload whose digest does not match is not counted | — |

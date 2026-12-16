@@ -182,6 +182,8 @@ class ActionSync(Action):
         """Sync debian repo from source storage to target storage."""
         if self.allow_release_rollback:
             logger.warning("Release freshness checks skipped: --allow-release-rollback is set")
+        if self._budget.unlimited:
+            logger.warning("Deletion limit off: --max-delete-percent is 100")
 
         with recorded_write(self.target_repo.storage, self.history_retention):
             # a peer may commit before `history_lock` is granted, so the target every pass
