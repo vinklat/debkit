@@ -464,9 +464,8 @@ def _claims_of(
             for packages in component.packages.values():
                 for package in packages.packages.values():
                     claims.setdefault(str(package), []).append(package.get_digests())
-        # a key its own payload-key rule refused is still named, so it claims with no digest:
-        # `replaceable` and `corrupt_deletable` read the records, not `claimed`, and a record
-        # with no SHA digest keeps the key from both
+        # a refused key claims with no digest, since `replaceable` and `corrupt_deletable` read
+        # the records, not `claimed` -> [VALIDATION.md](VALIDATION.md#index-selection)
         for key in repo.refused_payloads():
             claims.setdefault(key, []).append({})
     return claims
@@ -527,8 +526,8 @@ def _listing_claims(
         # a tree in another case, as `Dists/`, is the `dists/` directory on a case-insensitive
         # storage, so its paths are claimed too -> [VALIDATION.md](VALIDATION.md#index-selection)
         foreign.add(path)
-        # a tree no listed Release names, as a dist that lost its Release or a tree in another
-        # case, holds unknown claims; in a named tree, the dist's Release is to list each index
+        # an unnamed tree, or an unlisted index head in a named one, leaves claims unknown
+        # -> [VALIDATION.md](VALIDATION.md#index-selection)
         tree = named.deepest(path)
         if tree is None:
             # a key in a nested tree in another case names that tree, as the own tree holds a
@@ -539,10 +538,9 @@ def _listing_claims(
                 top_trees.add(_tree_of(path, 2))
         elif listed := parse_listed_index(path.removeprefix(tree)):
             found_heads.setdefault(tree, set()).add(listed.head)
-    # an own-tree index the own Release does not list belongs to a nested dist that lost its
-    # Release, or to a component the own dist dropped; which one, and how far a nested dist's
-    # tree reaches, nothing names, so it freezes the whole own tree. A target whose own root
-    # Release did not load is read as empty, as a sync reads it, so none counts
+    # nothing tells how far an unlisted own index's tree reaches, so it freezes the whole own
+    # tree; an own Release that did not load lists nothing to compare against
+    # -> [VALIDATION.md](VALIDATION.md#index-selection)
     lost = set() if own_heads is None else {f"{own_tree}{head}/" for head in own_found - own_heads}
     unnamed = sorted(top_trees | lost)
     claimed = set(foreign)

@@ -390,16 +390,15 @@ class RepoSync(Repo):
             _refuse_intruders(tree_copies, trees, "payload(s)")
         # only what the target holds can be deleted: files a previous failed sync never got to
         remove_pkg_files &= existing_files
-        # another dist sharing the root keeps its tree and the payloads it lists, and the bytes
-        # its indices pin; reading those claims loads every other dist, so only a pass that
-        # deletes or overwrites reads them
+        # reading the other dists' claims loads every one of them, so only a pass that deletes or
+        # overwrites reads them -> [VALIDATION.md](VALIDATION.md#index-selection)
         if can_list and (purge_files or remove_pkg_files or replaced):
             shared = target_repo.shared_root(existing_files, with_digests=bool(replaced))
             purge_files = shared.deletable_among(purge_files)
             remove_pkg_files = shared.deletable_among(remove_pkg_files)
             if deleting := remove_pkg_files | purge_files:
-                # what the shared-root rules keep, the index set, and the refused keys are never
-                # deleted, so they would only dilute the base
+                # the base leaves out what no pass may delete, which would only dilute it
+                # -> [VALIDATION.md](VALIDATION.md#index-selection)
                 budget.charge(
                     len(deleting),
                     lambda: len(

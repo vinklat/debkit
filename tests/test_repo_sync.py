@@ -511,6 +511,8 @@ def test_deletion_budget_refuses_a_share_just_over_the_limit(deleting: int, limi
 
 @pytest.mark.parametrize(("deleting", "limit"), [(1, 34), (2, 67)])
 def test_deletion_budget_passes_a_share_just_under_the_limit(deleting: int, limit: int) -> None:
+    """1 of 3 is 33.3 %, under 34, and 2 of 3 is 66.7 %, under 67: the pass side of the boundary
+    the refusal test pins."""
     budget = DeletionBudget(limit)
 
     budget.charge(deleting, lambda: 3)
