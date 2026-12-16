@@ -1198,6 +1198,32 @@ def test_sync_keeps_the_payload_of_a_lost_dist_nested_in_another_dist(tmp_path: 
     assert payload.exists()
 
 
+def test_sync_reads_a_lost_nested_dist_its_selection_names_as_own(tmp_path: Path) -> None:
+    """Known deviation -> ROADMAP.md: no Release names `bookworm/mongodb-org/8.0` any more, and a
+    `bookworm` sync selecting component `mongodb-org/8.0/main` cannot tell it from a component it
+    dropped, so it overwrites the lost dist's index and deletes the payload that index listed."""
+    write_dist(
+        tmp_path / "src",
+        packages={"x": "1"},
+        component="mongodb-org/8.0/main",
+        detached_signature=True,
+    )
+    write_dist(tmp_path / "tgt", packages={"foo": "1"}, detached_signature=True)
+    write_dist(tmp_path / "tgt", "bookworm/mongodb-org/8.0", {"mongodb-org": "8"})
+    for name in ("Release", "InRelease"):
+        (tmp_path / f"tgt/dists/bookworm/mongodb-org/8.0/{name}").unlink(missing_ok=True)
+    index = tmp_path / "tgt/dists/bookworm/mongodb-org/8.0/main/binary-amd64/Packages.gz"
+    before = index.read_bytes()
+    action = _fs_action(
+        StorageFS(str(tmp_path / "src")), tmp_path / "tgt", components=("mongodb-org/8.0/main",)
+    )
+
+    action.sync()
+
+    assert index.read_bytes() != before
+    assert not (tmp_path / "tgt" / payload_path("mongodb-org", "8")).exists()
+
+
 def test_sync_refuses_a_payload_copy_into_a_nested_dist_tree(tmp_path: Path) -> None:
     """`bookworm` may not plant objects in the tree of `bookworm/mongodb-org/8.0`, which the
     target root holds beside it."""
