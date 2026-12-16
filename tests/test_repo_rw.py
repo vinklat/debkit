@@ -47,6 +47,7 @@ from debkit.repo.shared_root import (
     SharedRoot,
     _claims_of,
     _listed_slots,
+    _nesting_names,
     listed_dists,
     shared_root_claims,
 )
@@ -933,6 +934,7 @@ _OLD = {"SHA256": "22" * 32}
         (SharedRoot("dists/bookworm/", frozenset({_FOO}), True, {_FOO: (_NEW, _NEW)}), True),
         (SharedRoot("dists/bookworm/", frozenset({_FOO}), True, {_FOO: (_NEW, _OLD)}), False),
         (SharedRoot("dists/bookworm/", frozenset({_FOO}), True, {_FOO: ({"MD5Sum": "x"},)}), False),
+        (SharedRoot("dists/bookworm/", frozenset({_FOO}), True, {_FOO: ({},)}), False),
         (SharedRoot("dists/bookworm/", frozenset(), False, {}), False),
         (SharedRoot("dists/bookworm/", frozenset({_FOO}), True, None), False),
         (SharedRoot("", frozenset(), True, None), True),
@@ -942,6 +944,7 @@ _OLD = {"SHA256": "22" * 32}
         "every-record-agrees",
         "one-record-pins-other-bytes",
         "md5-only-record",
+        "refused-by-another-dist",
         "incomplete",
         "claimed-without-digests",
         "flat",
@@ -1334,6 +1337,25 @@ _MONGO_8 = "bookworm/mongodb-org/8.0"
 _MONGO_7 = "bookworm/mongodb-org/7.0"
 
 
+@pytest.mark.parametrize(
+    ("dist", "components", "expected"),
+    [
+        ("bookworm", [], set()),
+        ("bookworm/updates", [], {"bookworm"}),
+        (_MONGO_8, [], {"bookworm", "bookworm/mongodb-org"}),
+        ("bookworm", ["main"], {"bookworm/main"}),
+        ("bookworm", ["a/b"], {"bookworm/a", "bookworm/a/b"}),
+        ("bookworm", ["main/binary-amd64"], {"bookworm/main"}),
+    ],
+    ids=["single", "below-a-dist", "slash-named", "component", "slash-component", "index-dir"],
+)
+def test_nesting_names_are_the_dist_prefixes_and_its_component_trees(
+    dist: str, components: list[str], expected: set[str]
+) -> None:
+    """A name reading as an index directory is a component's Release, never a dist."""
+    assert _nesting_names(dist, components) == expected
+
+
 def test_listed_dists_names_each_dist_by_its_root_release_key() -> None:
     """A name may hold `/`; a component's Release and any other key name no dist."""
     existing = {
@@ -1406,6 +1428,8 @@ def test_shared_root_of_slash_named_siblings_is_complete(tmp_path: Path) -> None
 
     assert shared.complete
     assert not shared.deletable(f"dists/{_MONGO_7}" + "/" + payload_path("baz", "1"))
+    # only a complete root lets go of a key outside the own tree no dist claims
+    assert shared.deletable(payload_path("stray", "1"))
 
 
 def test_check_fix_never_purges_a_key_the_own_index_refuses(tmp_path: Path) -> None:
@@ -1429,6 +1453,22 @@ def test_check_fix_keeps_a_key_another_dist_refuses_in_the_own_tree(tmp_path: Pa
 
     assert key not in report.orphans
     assert (tmp_path / key).exists()
+
+
+def test_check_fix_keeps_a_corrupt_payload_another_dist_refuses(tmp_path: Path) -> None:
+    """The neighbour's refused key records no digest, so its bytes are never judged corrupt
+    nor replaced: the claim is recorded as `{}` -> `SharedRoot.corrupt_deletable`."""
+    key = "dists/bookworm/pool/main/x/x/x_1_amd64.deb"
+    write_dist(tmp_path, "bookworm", {"x": "1"}, filenames={"x": key})
+    write_dist(tmp_path, "trixie", {"y": "1"}, filenames={"y": key})
+    (tmp_path / key).write_bytes(b"corrupt")
+    repo = _loaded(tmp_path, "bookworm")
+
+    assert repo.shared_root(with_digests=True).recorded == {key: ({},)}
+    report = repo.check(fix=True)
+
+    assert (report.failed, report.fixed) == (1, 0)
+    assert (tmp_path / key).read_bytes() == b"corrupt"
 
 
 def test_check_fix_purges_a_stale_index_of_a_dropped_component(tmp_path: Path) -> None:

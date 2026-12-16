@@ -678,17 +678,18 @@ def test_packages_save_counts_the_refused_stanzas_it_leaves_out(
     pkgs.found_indices_paths = ["dists/bookworm/main/binary-amd64/Packages"]
     pkgs.release = MagicMock(spec=Release)
     pkgs.release.save.return_value = None
+    caplog.clear()
 
     with caplog.at_level(logging.WARNING):
         pkgs.save()
 
     written = _storage(pkgs).put.call_args.args[1]
     assert b"dists/other/InRelease" not in written
-    assert (
+    # one summary line, never one line per refused key
+    assert caplog.messages == [
         "Stanzas naming 1 refused keys left out of the rewritten index, which no longer keeps "
-        "them: 'dists/other/InRelease'" in caplog.messages
-    )
-    assert "'dists/other/InRelease' left out of the rewritten index." not in caplog.messages
+        "them: 'dists/other/InRelease'"
+    ]
 
 
 def _with_a_refused_stanza() -> Packages:

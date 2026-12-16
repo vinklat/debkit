@@ -54,7 +54,13 @@ from debkit.repo.params import RepoParams
 from debkit.repo.release import ReleaseNotFoundException, ReleaseReadException, RootRelease
 from debkit.repo.repo_diff import RepoDiff
 from debkit.repo.repo_rw import CheckReport, RepoRW
-from debkit.repo.repo_sync import DeletionBudget, RepoSync, RepoSyncException, SyncPlan
+from debkit.repo.repo_sync import (
+    NO_DELETE_LIMIT_PERCENT,
+    DeletionBudget,
+    RepoSync,
+    RepoSyncException,
+    SyncPlan,
+)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -650,7 +656,7 @@ def _unsafe_dist_name(base: Path) -> None:
     [_corrupt_index, _missing_index, _malformed_inrelease_only, _unsafe_dist_name],
     ids=["corrupt-index", "missing-index", "malformed-inrelease-only", "unsafe-dist-name"],
 )
-def test_sync_deletes_only_its_own_tree_while_another_dist_does_not_load(
+def test_sync_deletes_no_payload_while_another_dist_does_not_load(
     tmp_path: Path, damage: Callable[[Path], None]
 ) -> None:
     """Another dist's payloads are unknown, so no payload is deleted, and a sync never deletes
@@ -672,6 +678,33 @@ def test_sync_deletes_only_its_own_tree_while_another_dist_does_not_load(
     assert (tmp_path / "tgt" / "pool/main/f/foo/foo_2_amd64.deb").exists()
     assert (tmp_path / "tgt" / "pool/main/b/bar/bar_1_amd64.deb").exists()
     assert stale.exists()
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [_corrupt_index, _missing_index, _malformed_inrelease_only, _unsafe_dist_name],
+    ids=["corrupt-index", "missing-index", "malformed-inrelease-only", "unsafe-dist-name"],
+)
+def test_sync_deletes_a_stale_own_index_while_another_dist_does_not_load(
+    tmp_path: Path, damage: Callable[[Path], None]
+) -> None:
+    """Another dist's claims are unknown, yet an index the old own Release listed is the own
+    tree's alone, so it goes; the old payload, which another dist may list, stays."""
+    stale = f"{_PREFIX}/main/i18n/Translation-en"
+    write_dist(tmp_path / "src", packages={"foo": "3"}, detached_signature=True, date=_LATER)
+    write_dist(
+        tmp_path / "tgt",
+        packages={"foo": "2"},
+        detached_signature=True,
+        indices={"main/i18n/Translation-en": b"old"},
+    )
+    _write_other_dist(tmp_path / "tgt", "bullseye", {"bar": "1"})
+    damage(tmp_path / "tgt")
+
+    _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt", max_delete_percent=100).sync()
+
+    assert not (tmp_path / "tgt" / stale).exists()
+    assert (tmp_path / "tgt" / payload_path("foo", "2")).exists()
 
 
 def test_sync_deletes_a_dropped_payload_beside_a_dist_declaring_an_arch_it_has_no_index_for(
@@ -1975,17 +2008,39 @@ def test_init_refuses_a_target_dist_other_than_the_source_dist(tmp_path: Path) -
     assert not target.exists()
 
 
-def test_init_refuses_a_flat_target_of_a_componented_source(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("source", "target", "message"),
+    [
+        (
+            "bookworm main",
+            "bookworm",
+            r"\(flat\) is not the source dist 'bookworm' \(componented\)",
+        ),
+        (
+            "bookworm",
+            "bookworm main",
+            r"\(componented\) is not the source dist 'bookworm' \(flat\)",
+        ),
+    ],
+    ids=["flat-target", "componented-target"],
+)
+def test_init_refuses_a_target_layout_other_than_the_source_layout(
+    tmp_path: Path, source: str, target: str, message: str
+) -> None:
     pars = _sync_pars(
-        source_url=f"fs://{tmp_path}/src bookworm main", target_url=f"fs://{tmp_path}/t bookworm"
+        source_url=f"fs://{tmp_path}/src {source}", target_url=f"fs://{tmp_path}/t {target}"
     )
 
-    with pytest.raises(
-        ActionException, match=r"\(flat\) is not the source dist 'bookworm' \(componented\)"
-    ):
+    with pytest.raises(ActionException, match=message):
         ActionSync(pars, create_path=True)
 
     assert not (tmp_path / "t").exists()
+
+
+def test_init_hands_max_delete_percent_to_the_run_budget() -> None:
+    action, _ = _init_action(max_delete_percent=7)
+
+    assert action._budget.max_percent == 7
 
 
 def test_sync_prints_what_it_deleted_refused_and_kept_as_json(
@@ -2047,14 +2102,75 @@ def test_sync_refuses_to_delete_past_the_run_limit_and_changes_nothing(tmp_path:
     assert _tree(tgt) == before
 
 
-def test_sync_warns_once_that_the_deletion_limit_is_off(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+def _two_pass_action(max_delete_percent: int) -> ActionSync:
+    """A stubbed sync whose source changes once mid-run, so the run plans two passes."""
+    action = _make_action(storage=TxnStorageStub())
+    action._budget = DeletionBudget(max_delete_percent)
+    hashes = iter(["hash1", "hash2", "hash2"])
+
+    def update(mode: IndexLoad = IndexLoad.WRITABLE) -> None:
+        _source(action).release.content_sha256 = next(hashes)
+
+    _source(action).load.side_effect = update
+    return action
+
+
+@pytest.mark.parametrize(
+    ("max_delete_percent", "warnings"),
+    [(MAX_DELETE_PERCENT_DEFAULT, 0), (NO_DELETE_LIMIT_PERCENT, 1)],
+    ids=["limited", "off"],
+)
+def test_sync_warns_once_per_run_that_the_deletion_limit_is_off(
+    caplog: pytest.LogCaptureFixture, max_delete_percent: int, warnings: int
 ) -> None:
-    write_dist(tmp_path / "src", packages={"foo": "1"}, detached_signature=True)
+    action = _two_pass_action(max_delete_percent)
 
-    _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt", max_delete_percent=100).sync()
+    with caplog.at_level(logging.WARNING):
+        action.sync()
 
-    assert caplog.messages.count("Deletion limit off: --max-delete-percent is 100") == 1
+    assert _source(action).sync.call_count == 2
+    assert caplog.messages.count("Deletion limit off: --max-delete-percent is 100") == warnings
+
+
+def test_sync_charges_every_pass_to_one_run_budget() -> None:
+    action = _two_pass_action(MAX_DELETE_PERCENT_DEFAULT)
+
+    action.sync()
+
+    budgets = [call.kwargs["budget"] for call in _source(action).build_sync_lists.call_args_list]
+    assert len(budgets) == 2
+    assert all(budget is action._budget for budget in budgets)
+
+
+def test_sync_counts_a_key_withheld_then_deleted_as_deleted() -> None:
+    """A later pass plans against the target the earlier one staged."""
+    action = _make_action()
+
+    action._record(SyncPlan([], [], set(), frozenset({"pool/k.deb"})))
+    action._record(SyncPlan([], ["pool/k.deb"], set()))
+
+    assert action._deleted == {"pool/k.deb"}
+    assert action._withheld == set()
+
+
+def test_sync_json_lists_the_first_deleted_keys_and_counts_them_all(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    dropped = {f"p{i:02}": "1" for i in range(LINES_MAX + 1)}
+    write_dist(src, packages={"keep": "1", **dropped}, detached_signature=True)
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    write_dist(src, packages={"keep": "1"}, detached_signature=True, date=_LATER)
+    capsys.readouterr()
+    action = _fs_action(StorageFS(str(src)), tgt, max_delete_percent=NO_DELETE_LIMIT_PERCENT)
+    action.output = OutputType.json
+
+    action.sync()
+
+    report = json.loads(capsys.readouterr().out)
+    payloads = sorted(payload_path(name, "1") for name in dropped)
+    assert report["deleted"] == payloads[:LINES_MAX]
+    assert report["deleted_total"] == LINES_MAX + 1
 
 
 # --- the provenance invariant over root topologies ------------------------------------------------
