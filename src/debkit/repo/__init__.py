@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Generator, Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from txstore import StorageException, compare_digests, is_unsafe_path
 
@@ -57,6 +57,10 @@ class IndexTarget:
     known_published: bool
 
 
+# why a key the root Release lists is none of the dist's indices -> `Repo._listed_index_skip`
+ListedSkip = Literal["payload", "unsafe", "nested"]
+
+
 @dataclass(frozen=True)
 class NamedKeys:
     """The keys a repository's indices name, by role.
@@ -82,7 +86,7 @@ class NamedKeys:
         """
         return self.indices | self.payloads
 
-    def all(self) -> frozenset[str]:
+    def claimed(self) -> frozenset[str]:
         """Every key the indices name, refused ones included.
 
         Returns:
@@ -415,13 +419,10 @@ class Repo:
         Returns:
             `named_keys`, its index set widened to every safe index the root Release lists.
         """
-        own_tree = self.params.own_tree
         listed = {
             entry.path
             for entry in self.release.listed_indices()
-            if self._index_path_is_safe(entry)
-            and not is_own_tree_payload(entry.path, own_tree)
-            and not self.params.names_nested_dist(entry.key)
+            if self._listed_index_skip(entry) is None
         }
         return self.named_keys(listed.union(self._get_indices()))
 
@@ -618,7 +619,6 @@ class Repo:
         archs = set(selection.archs)
         arch_universe = archs | set(selection.declared.kept)
         excludes = self.params.indices_exclude or []
-        own_tree = self.params.own_tree
 
         def selected(key: str) -> bool:
             return select_index_entry(
@@ -654,14 +654,15 @@ class Repo:
                 if entry.path in ret:
                     continue
 
-                if is_own_tree_payload(entry.path, own_tree):
+                skip = self._listed_index_skip(entry)
+                if skip == "payload":
                     payload_listed += 1
                     continue
 
                 if not selected(entry.key):
                     continue
 
-                if not self._index_path_is_safe(entry):
+                if skip == "unsafe":
                     if self._first_report(("unsafe index", entry.key)):
                         unsafe.add(
                             "%s listed in Release is an unsafe index path. Skipped.",
@@ -669,7 +670,7 @@ class Repo:
                         )
                     continue
 
-                if self.params.names_nested_dist(entry.key):
+                if skip == "nested":
                     if self._first_report(("nested dist", entry.key)):
                         unsafe.add(
                             "%s listed in Release would name a dist nested in %s. Skipped.",
@@ -707,6 +708,28 @@ class Repo:
         if self.params.is_flat:
             return None
         return ComponentNames.from_release(frozenset(components), self.release.digests)
+
+    def _listed_index_skip(self, entry: IndexEntry) -> ListedSkip | None:
+        """Tell why a key the root Release lists is none of this dist's indices.
+
+        `_get_indices` and `listed_named_keys` both read this one rule, so what a sync copies
+        and what it may delete never disagree -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Args:
+            entry: candidate index from the root Release digest block.
+
+        Returns:
+            "payload" for a binary package in the own tree, "unsafe" for a path that would
+            escape the storage root, "nested" for a key that would name a nested dist; None for
+            an index of this dist.
+        """
+        if is_own_tree_payload(entry.path, self.params.own_tree):
+            return "payload"
+        if not self._index_path_is_safe(entry):
+            return "unsafe"
+        if self.params.names_nested_dist(entry.key):
+            return "nested"
+        return None
 
     def _index_path_is_safe(self, entry: IndexEntry) -> bool:
         """Report whether a Release-listed index path stays inside the repository.

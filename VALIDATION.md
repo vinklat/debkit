@@ -128,7 +128,7 @@ settled per entry by its transfer; the source is never probed.
 | Unpublished entry | A selected path the source does not publish stays in the set, so it is never deleted from the target | — |
 | Sync deletion | A sync deletes only a held key the target's Release or indices named before the pass and no source index, payload, or refused key names now, so it never judges a key its own dist did not name; `deletion_candidates()` in `repo/repo_sync.py` is the one rule | — |
 | Target named keys | Every safe key the target's root Release lists, whatever this run selects, and every payload its loaded indices name; `Repo.listed_named_keys()` | — |
-| Reset target named keys | A target reset after a checksum failure still names its root Release files and every safe key that Release lists, so a sync deletes a root form or an index the source dropped; no index of it loaded, so its payloads are left to `check --fix`; `RepoRW.reset()` | — |
+| Reset target named keys | A target reset after a checksum failure still names its root Release files and every safe key that Release lists, so a sync deletes a root form or an index the source dropped; no index of it loaded, so its payloads are left to `check --fix`; `RepoRW.unload()` | — |
 | Narrowed selection | An index a narrowed selection or exclude glob drops is deleted by the next sync; a payload only an index that no longer loads names is left to `check --fix` → [CONFIG.md](CONFIG.md#check) | — |
 | Unnamed object | A held key no target index named, as an orphan an older release or a failed run left, is never deleted by a sync; `check --fix` purges it | — |
 | No deletion | `--indices-only` and a target storage that cannot list plan no deletion | — |

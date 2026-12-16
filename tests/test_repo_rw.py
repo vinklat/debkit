@@ -22,7 +22,7 @@ import txstore
 from helpers import trees
 from helpers.factories import make_package, make_params, make_repo_rw, make_storage_mock
 from helpers.logs import not_logged
-from helpers.storage import CDN_POLICY
+from helpers.storage import CDN_POLICY, UnlistedFS
 from helpers.trees import payload_path, write_dist
 from txstore import (
     StorageException,
@@ -294,10 +294,10 @@ def test_transfer_from_lets_a_storage_failure_through(raised: StorageException) 
         repo.transfer_from(src, "incoming/foo.deb", max_size=7)
 
 
-def test_reset_drops_the_indices_and_unloads_the_release_without_clearing_it() -> None:
+def test_unload_drops_the_indices_and_unloads_the_release_without_clearing_it() -> None:
     repo, release = _repo()
     repo.components = cast(dict[str, Component], {"main": MagicMock()})
-    repo.reset()
+    repo.unload()
     assert repo.components == {}
     release.unload.assert_called_once()
     release.reset.assert_not_called()
@@ -329,10 +329,10 @@ def test_remove_pkg_of_an_arch_all_payload_on_a_real_storage(tmp_path: Path) -> 
     }
 
 
-def _removed_foo(tmp_path: Path) -> RepoRW:
+def _removed_foo(tmp_path: Path, storage_cls: type[StorageFS] = StorageFS) -> RepoRW:
     """Load bookworm from the tree under `tmp_path` and remove its `foo`."""
     repo = RepoRW(
-        StorageFS(str(tmp_path)), RepoParams("bookworm", ["main"], ["amd64"], verify_gpg=False)
+        storage_cls(str(tmp_path)), RepoParams("bookworm", ["main"], ["amd64"], verify_gpg=False)
     )
     repo.load()
     assert repo.remove_pkg({"Package": re.compile("^foo$")}) is True
@@ -356,6 +356,38 @@ def test_remove_pkg_keeps_a_payload_another_dist_lists(
     assert (tmp_path / payload_path("foo", "2")).exists() is kept
 
 
+def test_remove_pkg_keeps_every_payload_on_a_target_that_cannot_list(tmp_path: Path) -> None:
+    """Without a listing no other dist's claims are known, so no `pool/` payload is deletable."""
+    write_dist(tmp_path, "bookworm", {"foo": "2"})
+
+    _removed_foo(tmp_path, UnlistedFS)
+
+    assert (tmp_path / payload_path("foo", "2")).exists()
+
+
+def test_remove_pkg_of_a_flat_layout_deletes_its_payload_without_listing(tmp_path: Path) -> None:
+    """A flat layout has no `dists/` tree to share: it is neither listed nor probed."""
+    storage = StorageFS(str(tmp_path))
+    payload = "hello_1.0_amd64.deb"
+    storage.put(payload, b"deb")
+    built = RepoRW(storage, make_params(flat=True))
+    built.setup({"Architectures": "amd64", "Components": "main"})
+    built.insert_pkg("main", "amd64", make_package(payload, Package="hello"))
+    built.save()
+    repo = RepoRW(storage, make_params(flat=True))
+    repo.load()
+
+    with (
+        patch.object(StorageFS, "list", autospec=True) as listed,
+        patch.object(StorageFS, "exists", autospec=True, side_effect=StorageFS.exists) as probed,
+    ):
+        assert repo.remove_pkg({"Package": re.compile("^hello$")}) is True
+
+    listed.assert_not_called()
+    assert not [c for c in probed.call_args_list if c.args[1].startswith("dists/")]
+    assert not storage.exists(payload)
+
+
 def test_remove_pkg_keeps_every_payload_while_another_dist_does_not_load(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -369,9 +401,14 @@ def test_remove_pkg_keeps_every_payload_while_another_dist_does_not_load(
     assert "Dist 'bullseye' shares the target root but did not load" in caplog.text
 
 
+def _shared_root(repo: RepoRW, *, with_digests: bool = False) -> SharedRoot:
+    """The claims against the repo's own listing, as every write reads them."""
+    return repo.shared_root(repo.held_paths(), with_digests=with_digests)
+
+
 def test_shared_root_of_a_flat_layout_lists_nothing() -> None:
     storage = make_storage_mock()
-    shared = RepoRW(storage, make_params(flat=True)).shared_root()
+    shared = RepoRW(storage, make_params(flat=True)).shared_root(None)
 
     assert shared.complete
     assert shared.deletable("pool/main/f/foo/foo_1_amd64.deb")
@@ -383,7 +420,7 @@ def test_shared_root_of_a_storage_that_cannot_list_keeps_all_but_the_own_tree() 
         make_storage_mock(list_raises=StorageNotSupportedException("list")), make_params()
     )
 
-    shared = repo.shared_root()
+    shared = _shared_root(repo)
 
     assert not shared.complete
     assert not shared.deletable("pool/main/f/foo/foo_1_amd64.deb")
@@ -396,18 +433,12 @@ def test_shared_root_never_loads_other_dists_from_a_storage_that_follows_redirec
     storage = StorageHTTP("https://repo.example/debian", redirects=CDN_POLICY)
 
     with patch("debkit.repo.shared_root._claims_of") as claims_of:
-        shared = shared_root_claims(storage, make_params())
+        shared = shared_root_claims(
+            storage, make_params(), RepoRW(storage, make_params()).held_paths()
+        )
 
     claims_of.assert_not_called()
     assert not shared.complete
-
-
-def test_shared_root_propagates_a_programming_not_implemented_error() -> None:
-    """Only txstore's capability stub means "cannot list"; a bare one is a bug, not a listing."""
-    repo = RepoRW(make_storage_mock(list_raises=NotImplementedError()), make_params())
-
-    with pytest.raises(NotImplementedError):
-        repo.shared_root()
 
 
 def test_held_digests_reads_through_txstore_without_a_sink() -> None:
@@ -816,7 +847,7 @@ def test_check_fix_keeps_a_payload_another_dist_lists_under_a_nested_head(
     )
     repo.load()
 
-    assert repo.shared_root().deletable(neighbour) is False
+    assert _shared_root(repo).deletable(neighbour) is False
     repo.check(fix=True)
 
     assert (tmp_path / neighbour).exists()
@@ -837,7 +868,7 @@ def test_check_fix_keeps_a_payload_another_dist_lists_under_a_head_deeper_than_t
     )
     repo.load()
 
-    assert repo.shared_root().deletable(neighbour) is False
+    assert _shared_root(repo).deletable(neighbour) is False
     repo.check(fix=True)
 
     assert (tmp_path / neighbour).exists()
@@ -1166,7 +1197,7 @@ def test_shared_root_is_unknown_while_another_dist_does_not_load(
     damage(tmp_path)
 
     with caplog.at_level(logging.WARNING):
-        shared = RepoRW(storage_class(str(tmp_path)), make_params()).shared_root()
+        shared = _shared_root(RepoRW(storage_class(str(tmp_path)), make_params()))
 
     assert not shared.complete
     assert not shared.deletable(payload_path("baz", "1"))
@@ -1186,7 +1217,7 @@ def test_shared_root_cuts_the_error_of_a_neighbour_that_does_not_load(
         patch("debkit.repo.shared_root._claims_of", side_effect=error),
         caplog.at_level(logging.WARNING),
     ):
-        RepoRW(StorageFS(str(tmp_path)), make_params()).shared_root()
+        _shared_root(RepoRW(StorageFS(str(tmp_path)), make_params()))
 
     [line] = [r.getMessage() for r in caplog.records if "did not load" in r.getMessage()]
     assert brief_error(error) in line
@@ -1201,7 +1232,7 @@ def test_shared_root_is_unknown_while_another_dist_lists_an_unsafe_component(
     write_dist(tmp_path, "bullseye", {"bar": "1"}, indices={"../binary-amd64/Packages": None})
 
     with caplog.at_level(logging.WARNING):
-        shared = RepoRW(StorageFS(str(tmp_path)), make_params()).shared_root()
+        shared = _shared_root(RepoRW(StorageFS(str(tmp_path)), make_params()))
 
     assert not shared.complete
     assert not shared.deletable(payload_path("baz", "1"))
@@ -1219,7 +1250,7 @@ def test_shared_root_warning_shortens_a_long_unsafe_component(
     write_dist(tmp_path, "bullseye", {"bar": "1"}, indices={f"{head}/binary-amd64/Packages": None})
 
     with caplog.at_level(logging.WARNING):
-        RepoRW(StorageFS(str(tmp_path)), make_params()).shared_root()
+        _shared_root(RepoRW(StorageFS(str(tmp_path)), make_params()))
 
     assert "lists an unsafe component '../xxx" in caplog.text
     assert f"...(+{len(head) - BRIEF_MAX} chars)" in caplog.text
@@ -1412,7 +1443,7 @@ def test_shared_root_is_unknown_with_a_dists_path_under_no_release(tmp_path: Pat
     stray.parent.mkdir(parents=True)
     stray.write_bytes(b"")
 
-    shared = _loaded(tmp_path, "bookworm").shared_root()
+    shared = _shared_root(_loaded(tmp_path, "bookworm"))
 
     assert not shared.complete
     assert shared.deletable("dists/bookworm/main/i18n/Translation-en")
@@ -1425,7 +1456,7 @@ def test_shared_root_of_slash_named_siblings_is_complete(tmp_path: Path) -> None
     write_dist(tmp_path, _MONGO_8, {"bar": "1"}, in_dist_tree=True)
     write_dist(tmp_path, _MONGO_7, {"baz": "1"}, in_dist_tree=True)
 
-    shared = _loaded(tmp_path, _MONGO_8).shared_root()
+    shared = _shared_root(_loaded(tmp_path, _MONGO_8))
 
     assert shared.complete
     assert not shared.deletable(f"dists/{_MONGO_7}" + "/" + payload_path("baz", "1"))
@@ -1465,7 +1496,7 @@ def test_check_fix_keeps_a_corrupt_payload_another_dist_refuses(tmp_path: Path) 
     (tmp_path / key).write_bytes(b"corrupt")
     repo = _loaded(tmp_path, "bookworm")
 
-    assert repo.shared_root(with_digests=True).recorded == {key: ({},)}
+    assert _shared_root(repo, with_digests=True).recorded == {key: ({},)}
     report = repo.check(fix=True)
 
     assert (report.failed, report.fixed) == (1, 0)

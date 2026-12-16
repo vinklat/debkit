@@ -442,7 +442,7 @@ class Release(HexDigests):
 
     @property
     def is_loaded(self) -> bool:
-        """Whether a load read Release bytes that a reset has not cleared since.
+        """Whether a load read Release bytes that no unload or reset has cleared since.
 
         Returns:
             True after a successful `load`, `load_component`, or parse of loaded bytes.

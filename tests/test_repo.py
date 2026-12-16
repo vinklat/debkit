@@ -1332,3 +1332,23 @@ def test_listed_named_keys_name_every_listed_index_whatever_the_selection() -> N
     assert i18n in owned.indices
     assert _DEB in owned.payloads
     assert not any("escape" in key for key in owned.indices)
+
+
+@pytest.mark.parametrize(
+    "key",
+    [_OWN_DEB_KEY, "main/../../escape", "main/InRelease"],
+    ids=["own-tree-payload", "unsafe", "nested-dist"],
+)
+def test_index_set_and_listed_named_keys_skip_one_listed_key_alike(key: str) -> None:
+    """What a sync copies and what it may delete as an index read one rule, so neither names a
+    listed key the other skips."""
+    repo = _repo()
+    _listing(repo, {key: _DIGEST, "main/binary-amd64/Packages": _DIGEST})
+    packages = "dists/bookworm/main/binary-amd64/Packages"
+
+    copied = set(repo._get_indices())
+    named = repo.listed_named_keys().indices
+
+    assert packages in copied
+    assert packages in named
+    assert not any(key.rsplit("/", 1)[-1] in path for path in copied | named)

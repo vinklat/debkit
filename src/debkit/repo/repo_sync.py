@@ -143,7 +143,7 @@ def deletion_candidates(old: NamedKeys, new: NamedKeys, held: set[str]) -> set[s
     Returns:
         `((old indices ∪ old payloads) − every key the source names) ∩ held`.
     """
-    return held & (old.owned() - new.all())
+    return held & (old.owned() - new.claimed())
 
 
 def _refuse_unmirrorable(source: Repo) -> None:

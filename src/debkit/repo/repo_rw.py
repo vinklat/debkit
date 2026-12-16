@@ -106,7 +106,7 @@ class RepoRW(Repo):
 
         return saved
 
-    def reset(self) -> None:
+    def unload(self) -> None:
         """Drop the loaded indices and distrust the root Release, keeping the keys it named.
 
         A sync target that failed a checksum settles nothing afterwards, but it still names the
@@ -147,11 +147,7 @@ class RepoRW(Repo):
         # a flat layout has no `dists/` tree to share, so it is never listed
         existing = None if self.params.is_flat else self.held_paths()
         self.refuse_nested_dists(existing)
-        shared = (
-            self.shared_root(existing)
-            if existing is not None
-            else unlisted_shared_root(self.params)
-        )
+        shared = self.shared_root(existing)
         for filename in sorted(removed):
             if not shared.deletable(filename):
                 logger.info(
@@ -189,6 +185,8 @@ class RepoRW(Repo):
 
         Args:
             existing: Paths this repository's storage listing returned; None probes instead.
+                A flat layout, or one with no dist, has no `dists/` tree, so it neither
+                refuses nor probes.
 
         Raises:
             RepoReadException: Another dist nests with this one.
@@ -314,17 +312,16 @@ class RepoRW(Repo):
             return None
         return self.storage.get_digests(path)
 
-    def shared_root(
-        self, existing: set[str] | None = None, *, with_digests: bool = False
-    ) -> SharedRoot:
+    def shared_root(self, existing: set[str] | None, *, with_digests: bool = False) -> SharedRoot:
         """Collect what the other dists sharing this repository's root claim.
 
         A flat layout is never listed, since it has no `dists/` tree to share
         -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
-            existing: Paths this repository's storage listing returned; None lists it, so a
-                caller that already listed it judges claims against the same listing.
+            existing: Paths `held_paths()` returned, after `refuse_nested_dists()` ran on
+                them; None when the storage cannot list. A nested dist's tree would read as
+                the own one's, so there is no listing of its own here.
             with_digests: Also collect the digests the other dists record, for a caller that
                 judges a payload's bytes. Defaults to False.
 

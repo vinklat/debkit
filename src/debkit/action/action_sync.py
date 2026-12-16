@@ -333,7 +333,7 @@ class ActionSync(Action):
         -> [CRYPTO.md](CRYPTO.md#release-freshness).
 
         Returns:
-            The target Release `Date` as read, taken before any reset; None without one.
+            The target Release `Date` as read, taken before any unload; None without one.
         """
         try:
             # the sync plans from the source and only copies indices, never writing one from
@@ -345,7 +345,7 @@ class ActionSync(Action):
         except ChecksumException as exc:
             logger.warning("Target repo corrupted: %s indices IGNORED", exc)
             floor = self.target_repo.release.fields.get("Date")
-            self.target_repo.reset()
+            self.target_repo.unload()
             return floor
         return self.target_repo.release.fields.get("Date")
 

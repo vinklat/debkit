@@ -1260,7 +1260,8 @@ def test_sync_to_s3_writes_objects_with_the_default_public_read_acl(
 
 
 def test_sync_floors_against_the_date_of_a_target_reset_as_corrupt(tmp_path: Path) -> None:
-    """A reset clears the target Release; the Date it carried still floors the source."""
+    """An unloaded target settles nothing, yet the Date its Release carried still floors the
+    source."""
     from debkit.repo.release import ReleaseFreshnessException
 
     _write_tree(tmp_path / "src", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
@@ -2318,7 +2319,7 @@ def test_sync_deletes_only_what_the_old_target_named_and_the_source_does_not(
     old_owned = old.listed_named_keys().owned()
     new = RepoSync(StorageFS(str(src)), params)
     new.load(IndexLoad.STRICT)
-    new_named = new.named_keys().all()
+    new_named = new.named_keys().claimed()
     before = _tree(tgt)
 
     _fs_action(StorageFS(str(src)), tgt, dist=dist, max_delete_percent=100).sync()

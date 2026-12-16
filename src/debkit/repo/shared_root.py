@@ -11,7 +11,7 @@ import logging
 from collections.abc import Collection, Iterable, Mapping
 from typing import TYPE_CHECKING, NamedTuple
 
-from txstore import StorageException, StorageNotSupportedException, compare_digests
+from txstore import StorageException, compare_digests
 
 from debkit._escape import brief_error, quote_brief
 from debkit.repo import Repo, RepoReadException
@@ -99,6 +99,7 @@ class SharedRoot(NamedTuple):
         if not self.complete:
             return False
         records = self.recorded.get(path, ())
+        # a key another dist's payload-key rule refused is recorded as `{}`, kept here
         if not all(has_sha(record) for record in records):
             return False
         return not any(compare_digests(record, digests) for record in records)
@@ -123,6 +124,7 @@ class SharedRoot(NamedTuple):
         if self.recorded is None:
             return path not in self.claimed
         records = self.recorded.get(path, ())
+        # a key another dist's payload-key rule refused is recorded as `{}`, refused here
         return all(has_sha(record) and compare_digests(record, digests) for record in records)
 
 
@@ -364,7 +366,7 @@ def _claims_of(storage: Storage, dist: str) -> dict[str, list[dict[str, str]]]:
 def shared_root_claims(
     storage: Storage,
     params: RepoParams,
-    existing: set[str] | None = None,
+    existing: set[str] | None,
     *,
     with_digests: bool = False,
 ) -> SharedRoot:
@@ -377,9 +379,8 @@ def shared_root_claims(
     Args:
         storage: The target storage.
         params: The synced dist's parameters.
-        existing: Paths the target listing returned; None lists the storage, so a caller
-            that already listed it judges claims against the same listing. A flat layout is
-            never listed.
+        existing: Paths the target listing returned, the one the caller refused nesting
+            against; None when the storage cannot list. A flat layout is never listed.
         with_digests: Also keep the digests each index of each other dist records, which
             `SharedRoot.corrupt_deletable` and `SharedRoot.replaceable` read. Defaults to
             False: a caller that only deletes keeps them out of memory.
@@ -394,10 +395,7 @@ def shared_root_claims(
     if not _has_dists_tree(params):
         return _FLAT_ROOT
     if existing is None:
-        try:
-            existing = set(storage.list())
-        except StorageNotSupportedException:
-            return unlisted_shared_root(params)
+        return unlisted_shared_root(params)
 
     prefix = params.own_tree
     foreign = {
@@ -485,4 +483,4 @@ def unclaimed(named: NamedKeys, existing_files: set[str]) -> set[str]:
     Returns:
         The listed paths no index names.
     """
-    return existing_files - named.all()
+    return existing_files - named.claimed()
