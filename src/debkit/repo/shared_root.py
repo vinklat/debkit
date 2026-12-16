@@ -120,8 +120,6 @@ _NO_TREES = FoldedTreeIndex(TreeIndex(folded=True))
 class SharedRoot(NamedTuple):
     """What the other dists of a shared target root claim.
 
-    The rules are in [VALIDATION.md](VALIDATION.md#index-selection).
-
     Attributes:
         own_tree: The synced dist's own index tree, `dists/<dist>/`, or empty for a flat layout.
         claimed: Exact paths another dist holds: the listed keys of its `dists/<dist>/` tree
@@ -348,6 +346,24 @@ def _tree_of(path: str, depth: int) -> str:
     return "/".join(path.split("/", depth)[:depth]) + "/"
 
 
+def _unnamed_tree(path: str, nested: FoldedTreeIndex) -> str | None:
+    """Name the tree of a claimed key no listed Release names, for the unknown-root warning.
+
+    A key in a nested tree in another case names that tree, as the own tree holds a Release;
+    any other names its `dists/<x>/` tree.
+
+    Args:
+        path: A claimed key in the `dists/` tree.
+        nested: The dists nested in the own tree, folded.
+
+    Returns:
+        The tree, slash-terminated; None for a key directly in `dists/`.
+    """
+    if nested_tree := nested.deepest(path):
+        return _tree_of(path, nested_tree.count("/"))
+    return _tree_of(path, 2) if path.count("/") >= 2 else None
+
+
 def fold_trees(trees: Iterable[str]) -> FoldedTreeIndex:
     """Case-fold trees once, so `under_trees`, which runs per key of a listing, never does.
 
@@ -560,12 +576,8 @@ def _listing_claims(
         # -> [VALIDATION.md](VALIDATION.md#index-selection)
         tree = named.deepest(path)
         if tree is None:
-            # a key in a nested tree in another case names that tree, as the own tree holds a
-            # Release; any other names its `dists/<x>/` tree
-            if nested_tree := nested.deepest(path):
-                top_trees.add(_tree_of(path, nested_tree.count("/")))
-            elif path.count("/") >= 2:
-                top_trees.add(_tree_of(path, 2))
+            if unnamed_tree := _unnamed_tree(path, nested):
+                top_trees.add(unnamed_tree)
         elif listed := parse_listed_index(path.removeprefix(tree)):
             found_heads.setdefault(tree, set()).add(listed.head)
     lost = _unlisted_own_trees(own_tree, own_found, own_heads)

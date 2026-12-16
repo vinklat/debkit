@@ -353,6 +353,19 @@ def test_build_sync_lists_names_only_the_unmirrorable_slot_with_nothing_kept() -
         src.build_sync_lists(tgt, budget=_no_limit())
 
 
+def test_build_sync_lists_names_a_flat_unmirrorable_index_once() -> None:
+    """Every flat arch slot shares the one index, so it is named once, not once per arch."""
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [], "arm64": []}}, tgt_components={}, flat=True
+    )
+    slots = src.components["main"].packages
+    slots["arm64"] = slots["amd64"]
+    slots["amd64"].refused.add("dists/other/x.deb")
+
+    with pytest.raises(RepoSyncException, match=r"mirrored: 'main'$"):
+        src.build_sync_lists(tgt, budget=_no_limit())
+
+
 def test_build_sync_lists_reports_only_the_orphans_as_purged() -> None:
     p1, p2 = make_package("p1.deb"), make_package("p2.deb")
     src, tgt = _two_repos(
@@ -608,24 +621,6 @@ def test_build_sync_lists_deletion_share_leaves_out_what_an_unknown_root_keeps(
 
     with pytest.raises(RepoSyncException, match="would delete 2 of 2 deletable objects"):
         src.build_sync_lists(tgt, budget=DeletionBudget(30))
-
-
-def test_build_sync_lists_charges_later_passes_against_the_first_base() -> None:
-    """Each pass of one run sees the target the previous pass shrank; a fresh limit per pass
-    would let a source that keeps changing delete far past it."""
-    budget = DeletionBudget(50)
-    src, tgt = _removing_two_of_four()
-    src.build_sync_lists(tgt, budget=budget)
-
-    p1 = make_package("p1.deb")
-    src, tgt = _two_repos(
-        src_components={"main": {"amd64": []}},
-        tgt_components={"main": {"amd64": [p1, make_package("p2.deb")]}},
-        tgt_list=["p1.deb", "p2.deb", *INDICES],
-    )
-
-    with pytest.raises(RepoSyncException, match="would delete 4 of 4 deletable objects"):
-        src.build_sync_lists(tgt, budget=budget)
 
 
 def test_deletion_budget_spends_nothing_on_a_refused_charge() -> None:

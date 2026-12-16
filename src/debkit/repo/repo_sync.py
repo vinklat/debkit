@@ -189,15 +189,23 @@ def _refuse_unmirrorable(source: Repo) -> None:
         source: The loaded source repository.
 
     Raises:
-        RepoSyncException: If any index slot had its every stanza dropped as unsafe or refused,
-            naming each as `<component> <arch>`.
+        RepoSyncException: If any index had its every stanza dropped as unsafe or refused,
+            naming each as `<component> <arch>`, or a flat one as its component.
     """
-    slots = sorted(
-        f"{comp_name} {arch}"
-        for comp_name, component in source.components.items()
-        for arch, packages in component.packages.items()
-        if packages.unmirrorable()
-    )
+    slots: list[str] = []
+    for comp_name, component in source.components.items():
+        # every flat arch slot shares the one index
+        # -> [VALIDATION.md](VALIDATION.md#repository-index-paths)
+        if component.is_flat:
+            if any(packages.unmirrorable() for packages in component.containers()):
+                slots.append(comp_name)
+            continue
+        slots.extend(
+            f"{comp_name} {arch}"
+            for arch, packages in component.packages.items()
+            if packages.unmirrorable()
+        )
+    slots.sort()
     if slots:
         raise RepoSyncException(
             "every stanza of the source index was refused or unsafe, so none of its "

@@ -1228,6 +1228,30 @@ def test_sync_deletion_share_leaves_out_what_an_unknown_root_keeps(tmp_path: Pat
     assert _held_files(tmp_path / "tgt") == before
 
 
+def test_sync_deletion_share_leaves_out_refused_keys(tmp_path: Path) -> None:
+    """The source names `s1` and `s2` at own-tree keys the payload-key rule refuses, so the
+    target's copies are kept and leave the base: 2 of the 4 payloads is 50 %, not 2 of 6."""
+    refused = {"s1": "dists/bookworm/s1.txt", "s2": "dists/bookworm/s2.txt"}
+    write_dist(
+        tmp_path / "src",
+        packages={"a": "1", "b": "1", "s1": "1", "s2": "1"},
+        filenames=refused,
+        detached_signature=True,
+    )
+    write_dist(
+        tmp_path / "tgt", packages={"a": "1", "b": "1", "c": "1", "d": "1"}, detached_signature=True
+    )
+    for key in refused.values():
+        (tmp_path / "tgt" / key).write_bytes(b"held")
+    before = _held_files(tmp_path / "tgt")
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt", max_delete_percent=49)
+
+    with pytest.raises(RepoSyncException, match="would delete 2 of 4 deletable objects"):
+        action.sync()
+
+    assert _held_files(tmp_path / "tgt") == before
+
+
 def test_sync_keeps_the_payload_of_a_lost_dist_nested_in_another_dist(tmp_path: Path) -> None:
     """Regression: `trixie`'s Release still loaded, so the root read as complete and a `bookworm`
     sync purged the `pool/` payload of `trixie/mongodb-org/8.0`, which lost its Release."""
@@ -1371,12 +1395,17 @@ def test_sync_keeps_a_held_key_its_source_index_names_in_a_refused_stanza(
     assert report["refused"] == [stray]
 
 
-def test_sync_fails_on_a_source_index_of_refused_stanzas_alone(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "filename", ["dists/other/x.deb", "../escape.deb"], ids=["refused", "unsafe"]
+)
+def test_sync_fails_on_a_source_index_of_dropped_stanzas_alone(
+    tmp_path: Path, filename: str
+) -> None:
     """Such a dist mirrors nothing, so it is refused rather than reported as synced."""
     write_dist(
         tmp_path / "src",
         packages={"x": "1"},
-        filenames={"x": "dists/other/x.deb"},
+        filenames={"x": filename},
         detached_signature=True,
     )
     (tmp_path / "tgt").mkdir()
@@ -1407,16 +1436,17 @@ def test_sync_charges_every_pass_against_one_deletion_budget() -> None:
 
 
 def test_sync_reports_the_orphans_every_pass_purged(capsys: pytest.CaptureFixture[str]) -> None:
-    """Each pass of a changing source deletes its own orphans, so the report unites them."""
+    """Each pass of a changing source deletes its own orphans, so the report unites them, and
+    names an orphan every pass purges, as one re-created mid-run, once."""
     action = _make_action(storage=TxnStorageStub())
     _source_keeps_changing(action)
     _source(action).build_sync_lists.side_effect = [
-        SyncPlan([], [], [f"j{n}.deb"], set()) for n in range(MAX_UPDATED_REPO_RETRIES)
+        SyncPlan([], [], [f"j{n}.deb", "j.deb"], set()) for n in range(MAX_UPDATED_REPO_RETRIES)
     ]
 
     action.sync()
 
-    assert f"Purged {MAX_UPDATED_REPO_RETRIES} objects." in capsys.readouterr().out
+    assert f"Purged {MAX_UPDATED_REPO_RETRIES + 1} objects." in capsys.readouterr().out
 
 
 def test_sync_prints_purged_and_capped_refused_keys(capsys: pytest.CaptureFixture[str]) -> None:

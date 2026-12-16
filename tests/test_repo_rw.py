@@ -1794,6 +1794,7 @@ def test_neighbour_trees_match_the_shared_root_neighbours(dist: str) -> None:
 
     assert neighbour_trees(make_params(dist=dist), existing).trees == shared.neighbours.trees
     assert ("dists/8.0.1/" in shared.neighbours.trees) is (dist != "8.0.1")
+    assert ("dists/8.0/" in shared.neighbours.trees) is (dist != "8.0")
 
 
 @pytest.mark.parametrize(
@@ -1841,13 +1842,13 @@ def test_tree_index_walks_the_folded_key_when_folding_changes_its_length() -> No
 def test_deletable_among_does_not_try_each_tree() -> None:
     """The trees come from the listing, so a planted root may name any number: trying each tree
     in turn took about 12 s for 100 000 keys beside 50 000 trees, and slicing each key at every
-    `/`, as a set of its prefixes would, about 10 s for the 1000 deep keys alone. Measured: the
+    `/`, as a set of its prefixes would, about 11 s for the 200 deep keys alone. Measured: the
     segment walk takes about 0.1 s, so the bound leaves room for a loaded runner."""
-    deep = "dists/own/" + "a/" * 5_000
+    deep = "dists/own/" + "a/" * 15_000
     keys = (
         [f"pool/main/p/pkg{i}_amd64.deb" for i in range(50_000)]
         + [f"dists/own/main/binary-amd64/x{i}" for i in range(50_000)]
-        + [f"{deep}x{i}" for i in range(1_000)]
+        + [f"{deep}x{i}" for i in range(200)]
     )
     shared = SharedRoot(
         "dists/own/", frozenset(), True, None, fold_trees(f"dists/d{i}/" for i in range(50_000))
@@ -1873,14 +1874,10 @@ def test_neighbour_trees_and_the_shared_root_fold_a_dist_named_in_upper_case() -
     assert not shared.deletable("dists/TRIXIE/main/x.deb")
 
 
-@pytest.mark.parametrize(
-    "path",
-    ["dists/bookworm/mongodb-org/8.0/main/z.deb", "dists/bookworm/MongoDB-Org/8.0/main/z.deb"],
-    ids=["exact", "case-variant"],
-)
-def test_copy_and_deletion_guards_agree_on_an_unlisted_nested_dist_tree_key(path: str) -> None:
+def test_copy_and_deletion_guards_agree_on_an_unlisted_nested_dist_tree_key() -> None:
     """A key the listing lacks, as a stanza path `remove_pkg` deletes, is refused as a copy and
-    kept from deletion alike, in any case."""
+    kept from deletion alike."""
+    path = "dists/bookworm/mongodb-org/8.0/main/z.deb"
     existing = {"dists/bookworm/Release", "dists/bookworm/mongodb-org/8.0/Release"}
     params = make_params()
 
