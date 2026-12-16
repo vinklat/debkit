@@ -275,8 +275,9 @@ def _nesting_names(dist: str, components: Iterable[str]) -> set[str]:
 def probe_nested_dists(storage: Storage, params: RepoParams, components: Iterable[str]) -> None:
     """Refuse a nesting dist found by probing its root Release, for a caller that does not list.
 
-    A probe cannot find every dist nested below a component the own dist does not write, but
-    that dist's tree is no key the caller writes -> [VALIDATION.md](VALIDATION.md#index-selection).
+    A probe cannot find every dist nested below a component the own dist does not write: that
+    dist's tree is no key the caller writes, and the caller that creates the own dist lists
+    instead -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
         storage: The target storage.

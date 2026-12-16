@@ -236,9 +236,10 @@ def _insert_into_real_repo(
     arch: str = "amd64",
     verify_digests: bool = False,
     dist: str = "bookworm",
+    target_cls: type[StorageFS] = StorageFS,
 ) -> ActionPkg:
     """Insert one *arch* deb into *dist* of an `fs` repository under *tmp_path*, signed only with
-    *gpg*."""
+    *gpg*; the target storage is a *target_cls*."""
     deb = f"{name}_1.0_{arch}.deb"
     incoming = StorageFS(str(tmp_path / "in"))
     incoming.put(deb, name.encode())
@@ -248,7 +249,7 @@ def _insert_into_real_repo(
     action.incoming_storage = incoming
     action.deb_filename = deb
     params = make_params(dist=dist, verify_gpg=gpg is not None, verify_digests=verify_digests)
-    action.target_repo = RepoRW(StorageFS(str(tmp_path / "repo")), params, gpg=gpg)
+    action.target_repo = RepoRW(target_cls(str(tmp_path / "repo")), params, gpg=gpg)
     instance = MagicMock()
     instance.get_package.return_value = make_package(
         pool_path("main", name, deb), Package=name, Version="1.0", Architecture=arch
@@ -1348,15 +1349,24 @@ def test_insert_follows_redirects_for_the_target_and_never_for_the_incoming_uplo
 
 @pytest.mark.parametrize(
     ("dist", "nesting_release"),
-    [("bookworm", "dists/bookworm/main/Release"), ("bookworm/updates", "dists/bookworm/InRelease")],
-    ids=["nested-below-a-written-component", "nesting-above-the-dist"],
+    [
+        ("bookworm", "dists/bookworm/main/Release"),
+        ("bookworm/updates", "dists/bookworm/InRelease"),
+        ("bookworm", "dists/bookworm/mongodb-org/8.0/InRelease"),
+    ],
+    ids=[
+        "nested-below-a-written-component",
+        "nesting-above-the-dist",
+        "nested-below-an-unwritten-head",
+    ],
 )
 @patch("debkit.action.action_pkg.DebFile")
 def test_insert_refuses_a_dist_nesting_with_the_target_without_writing(
     mock_debfile_cls: MagicMock, tmp_path: Path, dist: str, nesting_release: str
 ) -> None:
-    """An insert never lists the root, so it probes the root Release of every dist whose tree
-    would nest with the one it writes."""
+    """An insert probes the root Release of every dist whose tree would nest with what it writes,
+    and lists the root once when it creates its dist: a probe cannot name a dist below a head
+    the insert does not write."""
     nesting = tmp_path / "repo" / nesting_release
     nesting.parent.mkdir(parents=True)
     nesting.write_bytes(b"Suite: other\n")
@@ -1366,6 +1376,27 @@ def test_insert_refuses_a_dist_nesting_with_the_target_without_writing(
 
     assert not (tmp_path / "repo" / f"dists/{dist}/Release").exists()
     assert not (tmp_path / "repo" / "pool").exists()
+
+
+@patch("debkit.action.action_pkg.DebFile")
+def test_insert_lists_the_root_only_when_it_creates_its_dist(
+    mock_debfile_cls: MagicMock, tmp_path: Path
+) -> None:
+    """The listing costs one call per dist, never one per insert into a large shared root."""
+    with patch.object(StorageFS, "list", autospec=True, side_effect=StorageFS.list) as listed:
+        _insert_into_real_repo(tmp_path, mock_debfile_cls, "foo")
+        assert listed.call_count == 1
+        _insert_into_real_repo(tmp_path, mock_debfile_cls, "bar")
+        assert listed.call_count == 1
+
+
+@patch("debkit.action.action_pkg.DebFile")
+def test_insert_creates_its_dist_by_its_probes_alone_on_a_target_that_cannot_list(
+    mock_debfile_cls: MagicMock, tmp_path: Path
+) -> None:
+    _insert_into_real_repo(tmp_path, mock_debfile_cls, "foo", target_cls=UnlistedFS)
+
+    assert (tmp_path / "repo" / "dists/bookworm/Release").exists()
 
 
 @pytest.mark.parametrize(

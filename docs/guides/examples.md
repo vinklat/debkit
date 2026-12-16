@@ -225,8 +225,9 @@ Several dists can share one target root, as in the Debian archive: sync each int
 its own dist. A sync removes only what its own dist drops, and keeps every other dist's
 `dists/<dist>/` tree and the `pool/` files that dist lists →
 [VALIDATION.md](../../VALIDATION.md#index-selection). A dist name may hold `/`, as MongoDB's
-`bookworm/mongodb-org/8.0`, but no dist may nest inside another's tree: `bookworm` beside
-`bookworm/mongodb-org/8.0` in one root fails every command that writes or checks either.
+`bookworm/mongodb-org/8.0`, but no dist may nest inside another's tree: no command creates
+`bookworm` beside `bookworm/mongodb-org/8.0` in one root, and `sync`, `check`, and `remove` fail on
+a root that holds both.
 
 Repositories such as Docker, MongoDB, and Proxmox keep their `.deb` files under their own
 `dists/<dist>/` tree rather than `pool/`; those are mirrored like any payload. A package file any
