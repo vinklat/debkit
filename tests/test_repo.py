@@ -1320,7 +1320,7 @@ def test_named_keys_name_a_release_listed_own_tree_package_only_as_a_payload() -
     assert "dists/bookworm/main/binary-amd64/Packages" in named.indices
 
 
-def test_owned_keys_name_every_listed_index_whatever_the_selection() -> None:
+def test_listed_named_keys_name_every_listed_index_whatever_the_selection() -> None:
     """The Release is the dist's own, so an index a narrowed selection drops is still named."""
     repo = _repo(RepoParams("bookworm", ["main"], ["amd64"], indices_exclude=["*/i18n/*"]))
     _with_component_package(repo, _DEB, _DIGEST)
@@ -1328,7 +1328,7 @@ def test_owned_keys_name_every_listed_index_whatever_the_selection() -> None:
     i18n = "dists/bookworm/main/i18n/Translation-en"
 
     assert i18n not in repo.named_keys().indices
-    owned = repo.owned_keys()
+    owned = repo.listed_named_keys()
     assert i18n in owned.indices
     assert _DEB in owned.payloads
     assert not any("escape" in key for key in owned.indices)

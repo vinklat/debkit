@@ -2111,7 +2111,7 @@ def test_sync_deletes_only_what_the_old_target_named_and_the_source_does_not(
     params = RepoParams(dist, ["main"], ["amd64"], verify_gpg=False)
     old = RepoRW(StorageFS(str(tgt)), params)
     old.load(IndexLoad.READ_ONLY)
-    old_owned = old.owned_keys().owned()
+    old_owned = old.listed_named_keys().owned()
     new = RepoSync(StorageFS(str(src)), params)
     new.load(IndexLoad.STRICT)
     new_named = new.named_keys().all()

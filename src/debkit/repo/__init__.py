@@ -403,7 +403,7 @@ class Repo:
             frozenset(self.refused_payloads()),
         )
 
-    def owned_keys(self) -> NamedKeys:
+    def listed_named_keys(self) -> NamedKeys:
         """Name what this dist's own Release and loaded indices name, whatever the selection.
 
         A sync deletes from the target only keys this names. Every safe key the root Release
@@ -735,13 +735,13 @@ class Repo:
         """
         ret: set[str] = set()
         # one walk of the Release blocks, not one per package
-        owned_keys = self._release_keys()
+        release_keys = self._release_keys()
         own_tree = self.params.own_tree
 
         # a hostile index can name many Release-owned paths
         with CappedLines(logger, "Release-owned paths in indices") as owned:
             for path in paths:
-                if self.params.release_key(path) in owned_keys and not is_own_tree_payload(
+                if self.params.release_key(path) in release_keys and not is_own_tree_payload(
                     path, own_tree
                 ):
                     if self._first_report(("Release-owned", path)):

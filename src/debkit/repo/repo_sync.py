@@ -119,6 +119,8 @@ class _PayloadPlan(NamedTuple):
     delete: list[str]
     # deletion candidates another dist may claim
     withheld: frozenset[str]
+    # what the old target indices named; None when the target cannot list
+    old: NamedKeys | None
 
 
 def deletion_candidates(old: NamedKeys, new: NamedKeys, held: set[str]) -> set[str]:
@@ -128,7 +130,7 @@ def deletion_candidates(old: NamedKeys, new: NamedKeys, held: set[str]) -> set[s
     has to guess who owns it -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
-        old: What the target's Release and indices named before the pass, as `owned_keys`
+        old: What the target's Release and indices named before the pass, as `listed_named_keys`
             names it.
         new: What the source's indices name.
         held: Paths the target listing returned.
@@ -260,7 +262,7 @@ class RepoSync(Repo):
         indices = self._get_indices()
         named = self.named_keys(indices)
 
-        payloads = _PayloadPlan([], [], frozenset())
+        payloads = _PayloadPlan([], [], frozenset(), None)
         forced = True
         if not indices_only:
             diff = self.diff(target_repo.snapshot())
@@ -273,12 +275,10 @@ class RepoSync(Repo):
             payloads = self._plan_payloads(
                 diff, named, target_repo, existing_files, can_list=can_list
             )
-            if budget is not None:
-                held = existing_files
-                budget.charge(
-                    len(payloads.delete),
-                    lambda: len(target_repo.owned_keys().owned() & held),
-                )
+            # an unlisted target plans no deletion, so it leaves the budget untouched
+            old = payloads.old
+            if budget is not None and old is not None:
+                budget.charge(len(payloads.delete), lambda: len(old.owned() & existing_files))
 
         logger.info("     indices: %d objects", len(indices))
         logger.info(" target repo: %d objects already existing", len(existing_files))
@@ -323,9 +323,11 @@ class RepoSync(Repo):
         # that the source no longer names; an unlisted target proves neither
         repair_files: set[str] = set()
         candidates: set[str] = set()
+        old: NamedKeys | None = None
         if can_list:
             repair_files = missing_payloads(all_pkg_files, existing_files, copy_pkg_files)
-            candidates = deletion_candidates(target_repo.owned_keys(), named, existing_files)
+            old = target_repo.listed_named_keys()
+            candidates = deletion_candidates(old, named, existing_files)
         source_digests = self._source_digests(diff.get_pkgs_to_copy())
         copy_pkg_files = self._reduce_copies(
             source_digests, copy_pkg_files, target_repo, existing_files
@@ -349,7 +351,9 @@ class RepoSync(Repo):
         if withheld:
             logger.info("        kept: %d objects another dist may claim", len(withheld))
 
-        return _PayloadPlan(sorted(copy_pkg_files | repair_files), sorted(delete_files), withheld)
+        return _PayloadPlan(
+            sorted(copy_pkg_files | repair_files), sorted(delete_files), withheld, old
+        )
 
     @staticmethod
     def _source_digests(packages: list[Package]) -> dict[str, dict[str, str]]:
