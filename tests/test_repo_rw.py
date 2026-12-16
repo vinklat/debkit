@@ -1485,6 +1485,30 @@ def test_check_fix_keeps_a_lost_dist_nested_in_another_dist(
     assert report.orphans == []
 
 
+def test_shared_root_names_a_nested_tree_in_another_case_not_the_own_tree(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The own tree holds a Release, so a key in a nested tree in another case named it wrongly:
+    `Tree 'dists/bookworm/' holds no Release of a dist.`"""
+    existing = {
+        "dists/bookworm/Release",
+        "dists/bookworm/mongodb-org/8.0/Release",
+        "dists/bookworm/MongoDB-Org/8.0/main/binary-amd64/Packages",
+    }
+
+    with (
+        patch("debkit.repo.shared_root._claims_of", return_value={}),
+        caplog.at_level(logging.WARNING),
+    ):
+        shared = shared_root_claims(
+            make_storage_mock(), make_params(), existing=existing, own_heads=None
+        )
+
+    assert not shared.complete
+    assert "Tree 'dists/bookworm/MongoDB-Org/8.0/' holds no Release of a dist." in caplog.text
+    assert "'dists/bookworm/' holds" not in caplog.text
+
+
 def test_shared_root_keeps_a_file_directly_in_dists_without_naming_a_tree() -> None:
     """A file such as `dists/README` sits in no `dists/<x>/` tree, so it marks none unknown."""
     existing = {"dists/bookworm/Release", "dists/README"}

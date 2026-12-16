@@ -326,17 +326,17 @@ def _topology(params: RepoParams, existing: Collection[str]) -> _Topology:
     return _Topology(dists, trees, tuple(tree for tree in trees if not own_tree.startswith(tree)))
 
 
-def _top_tree(path: str) -> str:
-    """Name the `dists/<segment>/` tree a key with at least two `/` sits in.
+def _tree_of(path: str, depth: int) -> str:
+    """Name the tree of `depth` segments a key with at least `depth` `/` sits in.
 
     Args:
         path: A key in the `dists/` tree.
+        depth: The segments the tree holds, `dists` included.
 
     Returns:
-        Its first two segments, slash-terminated.
+        The key's first `depth` segments, in its own letter case, slash-terminated.
     """
-    head, segment, _ = path.split("/", 2)
-    return f"{head}/{segment}/"
+    return "/".join(path.split("/", depth)[:depth]) + "/"
 
 
 def fold_trees(trees: Iterable[str]) -> TreeIndex:
@@ -470,28 +470,28 @@ def _claims_of(
     return claims
 
 
-class _Unknown(NamedTuple):
-    """The trees of a listing whose claims no Release names, and the paths they hold.
+class _ListingClaims(NamedTuple):
+    """What a listing alone claims, and the trees whose claims no Release names.
 
     Attributes:
-        unnamed: Each such tree, sorted.
-        held: The listed paths in another dist's tree or in such a tree, and every listed path
+        unnamed: Each tree whose claims no Release names, sorted.
+        claimed: The listed paths in another dist's tree or in such a tree, and every listed path
             of the own tree once an own-tree index is unlisted.
         found_heads: Another dist's tree -> the index heads the listing holds in it, outside
             any dist nested in it, each relative to that tree.
     """
 
     unnamed: list[str]
-    held: set[str]
+    claimed: set[str]
     found_heads: dict[str, set[str]]
 
 
-def _unknown_trees(
+def _listing_claims(
     params: RepoParams,
     existing: Collection[str],
     topology: _Topology,
     own_heads: frozenset[str] | None,
-) -> _Unknown:
+) -> _ListingClaims:
     """Claim the listed paths of other trees, and name the trees whose claims are unknown.
 
     Args:
@@ -529,8 +529,12 @@ def _unknown_trees(
         # case, holds unknown claims; in a named tree, the dist's Release is to list each index
         tree = named.deepest(path)
         if tree is None:
-            if path.count("/") >= 2:
-                top_trees.add(_top_tree(path))
+            # a key in a nested tree in another case names that tree, as the own tree holds a
+            # Release; any other names its `dists/<x>/` tree
+            if nested_tree := nested.deepest(path):
+                top_trees.add(_tree_of(path, nested_tree.count("/")))
+            elif path.count("/") >= 2:
+                top_trees.add(_tree_of(path, 2))
         elif listed := parse_listed_index(path.removeprefix(tree)):
             found_heads.setdefault(tree, set()).add(listed.head)
     # an own-tree index the own Release does not list belongs to a nested dist that lost its
@@ -539,10 +543,10 @@ def _unknown_trees(
     # Release did not load is read as empty, as a sync reads it, so none counts
     lost = set() if own_heads is None else {f"{own_tree}{head}/" for head in own_found - own_heads}
     unnamed = sorted(top_trees | lost)
-    held = set(foreign)
+    claimed = set(foreign)
     if lost:
-        held.update(path for path in existing if path.startswith(own_tree))
-    return _Unknown(unnamed, held, found_heads)
+        claimed.update(path for path in existing if path.startswith(own_tree))
+    return _ListingClaims(unnamed, claimed, found_heads)
 
 
 def shared_root_claims(
@@ -588,7 +592,7 @@ def shared_root_claims(
     own_tree = params.own_tree
     topology = _topology(params, existing)
     dists, neighbours = topology.dists, topology.neighbours
-    unnamed, claimed, found_heads = _unknown_trees(params, existing, topology, own_heads)
+    unnamed, claimed, found_heads = _listing_claims(params, existing, topology, own_heads)
     recorded: dict[str, list[dict[str, str]]] = {}
     unsafe = failed = 0
 
