@@ -43,7 +43,9 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
   what every pass plans, floors, and reports against. `--verify-existing` checks that same load
   before the first pass → [CRYPTO.md](../../CRYPTO.md#verification-failures); its deletions are
   recorded with the sync → [STORAGE.md](../../STORAGE.md#transactions), and a failure it could not
-  delete is logged as a warning.
+  delete is logged as a warning. With `--indices-only` no pass copies a payload, so it deletes none.
+  Its deletions are repairs outside the deletion limit and the deleted count →
+  [VALIDATION.md](../../VALIDATION.md#deletion-limit).
 - The source repository is re-read after each pass until its `Release` hash is stable, so a source
   that changes during the mirror is synced again rather than left inconsistent. After
   `MAX_UPDATED_REPO_RETRIES` passes the run stops re-reading, logs a warning, and commits the last

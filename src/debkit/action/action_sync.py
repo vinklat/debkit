@@ -349,20 +349,20 @@ class ActionSync(Action):
             return floor
         return self.target_repo.release.fields.get("Date")
 
-    @staticmethod
-    def _verify_existing(target: RepoRW) -> None:
-        """Verify the loaded target's payloads, deleting each that fails.
+    def _verify_existing(self, target: RepoRW) -> None:
+        """Verify the loaded target's payloads, deleting each that fails and the sync copies again.
 
         Runs inside the sync transaction, so the deletions are staged and recorded
         with the sync, whose repair pass copies each deleted payload again
-        -> [STORAGE.md](STORAGE.md#transactions).
+        -> [STORAGE.md](STORAGE.md#transactions). An `--indices-only` run copies no payload,
+        so it only reports -> [CRYPTO.md](CRYPTO.md#verification-failures).
 
         Args:
             target: The loaded target repository.
         """
         logger.info("---------- Verify target repo packages...")
         # orphans are left to `check --fix` -> [CONFIG.md](CONFIG.md#check)
-        report = target.verify_payloads(fix=True)
+        report = target.verify_payloads(fix=not self.indices_only)
         if report.failed > report.fixed:
             logger.warning(
                 "%d target files failed verification and were not deleted",

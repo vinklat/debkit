@@ -169,6 +169,7 @@ Implemented by `DeletionBudget` in `repo/repo_sync.py`; the flag → [CONFIG.md]
 | Share | The deletions of every pass of one run, summed, are at most the value's share of the base. | → `RepoSyncException` (Sync), before the pass deletes or copies |
 | No limit | `100` sets no limit and never counts the base. | Logged once as a warning |
 | Scope | A sync only; `check --fix` and `remove` set no limit → [ROADMAP.md](ROADMAP.md#features). | — |
+| Verify removal | A corrupt payload `--verify-existing` deletes before the first pass is a repair, not a planned deletion: it is outside the share and the report's deleted count, and the base is counted after it → [CRYPTO.md](CRYPTO.md#verification-failures), [ROADMAP.md](ROADMAP.md#internal-design). | — |
 
 ## Index exclude globs
 

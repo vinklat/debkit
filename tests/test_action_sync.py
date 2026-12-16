@@ -1464,6 +1464,26 @@ def test_sync_verify_existing_replaces_a_corrupt_payload_in_one_transaction(
     assert len(TransactionHistory(StorageFS(str(tmp_path / "tgt"))).load()) == 1
 
 
+def test_sync_verify_existing_keeps_a_corrupt_payload_an_indices_only_run_never_copies_again(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """`--indices-only` plans no payload copy, so a deleted payload would stay missing while the
+    target's index still names it."""
+    _write_tree(tmp_path / "src", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
+    _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
+    deb = tmp_path / "tgt" / "pool/main/f/foo/foo_2_amd64.deb"
+    deb.write_bytes(b"corrupt")
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt")
+    action.verify_existing = True
+    action.indices_only = True
+
+    with caplog.at_level(logging.WARNING):
+        action.sync()
+
+    assert deb.read_bytes() == b"corrupt"
+    assert "1 target files failed verification and were not deleted" in caplog.text
+
+
 # ---------------------------------------------------------------------------
 # check() — consistency of the target with its own indices
 # ---------------------------------------------------------------------------

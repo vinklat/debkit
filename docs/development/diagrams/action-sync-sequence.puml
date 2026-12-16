@@ -22,8 +22,8 @@ Tgt --> ActionSync: ok / ReleaseNotFoundException / ChecksumException
 note over ActionSync: run_floor = target.release.fields["Date"], before any reset\ntarget_before = target.snapshot()
 
 opt verify_existing
-  ActionSync -> Tgt: verify_payloads(fix=True)
-  Tgt -> TStor: list(); read, delete the failing payloads\n[staged in the transaction]
+  ActionSync -> Tgt: verify_payloads(fix=not indices_only)
+  Tgt -> TStor: list(); read, delete the failing payloads\n[staged in the transaction; indices_only only reports]
 end
 
 ActionSync -> Src: load(STRICT)

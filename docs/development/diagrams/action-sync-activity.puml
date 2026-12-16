@@ -23,11 +23,12 @@ partition "with maybe_transaction(target.storage)" {
   (taken before any reset);
   :target_before = target.snapshot();
   if (verify_existing?) then (yes)
-    :report = target.verify_payloads(fix=True)
+    :report = target.verify_payloads(fix=not indices_only)
     (missing payloads skipped, orphans left to check --fix);
     note right
       deletions are staged in the transaction;
-      the first pass copies them again
+      the first pass copies them again;
+      indices_only copies no payload, so it only reports
     end note
     if (report.failed > report.fixed?) then (yes)
       :log warning;
