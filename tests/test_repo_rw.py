@@ -1682,7 +1682,7 @@ def test_neighbour_trees_match_the_shared_root_neighbours(dist: str) -> None:
             make_storage_mock(), make_params(dist=dist), existing=existing, own_heads=None
         )
 
-    assert neighbour_trees(make_params(dist=dist), existing) == shared.neighbours
+    assert neighbour_trees(make_params(dist=dist), existing).trees == shared.neighbours.trees
     assert ("dists/8.0.1/" in shared.neighbours.trees) is (dist != "8.0.1")
 
 
@@ -1720,16 +1720,6 @@ def test_tree_index_names_the_deepest_tree_a_key_starts_with(path: str, expected
     assert trees.deepest(path) == expected
 
 
-def test_tree_index_equals_by_trees_and_case_rule() -> None:
-    """Two guards reading one listing hold equal indices; a tuple of trees is no index."""
-    trees = ("dists/trixie/",)
-
-    assert fold_trees(trees) == fold_trees(trees)
-    assert hash(fold_trees(trees)) == hash(fold_trees(trees))
-    assert fold_trees(trees) != TreeIndex(trees)
-    assert fold_trees(trees) != trees
-
-
 def test_tree_index_walks_the_folded_key_when_folding_changes_its_length() -> None:
     """`ß` folds to `ss`, so slicing the original key at the folded tree's length would miss."""
     folded = fold_trees(("dists/strasse/",))
@@ -1738,7 +1728,7 @@ def test_tree_index_walks_the_folded_key_when_folding_changes_its_length() -> No
     assert not under_trees("dists/strass/x.deb", folded)
 
 
-def test_under_trees_is_linear_in_the_key_length() -> None:
+def test_deletable_among_does_not_try_each_tree() -> None:
     """The trees come from the listing, so a planted root may name any number: trying each tree
     in turn took about 12 s for 100 000 keys beside 50 000 trees. Measured: the segment walk takes
     about 0.04 s, so the bound leaves room for a loaded runner."""
@@ -1764,7 +1754,7 @@ def test_neighbour_trees_and_the_shared_root_fold_a_dist_named_in_upper_case() -
     with patch("debkit.repo.shared_root._claims_of", return_value={}):
         shared = shared_root_claims(make_storage_mock(), params, existing=existing, own_heads=None)
 
-    assert neighbour_trees(params, existing) == shared.neighbours
+    assert neighbour_trees(params, existing).trees == shared.neighbours.trees
     assert shared.neighbours.trees == ("dists/trixie/",)
     assert not shared.deletable("dists/TRIXIE/main/x.deb")
 

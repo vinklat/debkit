@@ -104,16 +104,6 @@ class TreeIndex:
         """
         return self.deepest(path) is not None
 
-    def __eq__(self, other: object) -> bool:
-        """Compare by the stored trees and the case rule, as a tuple of trees compared."""
-        if not isinstance(other, TreeIndex):
-            return NotImplemented
-        return (self.trees, self.folded) == (other.trees, other.folded)
-
-    def __hash__(self) -> int:
-        """Hash as `__eq__` compares, so a `SharedRoot` holding one stays hashable."""
-        return hash((self.trees, self.folded))
-
     def __repr__(self) -> str:
         """Name the stored trees, so a failed comparison shows them."""
         return f"TreeIndex({self.trees!r}, folded={self.folded})"
