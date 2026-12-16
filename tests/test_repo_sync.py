@@ -607,7 +607,7 @@ def test_build_sync_lists_release_listed_index_present_at_source_is_copied() -> 
     assert i18n.path in copy_list
 
 
-def test_build_sync_lists_release_listed_index_in_target_is_not_purged() -> None:
+def test_build_sync_lists_release_listed_index_in_target_is_not_deleted() -> None:
     """Regression: dep11 objects used to be deleted from the target as orphans."""
     pkg = make_package("p1.deb")
     dep11 = _entry("main/dep11/Components-amd64.yml.gz")
@@ -1077,7 +1077,7 @@ def test_transfer_skips_checksum_when_verify_digests_off() -> None:
     _mock_storage(tgt).add_metadata.assert_called_once()
 
 
-# --- exclude scope and purge ---------------------------------------------------------------------
+# --- exclude scope and deletion ------------------------------------------------------------------
 
 
 def test_build_sync_lists_exclude_glob_drops_component_discovered_index() -> None:
@@ -1117,7 +1117,7 @@ def test_build_sync_lists_root_release_files_survive_exclude_glob() -> None:
     assert not set(INDICES) & set(delete_list)
 
 
-def test_build_sync_lists_excluded_index_is_purged_from_target() -> None:
+def test_build_sync_lists_excluded_index_is_deleted_from_target() -> None:
     """An excluded index the target's old Release listed is the dist's own, so it goes."""
     pkg = make_package("p1.deb")
     i18n = _entry("main/i18n/Translation-en.bz2")
@@ -1365,8 +1365,8 @@ def test_sync_fails_on_a_proven_index_the_source_stops_serving(held: bool) -> No
         src.sync(tgt, SyncPlan(copy_list, delete_list, unproven))
 
 
-def test_build_sync_lists_unpublished_listed_index_in_target_is_not_purged() -> None:
-    """A path the source Release lists stays out of the orphan set, published or not."""
+def test_build_sync_lists_unpublished_listed_index_in_target_is_not_deleted() -> None:
+    """A path the source Release lists stays out of the deletion set, published or not."""
     pkg = make_package("p1.deb")
     # a dep11 path reaches the set only through the Release, never through a parse
     absent = _entry("main/dep11/Components-amd64.yml")
@@ -1511,7 +1511,7 @@ def test_build_sync_lists_rootless_flat_repo_mirrors_bare_indices() -> None:
     assert packages.path not in copy_list
 
 
-def test_build_sync_lists_hyphenated_arch_index_is_not_purged_as_an_orphan() -> None:
+def test_build_sync_lists_hyphenated_arch_index_is_not_deleted() -> None:
     """Dropping a selected hyphenated arch purged indices whose packages still copied."""
     pkg = make_package("p1.deb")
     packages = _entry("main/binary-kfreebsd-amd64/Packages.xz")
@@ -1530,7 +1530,7 @@ def test_build_sync_lists_hyphenated_arch_index_is_not_purged_as_an_orphan() -> 
     assert packages.path not in delete_list
 
 
-def test_build_sync_lists_component_named_for_an_arch_is_not_purged() -> None:
+def test_build_sync_lists_component_named_for_an_arch_is_not_deleted() -> None:
     """A component name ending in an unselected arch purged every index under it."""
     pkg = make_package("p1.deb")
     packages = _entry("extra-armhf/binary-amd64/Packages.xz")
@@ -1893,7 +1893,7 @@ def test_build_sync_lists_drops_contents_source_when_the_release_omits_source() 
     assert contents.path not in copy_list
 
 
-def test_build_sync_lists_purges_source_objects_when_source_is_unselected() -> None:
+def test_build_sync_lists_deletes_source_indices_when_source_is_unselected() -> None:
     """A target mirrored with sources drops the indices its old Release listed once source is
     no longer selected; the payloads only an unloaded index names are left to `check --fix`."""
     deb = make_package("p1.deb")
@@ -1917,7 +1917,7 @@ def test_build_sync_lists_purges_source_objects_when_source_is_unselected() -> N
     assert dsc not in delete_list
 
 
-def test_build_sync_lists_purges_debian_installer_objects_from_the_target() -> None:
+def test_build_sync_lists_deletes_the_debian_installer_index_from_the_target() -> None:
     """The index goes, so the mirror never serves one whose objects 404; its udebs no loaded
     index names are left to `check --fix`."""
     deb = make_package("p1.deb")
@@ -1973,8 +1973,8 @@ def test_build_sync_lists_skips_a_payload_a_component_release_owns() -> None:
     assert di_index.path not in copy_list
 
 
-def test_build_sync_lists_purges_a_payload_the_release_owns() -> None:
-    """The index set decides the dropped index, so the orphan pass still reclaims it."""
+def test_build_sync_lists_deletes_a_payload_the_release_owns() -> None:
+    """The index set decides the dropped index, so the sync still deletes it."""
     di_index = _entry("main/debian-installer/binary-amd64/Packages.gz")
     rogue = make_package(di_index.path)
     src, tgt = _two_repos(
@@ -2007,7 +2007,7 @@ def test_build_sync_lists_keeps_a_selected_index_a_vanished_target_stanza_named(
     assert index.path not in delete_list
 
 
-def test_build_sync_lists_purges_a_dropped_index_a_vanished_target_stanza_named() -> None:
+def test_build_sync_lists_deletes_a_dropped_index_a_vanished_target_stanza_named() -> None:
     """Leaving the removal to the index set still reclaims an index it drops."""
     di_index = _entry("main/debian-installer/binary-amd64/Packages.gz")
     rogue = make_package(di_index.path)

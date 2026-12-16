@@ -295,7 +295,7 @@ checks below constrain both; unsafe names fail before any storage mutation.
 | Own-tree payload | A stanza `Filename` in the index tree is a payload only under the exact own `dists/<dist>/` and ending `.deb`, `.udeb`, or `.ddeb` in any letter case, as Docker, MongoDB, and Proxmox place them; no index, Release, signature, or `by-hash` key ends so. `RepoParams.refuses_payload_key()`. | `Packages`: stanza refused, its key kept, logged → refused key |
 | Refused key | A refused key is never copied, never deleted by a sync, and never an orphan of `check --fix`, since another dist's tree may hold it; another dist's refused key claims like a listed payload. | — |
 | Refused key rewrite | An `insert` or `remove` rewriting an index leaves its refused stanzas out, so no index then names their keys. | Logged once as a warning naming the count and the first keys |
-| Unmirrorable index | A source index whose every stanza was refused or unsafe names a dist other than its own, as one synced under another name. | → `RepoSyncException` (Sync), before any transfer |
+| Unmirrorable index | A source index whose every stanza was refused or unsafe names another dist's payloads, as a source fetched under an alias of its dist whose indices name another `dists/<dist>/` tree. | → `RepoSyncException` (Sync), before any transfer |
 | `Sources` index tree | A `Sources` `Directory` is never in the index tree: source file names fit no suffix rule. | → `PackagesException` (Read) |
 | `Sources` payload | Stanza `Directory`, each listed file name, and the joined payload key → [Sources stanzas](#sources-stanzas). | → `PackagesException` (Read) |
 | Insert `Package` name | The `.deb` control `Package` field is present and a Debian Policy name, `^[a-z0-9][a-z0-9+.-]+$`, checked before the transfer. | → `DebFileException` (Read) |
@@ -415,7 +415,7 @@ path.
 | Release token | A root Release `Architectures` or `Architecture` token follows the token rule. | Dropped and logged |
 | Per-arch Release | A component's `binary-<arch>/Release` or `source/Release` reads `Architecture` first, as Debian writes it there, and `Architectures` only when `Architecture` is absent; the slot's arch or `all` is listed. | Neither field → `ComponentException` (Read); mismatch → `ComponentException` (Read) |
 | No Release token | A root Release with neither `Architectures` nor a valid `Architecture` token selects the empty arch in a flat repo; a componented one selects each arch its digest block lists `<component>/binary-<arch>/Packages*` for, under the token rule, `all` skipped. | Bad token dropped and logged |
-| No architecture | A strict load, the `sync` source, that selects no architecture loads nothing, so a sync would purge the target. | → `RepoReadException` (Read) |
+| No architecture | A strict load, the `sync` source, that selects no architecture loads nothing, so a sync would delete every object the target's indices named. | → `RepoReadException` (Read) |
 | Upload token | Every `.changes` `Architecture` token and the `.deb` control `Architecture` follow the token rule, checked before the transfer. | → `ActionException` (Generic) |
 | Index slot | `Component.insert_pkg` refuses an arch that is neither empty nor a token, whatever its caller checked. | → `ComponentException` (Read) |
 | Insert target | A `.deb` goes to its control `Architecture` alone; an `all` or missing one goes to every root Release architecture but `source`. The `.changes` field and its file order play no part. | — |

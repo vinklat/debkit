@@ -309,9 +309,9 @@ def _is_unparsed_index(key: str, arch_universe: set[str]) -> bool:
     """Report whether a Release key names an index nothing parses.
 
     A `debian-installer` index names `.udeb` payloads that never reach the package
-    set, so mirroring it would copy the index, leave the payloads behind, and purge
-    any the target already held as orphans: apt would read an index whose objects
-    404. This is the rule `Sources` already follows, for the same reason.
+    set, so mirroring it would copy the index and leave the payloads behind, and
+    `check --fix` would purge any the target held as orphans: apt would read an
+    index whose objects 404. This is the rule `Sources` already follows, for the same reason.
 
     Two shapes carry the same content from outside that directory, and each needs its
     own test: `installer-<arch>/` image trees are a directory segment naming an

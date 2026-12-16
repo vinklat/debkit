@@ -27,9 +27,9 @@ class Sources(Packages):
     """Read-only package container fed by a `Sources` index.
 
     A `Sources` stanza names several payload files under one `Directory`; each
-    becomes a `Package` keyed by its `Filename`, so the sync diff, the purge and
-    repair passes, and checksum verification consume source payloads exactly as they
-    consume binary ones. `len()` counts payload files, not stanzas.
+    becomes a `Package` keyed by its `Filename`, so the sync diff and deletion, the
+    `check --fix` purge and repair passes, and checksum verification consume source
+    payloads exactly as they consume binary ones. `len()` counts payload files, not stanzas.
 
     The index itself is mirrored as an opaque object and is never regenerated, so
     this container refuses every mutation -> [VALIDATION.md](VALIDATION.md#sources-stanzas).

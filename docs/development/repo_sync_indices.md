@@ -162,7 +162,7 @@ covers the index set leaving out a component nested below a selected one, the pi
 deviation, and the dropped index-directory and too-deep `Components` tokens, and
 `tests/test_action_sync.py` the sync that never mirrors its indices and the `check --fix` that
 purges one; `tests/test_repo_rw.py` also covers `listed_dists`, the nesting refusal, and the unknown
-tree; `tests/test_repo_sync.py` covers the index set, skip, purge, and flat-layout behavior in
+tree; `tests/test_repo_sync.py` covers the index set, skip, deletion, and flat-layout behavior in
 `build_sync_lists`, its capped, once-per-repository, and quoted unsafe-path warnings, and the
 transfer skip in `sync`; `tests/test_argparser.py` and `tests/test_action_sync.py` cover the flag
 and its hand-off to both repo params; `tests/test_repo.py` covers `max_recorded_size` across Release

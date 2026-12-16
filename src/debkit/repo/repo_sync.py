@@ -149,9 +149,9 @@ def deletion_candidates(old: NamedKeys, new: NamedKeys, held: set[str]) -> set[s
 def _refuse_unmirrorable(source: Repo) -> None:
     """Refuse a source with an index none of whose payloads can be mirrored.
 
-    Such a dist is misconfigured, as a dist synced under another name; a partly dropped index
-    is reported instead, since one bad record must not stop a mirror
-    -> [VALIDATION.md](VALIDATION.md#filename-safety).
+    Such a source is misconfigured, as one fetched under an alias of its dist whose indices
+    name another `dists/<dist>/` tree; a partly dropped index is reported instead, since one
+    bad record must not stop a mirror -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
     Args:
         source: The loaded source repository.

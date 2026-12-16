@@ -735,7 +735,7 @@ class Repo:
         """Drop the stanza paths a Release digest block lists.
 
         A stanza `Filename` a Release digest block also lists is an index, not a
-        payload: the index set alone decides whether it is copied or purged, so index
+        payload: the index set alone decides whether it is copied or deleted, so index
         selection and the payload copy and removal cannot disagree. A binary package in the own
         tree stays a payload, which `_get_indices` leaves out
         -> [VALIDATION.md](VALIDATION.md#index-selection).

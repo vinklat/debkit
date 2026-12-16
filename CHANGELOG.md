@@ -16,6 +16,7 @@ release steps → [SETUP.md](SETUP.md#release).
 | Nested dists | `sync`, `check`, `insert`, and `remove` fail with a Read error on a root where one dist's tree lies inside another's, as `stable` and `stable/updates`; move one dist to its own root. A source Release listing a `Release` that would name such a dist, as `main/InRelease`, has it skipped with a warning → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Index-directory dist names | A componented dist whose name has three or more segments and ends in `source` or `binary-*` is refused as a deb source string → [VALIDATION.md](VALIDATION.md#debian-source-strings). |
 | Sync report | `brief` always prints `Deleted N objects.` and `Refused N index keys.`, and prints `Kept N objects another dist may claim.` only when N is not zero; `json` adds the `deleted` and `refused` key lists, each cut at its first keys, with `deleted_total`, `refused_total`, and `withheld_total` → [VALIDATION.md](VALIDATION.md#index-selection), [STYLE.md](STYLE.md#logging). |
+| Sync summary log | The plan summary logs `to delete: N objects`, and `kept: N objects another dist may claim` when N is not zero, instead of `to remove: N packages` and `to purge: N objects (orphans)`; `to repair` counts only missing objects. Update log filters that match the old lines. |
 
 ## 0.1.4 - 2026-12-14
 
