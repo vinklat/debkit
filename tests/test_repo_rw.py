@@ -1621,7 +1621,44 @@ def test_shared_root_is_unknown_beside_a_neighbour_index_its_release_does_not_li
         shared = _rw(tmp_path, "bookworm").shared_root()
 
     assert not shared.complete
-    assert "trixie holds indices its Release does not list: 'contrib'" in caplog.text
+    assert "trixie holds indices its Release does not list: 'contrib/binary-amd64'" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("index", "slot"),
+    [
+        ("dists/trixie/main/binary-arm64/Packages", "main/binary-arm64"),
+        ("dists/trixie/main/source/Sources", "main/source"),
+    ],
+    ids=["arch", "source"],
+)
+def test_check_fix_keeps_the_payload_of_a_neighbour_index_of_an_arch_its_release_dropped(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, index: str, slot: str
+) -> None:
+    """Regression: `trixie`'s Release lists `main/binary-amd64`, so its stale arm64 or source
+    index under the same head read as listed, never loaded, and `check --fix` of `bookworm`
+    deleted the payload it names as an orphan."""
+    write_dist(tmp_path, "bookworm", {"foo": "1"})
+    write_dist(tmp_path, "trixie", {"bar": "1"})
+    data = b"deb 1"
+    stale = tmp_path / index
+    stale.parent.mkdir(parents=True)
+    stale.write_text(
+        "Package: qux\nVersion: 1\nArchitecture: arm64\n"
+        f"Filename: pool/main/q/qux/qux_1_arm64.deb\nSize: {len(data)}\n"
+        f"SHA256: {hashlib.sha256(data).hexdigest()}\n"
+    )
+    payload = tmp_path / "pool/main/q/qux/qux_1_arm64.deb"
+    payload.parent.mkdir(parents=True)
+    payload.write_bytes(data)
+    repo = _rw(tmp_path, "bookworm")
+
+    with caplog.at_level(logging.WARNING):
+        report = repo.check(fix=True)
+
+    assert payload.exists()
+    assert report.orphans == []
+    assert f"trixie holds indices its Release does not list: '{slot}'" in caplog.text
 
 
 def _beside_a_dropped_component(root: Path) -> tuple[Path, Path]:
@@ -1650,18 +1687,70 @@ def test_check_fix_freezes_the_own_tree_beside_an_unlisted_own_index(tmp_path: P
     assert report.orphans == []
 
 
-def test_shared_root_reads_no_index_as_unlisted_while_the_own_release_did_not_load(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("pass_heads", "frozen"),
+    [(None, False), (frozenset({"main"}), True)],
+    ids=["no-pass-heads", "pass-heads"],
+)
+def test_shared_root_reads_the_pass_heads_while_the_own_release_did_not_load(
+    tmp_path: Path, pass_heads: frozenset[str] | None, frozen: bool
 ) -> None:
+    """With no loaded own Release, the heads a sync pass writes stand in, so an own-tree index
+    outside them freezes the own tree as it does beside a loaded Release."""
     unlisted, _ = _beside_a_dropped_component(tmp_path)
     repo = RepoRW(
         StorageFS(str(tmp_path)), RepoParams("bookworm", ["main"], ["amd64"], verify_gpg=False)
     )
 
-    shared = repo.shared_root()
+    shared = repo.shared_root(pass_heads=pass_heads)
 
-    assert shared.complete
-    assert str(unlisted.relative_to(tmp_path)) not in shared.claimed
+    assert shared.complete is not frozen
+    assert (str(unlisted.relative_to(tmp_path)) in shared.claimed) is frozen
+
+
+def test_check_fix_of_a_nested_dist_keeps_an_index_the_dist_around_it_lists(
+    tmp_path: Path,
+) -> None:
+    """Regression: `bookworm` lists a translation of its component `mongodb-org/8.0/main`, which
+    lies in the tree of `bookworm/mongodb-org/8.0`, so `check --fix` of the nested dist deleted
+    it as an orphan; both dists publish the one `Packages.gz` there alike."""
+    translation = "mongodb-org/8.0/main/i18n/Translation-en"
+    write_dist(
+        tmp_path,
+        packages={"x": "1"},
+        component="mongodb-org/8.0/main",
+        indices={translation: b"Package: x\n"},
+    )
+    write_dist(
+        tmp_path,
+        "bookworm/mongodb-org/8.0",
+        {"x": "1"},
+        filenames={"x": payload_path("x", "1", "mongodb-org/8.0/main")},
+    )
+    held = tmp_path / "dists/bookworm" / translation
+
+    report = _rw(tmp_path, "bookworm/mongodb-org/8.0").check(fix=True)
+
+    assert held.exists()
+    assert report.orphans == []
+
+
+def test_ancestor_listed_reads_nothing_from_a_release_that_does_not_load(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The keys of a dist holding the own tree only ever refuse a copy, so an unreadable Release
+    of one lists none and the sync goes on."""
+    write_dist(tmp_path, "bookworm/mongodb-org/8.0", {"y": "2"})
+    (tmp_path / "dists/bookworm/Release").write_bytes(b"\xff\xfe")
+    repo = _rw(tmp_path, "bookworm/mongodb-org/8.0")
+
+    with caplog.at_level(logging.WARNING):
+        listed = repo.ancestor_listed(set(repo.storage.list()))
+
+    assert listed == set()
+    assert "Dist 'bookworm' holds the synced dist's tree but its Release did not load" in (
+        caplog.text
+    )
 
 
 def test_check_fix_keeps_the_root_of_a_lost_nested_dist_with_a_slash_component(
@@ -1940,6 +2029,14 @@ def test_shared_root_unknown_keeps_every_payload_a_nested_dist_may_name(name: st
 def test_neighbour_trees_of_a_flat_layout_are_none() -> None:
     """A flat layout has no `dists/` tree, so no other dist shares its root."""
     assert neighbour_trees(make_params(flat=True), {"dists/trixie/Release"}).trees == ()
+
+
+@pytest.mark.parametrize("nested", ["source", "binary-amd64"])
+def test_shared_root_names_a_two_segment_dist_ending_in_an_index_directory(nested: str) -> None:
+    """No per-component `Release` sits directly below a dist, so `bookworm/source` is a dist."""
+    existing = {"dists/bookworm/Release", f"dists/bookworm/{nested}/Release"}
+
+    assert neighbour_trees(make_params(), existing).trees == (f"dists/bookworm/{nested}/",)
 
 
 def test_shared_root_names_no_dist_by_a_per_component_release(tmp_path: Path) -> None:

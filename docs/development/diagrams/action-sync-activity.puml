@@ -18,17 +18,6 @@ partition "with maybe_transaction(target.storage)" {
   :run_floor = target.release.fields["Date"]
   (taken before any reset);
   :target_before = target.snapshot();
-  if (verify_existing?) then (yes)
-    :report = target.verify_payloads(fix=True)
-    (missing payloads skipped, orphans left to the purge);
-    note right
-      deletions are staged in the transaction;
-      the first pass copies them again
-    end note
-    if (report.failed > report.fixed?) then (yes)
-      :log warning;
-    endif
-  endif
   :source.load(STRICT);
   :check_fresh(run_floor);
   note right
@@ -36,6 +25,19 @@ partition "with maybe_transaction(target.storage)" {
     ReleaseFreshnessException -> raise; propagates out
     of the maybe_transaction CM
   end note
+  if (verify_existing?) then (yes)
+    :report = target.verify_payloads(fix=True,
+    keep=source.refused_payloads())
+    (missing payloads skipped, orphans left to the purge);
+    note right
+      deletions are staged in the transaction;
+      the first pass copies them again;
+      a key the source refuses is kept
+    end note
+    if (report.failed > report.fixed?) then (yes)
+      :log warning;
+    endif
+  endif
   repeat
     :plan = source.build_sync_lists(target, indices_only, budget);
     note right

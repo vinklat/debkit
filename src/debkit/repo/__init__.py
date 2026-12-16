@@ -15,7 +15,7 @@ from txstore import StorageException, compare_digests, is_unsafe_path
 from debkit._escape import quote_brief
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.hashes import largest_recorded_size, parse_size
-from debkit.repo.index_selection import ComponentNames, select_index_entry
+from debkit.repo.index_selection import ComponentNames, listed_index_heads, select_index_entry
 from debkit.repo.log_cap import CappedLines
 from debkit.repo.package import PackageException
 from debkit.repo.packages import diff_packages
@@ -352,6 +352,15 @@ class Repo:
             for packages in component.containers()
             for key in packages.refused
         }
+
+    def own_index_heads(self) -> frozenset[str]:
+        """Name the index heads of the dist: what its root Release lists and what it loaded.
+
+        Returns:
+            Each head the root Release lists a binary or source index directly below, plus each
+            loaded component, which is the dist's own whatever the Release lists.
+        """
+        return listed_index_heads(self.release.digests).union(self.components)
 
     def get_packages(self) -> Generator[Package]:
         """Get every package of the repository, each payload once.

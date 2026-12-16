@@ -9,7 +9,7 @@ import json
 import logging
 import lzma
 from argparse import Namespace
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from copy import copy
 from pathlib import Path
 from typing import IO, Any, cast
@@ -385,8 +385,9 @@ def _fs_action(
     components: tuple[str, ...] | None = ("main",),
     archs: tuple[str, ...] = ("amd64",),
     max_delete_percent: int = 100,
+    dist: str = "bookworm",
 ) -> ActionSync:
-    """A real ActionSync between two storages, every source signature accepted.
+    """A real ActionSync of `dist` between two storages, every source signature accepted.
 
     The target is a `StorageFS` on `target_dir` unless `target_storage` is given; both ends
     select `components`, or read them from the Release when it is None, select `archs`, and
@@ -407,12 +408,12 @@ def _fs_action(
     )
     action.source_repo = RepoSync(
         source_storage,
-        RepoParams("bookworm", selected, list(archs), verify_digests=verify_digests),
+        RepoParams(dist, selected, list(archs), verify_digests=verify_digests),
         gpg=gpg,
     )
     action.target_repo = RepoRW(
         target_storage or StorageFS(str(target_dir)),
-        RepoParams("bookworm", selected, list(archs), verify_digests=verify_digests),
+        RepoParams(dist, selected, list(archs), verify_digests=verify_digests),
     )
     return action
 
@@ -1290,6 +1291,33 @@ def test_sync_keeps_the_payload_of_a_lost_dist_nested_in_another_dist(tmp_path: 
     assert payload.exists()
 
 
+@pytest.mark.parametrize("own_release", ["missing", "reset"])
+def test_sync_keeps_a_lost_nested_dist_while_the_own_release_did_not_load(
+    tmp_path: Path, own_release: str
+) -> None:
+    """Regression: with no loaded own Release no own-tree index read as unlisted, so the root
+    read as complete and the sync purged the index and payload of `bookworm/mongodb-org/8.0`,
+    which lost its Release; the target is reset after a checksum failure, or has no Release."""
+    write_dist(tmp_path / "src", packages={"a": "1"}, detached_signature=True)
+    write_dist(tmp_path / "tgt", packages={"a": "1"}, detached_signature=True)
+    write_dist(tmp_path / "tgt", "bookworm/mongodb-org/8.0", {"mongodb-org": "8"})
+    for name in ("Release", "InRelease"):
+        (tmp_path / f"tgt/dists/bookworm/mongodb-org/8.0/{name}").unlink(missing_ok=True)
+    own = tmp_path / "tgt/dists/bookworm"
+    if own_release == "missing":
+        for name in ("Release", "Release.gpg", "InRelease"):
+            (own / name).unlink(missing_ok=True)
+    else:
+        (own / "main/binary-amd64/Packages.gz").write_bytes(b"corrupt")
+    index = tmp_path / "tgt/dists/bookworm/mongodb-org/8.0/main/binary-amd64/Packages.gz"
+    payload = tmp_path / "tgt" / payload_path("mongodb-org", "8")
+
+    _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt").sync()
+
+    assert index.exists()
+    assert payload.exists()
+
+
 def test_sync_pins_the_deviation_reading_a_lost_nested_dist_its_selection_names_as_own(
     tmp_path: Path,
 ) -> None:
@@ -1369,24 +1397,56 @@ def test_sync_copies_an_own_tree_payload_beside_a_nested_dist_tree(tmp_path: Pat
     assert {path: path.read_bytes() for path in nested.rglob("*") if path.is_file()} == before
 
 
+@pytest.mark.parametrize("nested", ["mongodb-org/8.0", "source", "binary-amd64"])
 @pytest.mark.parametrize("indices_only", [False, True], ids=["full", "indices-only"])
-def test_sync_refuses_an_index_in_a_nested_dist_tree(tmp_path: Path, indices_only: bool) -> None:
+def test_sync_refuses_an_index_in_a_nested_dist_tree(
+    tmp_path: Path, indices_only: bool, nested: str
+) -> None:
     """Regression: component `mongodb-org/8.0/main` of `bookworm` overwrote the index of the
-    nested `bookworm/mongodb-org/8.0`, whose Release then failed its clients' digest checks."""
+    nested `bookworm/mongodb-org/8.0`, whose Release then failed its clients' digest checks; a
+    nested `bookworm/source` or `bookworm/binary-amd64` read as a per-component `Release`, so
+    it named no dist and was overwritten the same way."""
+    component = f"{nested}/main"
     write_dist(
         tmp_path / "src",
+        packages={"x": "1"},
+        component=component,
+        detached_signature=True,
+    )
+    write_dist(tmp_path / "tgt", f"bookworm/{nested}")
+    before = _held_files(tmp_path / "tgt")
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt", components=(component,))
+    action.indices_only = indices_only
+
+    with pytest.raises(RepoSyncException, match=r"index file\(s\) would land in another dist"):
+        action.sync()
+
+    assert _held_files(tmp_path / "tgt") == before
+
+
+@pytest.mark.parametrize("nested_release", [False, True], ids=["first-sync", "nested-held"])
+@pytest.mark.parametrize("indices_only", [False, True], ids=["full", "indices-only"])
+def test_sync_refuses_an_index_the_dist_around_a_nested_dist_lists(
+    tmp_path: Path, indices_only: bool, nested_release: bool
+) -> None:
+    """Regression: a sync of `bookworm/mongodb-org/8.0` overwrote the index `bookworm` lists
+    for its component `mongodb-org/8.0/main`, whose Release then failed its clients' digest
+    checks, and a later sync of `bookworm` was refused as landing in the nested tree."""
+    nested = "bookworm/mongodb-org/8.0"
+    write_dist(tmp_path / "src", nested, {"y": "2"}, detached_signature=True)
+    write_dist(
+        tmp_path / "tgt",
         packages={"x": "1"},
         component="mongodb-org/8.0/main",
         detached_signature=True,
     )
-    write_dist(tmp_path / "tgt", "bookworm/mongodb-org/8.0")
+    if nested_release:
+        (tmp_path / "tgt/dists" / nested / "Release").write_bytes(b"Origin: t\n")
     before = _held_files(tmp_path / "tgt")
-    action = _fs_action(
-        StorageFS(str(tmp_path / "src")), tmp_path / "tgt", components=("mongodb-org/8.0/main",)
-    )
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt", dist=nested)
     action.indices_only = indices_only
 
-    with pytest.raises(RepoSyncException, match=r"index file\(s\) would land in another dist"):
+    with pytest.raises(RepoSyncException, match="would overwrite an index of a dist holding"):
         action.sync()
 
     assert _held_files(tmp_path / "tgt") == before
@@ -1728,17 +1788,51 @@ def test_sync_verify_existing_checks_the_target_it_loaded_inside_the_transaction
     began_at_check: list[bool] = []
     _target(action).load.side_effect = lambda *_: began_at_load.append(txn.began)
 
-    def verify_payloads(*, fix: bool = False) -> CheckReport:
+    def verify_payloads(*, fix: bool = False, keep: Collection[str] = ()) -> CheckReport:
         began_at_check.append(txn.began and not txn.committed)
         return CheckReport(["gone.deb"], ["junk"], 0, 0)
 
     _target(action).verify_payloads.side_effect = verify_payloads
+    _source(action).refused_payloads.return_value = {"dists/bookworm/x.deb"}
     action.sync()
 
     assert began_at_load == [True]
     assert began_at_check == [True]
-    _target(action).verify_payloads.assert_called_once_with(fix=True)
+    _target(action).verify_payloads.assert_called_once_with(fix=True, keep={"dists/bookworm/x.deb"})
     _target(action).check.assert_not_called()
+
+
+@pytest.mark.parametrize("verify_existing", [False, True])
+def test_sync_verify_existing_keeps_a_corrupt_key_its_source_refuses(
+    tmp_path: Path, verify_existing: bool
+) -> None:
+    """Regression: verification ran before the source loaded, so it deleted a corrupt payload
+    the `stable` source refuses at a `bookworm` key, which no pass then copied again."""
+    key = "dists/bookworm/main/b/bar/bar_2_amd64.deb"
+    write_dist(
+        tmp_path / "src",
+        "stable",
+        {"foo": "1", "bar": "2"},
+        filenames={"bar": key},
+        detached_signature=True,
+    )
+    write_dist(
+        tmp_path / "tgt",
+        packages={"foo": "1", "bar": "2"},
+        filenames={"bar": key},
+        detached_signature=True,
+    )
+    held = tmp_path / "tgt" / key
+    held.write_bytes(b"corrupt")
+    action = _fs_action(StorageFS(str(tmp_path / "src")), dist="stable")
+    action.target_repo = RepoRW(
+        StorageFS(str(tmp_path / "tgt")), RepoParams("bookworm", ["main"], ["amd64"])
+    )
+    action.verify_existing = verify_existing
+
+    action.sync()
+
+    assert held.read_bytes() == b"corrupt"
 
 
 def test_sync_verify_existing_warns_about_a_failure_it_could_not_delete(

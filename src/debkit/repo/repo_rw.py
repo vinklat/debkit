@@ -20,17 +20,19 @@ from txstore import (
 from debkit._escape import brief_error, quote_brief
 from debkit.repo import Repo
 from debkit.repo.component import Component
-from debkit.repo.index_selection import listed_index_heads
 from debkit.repo.params import FLAT_COMPONENT, SOURCE_ARCH
 from debkit.repo.shared_root import (
     ConsistencyLists,
     SharedRoot,
+    ancestor_listed,
     missing_and_unclaimed,
     shared_root_claims,
     unlisted_shared_root,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from txstore import Storage
 
     from debkit.repo.package import Package
@@ -263,7 +265,11 @@ class RepoRW(Repo):
         return self.storage.get_digests(path)
 
     def shared_root(
-        self, existing: set[str] | None = None, *, with_digests: bool = False
+        self,
+        existing: set[str] | None = None,
+        *,
+        with_digests: bool = False,
+        pass_heads: frozenset[str] | None = None,
     ) -> SharedRoot:
         """Collect what the other dists sharing this repository's root claim.
 
@@ -275,20 +281,31 @@ class RepoRW(Repo):
                 caller that already listed it judges claims against the same listing.
             with_digests: Also collect the digests the other dists record, for a caller that
                 judges a payload's bytes. Defaults to False.
+            pass_heads: The index heads the caller's pass writes, read as the own heads when
+                the own root Release did not load, so an own-tree index outside them still
+                freezes the own tree. Defaults to None: no own-tree index counts as unlisted
+                then, which only a caller that never runs without a loaded Release may rely on.
 
         Returns:
             The claims; unknown when the storage cannot list, so only the own index tree is
             deletable.
         """
-        # the loaded components are the own dist's too, whatever the Release lists
-        own_heads = (
-            listed_index_heads(self.release.digests).union(self.components)
-            if self.release.is_loaded
-            else None
-        )
+        own_heads = self.own_index_heads() if self.release.is_loaded else pass_heads
         return shared_root_claims(
             self.storage, self.params, existing, with_digests=with_digests, own_heads=own_heads
         )
+
+    def ancestor_listed(self, existing: set[str]) -> set[str]:
+        """Collect the own-tree keys a dist holding this repository's tree lists.
+
+        Args:
+            existing: Paths this repository's storage listing returned.
+
+        Returns:
+            Each key in the own tree the root Release of a dist the own one is nested in
+            lists -> [VALIDATION.md](VALIDATION.md#index-selection).
+        """
+        return ancestor_listed(self.storage, self.params, existing)
 
     def consistency_lists(
         self, payloads: set[str], *, with_digests: bool = False
@@ -345,7 +362,7 @@ class RepoRW(Repo):
             return report
         return report._replace(fixed=report.fixed + self._purge(report.orphans))
 
-    def verify_payloads(self, *, fix: bool = False) -> CheckReport:
+    def verify_payloads(self, *, fix: bool = False, keep: Collection[str] = ()) -> CheckReport:
         """Read back and verify every payload the indices list; orphans are only reported.
 
         With `fix`, a corrupt payload is deleted, so a later sync or insert places it again,
@@ -358,6 +375,8 @@ class RepoRW(Repo):
         Args:
             fix: Delete corrupt payloads, and record each valid payload's digests. Defaults
                 to False.
+            keep: Keys never deleted as corrupt, as those a sync source refuses, which no pass
+                places again -> [VALIDATION.md](VALIDATION.md#filename-safety). Defaults to none.
 
         Returns:
             The missing and orphan paths, and the failed and fixed counts.
@@ -384,7 +403,12 @@ class RepoRW(Repo):
                 failed += 1
                 if not fix:
                     continue
-                if shared.corrupt_deletable(file, digests):
+                if file in keep:
+                    logger.warning(
+                        "Keep: %s (the source refuses its key, so no sync places it again)",
+                        quote_brief(file),
+                    )
+                elif shared.corrupt_deletable(file, digests):
                     self.delete(file)
                     fixed += 1
                 else:

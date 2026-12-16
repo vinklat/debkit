@@ -25,15 +25,15 @@ ActionSync -> Tgt: load(READ_ONLY)
 Tgt --> ActionSync: ok / ReleaseNotFoundException / ChecksumException
 note over ActionSync: run_floor = target.release.fields["Date"], before any reset\ntarget_before = target.snapshot()
 
-opt verify_existing
-  ActionSync -> Tgt: verify_payloads(fix=True)
-  Tgt -> TStor: list(); read, delete the failing payloads\n[staged in the transaction]
-end
-
 ActionSync -> Src: load(STRICT)
 opt verify_gpg and not allow_release_rollback
   ActionSync -> Src: release.check_fresh_against(run_floor, now)
   Src --> ActionSync: returns, or raises ReleaseFreshnessException
+end
+
+opt verify_existing
+  ActionSync -> Tgt: verify_payloads(fix=True, keep=Src.refused_payloads())
+  Tgt -> TStor: list(); read, delete the failing payloads but a refused key\n[staged in the transaction]
 end
 
 loop up to MAX_UPDATED_REPO_RETRIES passes

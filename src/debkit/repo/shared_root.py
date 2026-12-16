@@ -19,7 +19,7 @@ from debkit.repo import Repo, RepoReadException
 from debkit.repo.component import ComponentException, IndexLoad
 from debkit.repo.gnupg import GPGVerifyException
 from debkit.repo.hashes import ChecksumException, has_sha
-from debkit.repo.index_selection import ends_in_index_dir, parse_listed_index
+from debkit.repo.index_selection import ListedIndex, ends_in_index_dir, parse_listed_index
 from debkit.repo.log_cap import CappedLines, named_first
 from debkit.repo.package import PackageException
 from debkit.repo.packages import PackagesException
@@ -283,8 +283,9 @@ def _listed_dists(existing: Collection[str]) -> set[str]:
 
     A dist name may hold `/`, as `bookworm/mongodb-org/8.0`, and one dist may sit inside
     another's tree, so the name is everything between `dists/` and a root `Release` or
-    `InRelease`; a per-component `Release` below an index directory names none. A payload key
-    never ends so in a `dists/` tree, so a source cannot fabricate a dist
+    `InRelease`; a per-component `Release` below an index directory names none. That one sits
+    below a dist and a component, so a name of two segments, as `bookworm/source`, is always a
+    dist. A payload key never ends so in a `dists/` tree, so a source cannot fabricate a dist
     -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
@@ -296,8 +297,20 @@ def _listed_dists(existing: Collection[str]) -> set[str]:
     return {
         match["dist"]
         for path in existing
-        if (match := _ROOT_RELEASE_KEY.fullmatch(path)) and not ends_in_index_dir(match["dist"])
+        if (match := _ROOT_RELEASE_KEY.fullmatch(path)) and not _per_component(match["dist"])
     }
+
+
+def _per_component(name: str) -> bool:
+    """Report whether a name before `/Release` may be a component's index directory.
+
+    Args:
+        name: Everything between `dists/` and `/Release` or `/InRelease`.
+
+    Returns:
+        True when it ends in an index directory below at least a dist and a component.
+    """
+    return name.count("/") >= 2 and ends_in_index_dir(name)
 
 
 class _Topology(NamedTuple):
@@ -414,6 +427,75 @@ def neighbour_trees(params: RepoParams, existing: Collection[str]) -> FoldedTree
     return fold_trees(_topology(params, existing).neighbours)
 
 
+def ancestor_listed(storage: Storage, params: RepoParams, existing: Collection[str]) -> set[str]:
+    """Collect the own-tree keys listed by the root Release of a dist the own one is nested in.
+
+    A dist holding the own tree, as `bookworm` around `bookworm/mongodb-org/8.0`, may list a
+    component reaching into it, as `mongodb-org/8.0/main`, whose index the own dist would
+    overwrite. Its Release is read unverified, since its keys only ever refuse a copy
+    -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+    Args:
+        storage: The target storage.
+        params: The synced dist's parameters.
+        existing: Paths the target listing returned.
+
+    Returns:
+        Each key in the own tree such a Release lists; none for a flat layout or a dist nested
+        in no other. A Release that does not load lists none, logged as a warning.
+    """
+    own_tree = params.own_tree
+    if not own_tree:
+        return set()
+    topology = _topology(params, existing)
+    neighbours = set(topology.neighbours)
+    listed: set[str] = set()
+    for dist, tree in zip(topology.dists, topology.trees, strict=True):
+        if tree in neighbours or not is_safe_name(dist):
+            continue
+        release = RootRelease(
+            storage, RepoParams(dist=dist, verify_gpg=False, verify_digests=False)
+        )
+        try:
+            release.load()
+        except _NOT_LOADED as exc:
+            logger.warning(
+                "Dist %s holds the synced dist's tree but its Release did not load (%s).",
+                quote_brief(dist),
+                brief_error(exc),
+            )
+            continue
+        listed.update(
+            path for key in release.digests if (path := f"{tree}{key}").startswith(own_tree)
+        )
+    return listed
+
+
+def _slot_of(listed: ListedIndex) -> tuple[str, str]:
+    """Name the index slot of a listed index: its head and its arch, `SOURCE_ARCH` for `Sources`.
+
+    Args:
+        listed: A binary or source index key, as `parse_listed_index` reads it.
+
+    Returns:
+        The head and the arch.
+    """
+    return listed.head, listed.arch or SOURCE_ARCH
+
+
+def _slot_name(slot: tuple[str, str]) -> str:
+    """Name an index slot as its index directory, as `main/binary-amd64` or `main/source`.
+
+    Args:
+        slot: A head and an arch, as `_slot_of` names them.
+
+    Returns:
+        The head and the index directory below it.
+    """
+    head, arch = slot
+    return f"{head}/{arch}" if arch == SOURCE_ARCH else f"{head}/binary-{arch}"
+
+
 def _listed_slots(release: Release) -> dict[str, set[str]]:
     """Map each index head of a root Release to the archs whose indices it lists.
 
@@ -431,46 +513,54 @@ def _listed_slots(release: Release) -> dict[str, set[str]]:
     slots: dict[str, set[str]] = {}
     for key in release.digests:
         if listed := parse_listed_index(key):
-            slots.setdefault(listed.head, set()).add(listed.arch or SOURCE_ARCH)
+            head, arch = _slot_of(listed)
+            slots.setdefault(head, set()).add(arch)
     return slots
 
 
 def _claims_of(
-    storage: Storage, dist: str, found_heads: Collection[str]
+    storage: Storage, dist: str, found_slots: Collection[tuple[str, str]]
 ) -> dict[str, list[dict[str, str]]]:
     """Load another dist of the root and return the payloads its indices list.
 
     Exactly the indices its root Release lists are loaded, and each must load: one skipped
-    would leave its payloads unclaimed, so they would read as orphans. An index in its tree the
+    would leave its payloads unclaimed, so they would read as orphans. Every key the Release
+    lists claims too, since one may lie in the tree of a dist nested in it, which the listing
+    alone counts as that dist's own. An index in its tree the
     Release does not list belongs to a dist nested in it that lost its Release, or to a component
-    it dropped; nothing names that index's payloads, so the dist does not load
+    or arch it dropped; nothing names that index's payloads, so the dist does not load
     -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
         storage: The target storage.
         dist: The other dist.
-        found_heads: The index heads the listing holds in the dist's tree, outside any dist
-            nested in it.
+        found_slots: The index slots, head and arch, the listing holds in the dist's tree,
+            outside any dist nested in it.
 
     Raises:
-        RepoReadException: A listed component is not a safe name, or a found head is unlisted.
+        RepoReadException: A listed component is not a safe name, or a found slot is unlisted.
         ReleaseReadException: The dist has no root Release, or it does not parse.
         ComponentException: A listed index is missing or does not load.
 
     Returns:
         Each payload path the dist's binary and source indices list -> the digests each index
         records, so a path two indices record differently keeps both; a key a stanza names but
-        the payload-key rule refuses records no digest.
+        the payload-key rule refuses records no digest; and each key the root Release lists ->
+        no record, as it is no payload whose bytes a caller judges.
     """
     release = RootRelease(storage, RepoParams(dist=dist, verify_gpg=False, verify_digests=False))
     release.load()
+    claims: dict[str, list[dict[str, str]]] = {f"dists/{dist}/{key}": [] for key in release.digests}
     slots = _listed_slots(release)
-    if unlisted := sorted(set(found_heads) - slots.keys()):
+    # the arch counts too: a stale index of an arch the dist dropped shares a listed head, and
+    # only the listed archs load -> [VALIDATION.md](VALIDATION.md#index-selection)
+    listed = {(head, arch) for head, archs in slots.items() for arch in archs}
+    if unlisted := sorted(set(found_slots) - listed):
         raise RepoReadException(
-            f"dist {dist} holds indices its Release does not list: {named_first(unlisted)}"
+            f"dist {dist} holds indices its Release does not list: "
+            f"{named_first([_slot_name(slot) for slot in unlisted])}"
         )
 
-    claims: dict[str, list[dict[str, str]]] = {}
     for head, archs in sorted(slots.items()):
         if not is_safe_name(head):
             raise RepoReadException(f"dist {dist} lists an unsafe component {quote_brief(head)}")
@@ -502,13 +592,13 @@ class _ListingClaims(NamedTuple):
         unnamed: Each tree whose claims no Release names, sorted.
         claimed: The listed paths in another dist's tree or in such a tree, and every listed path
             of the own tree once an own-tree index is unlisted.
-        found_heads: Another dist's tree -> the index heads the listing holds in it, outside
-            any dist nested in it, each relative to that tree.
+        found_slots: Another dist's tree -> the index slots, head and arch, the listing holds
+            in it, outside any dist nested in it, each head relative to that tree.
     """
 
     unnamed: list[str]
     claimed: set[str]
-    found_heads: dict[str, set[str]]
+    found_slots: dict[str, set[tuple[str, str]]]
 
 
 def _unlisted_own_trees(
@@ -517,14 +607,14 @@ def _unlisted_own_trees(
     """Name the own-tree index trees no own Release lists and the own dist does not select.
 
     Nothing tells how far such a tree reaches, as one of a nested dist that lost its Release, so
-    any of them freezes the whole own tree; an own Release that did not load lists nothing to
-    compare against -> [VALIDATION.md](VALIDATION.md#index-selection).
+    any of them freezes the whole own tree; with no own heads to compare against, none counts
+    -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
         own_tree: The own `dists/<dist>/` tree.
         own_found: The index heads the listing holds in the own tree, outside nested dists.
-        own_heads: The index heads the own root Release lists or the own dist selects; None
-            when the own root Release did not load.
+        own_heads: The index heads the own root Release lists or the own dist selects, or a
+            sync writes; None when there are none to compare against.
 
     Returns:
         Each unlisted head's tree, slash-terminated; empty when `own_heads` is None.
@@ -546,12 +636,12 @@ def _listing_claims(
         params: The synced dist's parameters, with a `dists/` tree.
         existing: Paths the target listing returned.
         topology: The other dists of the listing and their trees.
-        own_heads: The index heads the own root Release lists or the own dist selects; None
-            when the own root Release did not load.
+        own_heads: The index heads the own root Release lists or the own dist selects, or a
+            sync writes; None when there are none to compare against.
 
     Returns:
         The unknown trees; every listed path another dist's or an unknown tree holds, the
-        whole own tree once an own-tree index is unlisted; and the index heads found in each
+        whole own tree once an own-tree index is unlisted; and the index slots found in each
         other dist's tree.
     """
     own_tree = params.own_tree
@@ -562,7 +652,7 @@ def _listing_claims(
     claimed: set[str] = set()
     top_trees: set[str] = set()
     own_found: set[str] = set()
-    found_heads: dict[str, set[str]] = {}
+    found_slots: dict[str, set[tuple[str, str]]] = {}
     for path in existing:
         if not params.in_index_tree(path):
             continue
@@ -573,20 +663,20 @@ def _listing_claims(
         # a tree in another case, as `Dists/`, is the `dists/` directory on a case-insensitive
         # storage, so its paths are claimed too -> [VALIDATION.md](VALIDATION.md#index-selection)
         claimed.add(path)
-        # an unnamed tree, or an unlisted index head in a named one, leaves claims unknown
+        # an unnamed tree, or an unlisted index slot in a named one, leaves claims unknown
         # -> [VALIDATION.md](VALIDATION.md#index-selection)
         tree = named.deepest(path)
         if tree is None:
             if unnamed_tree := _unnamed_tree(path, nested):
                 top_trees.add(unnamed_tree)
         elif listed := parse_listed_index(path.removeprefix(tree)):
-            found_heads.setdefault(tree, set()).add(listed.head)
+            found_slots.setdefault(tree, set()).add(_slot_of(listed))
     lost = _unlisted_own_trees(own_tree, own_found, own_heads)
     unnamed = sorted(top_trees | lost)
     # any unlisted own tree freezes the whole own tree
     if lost:
         claimed.update(path for path in existing if path.startswith(own_tree))
-    return _ListingClaims(unnamed, claimed, found_heads)
+    return _ListingClaims(unnamed, claimed, found_slots)
 
 
 def shared_root_claims(
@@ -612,10 +702,11 @@ def shared_root_claims(
         with_digests: Also keep the digests each index of each other dist records, which
             `SharedRoot.corrupt_deletable` and `SharedRoot.replaceable` read. Defaults to
             False: a caller that only deletes keeps them out of memory.
-        own_heads: The index heads the own root Release lists or the own dist selects, so an
-            own-tree index outside them marks an unknown tree and freezes the own tree; None
-            when the own root Release did not load, so none does. Required, so no caller
-            turns the guard off by leaving it out.
+        own_heads: The index heads the own root Release lists or the own dist selects, or,
+            when the own root Release did not load, the ones a sync writes, so an own-tree
+            index outside them marks an unknown tree and freezes the own tree; None when there
+            are none to compare against, so none does. Required, so no caller turns the guard
+            off by leaving it out.
 
     Returns:
         The claims; none for a flat layout, which has no `dists/` tree, and unknown when the
@@ -632,7 +723,7 @@ def shared_root_claims(
     own_tree = params.own_tree
     topology = _topology(params, existing)
     dists, neighbours = topology.dists, topology.neighbours
-    unnamed, claimed, found_heads = _listing_claims(params, existing, topology, own_heads)
+    unnamed, claimed, found_slots = _listing_claims(params, existing, topology, own_heads)
     recorded: dict[str, list[dict[str, str]]] = {}
     unsafe = failed = 0
 
@@ -646,7 +737,7 @@ def shared_root_claims(
                 unsafe += 1
                 continue
             try:
-                claims = _claims_of(storage, dist, frozenset(found_heads.get(tree, ())))
+                claims = _claims_of(storage, dist, frozenset(found_slots.get(tree, ())))
             except _NOT_LOADED as exc:
                 lines.add(
                     "Dist %s shares the target root but did not load (%s).",
@@ -657,8 +748,10 @@ def shared_root_claims(
                 continue
             claimed.update(claims)
             if with_digests:
+                # a Release-listed key carries no record, so it never joins the payload digests
                 for path, records in claims.items():
-                    recorded.setdefault(path, []).extend(records)
+                    if records:
+                        recorded.setdefault(path, []).extend(records)
 
     complete = not (unsafe or failed or unnamed)
     if not complete:

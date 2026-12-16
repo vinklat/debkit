@@ -282,7 +282,7 @@ def _refuse(repo: RepoSync | RepoRW, *keys: str) -> None:
 
 def _fix_shared_root(monkeypatch: pytest.MonkeyPatch, tgt: RepoRW, shared: SharedRoot) -> None:
     """Answer every claims read of `tgt` with `shared`."""
-    monkeypatch.setattr(tgt, "shared_root", lambda existing=None, *, with_digests=False: shared)
+    monkeypatch.setattr(tgt, "shared_root", lambda *_, **__: shared)
 
 
 @pytest.mark.parametrize("side", ["source", "target"])

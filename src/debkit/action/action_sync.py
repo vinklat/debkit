@@ -31,6 +31,7 @@ from debkit.repo.repo_sync import NO_DELETE_LIMIT_PERCENT, DeletionBudget, RepoS
 
 if TYPE_CHECKING:
     from argparse import Namespace
+    from collections.abc import Collection
 
     from debkit._options import EnvArgumentParser
     from debkit.repo.repo_diff import RepoDiff
@@ -194,12 +195,14 @@ class ActionSync(Action):
             run_floor = self._load_target()
             # the report compares against the target as this run found it
             target_before = self.target_repo.snapshot()
-            if self.verify_existing:
-                self._verify_existing(self.target_repo)
 
             logger.info("---------- Load source repo (%s)...", redact_url(self.source_url))
             self.source_repo.load(IndexLoad.STRICT)
             self._check_fresh(run_floor)
+            if self.verify_existing:
+                # after the source load, so a key the source refuses, which no pass copies
+                # again, is known and kept -> [VALIDATION.md](VALIDATION.md#filename-safety)
+                self._verify_existing(self.target_repo, keep=self.source_repo.refused_payloads())
             self._sync_until_settled(run_floor)
 
         ret_diff = self.source_repo.diff(target_before)
@@ -300,7 +303,7 @@ class ActionSync(Action):
         return self.target_repo.release.fields.get("Date")
 
     @staticmethod
-    def _verify_existing(target: RepoRW) -> None:
+    def _verify_existing(target: RepoRW, *, keep: Collection[str]) -> None:
         """Verify the loaded target's payloads, deleting each that fails.
 
         Runs inside the sync transaction, so the deletions are staged and recorded
@@ -309,10 +312,11 @@ class ActionSync(Action):
 
         Args:
             target: The loaded target repository.
+            keep: Keys the source refuses, which no pass copies again, so they are kept.
         """
         logger.info("---------- Verify target repo packages...")
         # orphans are left to the sync's own purge
-        report = target.verify_payloads(fix=True)
+        report = target.verify_payloads(fix=True, keep=keep)
         if report.failed > report.fixed:
             logger.warning(
                 "%d target files failed verification and were not deleted",

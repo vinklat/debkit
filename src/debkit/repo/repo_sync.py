@@ -251,6 +251,29 @@ def _refuse_intruders(
         )
 
 
+def _refuse_ancestor_indices(indices: Collection[str], listed: Collection[str]) -> None:
+    """Refuse a plan whose indices land on a key a dist holding the own tree lists.
+
+    A dist nested in another, as `bookworm/mongodb-org/8.0` in `bookworm`, would overwrite the
+    index of a component reaching into its tree, as `mongodb-org/8.0/main` of `bookworm`, whose
+    Release would then fail its clients' digest checks
+    -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+    Args:
+        indices: Every index path the index set holds.
+        listed: The own-tree keys such a dist's root Release lists, as
+            `RepoRW.ancestor_listed` collects them.
+
+    Raises:
+        RepoSyncException: If an index is among `listed`.
+    """
+    if overlapping := sorted(set(indices).intersection(listed)):
+        raise RepoSyncException(
+            f"{len(overlapping)} index file(s) would overwrite an index of a dist holding this "
+            f"one's tree: {named_first(overlapping)}"
+        )
+
+
 def _refuse_tree_copies(paths: Collection[str], listing: _TargetListing | None) -> None:
     """Refuse payload copies that may land in another dist's tree.
 
@@ -299,9 +322,10 @@ class RepoSync(Repo):
 
         Raises:
             RepoSyncException: If every stanza of a source index was dropped, an index or a
-                payload copy lands in another dist's tree, the run's deletions exceed `budget`,
-                or a held payload would be overwritten while another dist pins other bytes or
-                the shared root is unknown; raised before any transfer.
+                payload copy lands in another dist's tree, an index lands on one a dist holding
+                the own tree lists, the run's deletions exceed `budget`, or a held payload would
+                be overwritten while another dist pins other bytes or the shared root is
+                unknown; raised before any transfer.
 
         Returns:
             The paths to copy, the payloads to remove, the orphans to purge, and the copied
@@ -324,6 +348,7 @@ class RepoSync(Repo):
         # -> [VALIDATION.md](VALIDATION.md#index-selection)
         if listing is not None:
             _refuse_intruders(indices, listing.trees, "index file(s)")
+            _refuse_ancestor_indices(indices, target_repo.ancestor_listed(listing.paths))
 
         copy_list: list[str] = []
         remove: list[str] = []
@@ -427,7 +452,11 @@ class RepoSync(Repo):
         # reading the other dists' claims loads every one of them, so only a pass that deletes or
         # overwrites reads them -> [VALIDATION.md](VALIDATION.md#index-selection)
         if listing is not None and (purge_files or remove_pkg_files or replaced):
-            shared = target_repo.shared_root(existing_files, with_digests=bool(replaced))
+            # a target whose own Release did not load lists no heads, so the ones this pass
+            # writes stand in -> [VALIDATION.md](VALIDATION.md#index-selection)
+            shared = target_repo.shared_root(
+                existing_files, with_digests=bool(replaced), pass_heads=self.own_index_heads()
+            )
             purge_files = shared.deletable_among(purge_files)
             remove_pkg_files = shared.deletable_among(remove_pkg_files)
             if deleting := remove_pkg_files | purge_files:
