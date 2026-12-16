@@ -116,6 +116,12 @@ FoldedTreeIndex = NewType("FoldedTreeIndex", TreeIndex)
 # no tree: a flat layout, or a root with no other dist
 _NO_TREES = FoldedTreeIndex(TreeIndex(folded=True))
 
+# claimed path -> the digest records each claim on it makes; a refused key records `{}`
+type _DigestClaims = dict[str, list[dict[str, str]]]
+
+# an index slot: its head, and its arch or `SOURCE_ARCH` for `Sources`
+type _IndexSlot = tuple[str, str]
+
 
 class SharedRoot(NamedTuple):
     """What the other dists of a shared target root claim.
@@ -276,6 +282,28 @@ _NOT_LOADED = (
     ChecksumException,
     StorageException,
 )
+
+
+def _unverified_params(
+    dist: str, components: list[str] | None = None, archs: list[str] | None = None
+) -> RepoParams:
+    """Build the parameters another dist of the root is read with: no signature or digest check.
+
+    Its keys only refuse a copy and its claims only keep a path, so neither is verified
+    -> [VALIDATION.md](VALIDATION.md#index-selection), rows Shared root ancestor Release and
+    Shared root claims.
+
+    Args:
+        dist: The other dist.
+        components: The components to load; None keeps the Release's.
+        archs: The archs to load; None keeps the Release's.
+
+    Returns:
+        The parameters, verifying nothing.
+    """
+    return RepoParams(
+        dist=dist, components=components, archs=archs, verify_gpg=False, verify_digests=False
+    )
 
 
 def _listed_dists(existing: Collection[str]) -> set[str]:
@@ -453,9 +481,7 @@ def ancestor_listed(storage: Storage, params: RepoParams, existing: Collection[s
     for dist, tree in zip(topology.dists, topology.trees, strict=True):
         if tree in neighbours or not is_safe_name(dist):
             continue
-        release = RootRelease(
-            storage, RepoParams(dist=dist, verify_gpg=False, verify_digests=False)
-        )
+        release = RootRelease(storage, _unverified_params(dist))
         try:
             release.load()
         except _NOT_LOADED as exc:
@@ -471,7 +497,7 @@ def ancestor_listed(storage: Storage, params: RepoParams, existing: Collection[s
     return listed
 
 
-def _slot_of(listed: ListedIndex) -> tuple[str, str]:
+def _slot_of(listed: ListedIndex) -> _IndexSlot:
     """Name the index slot of a listed index: its head and its arch, `SOURCE_ARCH` for `Sources`.
 
     Args:
@@ -483,7 +509,7 @@ def _slot_of(listed: ListedIndex) -> tuple[str, str]:
     return listed.head, listed.arch or SOURCE_ARCH
 
 
-def _slot_name(slot: tuple[str, str]) -> str:
+def _slot_name(slot: _IndexSlot) -> str:
     """Name an index slot as its index directory, as `main/binary-amd64` or `main/source`.
 
     Args:
@@ -526,13 +552,11 @@ class _DistClaims(NamedTuple):
         error: What stopped the dist's indices loading; None once all of them loaded.
     """
 
-    claims: dict[str, list[dict[str, str]]]
+    claims: _DigestClaims
     error: Exception | None
 
 
-def _claims_of(
-    storage: Storage, dist: str, found_slots: Collection[tuple[str, str]]
-) -> _DistClaims:
+def _claims_of(storage: Storage, dist: str, found_slots: Collection[_IndexSlot]) -> _DistClaims:
     """Load another dist of the root and return what its root Release and its indices claim.
 
     Every key the root Release lists claims, since one may lie in the tree of a dist nested in
@@ -555,9 +579,9 @@ def _claims_of(
         it pins are neither replaced nor deleted as corrupt; once every index loads, also what
         `_index_claims` returns, and otherwise the error that stopped them.
     """
-    release = RootRelease(storage, RepoParams(dist=dist, verify_gpg=False, verify_digests=False))
+    release = RootRelease(storage, _unverified_params(dist))
     release.load()
-    claims: dict[str, list[dict[str, str]]] = {
+    claims: _DigestClaims = {
         f"dists/{dist}/{key}": [dict(record)] for key, record in release.digests.items()
     }
     try:
@@ -570,8 +594,8 @@ def _claims_of(
 
 
 def _index_claims(
-    storage: Storage, dist: str, release: RootRelease, found_slots: Collection[tuple[str, str]]
-) -> dict[str, list[dict[str, str]]]:
+    storage: Storage, dist: str, release: RootRelease, found_slots: Collection[_IndexSlot]
+) -> _DigestClaims:
     """Load the indices another dist's root Release lists and return the payloads they list.
 
     Exactly the indices its root Release lists are loaded, and each must load: one skipped
@@ -596,7 +620,7 @@ def _index_claims(
         records, so a path two indices record differently keeps both; a key a stanza names but
         the payload-key rule refuses records no digest.
     """
-    claims: dict[str, list[dict[str, str]]] = {}
+    claims: _DigestClaims = {}
     slots = _listed_slots(release)
     # the arch counts too: a stale index of an arch the dist dropped shares a listed head, and
     # only the listed archs load -> [VALIDATION.md](VALIDATION.md#index-selection)
@@ -610,14 +634,7 @@ def _index_claims(
     for head, archs in sorted(slots.items()):
         if not is_safe_name(head):
             raise RepoReadException(f"dist {dist} lists an unsafe component {quote_brief(head)}")
-        params = RepoParams(
-            dist=dist,
-            components=[head],
-            archs=sorted(archs),
-            verify_gpg=False,
-            verify_digests=False,
-        )
-        repo = Repo(storage, params)
+        repo = Repo(storage, _unverified_params(dist, [head], sorted(archs)))
         repo.load(IndexLoad.STRICT)
         # every slot, not `get_packages`, which yields a path shared by two arch indices once
         for component in repo.components.values():
@@ -644,7 +661,7 @@ class _ListingClaims(NamedTuple):
 
     unnamed: list[str]
     claimed: set[str]
-    found_slots: dict[str, set[tuple[str, str]]]
+    found_slots: dict[str, set[_IndexSlot]]
 
 
 def _unlisted_own_trees(
@@ -698,7 +715,7 @@ def _listing_claims(
     claimed: set[str] = set()
     top_trees: set[str] = set()
     own_found: set[str] = set()
-    found_slots: dict[str, set[tuple[str, str]]] = {}
+    found_slots: dict[str, set[_IndexSlot]] = {}
     for path in existing:
         if not params.in_index_tree(path):
             continue
@@ -770,7 +787,7 @@ def shared_root_claims(
     topology = _topology(params, existing)
     dists, neighbours = topology.dists, topology.neighbours
     unnamed, claimed, found_slots = _listing_claims(params, existing, topology, own_heads)
-    recorded: dict[str, list[dict[str, str]]] = {}
+    recorded: _DigestClaims = {}
     unsafe = failed = 0
 
     # the dist names come from the storage listing, so one warning each is capped
