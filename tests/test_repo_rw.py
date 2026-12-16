@@ -1370,6 +1370,28 @@ def _rw(root: Path, dist: str) -> RepoRW:
     return repo
 
 
+def test_a_rewrite_drops_a_refused_stanza_and_ends_its_keep(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A refused key is kept only while an index names it: `remove` rewrites the index without
+    the refused stanza, naming its key, and a later `check --fix` purges it as an orphan."""
+    stray = "dists/bookworm/stray.txt"
+    write_dist(
+        tmp_path, "bookworm", {"foo": "1", "bar": "1", "stray": "1"}, filenames={"stray": stray}
+    )
+    repo = _rw(tmp_path, "bookworm")
+    assert repo.refused_payloads() == {stray}
+
+    with caplog.at_level(logging.WARNING):
+        repo.remove_pkg({"Package": re.compile("^bar$")})
+        repo.save()
+    report = _rw(tmp_path, "bookworm").check(fix=True)
+
+    assert f"which no longer keeps them: {stray!r}" in caplog.text
+    assert report.orphans == [stray]
+    assert not (tmp_path / stray).exists()
+
+
 def test_check_fix_keeps_an_own_tree_key_another_dist_names_but_refuses(tmp_path: Path) -> None:
     """Regression: trixie's refused key never claimed, so bookworm purged it as an orphan."""
     key = f"dists/bookworm/{payload_path('x', '1')}"

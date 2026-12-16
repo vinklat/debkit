@@ -17,7 +17,7 @@ from txstore import calc_digests, is_unsafe_path
 from debkit._escape import quote_brief
 from debkit.repo.compress import CODECS, CorruptStreamError, SizeLimitError, codec_for, read_capped
 from debkit.repo.hashes import ChecksumException, largest_recorded_size
-from debkit.repo.log_cap import CappedLines
+from debkit.repo.log_cap import CappedLines, named_first
 from debkit.repo.package import Package
 from debkit.repo.params import is_safe_name
 from debkit.repo.release import Release, RootRelease
@@ -426,11 +426,14 @@ class Packages:
             return None
 
         # a refused stanza names no payload this dist may hold, so a rewrite leaves it out rather
-        # than sign it; the load already named each one, so this only counts them
-        # -> [VALIDATION.md](VALIDATION.md#filename-safety)
+        # than sign it; no index then names its key, so a later purge no longer keeps it, and the
+        # first keys are named -> [VALIDATION.md](VALIDATION.md#filename-safety)
         if self.refused:
             logger.warning(
-                "Stanzas naming %d refused keys left out of the rewritten index.", len(self.refused)
+                "Stanzas naming %d refused keys left out of the rewritten index, which no longer "
+                "keeps them: %s",
+                len(self.refused),
+                named_first(sorted(self.refused)),
             )
 
         data = self._serialize_indices()
