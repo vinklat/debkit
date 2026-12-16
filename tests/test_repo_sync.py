@@ -863,7 +863,9 @@ def test_build_sync_lists_existing_target_pkg_dropped_without_metadata_when_veri
     _mock_storage(tgt).get_metadata.assert_not_called()
 
 
-def test_build_sync_lists_non_listable_target_skips_orphan_and_repair() -> None:
+@pytest.mark.parametrize("limit", [0, 100])
+def test_build_sync_lists_non_listable_target_skips_orphan_and_repair(limit: int) -> None:
+    """A target that cannot list plans no deletion, so not even a zero limit refuses it."""
     p1 = make_package("p1.deb")
     p2 = make_package("p2.deb")
     src, tgt = _two_repos(
@@ -872,7 +874,7 @@ def test_build_sync_lists_non_listable_target_skips_orphan_and_repair() -> None:
         tgt_list_raises=StorageNotSupportedException("list"),
     )
 
-    plan = src.build_sync_lists(tgt, budget=_no_limit())
+    plan = src.build_sync_lists(tgt, budget=DeletionBudget(limit))
 
     copy_list, delete_list = plan.copy, plan.delete
 
