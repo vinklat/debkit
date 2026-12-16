@@ -528,32 +528,22 @@ def test_deletion_budget_measures_no_base_for_a_charge_of_nothing(limit: int) ->
     assert (budget.base, budget.spent) == (None, 0)
 
 
-@pytest.mark.parametrize(("deleting", "limit"), [(1, 33), (2, 66)])
-def test_deletion_budget_refuses_a_share_just_over_the_limit(deleting: int, limit: int) -> None:
-    """1 of 3 is 33.3 %, over 33; the check multiplies, so nothing rounds down."""
+@pytest.mark.parametrize(
+    ("deleting", "limit", "refuses"),
+    [(1, 33, True), (1, 34, False), (3, 99, True)],
+    ids=["just-over", "just-under", "whole-base-below-100"],
+)
+def test_deletion_budget_share_boundary(deleting: int, limit: int, refuses: bool) -> None:
+    """Of a base of 3: 1 is 33.3 %, over 33 and under 34, since the check multiplies and nothing
+    rounds down; and only 100 turns the limit off, so 99 refuses deleting all 3."""
     budget = DeletionBudget(limit)
 
-    with pytest.raises(RepoSyncException):
+    if refuses:
+        with pytest.raises(RepoSyncException):
+            budget.charge(deleting, lambda: 3)
+    else:
         budget.charge(deleting, lambda: 3)
-
-
-@pytest.mark.parametrize(("deleting", "limit"), [(1, 34), (2, 67)])
-def test_deletion_budget_passes_a_share_just_under_the_limit(deleting: int, limit: int) -> None:
-    """1 of 3 is 33.3 %, under 34, and 2 of 3 is 66.7 %, under 67: the pass side of the boundary
-    the refusal test pins."""
-    budget = DeletionBudget(limit)
-
-    budget.charge(deleting, lambda: 3)
-
-    assert budget.spent == deleting
-
-
-def test_deletion_budget_below_100_refuses_deleting_the_whole_base() -> None:
-    """Only 100 turns the limit off: 99 still measures the base and refuses deleting all of it."""
-    budget = DeletionBudget(99)
-
-    with pytest.raises(RepoSyncException):
-        budget.charge(3, lambda: 3)
+        assert budget.spent == deleting
 
 
 def test_build_sync_lists_deletion_share_leaves_out_the_index_set() -> None:

@@ -677,9 +677,11 @@ def shared_root_claims(
     return SharedRoot(
         own_tree,
         frozenset(claimed),
-        complete,
-        {path: tuple(records) for path, records in recorded.items()} if with_digests else None,
-        fold_trees(neighbours),
+        complete=complete,
+        recorded=(
+            {path: tuple(records) for path, records in recorded.items()} if with_digests else None
+        ),
+        neighbours=fold_trees(neighbours),
     )
 
 
@@ -707,8 +709,8 @@ def missing_and_unclaimed(
     indices: Collection[str],
     existing_files: set[str],
     *,
-    planned: set[str] | None = None,
     keep: Collection[str],
+    planned: set[str] | None = None,
 ) -> tuple[set[str], set[str]]:
     """Compare a target listing with the package and index sets.
 
@@ -716,11 +718,11 @@ def missing_and_unclaimed(
         payloads: Every payload path the package set holds.
         indices: Every index path the index set holds.
         existing_files: Paths the target listing returned.
-        planned: Paths a package diff already copies or removes, left out of both results.
-            Defaults to None (nothing planned).
         keep: Paths a refused stanza names, never purged as orphans
             -> [VALIDATION.md](VALIDATION.md#filename-safety); required, so no purge path
             forgets them.
+        planned: Paths a package diff already copies or removes, left out of both results.
+            Defaults to None (nothing planned).
 
     Returns:
         The payloads the listing lacks, and the listed paths neither set holds nor `keep` names.

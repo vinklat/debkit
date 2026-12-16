@@ -59,10 +59,27 @@ from debkit.repo.repo_sync import DeletionBudget, RepoSync, RepoSyncException, S
 # ---------------------------------------------------------------------------
 
 
-def _make_action(*, storage: object = None) -> ActionSync:
-    """Build a minimally-patched ActionSync instance.
+def _bare_action(*, max_delete_percent: int, source_url: str, target_url: str) -> ActionSync:
+    """An ActionSync with the attributes `__init__` sets from flags, and no repos.
 
-    Bypasses ``__init__`` to avoid argparse / storage attachment logic.
+    Bypasses ``__init__`` to avoid argparse / storage attachment logic; the callers attach the
+    repos.
+    """
+    action = ActionSync.__new__(ActionSync)
+    action.output = OutputType.brief
+    action.verify_existing = False
+    action.indices_only = False
+    action.allow_release_rollback = False
+    action._budget = DeletionBudget(max_delete_percent)
+    action._purged = set()
+    action.history_retention = HistoryRetention(max_age_days=0)
+    action.source_url = source_url
+    action.target_url = target_url
+    return action
+
+
+def _make_action(*, storage: object = None) -> ActionSync:
+    """Build a minimally-patched ActionSync instance with autospecced repos.
 
     Args:
         storage: The storage object attached to the target repo.  Pass a
@@ -70,16 +87,11 @@ def _make_action(*, storage: object = None) -> ActionSync:
             for a backend that refuses transactions, or ``None`` to get a plain
             ``MagicMock``.
     """
-    action = ActionSync.__new__(ActionSync)
-    action.output = OutputType.brief
-    action.verify_existing = False
-    action.indices_only = False
-    action.allow_release_rollback = False
-    action._budget = DeletionBudget(MAX_DELETE_PERCENT_DEFAULT)
-    action._purged = set()
-    action.history_retention = HistoryRetention(max_age_days=0)
-    action.source_url = "fs:///src"
-    action.target_url = "s3:///tgt"
+    action = _bare_action(
+        max_delete_percent=MAX_DELETE_PERCENT_DEFAULT,
+        source_url="fs:///src",
+        target_url="s3:///tgt",
+    )
 
     # autospecced, so a renamed `Repo*` method or a changed signature fails here as well;
     # the instance attributes `__init__` sets are set by hand
@@ -388,16 +400,11 @@ def _fs_action(
 
     gpg = MagicMock()
     gpg.verify.side_effect = lambda data, detach_sign=None: data
-    action = ActionSync.__new__(ActionSync)
-    action.output = OutputType.brief
-    action.verify_existing = False
-    action.indices_only = False
-    action.allow_release_rollback = False
-    action._budget = DeletionBudget(max_delete_percent)
-    action._purged = set()
-    action.history_retention = HistoryRetention(max_age_days=0)
-    action.source_url = "fs:///source"
-    action.target_url = "fs:///target"
+    action = _bare_action(
+        max_delete_percent=max_delete_percent,
+        source_url="fs:///source",
+        target_url="fs:///target",
+    )
     action.source_repo = RepoSync(
         source_storage,
         RepoParams("bookworm", selected, list(archs), verify_digests=verify_digests),
@@ -1150,6 +1157,21 @@ def test_sync_keeps_a_held_payload_of_the_own_dists_tree(
     assert report["refused"] == []
     assert report["refused_total"] == 0
     assert report["packages"]["added"]["main"]["amd64"][0]["Filename"] == deb
+
+
+def test_sync_reports_a_removed_package_another_dist_keeps(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The package report is the index diff, not a deletion count: `bar` leaves the `bookworm`
+    index while `trixie` still claims its payload, which stays."""
+    write_dist(tmp_path / "src", packages={"foo": "1"}, detached_signature=True)
+    write_dist(tmp_path / "tgt", packages={"foo": "1", "bar": "1"}, detached_signature=True)
+    write_dist(tmp_path / "tgt", "trixie", packages={"bar": "1"})
+
+    _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt").sync()
+
+    assert "Removed 1 packages." in capsys.readouterr().out
+    assert (tmp_path / "tgt" / payload_path("bar", "1")).exists()
 
 
 def _held_files(root: Path) -> list[Path]:

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from txstore import StorageException, StorageNotFoundException, compare_digests
@@ -96,8 +96,8 @@ class DeletionBudget:
     """
 
     max_percent: int
-    base: int | None = None
-    spent: int = 0
+    base: int | None = field(default=None, init=False)
+    spent: int = field(default=0, init=False)
 
     @property
     def unlimited(self) -> bool:
