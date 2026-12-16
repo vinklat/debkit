@@ -576,8 +576,8 @@ def _claims_of(storage: Storage, dist: str, found_slots: Collection[_IndexSlot])
 
     Returns:
         Each key the root Release lists -> the digests the Release records for it, so bytes
-        it pins are neither replaced nor deleted as corrupt; once every index loads, also what
-        `_index_claims` returns, and otherwise the error that stopped them.
+        it pins are neither replaced nor deleted as corrupt; also what each index that loads
+        claims, and the error that stopped the dist's indices, if one did.
     """
     release = RootRelease(storage, _unverified_params(dist))
     release.load()
@@ -588,18 +588,20 @@ def _claims_of(storage: Storage, dist: str, found_slots: Collection[_IndexSlot])
         indexed = _index_claims(storage, dist, release, found_slots)
     except _NOT_LOADED as exc:
         return _DistClaims(claims, exc)
-    for path, records in indexed.items():
+    for path, records in indexed.claims.items():
         claims.setdefault(path, []).extend(records)
-    return _DistClaims(claims, None)
+    return _DistClaims(claims, indexed.error)
 
 
 def _index_claims(
     storage: Storage, dist: str, release: RootRelease, found_slots: Collection[_IndexSlot]
-) -> _DigestClaims:
+) -> _DistClaims:
     """Load the indices another dist's root Release lists and return the payloads they list.
 
     Exactly the indices its root Release lists are loaded, and each must load: one skipped
-    would leave its payloads unclaimed, so they would read as orphans. An index in its tree the
+    would leave its payloads unclaimed, so they would read as orphans. Each head that loads
+    still claims when another fails, whatever their order, so a refused key it names is never
+    purged; the failure leaves the dist unknown all the same. An index in its tree the
     Release does not list belongs to a dist nested in it that lost its Release, or to a component
     or arch it dropped; nothing names that index's payloads, so the dist does not load
     -> [VALIDATION.md](VALIDATION.md#index-selection).
@@ -612,13 +614,14 @@ def _index_claims(
             outside any dist nested in it.
 
     Raises:
-        RepoReadException: A listed component is not a safe name, or a found slot is unlisted.
-        ComponentException: A listed index is missing or does not load.
+        RepoReadException: A listed component is not a safe name, or a found slot is unlisted;
+            raised before any index loads.
 
     Returns:
-        Each payload path the dist's binary and source indices list -> the digests each index
+        Each payload path the loaded binary and source indices list -> the digests each index
         records, so a path two indices record differently keeps both; a key a stanza names but
-        the payload-key rule refuses records no digest.
+        the payload-key rule refuses records no digest. Also the first error of a listed index
+        that is missing or does not load, if any.
     """
     claims: _DigestClaims = {}
     slots = _listed_slots(release)
@@ -631,11 +634,17 @@ def _index_claims(
             f"{named_first([_slot_name(slot) for slot in unlisted])}"
         )
 
+    if unsafe := sorted(head for head in slots if not is_safe_name(head)):
+        raise RepoReadException(f"dist {dist} lists an unsafe component {quote_brief(unsafe[0])}")
+
+    error: Exception | None = None
     for head, archs in sorted(slots.items()):
-        if not is_safe_name(head):
-            raise RepoReadException(f"dist {dist} lists an unsafe component {quote_brief(head)}")
         repo = Repo(storage, _unverified_params(dist, [head], sorted(archs)))
-        repo.load(IndexLoad.STRICT)
+        try:
+            repo.load(IndexLoad.STRICT)
+        except _NOT_LOADED as exc:
+            error = error or exc
+            continue
         # every slot, not `get_packages`, which yields a path shared by two arch indices once
         for component in repo.components.values():
             for packages in component.packages.values():
@@ -645,7 +654,7 @@ def _index_claims(
         # the records, not `claimed` -> [VALIDATION.md](VALIDATION.md#index-selection)
         for key in repo.refused_payloads():
             claims.setdefault(key, []).append({})
-    return claims
+    return _DistClaims(claims, error)
 
 
 class _ListingClaims(NamedTuple):

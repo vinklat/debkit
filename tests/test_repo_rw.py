@@ -1462,6 +1462,31 @@ def test_check_fix_keeps_an_own_tree_key_another_dist_names_but_refuses(tmp_path
     assert shared.corrupt_deletable(key, {"SHA256": "0" * 64}) is False
 
 
+@pytest.mark.parametrize("failing", ["aaa", "zzz"], ids=["fails-first", "fails-last"])
+def test_check_fix_keeps_a_refused_key_a_partly_loaded_dist_names(
+    tmp_path: Path, failing: str
+) -> None:
+    """Regression: one index of trixie failing dropped the claims of the ones that loaded, so
+    bookworm purged a non-package key trixie's loaded index names but refuses."""
+    key = "dists/bookworm/stray.txt"
+    write_dist(tmp_path, "bookworm", {"foo": "1"})
+    write_dist(
+        tmp_path,
+        "trixie",
+        {"x": "1"},
+        filenames={"x": key},
+        indices={f"{failing}/binary-amd64/Packages": None},
+    )
+    repo = _rw(tmp_path, "bookworm")
+    shared = repo.shared_root()
+
+    repo.check(fix=True)
+
+    assert shared.complete is False
+    assert key in shared.claimed
+    assert (tmp_path / key).exists()
+
+
 def test_check_fix_keeps_the_payloads_of_the_own_dists_tree(tmp_path: Path) -> None:
     """Regression #25: a `Filename` under `dists/<dist>/` was dropped, so `check --fix` purged
     the payload as an orphan."""
