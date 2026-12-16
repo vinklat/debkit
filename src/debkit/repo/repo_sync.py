@@ -19,6 +19,7 @@ from debkit.repo.hashes import ChecksumException, refuse_past_recorded_size
 from debkit.repo.log_cap import CappedLines, named_first
 from debkit.repo.shared_root import (
     SharedRoot,
+    TreeIndex,
     deletion_candidates,
     missing_and_unclaimed,
     neighbour_trees,
@@ -202,7 +203,7 @@ def _refuse_unmirrorable(source: Repo) -> None:
 
 def _refuse_intruders(
     paths: Collection[str],
-    trees: tuple[str, ...] | None,
+    trees: TreeIndex | None,
     kind: Literal["index file(s)", "payload(s)"],
 ) -> None:
     """Refuse a plan whose paths land in the `dists/<dist>/` tree of another dist.
@@ -329,7 +330,7 @@ class RepoSync(Repo):
         existing_files: set[str],
         *,
         can_list: bool,
-        trees: tuple[str, ...] | None,
+        trees: TreeIndex | None,
         budget: DeletionBudget,
     ) -> tuple[list[str], list[str], list[str]]:
         """Plan the payload copies and deletions a package diff and the target listing call for.

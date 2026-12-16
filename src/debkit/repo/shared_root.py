@@ -33,6 +33,96 @@ logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
 
 
+class _TreeNode:
+    """A `/`-separated segment of `TreeIndex`, and the tree ending at it, if any."""
+
+    __slots__ = ("below", "tree")
+
+    def __init__(self) -> None:
+        self.below: dict[str, _TreeNode] = {}
+        self.tree: str | None = None
+
+
+class TreeIndex:
+    """Slash-terminated `dists/<dist>/` trees stored by segment, so a lookup walks a key once.
+
+    Trees and keys are remote-sized, so a lookup stays linear in the key's length, never trying
+    each tree in turn -> [STYLE.md](STYLE.md#performance).
+
+    Attributes:
+        trees: The trees as stored, in the given order: case-folded when `folded`.
+        folded: Whether trees and keys are compared case-folded.
+    """
+
+    __slots__ = ("_root", "folded", "trees")
+
+    def __init__(self, trees: Iterable[str] = (), *, folded: bool = False) -> None:
+        """Store the trees by segment.
+
+        Args:
+            trees: Slash-terminated trees, as `_topology` names them.
+            folded: Compare trees and keys case-folded. Defaults to False (exact case).
+        """
+        self.folded = folded
+        self.trees = tuple(tree.casefold() if folded else tree for tree in trees)
+        self._root = _TreeNode()
+        for tree in self.trees:
+            node = self._root
+            for segment in tree.removesuffix("/").split("/"):
+                node = node.below.setdefault(segment, _TreeNode())
+            node.tree = tree
+
+    def deepest(self, path: str) -> str | None:
+        """Name the deepest tree a key lies in.
+
+        Args:
+            path: A POSIX-normalized key.
+
+        Returns:
+            The deepest stored tree `path` starts with, as stored; None when it starts with none.
+        """
+        found = None
+        node = self._root
+        # casefold may change the length, so the folded key itself is walked; the last segment
+        # has no `/` after it, so no tree ends there
+        for segment in (path.casefold() if self.folded else path).split("/")[:-1]:
+            child = node.below.get(segment)
+            if child is None:
+                break
+            node = child
+            found = node.tree or found
+        return found
+
+    def covers(self, path: str) -> bool:
+        """Report whether a key lies in any stored tree.
+
+        Args:
+            path: A POSIX-normalized key.
+
+        Returns:
+            True for a key starting with a stored tree.
+        """
+        return self.deepest(path) is not None
+
+    def __eq__(self, other: object) -> bool:
+        """Compare by the stored trees and the case rule, as a tuple of trees compared."""
+        if not isinstance(other, TreeIndex):
+            return NotImplemented
+        return (self.trees, self.folded) == (other.trees, other.folded)
+
+    def __hash__(self) -> int:
+        """Hash as `__eq__` compares, so a `SharedRoot` holding one stays hashable."""
+        return hash((self.trees, self.folded))
+
+    def __repr__(self) -> str:
+        """Name the stored trees, so a failed comparison shows them."""
+        return f"TreeIndex({self.trees!r}, folded={self.folded})"
+
+
+# no tree: a flat layout, or a root with no other dist
+_NO_TREES = TreeIndex(folded=True)
+
+
 class SharedRoot(NamedTuple):
     """What the other dists of a shared target root claim.
 
@@ -56,7 +146,7 @@ class SharedRoot(NamedTuple):
     claimed: frozenset[str]
     complete: bool
     recorded: Mapping[str, tuple[dict[str, str], ...]] | None = None
-    neighbours: tuple[str, ...] = ()
+    neighbours: TreeIndex = _NO_TREES
 
     def deletable(self, path: str) -> bool:
         """Report whether deleting `path` from the root leaves every other dist's claims intact.
@@ -259,19 +349,19 @@ def _top_tree(path: str) -> str:
     return f"{head}/{segment}/"
 
 
-def fold_trees(trees: Iterable[str]) -> tuple[str, ...]:
+def fold_trees(trees: Iterable[str]) -> TreeIndex:
     """Case-fold trees once, so `under_trees`, which runs per key of a listing, never does.
 
     Args:
         trees: Slash-terminated trees, as `_topology` names them.
 
     Returns:
-        Each tree case-folded, in order.
+        The trees case-folded, stored by segment.
     """
-    return tuple(tree.casefold() for tree in trees)
+    return TreeIndex(trees, folded=True)
 
 
-def under_trees(path: str, folded: tuple[str, ...]) -> bool:
+def under_trees(path: str, folded: TreeIndex) -> bool:
     """Report whether a key lies in any of the given `dists/<dist>/` trees.
 
     Every refusal of a path in another dist's tree goes through here, so the copy guard and the
@@ -280,15 +370,15 @@ def under_trees(path: str, folded: tuple[str, ...]) -> bool:
 
     Args:
         path: A POSIX-normalized key.
-        folded: Slash-terminated trees, as `fold_trees` returns them.
+        folded: The trees, as `fold_trees` returns them.
 
     Returns:
         True for a key under any tree, compared case-folded.
     """
-    return path.casefold().startswith(folded)
+    return folded.covers(path)
 
 
-def neighbour_trees(params: RepoParams, existing: Collection[str]) -> tuple[str, ...]:
+def neighbour_trees(params: RepoParams, existing: Collection[str]) -> TreeIndex:
     """Name the `dists/<dist>/` trees of the other dists a target listing holds.
 
     The names come from the listing alone, so a caller refusing a copy into another dist's
@@ -304,7 +394,7 @@ def neighbour_trees(params: RepoParams, existing: Collection[str]) -> tuple[str,
         with no dist.
     """
     if not params.own_tree:
-        return ()
+        return _NO_TREES
     return fold_trees(_topology(params, existing).neighbours)
 
 
@@ -327,42 +417,6 @@ def _listed_slots(release: Release) -> dict[str, set[str]]:
         if listed := parse_listed_index(key):
             slots.setdefault(listed.head, set()).add(listed.arch or SOURCE_ARCH)
     return slots
-
-
-def _unlisted_trees(
-    params: RepoParams,
-    existing: Collection[str],
-    nested: tuple[str, ...],
-    own_heads: frozenset[str] | None,
-) -> set[str]:
-    """Name the own-tree directories holding an index the own root Release does not list.
-
-    Such an index belongs to a nested dist that lost its Release, or to a component the own dist
-    dropped; which one, and how far a nested dist's tree reaches, nothing names, so the caller
-    freezes the whole own tree. A target whose own root Release did not load is read as empty,
-    as a sync reads it, so none counts -> [VALIDATION.md](VALIDATION.md#index-selection).
-
-    Args:
-        params: The synced dist's parameters, with a `dists/` tree.
-        existing: Paths the target listing returned.
-        nested: The trees of the named dists nested in the own tree, case-folded.
-        own_heads: The index heads the own root Release lists or the own dist selects; None
-            when the own root Release did not load.
-
-    Returns:
-        The directory of each unlisted index head, slash-terminated.
-    """
-    if own_heads is None:
-        return set()
-    own_tree = params.own_tree
-    heads = {
-        listed.head
-        for path in existing
-        if path.startswith(own_tree)
-        and not under_trees(path, nested)
-        and (listed := parse_listed_index(path.removeprefix(own_tree)))
-    }
-    return {f"{own_tree}{head}/" for head in heads - own_heads}
 
 
 def _claims_of(storage: Storage, dist: str) -> dict[str, list[dict[str, str]]]:
@@ -450,26 +504,30 @@ def _unknown_trees(
     # a dist nested in the own tree owns its subtree; it is chosen in exact case, as the own
     # tree is, and compared folded
     nested = fold_trees(tree for tree in topology.neighbours if tree.startswith(own_tree))
-    # a tree in another case, as `Dists/`, is the `dists/` directory on a case-insensitive
-    # storage, so its paths are claimed too -> [VALIDATION.md](VALIDATION.md#index-selection)
-    foreign = {
-        path
-        for path in existing
-        if params.in_index_tree(path)
-        and (not path.startswith(own_tree) or under_trees(path, nested))
-    }
-    # a tree no listed Release names, as a dist that lost its Release or a tree in another
-    # case, holds unknown claims; inside the own tree, an index the own Release does not list
-    # marks one, and freezes the own tree
-    lost = _unlisted_trees(params, existing, nested, own_heads)
-    unnamed = sorted(
-        {
-            _top_tree(path)
-            for path in foreign
-            if path.count("/") >= 2 and not path.startswith(topology.trees)
-        }
-        | lost
-    )
+    named = TreeIndex(topology.trees)
+    foreign: set[str] = set()
+    top_trees: set[str] = set()
+    own_found: set[str] = set()
+    for path in existing:
+        if not params.in_index_tree(path):
+            continue
+        if path.startswith(own_tree) and not under_trees(path, nested):
+            if listed := parse_listed_index(path.removeprefix(own_tree)):
+                own_found.add(listed.head)
+            continue
+        # a tree in another case, as `Dists/`, is the `dists/` directory on a case-insensitive
+        # storage, so its paths are claimed too -> [VALIDATION.md](VALIDATION.md#index-selection)
+        foreign.add(path)
+        # a tree no listed Release names, as a dist that lost its Release or a tree in another
+        # case, holds unknown claims
+        if path.count("/") >= 2 and not named.covers(path):
+            top_trees.add(_top_tree(path))
+    # an own-tree index the own Release does not list belongs to a nested dist that lost its
+    # Release, or to a component the own dist dropped; which one, and how far a nested dist's
+    # tree reaches, nothing names, so it freezes the whole own tree. A target whose own root
+    # Release did not load is read as empty, as a sync reads it, so none counts
+    lost = set() if own_heads is None else {f"{own_tree}{head}/" for head in own_found - own_heads}
+    unnamed = sorted(top_trees | lost)
     held = set(foreign)
     if lost:
         held.update(path for path in existing if path.startswith(own_tree))

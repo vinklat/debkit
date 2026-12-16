@@ -10,6 +10,7 @@ import inspect
 import logging
 import pkgutil
 import re
+import timeit
 from collections.abc import Callable
 from datetime import UTC
 from email.utils import parsedate_to_datetime
@@ -45,6 +46,7 @@ from debkit.repo.repo_sync import DeletionBudget, RepoSync
 from debkit.repo.shared_root import (
     _NOT_LOADED,
     SharedRoot,
+    TreeIndex,
     _claims_of,
     _listed_slots,
     fold_trees,
@@ -1514,7 +1516,7 @@ def test_check_fix_of_a_nested_dist_keeps_the_dist_around_it(tmp_path: Path) -> 
     repo.check(fix=True)
 
     assert shared.complete
-    assert shared.neighbours == ()
+    assert shared.neighbours.trees == ()
     assert all(path.exists() for path in outer)
 
 
@@ -1529,7 +1531,7 @@ def test_shared_root_loads_sibling_dists_whose_names_hold_a_slash(tmp_path: Path
 
     assert shared.complete
     assert sibling in shared.claimed
-    assert shared.neighbours == ("dists/bookworm/mongodb-org/7.0/",)
+    assert shared.neighbours.trees == ("dists/bookworm/mongodb-org/7.0/",)
 
 
 def test_shared_root_is_unknown_while_a_dists_tree_holds_no_release(
@@ -1580,7 +1582,7 @@ def test_shared_root_names_a_dist_by_its_inrelease_alone() -> None:
 
     claims_of.assert_called_once_with(ANY, "trixie")
     assert shared.complete
-    assert shared.neighbours == ("dists/trixie/",)
+    assert shared.neighbours.trees == ("dists/trixie/",)
 
 
 @pytest.mark.parametrize(
@@ -1599,7 +1601,7 @@ def test_neighbour_trees_come_from_the_listing_alone(dist: str, expected: tuple[
         "dists/trixie/Release",
     }
 
-    assert neighbour_trees(make_params(dist=dist), existing) == expected
+    assert neighbour_trees(make_params(dist=dist), existing).trees == expected
 
 
 @pytest.mark.parametrize("dist", ["bookworm", "bookworm/mongodb-org/8.0", "8.0", "8.0.1"])
@@ -1619,7 +1621,7 @@ def test_neighbour_trees_match_the_shared_root_neighbours(dist: str) -> None:
         )
 
     assert neighbour_trees(make_params(dist=dist), existing) == shared.neighbours
-    assert ("dists/8.0.1/" in shared.neighbours) is (dist != "8.0.1")
+    assert ("dists/8.0.1/" in shared.neighbours.trees) is (dist != "8.0.1")
 
 
 @pytest.mark.parametrize(
@@ -1639,6 +1641,59 @@ def test_under_trees_folds_case_and_never_matches_a_sibling(path: str, expected:
     assert under_trees(path, folded) is expected
 
 
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("dists/trixie/main/binary-amd64/Packages", "dists/trixie/"),
+        ("dists/trixie/mongodb-org/8.0/main/x.deb", "dists/trixie/mongodb-org/8.0/"),
+        ("dists/trixie/mongodb-org/8.0", "dists/trixie/"),
+        ("dists/trixie", None),
+        ("dists/Trixie/main/x.deb", None),
+    ],
+    ids=["outer", "nested", "nested-without-slash", "tree-without-slash", "other-case"],
+)
+def test_tree_index_names_the_deepest_tree_a_key_starts_with(path: str, expected: str) -> None:
+    trees = TreeIndex(("dists/trixie/mongodb-org/8.0/", "dists/trixie/"))
+
+    assert trees.deepest(path) == expected
+
+
+def test_tree_index_equals_by_trees_and_case_rule() -> None:
+    """Two guards reading one listing hold equal indices; a tuple of trees is no index."""
+    trees = ("dists/trixie/",)
+
+    assert fold_trees(trees) == fold_trees(trees)
+    assert hash(fold_trees(trees)) == hash(fold_trees(trees))
+    assert fold_trees(trees) != TreeIndex(trees)
+    assert fold_trees(trees) != trees
+
+
+def test_tree_index_walks_the_folded_key_when_folding_changes_its_length() -> None:
+    """`ß` folds to `ss`, so slicing the original key at the folded tree's length would miss."""
+    folded = fold_trees(("dists/strasse/",))
+
+    assert folded.deepest("dists/STRAßE/main/x.deb") == "dists/strasse/"
+    assert not under_trees("dists/strass/x.deb", folded)
+
+
+def test_under_trees_is_linear_in_the_key_length() -> None:
+    """The trees come from the listing, so a planted root may name any number: trying each tree
+    in turn took about 12 s for 100 000 keys beside 50 000 trees. Measured: the segment walk takes
+    about 0.04 s, so the bound leaves room for a loaded runner."""
+    keys = [f"pool/main/p/pkg{i}_amd64.deb" for i in range(50_000)] + [
+        f"dists/own/main/binary-amd64/x{i}" for i in range(50_000)
+    ]
+    shared = SharedRoot(
+        "dists/own/", frozenset(), True, None, fold_trees(f"dists/d{i}/" for i in range(50_000))
+    )
+    result: list[set[str]] = []
+
+    elapsed = timeit.timeit(lambda: result.append(shared.deletable_among(keys)), number=1)
+
+    assert len(result[0]) == len(keys)
+    assert elapsed < 5
+
+
 def test_neighbour_trees_and_the_shared_root_fold_a_dist_named_in_upper_case() -> None:
     """Both guards hold the trees folded once, so a key in another case is caught by either."""
     existing = {"dists/bookworm/Release", "dists/Trixie/Release"}
@@ -1647,7 +1702,8 @@ def test_neighbour_trees_and_the_shared_root_fold_a_dist_named_in_upper_case() -
     with patch("debkit.repo.shared_root._claims_of", return_value={}):
         shared = shared_root_claims(make_storage_mock(), params, existing=existing, own_heads=None)
 
-    assert neighbour_trees(params, existing) == shared.neighbours == ("dists/trixie/",)
+    assert neighbour_trees(params, existing) == shared.neighbours
+    assert shared.neighbours.trees == ("dists/trixie/",)
     assert not shared.deletable("dists/TRIXIE/main/x.deb")
 
 
@@ -1719,7 +1775,7 @@ def test_shared_root_unknown_keeps_every_payload_a_nested_dist_may_name(name: st
 
 def test_neighbour_trees_of_a_flat_layout_are_none() -> None:
     """A flat layout has no `dists/` tree, so no other dist shares its root."""
-    assert neighbour_trees(make_params(flat=True), {"dists/trixie/Release"}) == ()
+    assert neighbour_trees(make_params(flat=True), {"dists/trixie/Release"}).trees == ()
 
 
 def test_shared_root_names_no_dist_by_a_per_component_release() -> None:
@@ -1732,7 +1788,7 @@ def test_shared_root_names_no_dist_by_a_per_component_release() -> None:
 
     claims_of.assert_called_once_with(ANY, "trixie")
     assert shared.complete
-    assert shared.neighbours == ("dists/trixie/",)
+    assert shared.neighbours.trees == ("dists/trixie/",)
 
 
 @pytest.mark.parametrize(
@@ -1750,6 +1806,6 @@ def test_deletable_keeps_own_tree_binary_packages_while_claims_are_unknown(
     path: str, expected: bool
 ) -> None:
     """A dist nested in the own tree may list an own-tree binary package the listing missed."""
-    shared = SharedRoot("dists/foo/", frozenset(), False, None, ("dists/foo/nested/",))
+    shared = SharedRoot("dists/foo/", frozenset(), False, None, fold_trees(("dists/foo/nested/",)))
 
     assert shared.deletable(path) is expected
