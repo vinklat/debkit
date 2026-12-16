@@ -974,6 +974,21 @@ def test_replaceable_overwrites_only_bytes_no_other_dist_pins(
     assert shared.replaceable(_FOO, _NEW) is expected
 
 
+def test_replaceable_refuses_a_key_in_another_dists_tree() -> None:
+    """A key in a nested dist's tree is kept whole, as `deletable` keeps it, even when no index
+    records it."""
+    key = "dists/bookworm/mongodb-org/8.0/main/x.deb"
+    shared = SharedRoot(
+        "dists/bookworm/",
+        frozenset(),
+        True,
+        {},
+        neighbours=fold_trees(["dists/bookworm/mongodb-org/8.0/"]),
+    )
+
+    assert shared.replaceable(key, _NEW) is False
+
+
 def test_check_reports_a_missing_payload_without_reading_it(tmp_path: Path) -> None:
     storage = _FaultyFS(str(tmp_path), unreadable=_FOO)
     repo = _checked(tmp_path, storage)
@@ -1370,7 +1385,7 @@ def _rw(root: Path, dist: str) -> RepoRW:
     return repo
 
 
-def test_a_rewrite_drops_a_refused_stanza_and_ends_its_keep(
+def test_remove_pkg_rewrite_drops_a_refused_stanza_and_ends_its_keep(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A refused key is kept only while an index names it: `remove` rewrites the index without

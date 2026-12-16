@@ -1225,10 +1225,13 @@ def test_sync_keeps_the_payload_of_a_lost_dist_nested_in_another_dist(tmp_path: 
     assert payload.exists()
 
 
-def test_sync_reads_a_lost_nested_dist_its_selection_names_as_own(tmp_path: Path) -> None:
-    """Known deviation -> ROADMAP.md: no Release names `bookworm/mongodb-org/8.0` any more, and a
+def test_sync_pins_the_deviation_reading_a_lost_nested_dist_its_selection_names_as_own(
+    tmp_path: Path,
+) -> None:
+    """Pins the known deviation: no Release names `bookworm/mongodb-org/8.0` any more, and a
     `bookworm` sync selecting component `mongodb-org/8.0/main` cannot tell it from a component it
-    dropped, so it overwrites the lost dist's index and deletes the payload that index listed."""
+    dropped, so it overwrites the lost dist's index and deletes the payload that index listed;
+    remove with its row -> [ROADMAP.md](../ROADMAP.md#known-deviations)."""
     write_dist(
         tmp_path / "src",
         packages={"x": "1"},
@@ -1373,7 +1376,8 @@ def test_sync_charges_every_pass_against_one_deletion_budget() -> None:
 
     calls = _source(action).build_sync_lists.call_args_list
     assert len(calls) == MAX_UPDATED_REPO_RETRIES
-    assert len({id(call.kwargs["budget"]) for call in calls}) == 1
+    budget = calls[0].kwargs["budget"]
+    assert all(call.kwargs["budget"] is budget for call in calls)
 
 
 def test_sync_reports_the_orphans_every_pass_purged(capsys: pytest.CaptureFixture[str]) -> None:

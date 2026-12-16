@@ -29,6 +29,7 @@ from txstore import (
 )
 
 from debkit._escape import BRIEF_MAX, ERROR_MAX, brief_error, quote_brief
+from debkit.repo import IndexTarget
 from debkit.repo.hashes import ChecksumException
 from debkit.repo.log_cap import LINES_MAX
 from debkit.repo.package import Package
@@ -899,6 +900,25 @@ def test_build_sync_lists_refuses_a_tree_copy_to_a_target_that_cannot_list() -> 
 
     with pytest.raises(RepoSyncException, match="the target cannot list"):
         src.build_sync_lists(tgt, budget=_no_limit())
+
+
+def test_build_sync_lists_plans_an_index_in_the_own_tree_on_a_target_that_cannot_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without a listing no nested dist is known, and every own index lies in the own tree, so
+    an index of a component holding `/` is planned rather than refused like a payload."""
+    nested = "dists/bookworm/mongodb-org/8.0/binary-amd64/Packages"
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": []}},
+        tgt_components={"main": {"amd64": []}},
+        tgt_list_raises=StorageNotSupportedException("list"),
+    )
+    indices = src._get_indices()
+    monkeypatch.setattr(
+        src, "_get_indices", lambda: {**indices, nested: IndexTarget(None, known_published=True)}
+    )
+
+    assert nested in src.build_sync_lists(tgt, budget=_no_limit()).copy
 
 
 def test_build_sync_lists_indices_only_forces_indices_and_skips_packages() -> None:

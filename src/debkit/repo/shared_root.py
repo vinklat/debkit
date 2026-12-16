@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Collection, Iterable, Mapping
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, NewType
 
 from txstore import StorageException, StorageNotSupportedException, compare_digests
 
@@ -109,8 +109,12 @@ class TreeIndex:
         return f"TreeIndex({self.trees!r}, folded={self.folded})"
 
 
+# a case-folded index, as `fold_trees` builds it; a distinct type, so an exact-case index passed
+# to `under_trees` fails the type check instead of silently comparing in exact case
+FoldedTreeIndex = NewType("FoldedTreeIndex", TreeIndex)
+
 # no tree: a flat layout, or a root with no other dist
-_NO_TREES = TreeIndex(folded=True)
+_NO_TREES = FoldedTreeIndex(TreeIndex(folded=True))
 
 
 class SharedRoot(NamedTuple):
@@ -136,7 +140,7 @@ class SharedRoot(NamedTuple):
     claimed: frozenset[str]
     complete: bool
     recorded: Mapping[str, tuple[dict[str, str], ...]] | None = None
-    neighbours: TreeIndex = _NO_TREES
+    neighbours: FoldedTreeIndex = _NO_TREES
 
     def deletable(self, path: str) -> bool:
         """Report whether deleting `path` from the root leaves every other dist's claims intact.
@@ -212,9 +216,10 @@ class SharedRoot(NamedTuple):
 
         Returns:
             True when no other dist records `path`, or every record of it carries a SHA digest
-            matching `digests`; False while another dist's payloads are unknown.
+            matching `digests`; False while another dist's payloads are unknown, and for a path
+            in another dist's tree, as `deletable` and `corrupt_deletable` keep it.
         """
-        if not self.complete:
+        if not self.complete or under_trees(path, self.neighbours):
             return False
         if self.recorded is None:
             return path not in self.claimed
@@ -341,7 +346,7 @@ def _tree_of(path: str, depth: int) -> str:
     return "/".join(path.split("/", depth)[:depth]) + "/"
 
 
-def fold_trees(trees: Iterable[str]) -> TreeIndex:
+def fold_trees(trees: Iterable[str]) -> FoldedTreeIndex:
     """Case-fold trees once, so `under_trees`, which runs per key of a listing, never does.
 
     Args:
@@ -350,10 +355,10 @@ def fold_trees(trees: Iterable[str]) -> TreeIndex:
     Returns:
         The trees case-folded, stored by segment.
     """
-    return TreeIndex(trees, folded=True)
+    return FoldedTreeIndex(TreeIndex(trees, folded=True))
 
 
-def under_trees(path: str, folded: TreeIndex) -> bool:
+def under_trees(path: str, folded: FoldedTreeIndex) -> bool:
     """Report whether a key lies in any of the given `dists/<dist>/` trees.
 
     Every refusal of a path in another dist's tree goes through here, so the copy guard and the
@@ -370,7 +375,7 @@ def under_trees(path: str, folded: TreeIndex) -> bool:
     return folded.covers(path)
 
 
-def neighbour_trees(params: RepoParams, existing: Collection[str]) -> TreeIndex:
+def neighbour_trees(params: RepoParams, existing: Collection[str]) -> FoldedTreeIndex:
     """Name the `dists/<dist>/` trees of the other dists a target listing holds.
 
     The names come from the listing alone, so a caller refusing a copy into another dist's
@@ -487,6 +492,29 @@ class _ListingClaims(NamedTuple):
     found_heads: dict[str, set[str]]
 
 
+def _unlisted_own_trees(
+    own_tree: str, own_found: set[str], own_heads: frozenset[str] | None
+) -> set[str]:
+    """Name the own-tree index trees no own Release lists and the own dist does not select.
+
+    Nothing tells how far such a tree reaches, as one of a nested dist that lost its Release, so
+    any of them freezes the whole own tree; an own Release that did not load lists nothing to
+    compare against -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+    Args:
+        own_tree: The own `dists/<dist>/` tree.
+        own_found: The index heads the listing holds in the own tree, outside nested dists.
+        own_heads: The index heads the own root Release lists or the own dist selects; None
+            when the own root Release did not load.
+
+    Returns:
+        Each unlisted head's tree, slash-terminated; empty when `own_heads` is None.
+    """
+    if own_heads is None:
+        return set()
+    return {f"{own_tree}{head}/" for head in own_found - own_heads}
+
+
 def _listing_claims(
     params: RepoParams,
     existing: Collection[str],
@@ -538,12 +566,10 @@ def _listing_claims(
                 top_trees.add(_tree_of(path, 2))
         elif listed := parse_listed_index(path.removeprefix(tree)):
             found_heads.setdefault(tree, set()).add(listed.head)
-    # nothing tells how far an unlisted own index's tree reaches, so it freezes the whole own
-    # tree; an own Release that did not load lists nothing to compare against
-    # -> [VALIDATION.md](VALIDATION.md#index-selection)
-    lost = set() if own_heads is None else {f"{own_tree}{head}/" for head in own_found - own_heads}
+    lost = _unlisted_own_trees(own_tree, own_found, own_heads)
     unnamed = sorted(top_trees | lost)
     claimed = set(foreign)
+    # any unlisted own tree freezes the whole own tree
     if lost:
         claimed.update(path for path in existing if path.startswith(own_tree))
     return _ListingClaims(unnamed, claimed, found_heads)
