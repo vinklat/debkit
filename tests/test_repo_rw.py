@@ -1370,6 +1370,7 @@ def test_check_fix_keeps_an_own_tree_key_another_dist_names_but_refuses(tmp_path
     assert report.orphans == []
     assert shared.deletable(key) is False
     assert shared.replaceable(key, {"SHA256": "0" * 64}) is False
+    assert shared.corrupt_deletable(key, {"SHA256": "0" * 64}) is False
 
 
 def test_check_fix_keeps_the_payloads_of_the_own_dists_tree(tmp_path: Path) -> None:

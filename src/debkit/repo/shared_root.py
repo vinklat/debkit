@@ -472,8 +472,9 @@ def _claims_of(
             for packages in component.packages.values():
                 for package in packages.packages.values():
                     claims.setdefault(str(package), []).append(package.get_digests())
-        # a key its own payload-key rule refused is still named, so it claims with no digest,
-        # which keeps it but never proves bytes
+        # a key its own payload-key rule refused is still named, so it claims with no digest:
+        # `replaceable` and `corrupt_deletable` read the records, not `claimed`, and a record
+        # with no SHA digest keeps the key from both
         for key in repo.refused_payloads():
             claims.setdefault(key, []).append({})
     return claims
