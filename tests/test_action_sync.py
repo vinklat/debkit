@@ -722,7 +722,7 @@ def test_sync_purges_orphans_beside_a_dist_declaring_an_arch_it_has_no_index_for
 
 @pytest.mark.parametrize(
     ("damage", "cause"),
-    [(lambda base: None, "records other bytes"), (_corrupt_index, "did not load")],
+    [(lambda base: None, "records other bytes"), (_corrupt_index, "shared root is unknown")],
     ids=["pins-other-bytes", "does-not-load"],
 )
 def test_sync_refuses_to_overwrite_a_payload_another_dist_pins(

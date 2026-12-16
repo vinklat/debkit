@@ -38,7 +38,7 @@ end
 
 loop up to MAX_UPDATED_REPO_RETRIES passes
   ActionSync -> Src: build_sync_lists(target, indices_only, budget)
-  Src --> ActionSync: SyncPlan(copy, remove, purge, unproven), or raises RepoSyncException\n(an index of refused or unsafe stanzas only, a copy into another dist's tree,\na payload copy into dists/ on a target that cannot list,\nthe run's deletion limit, an overwrite another dist pins or an unknown shared root forbids)
+  Src --> ActionSync: SyncPlan(copy, remove, purge, unproven), or raises RepoSyncException\n(copy and index guards, deletion limit, overwrite rule,\nunmirrorable index; see repo_sync_indices)
   break plan.is_empty()
     note over ActionSync: nothing to sync
   end

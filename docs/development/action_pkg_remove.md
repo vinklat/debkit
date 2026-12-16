@@ -37,9 +37,9 @@ is in [examples.md](../guides/examples.md#remove-packages).
   filenames; `RepoRW.remove_pkg` deletes each payload once, since an `Architecture: all` package is
   listed by every binary arch index. The rewritten indices reach storage only through
   `target.save()`, and only when the diff is non-empty.
-- `Packages.save()` leaves the refused stanzas out of a rewritten index, counts them in one warning,
-  and names the first; their keys stay, but once no index names them a later purge no longer keeps
-  them → [VALIDATION.md](../../VALIDATION.md#filename-safety).
+- `Packages.save()` leaves refused stanzas out of a rewritten index and warns once →
+  [VALIDATION.md](../../VALIDATION.md#filename-safety), capping →
+  [STYLE.md](../../STYLE.md#logging).
 - Every dist of a componented root shares `pool/`, so `remove_pkg` asks `RepoRW.shared_root()` which
   payloads another dist claims and deletes only what `SharedRoot.deletable()` allows; that lists the
   whole root and loads every other dist, as a sync does →

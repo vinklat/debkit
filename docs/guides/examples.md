@@ -208,12 +208,6 @@ debkit sync --indices-exclude '*/Contents-all,*/Contents-amd64,*/Contents-arm64'
 An excluded index is also removed from the target →
 [VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
 
-A sync fails, and leaves the target unchanged, if it would delete more than `--max-delete-percent`
-of the target's files; the index files it still mirrors and files another dist on the same root
-uses, or that the sync keeps while such a dist is unknown, are not counted, but an index you exclude
-is. For an intended large trim, raise the limit for that run (`100` turns it off) →
-[CONFIG.md](../../CONFIG.md#sync), [VALIDATION.md](../../VALIDATION.md#index-selection).
-
 Several dists can share one target root, as in the Debian archive: sync each into the same URL with
 its own dist. A sync removes only what its own dist drops, and keeps every other dist's
 `dists/<dist>/` tree and the `pool/` files that dist lists. A dist nested in another's tree, as
@@ -222,11 +216,17 @@ nothing. A dist on the root that does not load, a `dists/<x>/` tree no Release n
 tree listed in another letter case such as `Dists/`, leaves the root unknown: the sync then deletes
 nothing outside its own `dists/<dist>/` and no binary package inside it, and fails rather than
 replace a held `pool/` file with different bytes. An index in its own tree that its Release does not
-list, as one of a nested dist that lost its Release, also freezes that tree: nothing in it is
-deleted until you remove the index. A component you stop selecting is not frozen: a sync purges its
-indices and payloads as orphans, counted toward the deletion limit. Such an unlisted index in
-another dist's tree leaves the root unknown in the same way →
+list, as one of a nested dist that lost its Release, leaves the root unknown and also freezes that
+tree: nothing in it is deleted until you remove the index. A component you stop selecting is not
+frozen: a sync purges its indices and payloads as orphans, counted toward the deletion limit. Such
+an unlisted index in another dist's tree leaves the root unknown in the same way →
 [VALIDATION.md](../../VALIDATION.md#index-selection).
+
+A sync fails, and leaves the target unchanged, if it would delete more than `--max-delete-percent`
+of the target's files; the index files it still mirrors, files another dist on the same root uses or
+an unknown root keeps, and refused index keys are not counted, but an index you exclude is. For an
+intended large trim, raise the limit for that run (`100` turns it off) →
+[CONFIG.md](../../CONFIG.md#sync), [VALIDATION.md](../../VALIDATION.md#index-selection).
 
 Source packages are mirrored only when you select the `source` architecture, which brings both the
 `Sources` indices and every `.dsc`, `.orig.tar.*`, and `.debian.tar.*` payload they name:
@@ -327,11 +327,11 @@ Deletes orphan files not referenced by any index and files with invalid checksum
 [VALIDATION.md](../../VALIDATION.md#index-loading). A check selects indices and packages the way a
 sync does, so pass it the same `--architectures` and `--indices-exclude` the mirror was synced with:
 anything outside them counts as an orphan and is deleted → [CONFIG.md](../../CONFIG.md#check).
-`--max-delete-percent` does not apply to `check --fix`, which deletes every orphan it finds; run
-`check` without `--fix` first after changing the selection. The deletions are recorded, so `revert`
-can undo them → [Transaction history](#transaction-history). A fix that leaves errors behind still
-commits its deletions and exits 1 → [STORAGE.md](../../STORAGE.md#transaction-outcome). A mirror
-synced with `source` needs:
+`--max-delete-percent` does not apply to `check --fix`, which deletes every orphan it finds →
+[CONFIG.md](../../CONFIG.md#check); run `check` without `--fix` first after changing the selection.
+The deletions are recorded, so `revert` can undo them → [Transaction history](#transaction-history).
+A fix that leaves errors behind still commits its deletions and exits 1 →
+[STORAGE.md](../../STORAGE.md#transaction-outcome). A mirror synced with `source` needs:
 
 ```bash
 debkit check --fix --architectures amd64,arm64,source

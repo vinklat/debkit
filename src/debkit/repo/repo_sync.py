@@ -147,8 +147,8 @@ def _settle_overwrites(
 
     Raises:
         RepoSyncException: If a held payload whose bytes differ from the source's would be
-            overwritten while another dist records other bytes for it, records it without a
-            SHA digest, or did not load.
+            overwritten while another dist records other bytes for it or records it without a
+            SHA digest, or while the shared root is unknown.
 
     Returns:
         The refused payloads the target already holds unchanged.
@@ -168,7 +168,7 @@ def _settle_overwrites(
         cause = (
             "another dist of the shared root records other bytes, or no SHA digest, for them"
             if shared.complete
-            else "another dist of the shared root did not load, so the bytes it records are unknown"
+            else "the shared root is unknown, so the bytes another dist records are unknown"
         )
         # the paths are remote and unbounded in number, so name the first few and count the rest
         raise RepoSyncException(
@@ -299,8 +299,9 @@ class RepoSync(Repo):
 
         Raises:
             RepoSyncException: If every stanza of a source index was dropped, an index or a
-                payload copy lands in another dist's tree, or the run's deletions exceed
-                `budget`; raised before any transfer.
+                payload copy lands in another dist's tree, the run's deletions exceed `budget`,
+                or a held payload would be overwritten while another dist pins other bytes or
+                the shared root is unknown; raised before any transfer.
 
         Returns:
             The paths to copy, the payloads to remove, the orphans to purge, and the copied
@@ -376,8 +377,9 @@ class RepoSync(Repo):
             budget: What the sync run may still delete.
 
         Raises:
-            RepoSyncException: If a payload copy lands in another dist's tree, or the run's
-                deletions exceed `budget`.
+            RepoSyncException: If a payload copy lands in another dist's tree, the run's
+                deletions exceed `budget`, or a held payload would be overwritten while another
+                dist pins other bytes or the shared root is unknown.
 
         Returns:
             The payloads to copy, repairs included; the payloads the package diff drops; and the

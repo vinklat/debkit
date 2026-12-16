@@ -20,7 +20,8 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
 | Concern | Module | Notes |
 | -- | -- | -- |
 | Retry loop | `action/action_sync.py` | `ActionSync.sync` runs `_sync_until_settled` inside `recorded_write` (wraps `maybe_transaction`), at most `MAX_UPDATED_REPO_RETRIES` passes |
-| Plan and copy | `repo/repo_sync.py` | `RepoSync.build_sync_lists()` plans; `RepoSync.sync()` copies each object through `_transfer_file()` |
+| Plan and copy | `repo/repo_sync.py` | `RepoSync.build_sync_lists()` plans, charging the run's `DeletionBudget`; `RepoSync.sync()` copies each object through `_transfer_file()` |
+| Shared-root guards | `repo/shared_root.py` | `neighbour_trees()` for the tree-copy and index guards; `SharedRoot.deletable()` / `replaceable()` → [VALIDATION.md](../../VALIDATION.md#index-selection) |
 | Transfer cap | `repo/__init__.py`, `repo/hashes.py`, `repo/repo_sync.py` | `Repo.max_recorded_size()` sets `max_size`; `RepoSync._transfer_file` refuses past it via `refuse_past_recorded_size()` → [VALIDATION.md](../../VALIDATION.md#object-sizes) |
 | Target writes | `repo/repo_rw.py` | `RepoRW.transfer_from()` passes `max_size` to the copy; `RepoRW.delete()` drops an object whose digests mismatch |
 
@@ -75,9 +76,10 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
 - A non-transactional target skips begin, commit, and discard; atomicity on a failing backend is
   best-effort → [STORAGE.md](../../STORAGE.md#transactions).
 - `build_sync_lists` raises `RepoSyncException` (Sync) for the unmirrorable-index rule →
-  [VALIDATION.md](../../VALIDATION.md#filename-safety) and for the copy guards and deletion limit →
-  [VALIDATION.md](../../VALIDATION.md#index-selection); one `DeletionBudget` spans the run's passes.
-  Report contents → [VALIDATION.md](../../VALIDATION.md#filename-safety), capping →
+  [VALIDATION.md](../../VALIDATION.md#filename-safety) and for the copy guards, the deletion limit,
+  and the shared-root overwrite rule → [VALIDATION.md](../../VALIDATION.md#index-selection); one
+  `DeletionBudget` spans the run's passes. Report contents →
+  [VALIDATION.md](../../VALIDATION.md#filename-safety), capping →
   [STYLE.md](../../STYLE.md#logging).
 - Which index files `build_sync_lists` copies is decided from the root Release digest block →
   [repo_sync_indices.md](repo_sync_indices.md).

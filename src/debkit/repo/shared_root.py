@@ -126,7 +126,8 @@ class SharedRoot(NamedTuple):
             and the payloads its indices list, `pool/` ones and refused keys included; and,
             when its claims are unknown, the listed keys of a `dists/` tree in another letter
             case or no Release names, and of the own tree frozen beside an unlisted own index.
-        complete: Whether every other dist loaded, so `claimed` holds all of its payloads.
+        complete: Whether the shared root is known: every other dist loaded and every listed
+            `dists/` tree is named, so `claimed` holds all of their payloads.
         recorded: Payload path -> the digests every index of every other dist records for it;
             None only when the caller did not ask for them, which keeps every corrupt or
             replaced payload.
