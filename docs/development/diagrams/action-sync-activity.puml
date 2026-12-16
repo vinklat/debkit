@@ -3,6 +3,9 @@ start
 if (allow_release_rollback?) then (yes)
   :log warning "Release freshness checks skipped";
 endif
+if (budget.unlimited?) then (yes)
+  :log warning "Deletion limit off: --max-delete-percent is 100";
+endif
 
 partition "with maybe_transaction(target.storage)" {
   :target.load(READ_ONLY);

@@ -28,12 +28,12 @@ note over Src: every other entry select_index_entry keeps\nand _index_path_is_sa
 Src -> Src: neighbour_trees(listing), once per pass when the target lists;\n_refuse_intruders(index set): an index in a nested tree raises RepoSyncException
 group _plan_payloads (skipped with --indices-only)
   Src -> Src: purge and repair passes use the index set;\nthe purge spares a key a refused stanza names
-  Src -> Src: _refuse_intruders(payload copies): any payload copy into dists/ when the target cannot list,\nor one into a nested tree, raises RepoSyncException
+  Src -> Src: _refuse_tree_copies(payload copies, listing): any payload copy into dists/ when the target cannot list\nraises RepoSyncException; with a listing, _refuse_intruders refuses one into a nested tree
   Src -> Tgt: shared_root(listing), only to delete or overwrite: load every dist a listed dists/<dist>/Release or InRelease names, unverified
   note right: purge and payload removal keep what another dist claims;\nan unknown shared root limits deletion to the own dists/<dist>/, binary packages kept;\ndeletions past the run's budget raise RepoSyncException;\nthen an overwrite of held bytes that differ from the source's raises RepoSyncException\nwhen another dist records other bytes or no SHA digest, or the shared root is unknown
 end
 
-Src -> Src: _indices_to_copy(forced, can_list)
+Src -> Src: _indices_to_copy(listing, forced)
 alt a package or Release change, --indices-only, or a known published index the target lacks, forces the pass
   Src -> Src: _reduce_indices(every index)
 else nothing forces it
