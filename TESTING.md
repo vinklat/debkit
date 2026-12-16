@@ -81,7 +81,7 @@ not copied here.
 | Sync nested dists beside | An own-tree payload beside a nested tree is copied on a real tree; any payload copy into the `dists/` tree of a target that cannot list is refused → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync deletion limit | Removals alone past the limit, and orphans past it, are refused, also at `0`; a plan at the limit passes; `100` never refuses → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync deletion limit base and run | The share leaves out the index set and what another dist claims; a later pass spends the first pass's limit → [VALIDATION.md](VALIDATION.md#index-selection). |
-| Index tree payloads | An own-tree `.deb` mirrors on a real root; a first segment folding to `dists`, as `Dists/` or `diſts/`, another dist's tree, or an own-tree name without a binary package suffix is refused → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Index tree payloads | An own-tree `.deb` mirrors on a real root; a first segment folding to `dists`, as `Dists/` or `diſts/`, a key outside the exact own `dists/<dist>/`, or an own-tree name without a binary package suffix is refused → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Index tree payload keep | A refused key is never purged by a sync or `check --fix` → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Unmirrorable index sync | An index of refused or unsafe stanzas alone fails the sync → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Insert pool object refusal | On a real root, an insert whose pool key another dist, or another arch's upload of the same file name, holds with different bytes is refused and leaves the held bytes → [VALIDATION.md](VALIDATION.md#filename-safety). |

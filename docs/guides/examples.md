@@ -215,12 +215,12 @@ its own dist. A sync removes only what its own dist drops, and keeps every other
 nothing. A dist on the root that does not load, a `dists/<x>/` tree no Release names, or a `dists`
 tree listed in another letter case such as `Dists/`, leaves the root unknown: the sync then deletes
 nothing outside its own `dists/<dist>/` and no binary package inside it, and fails rather than
-replace a held `pool/` file with different bytes. An index in its own tree that its Release does not
+replace a held payload with different bytes. An index in its own tree that its Release does not
 list, as one of a nested dist that lost its Release, leaves the root unknown and also freezes that
-tree: nothing in it is deleted until you remove the index. A component you stop selecting is not
-frozen: a sync purges its indices and payloads as orphans, counted toward the deletion limit. Such
-an unlisted index in another dist's tree leaves the root unknown in the same way →
-[VALIDATION.md](../../VALIDATION.md#index-selection).
+tree: nothing in it is deleted until you remove the index. Such an unlisted index in another dist's
+tree leaves the root unknown in the same way → [VALIDATION.md](../../VALIDATION.md#index-selection).
+A component you stop selecting is not frozen: a sync purges its indices and payloads as orphans,
+counted toward the deletion limit below.
 
 A sync fails, and leaves the target unchanged, if it would delete more than `--max-delete-percent`
 of the target's files; the index files it still mirrors, files another dist on the same root uses or
