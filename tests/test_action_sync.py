@@ -44,6 +44,7 @@ from debkit.action.action_sync import (
     ActionCheck,
     ActionSync,
 )
+from debkit.repo import RepoReadException
 from debkit.repo.component import ComponentException, IndexLoad
 from debkit.repo.hashes import ChecksumException
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
@@ -506,8 +507,6 @@ def test_sync_keeps_the_target_when_a_blank_line_hid_the_source_architectures(
     """A blank line hid the Architectures field and every hash block, so a sync letting the
     Release choose the architectures loaded nothing and purged the whole target; apt reads
     the first paragraph alone, so the sync refuses a source selecting nothing."""
-    from debkit.repo import RepoReadException
-
     _write_tree(tmp_path / "src", "Thu, 01 Oct 2026 00:00:00 UTC", "3")
     _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     release = tmp_path / "src" / _PREFIX / "Release"
@@ -527,8 +526,6 @@ def test_sync_keeps_the_target_when_a_blank_line_hid_the_source_architectures(
 
 def test_sync_refuses_a_source_release_selecting_no_architecture(tmp_path: Path) -> None:
     """A signed Release that declares no architecture and lists no index loads nothing."""
-    from debkit.repo import RepoReadException
-
     _write_tree(tmp_path / "src", "Thu, 01 Oct 2026 00:00:00 UTC", "3")
     _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     release = tmp_path / "src" / _PREFIX / "Release"
@@ -1381,8 +1378,6 @@ class _UnreadableIndicesFS(StorageFS):
 
 def test_sync_verify_existing_propagates_the_target_read_failure(tmp_path: Path) -> None:
     """No check runs on a target that did not load, so its read failure is what surfaces."""
-    from debkit.repo import RepoReadException
-
     _write_tree(tmp_path / "src", "Thu, 01 Oct 2026 00:00:00 UTC", "3")
     _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     action = _fs_action(
@@ -2133,3 +2128,25 @@ def test_sync_deletes_only_what_the_old_target_named_and_the_source_does_not(
     old_foo = _own(dist, "foo", "1") if in_tree else payload_path("foo", "1")
     # the old payload goes unless another dist may claim it
     assert (old_foo in after) is (topology in ("shared-pool", "unknown-tree"))
+
+
+@pytest.mark.parametrize(
+    ("own", "other"),
+    [("bookworm", _MONGO_8), (_MONGO_8, "bookworm")],
+    ids=["nested-below-the-own-dist", "nesting-above-the-own-dist"],
+)
+def test_sync_refuses_a_dist_nesting_with_the_target_without_writing(
+    tmp_path: Path, own: str, other: str
+) -> None:
+    """A dist whose tree nests with the own one could hold keys either side claims, so the
+    sync refuses before it plans, even with nothing to delete or overwrite."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(src, own, {"foo": "1"}, detached_signature=True)
+    write_dist(tgt, own, {"foo": "1"})
+    write_dist(tgt, other, {"bar": "1"}, in_dist_tree=True)
+    before = _tree(tgt)
+
+    with pytest.raises(RepoReadException, match="nest in one dists/ tree"):
+        _fs_action(StorageFS(str(src)), tgt, dist=own).sync()
+
+    assert _tree(tgt) == before

@@ -1367,11 +1367,18 @@ def test_insert_refuses_a_dist_nesting_with_the_target_without_writing(
     assert not (tmp_path / "repo" / "pool").exists()
 
 
-def test_remove_refuses_a_dist_nesting_in_the_target_tree(tmp_path: Path) -> None:
-    write_dist(tmp_path, packages={"foo": "1"})
-    write_dist(tmp_path, "bookworm/mongodb-org/8.0", {"bar": "1"}, in_dist_tree=True)
+@pytest.mark.parametrize(
+    ("own", "other"),
+    [("bookworm", "bookworm/mongodb-org/8.0"), ("bookworm/mongodb-org/8.0", "bookworm")],
+    ids=["nested-below-the-own-dist", "nesting-above-the-own-dist"],
+)
+def test_remove_refuses_a_dist_nesting_in_the_target_tree(
+    tmp_path: Path, own: str, other: str
+) -> None:
+    write_dist(tmp_path, own, {"foo": "1"})
+    write_dist(tmp_path, other, {"bar": "1"}, in_dist_tree=True)
     action = _make_pkg_action()
-    action.target_repo = RepoRW(StorageFS(str(tmp_path)), make_params())
+    action.target_repo = RepoRW(StorageFS(str(tmp_path)), make_params(dist=own))
     action.pkg_pattern = {"Package": re.compile("foo")}
 
     with pytest.raises(RepoReadException, match="nest in one dists/ tree"):
