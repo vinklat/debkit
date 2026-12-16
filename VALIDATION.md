@@ -160,6 +160,7 @@ settled per entry by its transfer; the source is never probed.
 | Unsettled source | A source whose Release hash still differs after `MAX_UPDATED_REPO_RETRIES` (4) passes is not read again: the run commits the last pass, which matches the Release it loaded | Logged as a warning |
 | Payload naming an index | A stanza `Filename` a Release digest block also lists is an index, not a payload: it leaves the package set, so the rules above alone decide whether it is copied or deleted and selection cannot disagree with the payload copy → [CRYPTO.md](CRYPTO.md#verification-order) | Dropped from the package set and logged |
 | Own-tree payload role | A binary package of the own tree is a payload by its key: a Release-listed one leaves the index set and stays in the package set, so it is copied once → [Filename safety](#filename-safety) | Logged once with the count |
+| Unnamed own-tree payload | A Release-listed binary package of the own tree that no loaded stanza names is no key the dist names: it is never copied, a sync deletes it where the target named it, and `check` reports it as an orphan, so an old mirror holds what a fresh one does | — |
 
 ## Deletion limit
 

@@ -685,7 +685,8 @@ class Repo:
             self._log_once(
                 logging.INFO,
                 ("payloads listed", payload_listed),
-                "Release lists %d binary packages in the dist tree; mirrored as payloads.",
+                "Release lists %d binary packages in the dist tree; "
+                "each is a payload only where an index names it.",
                 payload_listed,
             )
         return ret

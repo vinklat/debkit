@@ -1969,6 +1969,45 @@ def test_sync_mirrors_and_upgrades_payloads_in_the_own_dist_tree(
     assert _check_action(StorageFS(str(tgt))).check() is True
 
 
+def test_sync_reads_a_release_listed_own_tree_payload_no_stanza_names_as_unnamed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A listed `.deb` is a payload by its key, so the Release alone neither copies nor keeps it:
+    an old mirror converges on what a fresh one holds, and `check` agrees with both."""
+    src, tgt, fresh = tmp_path / "src", tmp_path / "tgt", tmp_path / "fresh"
+    listed: dict[str, bytes | None] = {
+        payload_path(name, "1"): trees.payload_bytes("1") for name in ("foo", "bar")
+    }
+    write_dist(
+        src,
+        packages={"foo": "1", "bar": "1"},
+        in_dist_tree=True,
+        detached_signature=True,
+        indices=listed,
+    )
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    write_dist(
+        src,
+        packages={"bar": "1"},
+        in_dist_tree=True,
+        detached_signature=True,
+        date=_LATER,
+        indices=listed,
+    )
+    capsys.readouterr()
+
+    _fs_action(StorageFS(str(src)), tgt).sync()
+
+    foo = _own("bookworm", "foo", "1")
+    assert (src / foo).exists()
+    assert not (tgt / foo).exists()
+    assert (tgt / _own("bookworm", "bar", "1")).exists()
+    assert "Deleted 1 objects." in capsys.readouterr().out
+    assert _check_action(StorageFS(str(tgt))).check() is True
+    _fs_action(StorageFS(str(src)), fresh).sync()
+    assert not (fresh / foo).exists()
+
+
 def test_sync_of_an_unchanged_own_tree_source_deletes_nothing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
