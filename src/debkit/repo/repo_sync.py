@@ -203,34 +203,24 @@ def _refuse_unmirrorable(source: Repo) -> None:
 
 def _refuse_intruders(
     paths: Collection[str],
-    trees: TreeIndex | None,
+    trees: TreeIndex,
     kind: Literal["index file(s)", "payload(s)"],
 ) -> None:
     """Refuse a plan whose paths land in the `dists/<dist>/` tree of another dist.
 
     A dist nested in the own tree, as `bookworm/mongodb-org/8.0` in `bookworm`, owns its
     subtree; a parent dist's index could otherwise plant objects there. The trees come from the
-    listing alone, so this loads no dist, and a target that cannot list names none, so any path
-    in its `dists/` tree may land in one -> [VALIDATION.md](VALIDATION.md#index-selection).
+    listing alone, so this loads no dist -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
         paths: Planned paths in the `dists/` tree.
-        trees: The other dists' trees, as `neighbour_trees` names them; None when the target
-            cannot list.
+        trees: The other dists' trees, as `neighbour_trees` names them.
         kind: What the paths are, as the message names them: an index points into a nested
             tree through its component, a payload through its `Filename`.
 
     Raises:
-        RepoSyncException: If the target cannot list and any path is planned, or a path lies
-            in another dist's tree.
+        RepoSyncException: If a path lies in another dist's tree.
     """
-    if not paths:
-        return
-    if trees is None:
-        raise RepoSyncException(
-            f"the target cannot list, so its nested dists are unknown, and "
-            f"{len(paths)} {kind} would land in its dists/ tree: {named_first(sorted(paths))}"
-        )
     if intruding := sorted(path for path in paths if under_trees(path, trees)):
         raise RepoSyncException(
             f"{len(intruding)} {kind} would land in another dist's tree: {named_first(intruding)}"
@@ -388,7 +378,16 @@ class RepoSync(Repo):
         tree_copies = {
             path for path in copy_pkg_files | repair_files if self.params.in_index_tree(path)
         }
-        _refuse_intruders(tree_copies, trees, "payload(s)")
+        # a target that cannot list names no nested dist, so any payload in its dists/ tree may
+        # land in one -> [VALIDATION.md](VALIDATION.md#index-selection)
+        if trees is None and tree_copies:
+            raise RepoSyncException(
+                f"the target cannot list, so its nested dists are unknown, and "
+                f"{len(tree_copies)} payload(s) would land in its dists/ tree: "
+                f"{named_first(sorted(tree_copies))}"
+            )
+        if trees is not None:
+            _refuse_intruders(tree_copies, trees, "payload(s)")
         # only what the target holds can be deleted: files a previous failed sync never got to
         remove_pkg_files &= existing_files
         # another dist sharing the root keeps its tree and the payloads it lists, and the bytes
