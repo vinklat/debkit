@@ -1770,6 +1770,20 @@ def test_check_fix_of_a_nested_dist_keeps_a_payload_the_dist_around_it_pins(
     assert (tmp_path / path).read_bytes() == pinned
 
 
+def test_check_fix_keeps_an_own_tree_payload_its_release_also_lists(tmp_path: Path) -> None:
+    """Regression: a `.deb` in the own tree outside any component, which the own Release also
+    lists, left both the payload and the index set, so `check --fix` purged it as an orphan."""
+    path = "dists/bookworm/pool/x.deb"
+    write_dist(
+        tmp_path, packages={"x": "1"}, filenames={"x": path}, indices={"pool/x.deb": b"deb 1"}
+    )
+
+    report = _rw(tmp_path, "bookworm").check(fix=True)
+
+    assert report == CheckReport([], [], 0, 0)
+    assert (tmp_path / path).exists()
+
+
 def test_ancestor_listed_reads_nothing_from_a_release_that_does_not_load(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

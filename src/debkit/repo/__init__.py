@@ -19,7 +19,7 @@ from debkit.repo.index_selection import ComponentNames, listed_index_heads, sele
 from debkit.repo.log_cap import CappedLines
 from debkit.repo.package import PackageException
 from debkit.repo.packages import diff_packages
-from debkit.repo.params import RepoParams
+from debkit.repo.params import RepoParams, is_own_tree_payload
 from debkit.repo.release import (
     ROOT_RELEASE_KEYS,
     DroppedToken,
@@ -536,6 +536,10 @@ class Repo:
         archs = set(selection.archs)
         arch_universe = archs | set(selection.declared.kept)
         excludes = self.params.indices_exclude or []
+        # an own-tree binary package a stanza names is a payload even where the Release lists
+        # it, so the payload plan alone copies or purges it
+        # -> [VALIDATION.md](VALIDATION.md#index-selection)
+        payloads = self._own_tree_payloads()
 
         def selected(key: str) -> bool:
             return select_index_entry(
@@ -564,7 +568,7 @@ class Repo:
         # a hostile Release can list many unsafe keys within its size cap
         with CappedLines(logger, "unsafe index paths in Release") as unsafe:
             for entry in self.release.listed_indices():
-                if entry.path in ret:
+                if entry.path in ret or entry.path in payloads:
                     continue
 
                 if not selected(entry.key):
@@ -616,6 +620,19 @@ class Repo:
         """
         return not (is_unsafe_path(entry.key) or is_unsafe_path(entry.path))
 
+    def _own_tree_payloads(self) -> set[str]:
+        """Collect the parsed payload paths that are binary packages in the own `dists/` tree.
+
+        Returns:
+            Each stanza path `is_own_tree_payload` accepts; none for a layout with no own tree.
+        """
+        own_tree = self.params.own_tree
+        if not own_tree:
+            return set()
+        return {
+            path for pkg in self.get_packages() if is_own_tree_payload(path := str(pkg), own_tree)
+        }
+
     def _payload_files(self) -> set[str]:
         """Collect the parsed payload paths, dropping any the Release owns.
 
@@ -629,23 +646,27 @@ class Repo:
 
         A stanza `Filename` a Release digest block also lists is an index, not a
         payload: the index set alone decides whether it is copied or purged, so index
-        selection and the payload copy and removal cannot disagree
-        -> [VALIDATION.md](VALIDATION.md#index-selection).
+        selection and the payload copy and removal cannot disagree. A binary package in the
+        own `dists/` tree stays a payload, which `_get_indices` leaves out, and is still
+        checked against the Release record -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
             paths: Stanza paths, as `str(Package)` gives them.
 
         Returns:
-            The paths no Release digest block lists.
+            The paths no Release digest block lists, and the own-tree binary packages.
         """
         ret: set[str] = set()
         # one walk of the Release blocks, not one per package
         owned_keys = self._release_keys()
+        own_tree = self.params.own_tree
 
         # a hostile index can name many Release-owned paths
         with CappedLines(logger, "Release-owned paths in indices") as owned:
             for path in paths:
-                if self.params.release_key(path) in owned_keys:
+                if self.params.release_key(path) in owned_keys and not is_own_tree_payload(
+                    path, own_tree
+                ):
                     if self._first_report(("Release-owned", path)):
                         owned.add(
                             "%s is named by a Release digest block, not mirrored as a package",

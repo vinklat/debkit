@@ -2499,6 +2499,31 @@ def test_build_sync_lists_purges_a_payload_the_release_owns() -> None:
     assert di_index.path in delete_list
 
 
+@pytest.mark.parametrize("held", [True, False], ids=["held", "new"])
+@pytest.mark.parametrize("key", ["pool/x.deb", "main/x.deb"], ids=["no-component", "component"])
+def test_build_sync_lists_plans_an_own_tree_payload_the_release_lists_once(
+    monkeypatch: pytest.MonkeyPatch, held: bool, key: str
+) -> None:
+    """Regression: an own-tree `.deb` the Release also lists left the payload set, and outside
+    a selected component index selection dropped it too, so a held one was purged while the
+    published index still named it, and a new one was never copied."""
+    path = f"dists/bookworm/{key}"
+    own = make_package(path)
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [own, make_package("p1.deb")]}},
+        tgt_components={"main": {"amd64": [own] if held else []}},
+        tgt_list=[path, *INDICES] if held else INDICES,
+        listed=[_entry(key)],
+        tgt_listed=[_entry(key)],
+    )
+    _fix_shared_root(monkeypatch, tgt, SharedRoot("dists/bookworm/", frozenset(), True))
+
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+
+    assert path not in plan.delete
+    assert plan.copy.count(path) == (0 if held else 1)
+
+
 def test_build_sync_lists_keeps_a_selected_index_a_vanished_target_stanza_named() -> None:
     """The index set keeps a selected index, so removing the stanza must not delete it."""
     index = _entry("main/binary-amd64/Packages.gz")
