@@ -16,7 +16,9 @@ from unittest.mock import MagicMock
 from txstore import (
     FootmarkMixin,
     RedirectPolicy,
+    StorageFS,
     StorageNotFoundException,
+    StorageNotSupportedException,
     TransactionHistory,
     TransactionModel,
     make_storage,
@@ -99,6 +101,13 @@ def transaction_record(model: TransactionModel) -> dict[str, object]:
     real begin timestamp; age is controlled by moving `prune`'s reference time instead.
     """
     return {"id": model.id, "timestamp": model.timestamp.to_json()}
+
+
+class UnlistedFS(StorageFS):
+    """A real tree whose storage cannot list, as a backend without a listing call."""
+
+    def list(self, *args: Any, **kwargs: Any) -> list[str]:
+        raise StorageNotSupportedException("list")
 
 
 class TxnStorageStub(FootmarkMixin):

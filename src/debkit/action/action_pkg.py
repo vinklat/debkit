@@ -268,7 +268,7 @@ class ActionPkg(Action):
             target_before = self._load_target_or_setup()
             # an insert never lists the root, so a nesting dist is found by its Release
             # -> [VALIDATION.md](VALIDATION.md#index-selection)
-            self.target_repo.refuse_nested_dists(None, [self.component])
+            self.target_repo.probe_nested_dists([self.component])
             binary_archs = self.target_repo.binary_archs()
             for filename in filenames:
                 # the pinned `Size` bounds each read of its payload

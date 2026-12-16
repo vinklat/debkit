@@ -382,12 +382,12 @@ def shared_root_claims(
             `SharedRoot.corrupt_deletable` and `SharedRoot.replaceable` read. Defaults to
             False: a caller that only deletes keeps them out of memory.
 
+    A dist nested with the own one would read its tree as the own one's, so a caller refuses
+    nesting first -> `RepoRW.refuse_nested_dists`.
+
     Returns:
         The claims; none for a flat layout, which has no `dists/` tree, and unknown when the
         storage cannot list or a `dists/` path lies under no named dist's tree.
-
-    Raises:
-        RepoReadException: Another dist nests in the own one's tree, or the reverse.
     """
     if not _has_dists_tree(params):
         return _FLAT_ROOT
@@ -401,8 +401,6 @@ def shared_root_claims(
     foreign = {
         path for path in existing if path.startswith("dists/") and not path.startswith(prefix)
     }
-    # a dist nested in the own tree lists its Release there, so the whole listing is read
-    refuse_overlap(params, listed_dists(existing))
     dists = sorted(listed_dists(foreign))
     # a path under no named tree may belong to a dist with no Release, whose payloads are unknown
     names = ComponentNames(frozenset(dists))

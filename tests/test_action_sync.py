@@ -21,6 +21,7 @@ from helpers.factories import make_params
 from helpers.storage import (
     CDN_POLICY,
     TxnStorageStub,
+    UnlistedFS,
     iso_timestamp,
     record_redirects,
     seed_history,
@@ -2135,12 +2136,22 @@ def test_sync_deletes_only_what_the_old_target_named_and_the_source_does_not(
 
 
 @pytest.mark.parametrize(
-    ("own", "other"),
-    [("bookworm", _MONGO_8), (_MONGO_8, "bookworm")],
-    ids=["nested-below-the-own-dist", "nesting-above-the-own-dist"],
+    ("own", "other", "storage_cls"),
+    [
+        ("bookworm", _MONGO_8, StorageFS),
+        (_MONGO_8, "bookworm", StorageFS),
+        (_MONGO_8, "bookworm", UnlistedFS),
+        ("bookworm", "bookworm/main", UnlistedFS),
+    ],
+    ids=[
+        "nested-below-the-own-dist",
+        "nesting-above-the-own-dist",
+        "probed-above-the-own-dist",
+        "probed-at-a-component",
+    ],
 )
 def test_sync_refuses_a_dist_nesting_with_the_target_without_writing(
-    tmp_path: Path, own: str, other: str
+    tmp_path: Path, own: str, other: str, storage_cls: type[StorageFS]
 ) -> None:
     """A dist whose tree nests with the own one could hold keys either side claims, so the
     sync refuses before it plans, even with nothing to delete or overwrite."""
@@ -2151,7 +2162,7 @@ def test_sync_refuses_a_dist_nesting_with_the_target_without_writing(
     before = _tree(tgt)
 
     with pytest.raises(RepoReadException, match="nest in one dists/ tree"):
-        _fs_action(StorageFS(str(src)), tgt, dist=own).sync()
+        _fs_action(StorageFS(str(src)), target_storage=storage_cls(str(tgt)), dist=own).sync()
 
     assert _tree(tgt) == before
 

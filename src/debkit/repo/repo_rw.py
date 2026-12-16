@@ -174,24 +174,36 @@ class RepoRW(Repo):
             if arch != SOURCE_ARCH and (arch or self.params.is_flat)
         ]
 
-    def refuse_nested_dists(
-        self, existing: set[str] | None, components: Iterable[str] = ()
-    ) -> None:
+    def refuse_nested_dists(self, existing: set[str] | None) -> None:
         """Refuse a root where another dist nests in this one's `dists/` tree, or the reverse.
 
-        A listing names every other dist; without one, a dist is found by probing its root
-        Release -> [VALIDATION.md](VALIDATION.md#index-selection).
+        The one nesting guard of every write and `check`, run before any claim is read, since
+        a nested dist's tree would read as the own one's. A listing names every other dist;
+        without one, a dist is found by probing its root Release
+        -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
             existing: Paths this repository's storage listing returned; None probes instead.
-            components: The components a probing write adds to.
 
         Raises:
             RepoReadException: Another dist nests with this one.
+            StorageException: A probe fails.
         """
-        if existing is not None:
-            refuse_overlap(self.params, listed_dists(existing))
+        if existing is None:
+            self.probe_nested_dists()
             return
+        refuse_overlap(self.params, listed_dists(existing))
+
+    def probe_nested_dists(self, components: Iterable[str] = ()) -> None:
+        """Refuse a nesting dist found by probing its root Release, for a caller that never lists.
+
+        Args:
+            components: The components a write adds to, beyond the selected and loaded ones.
+
+        Raises:
+            RepoReadException: Another dist nests with this one.
+            StorageException: A probe fails.
+        """
         written = {*(self.params.components or ()), *self.components, *components}
         probe_nested_dists(self.storage, self.params, sorted(written))
 
@@ -311,9 +323,6 @@ class RepoRW(Repo):
             with_digests: Also collect the digests the other dists record, for a caller that
                 judges a payload's bytes. Defaults to False.
 
-        Raises:
-            RepoReadException: Another dist nests in this one's `dists/` tree, or the reverse.
-
         Returns:
             The claims; unknown when the storage cannot list, so only the own index tree's
             non-payload keys are deletable.
@@ -336,6 +345,9 @@ class RepoRW(Repo):
             with_digests: Also collect the digests the other dists record, for a caller that
                 judges a corrupt payload. Defaults to False.
 
+        Raises:
+            RepoReadException: Another dist nests in this one's `dists/` tree, or the reverse.
+
         Returns:
             Missing and orphan paths, sorted, and the shared root claims from the same
             listing; both lists empty and the claims unknown when the storage cannot list.
@@ -343,6 +355,7 @@ class RepoRW(Repo):
         existing_files = self.held_paths()
         if existing_files is None:
             return ConsistencyLists([], [], unlisted_shared_root(self.params))
+        self.refuse_nested_dists(existing_files)
 
         missing = missing_payloads(named.payloads, existing_files)
         shared = self.shared_root(existing_files, with_digests=with_digests)

@@ -15,6 +15,7 @@ from helpers.factories import make_deb, make_package, make_params
 from helpers.storage import (
     CDN_POLICY,
     TxnStorageStub,
+    UnlistedFS,
     iso_timestamp,
     record_redirects,
     seed_history,
@@ -1368,17 +1369,29 @@ def test_insert_refuses_a_dist_nesting_with_the_target_without_writing(
 
 
 @pytest.mark.parametrize(
-    ("own", "other"),
-    [("bookworm", "bookworm/mongodb-org/8.0"), ("bookworm/mongodb-org/8.0", "bookworm")],
-    ids=["nested-below-the-own-dist", "nesting-above-the-own-dist"],
+    ("own", "other", "storage_cls"),
+    [
+        ("bookworm", "bookworm/mongodb-org/8.0", StorageFS),
+        ("bookworm/mongodb-org/8.0", "bookworm", StorageFS),
+        ("bookworm/mongodb-org/8.0", "bookworm", UnlistedFS),
+        ("bookworm", "bookworm/main", UnlistedFS),
+    ],
+    ids=[
+        "nested-below-the-own-dist",
+        "nesting-above-the-own-dist",
+        "probed-above-the-own-dist",
+        "probed-at-a-component",
+    ],
 )
 def test_remove_refuses_a_dist_nesting_in_the_target_tree(
-    tmp_path: Path, own: str, other: str
+    tmp_path: Path, own: str, other: str, storage_cls: type[StorageFS]
 ) -> None:
+    """A target that cannot list is probed for the root Release of each dist that would nest
+    with a tree it writes."""
     write_dist(tmp_path, own, {"foo": "1"})
     write_dist(tmp_path, other, {"bar": "1"}, in_dist_tree=True)
     action = _make_pkg_action()
-    action.target_repo = RepoRW(StorageFS(str(tmp_path)), make_params(dist=own))
+    action.target_repo = RepoRW(storage_cls(str(tmp_path)), make_params(dist=own))
     action.pkg_pattern = {"Package": re.compile("foo")}
 
     with pytest.raises(RepoReadException, match="nest in one dists/ tree"):
