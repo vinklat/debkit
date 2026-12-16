@@ -153,7 +153,7 @@ def _has_dists_tree(params: RepoParams) -> bool:
     Returns:
         False for a flat layout, and for one with no dist to name the tree.
     """
-    return not params.is_flat and bool(params.indices_prefix)
+    return bool(params.own_tree)
 
 
 def unlisted_shared_root(params: RepoParams) -> SharedRoot:
@@ -168,7 +168,7 @@ def unlisted_shared_root(params: RepoParams) -> SharedRoot:
     """
     if not _has_dists_tree(params):
         return _FLAT_ROOT
-    return SharedRoot(f"{params.indices_prefix}/", frozenset(), complete=False, recorded={})
+    return SharedRoot(params.own_tree, frozenset(), complete=False, recorded={})
 
 
 # what a neighbour dist's load may raise: `RootRelease.load`, the unsafe-component refusal in
@@ -244,7 +244,7 @@ def refuse_overlap(params: RepoParams, dists: Iterable[str]) -> None:
         RepoReadException: Another dist's name is a path prefix of the own one, or the reverse.
     """
     own = params.dist
-    if params.is_flat or not own:
+    if own is None or not _has_dists_tree(params):
         return
     for dist in sorted(dists):
         if dist.startswith(f"{own}/") or own.startswith(f"{dist}/"):
@@ -287,11 +287,12 @@ def probe_nested_dists(storage: Storage, params: RepoParams, components: Iterabl
         RepoReadException: A dist whose tree nests with the own one has a root Release.
         StorageException: A probe fails.
     """
-    if params.is_flat or not params.dist:
+    own = params.dist
+    if own is None or not _has_dists_tree(params):
         return
     found = {
         name
-        for name in _nesting_names(params.dist, components)
+        for name in _nesting_names(own, components)
         if any(storage.exists(f"dists/{name}/{release}") for release in DIST_RELEASE_NAMES)
     }
     refuse_overlap(params, found)

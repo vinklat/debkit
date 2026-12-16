@@ -220,7 +220,7 @@ class ActionSync(Action):
         """Sync debian repo from source storage to target storage."""
         if self.allow_release_rollback:
             logger.warning("Release freshness checks skipped: --allow-release-rollback is set")
-        if self._budget.max_percent >= NO_DELETE_LIMIT_PERCENT:
+        if self._budget.unlimited:
             logger.warning(
                 "Deletion limit off: --max-delete-percent is %d", NO_DELETE_LIMIT_PERCENT
             )

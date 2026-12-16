@@ -391,11 +391,12 @@ class Repo:
         """Name every key the loaded indices name, by role.
 
         Args:
-            indices: The index set, as `_get_indices` returned it to a caller that already
-                built it; None builds it.
+            indices: The index paths to name: what `_get_indices` returned, or a superset a
+                caller widened, as `listed_named_keys` does; None builds them from
+                `_get_indices`.
 
         Returns:
-            The index set, the payload set, and the refused keys.
+            The given index paths, the payload set, and the refused keys.
         """
         return NamedKeys(
             frozenset(self._get_indices() if indices is None else indices),

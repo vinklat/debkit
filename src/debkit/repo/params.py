@@ -34,8 +34,11 @@ BINARY_DIR_PREFIX = "binary-"
 BINARY_INDEX_NAME = "Packages"
 SOURCE_INDEX_NAME = "Sources"
 
-# One index directory segment, `binary-<arch>` or `source`.
-INDEX_DIR = re.compile(rf"{re.escape(BINARY_DIR_PREFIX)}[^/]+|{re.escape(SOURCE_ARCH)}")
+# The index directories `Component` loads from: `binary-<arch>`, its arch in group `arch`, and
+# `source`; one segment of either is an index directory.
+BINARY_DIR = rf"{re.escape(BINARY_DIR_PREFIX)}(?P<arch>[^/]+)"
+SOURCE_DIR = re.escape(SOURCE_ARCH)
+INDEX_DIR = re.compile(rf"{BINARY_DIR}|{SOURCE_DIR}")
 
 # The root Release names of a dist, whose `dists/<dist>/` keys name the dists of a root.
 DIST_RELEASE_NAMES = ("Release", "InRelease")

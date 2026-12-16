@@ -87,6 +87,11 @@ class DeletionBudget:
     base: int | None = field(default=None, init=False)
     spent: int = field(default=0, init=False)
 
+    @property
+    def unlimited(self) -> bool:
+        """Whether the run may delete any share of the base."""
+        return self.max_percent >= NO_DELETE_LIMIT_PERCENT
+
     def charge(self, deleting: int, base: Callable[[], int]) -> None:
         """Charge a pass's deletions against the run's limit.
 
@@ -99,7 +104,7 @@ class DeletionBudget:
             RepoSyncException: If the run's deletions would exceed the limit.
         """
         total = self.spent + deleting
-        if deleting and self.max_percent < NO_DELETE_LIMIT_PERCENT:
+        if deleting and not self.unlimited:
             if self.base is None:
                 self.base = base()
             if total * 100 > self.max_percent * self.base:
@@ -138,7 +143,7 @@ def deletion_candidates(old: NamedKeys, new: NamedKeys, held: set[str]) -> set[s
     Returns:
         `((old indices ∪ old payloads) − every key the source names) ∩ held`.
     """
-    return set(old.owned() - new.all()) & held
+    return held & (old.owned() - new.all())
 
 
 def _refuse_unmirrorable(source: Repo) -> None:

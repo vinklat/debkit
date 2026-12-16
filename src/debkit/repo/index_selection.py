@@ -14,10 +14,11 @@ from typing import NamedTuple
 from debkit._escape import quote_brief
 from debkit.repo.params import (
     ARCH_ANY,
-    BINARY_DIR_PREFIX,
+    BINARY_DIR,
     BINARY_INDEX_NAME,
     INDEX_DIR,
     SOURCE_ARCH,
+    SOURCE_DIR,
     SOURCE_INDEX_NAME,
     RepoParams,
 )
@@ -44,15 +45,11 @@ UNPARSED_INDEX_NAME_PREFIXES = ("Contents-udeb",)
 # Directory and file stem of the source indices, `source/Sources*`.
 SOURCE_INDEX_NAMES = (RepoParams.arch_dir(SOURCE_ARCH), RepoParams.index_name(SOURCE_ARCH))
 
-# the directories `Component` loads indices from, `binary-<arch>` and `source`
-_BINARY_DIR = rf"{re.escape(BINARY_DIR_PREFIX)}(?P<arch>[^/]+)"
-_SOURCE_DIR = re.escape(SOURCE_ARCH)
-
 # a binary or source index below its component, `binary-<arch>/Packages[.<ext>]` or
 # `source/Sources[.<ext>]`
 _INDEX_TAIL = (
-    rf"(?:{_BINARY_DIR}/{re.escape(BINARY_INDEX_NAME)}"
-    rf"|{_SOURCE_DIR}/{re.escape(SOURCE_INDEX_NAME)})(?:\.[^/]+)?"
+    rf"(?:{BINARY_DIR}/{re.escape(BINARY_INDEX_NAME)}"
+    rf"|{SOURCE_DIR}/{re.escape(SOURCE_INDEX_NAME)})(?:\.[^/]+)?"
 )
 
 # a listed index key read without component names: its head is everything before the index
