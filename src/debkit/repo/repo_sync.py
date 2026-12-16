@@ -262,7 +262,7 @@ def _refuse_ancestor_indices(indices: Collection[str], listed: Collection[str]) 
     Args:
         indices: Every index path the index set holds.
         listed: The own-tree keys such a dist's root Release lists, as
-            `RepoRW.ancestor_listed` collects them.
+            `RepoRW.ancestor_listed` collects them for the source dist.
 
     Raises:
         RepoSyncException: If an index is among `listed`.
@@ -348,7 +348,9 @@ class RepoSync(Repo):
         # -> [VALIDATION.md](VALIDATION.md#index-selection)
         if listing is not None:
             _refuse_intruders(indices, listing.trees, "index file(s)")
-            _refuse_ancestor_indices(indices, target_repo.ancestor_listed(listing.paths))
+            _refuse_ancestor_indices(
+                indices, target_repo.ancestor_listed(listing.paths, self.params)
+            )
 
         copy_list: list[str] = []
         remove: list[str] = []

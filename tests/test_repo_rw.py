@@ -1794,7 +1794,7 @@ def test_ancestor_listed_reads_nothing_from_a_release_that_does_not_load(
     repo = _rw(tmp_path, "bookworm/mongodb-org/8.0")
 
     with caplog.at_level(logging.WARNING):
-        listed = repo.ancestor_listed(set(repo.storage.list()))
+        listed = repo.ancestor_listed(set(repo.storage.list()), repo.params)
 
     assert listed == set()
     assert "Dist 'bookworm' holds the synced dist's tree but its Release did not load" in (

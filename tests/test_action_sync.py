@@ -386,10 +386,12 @@ def _fs_action(
     archs: tuple[str, ...] = ("amd64",),
     max_delete_percent: int = 100,
     dist: str = "bookworm",
+    target_dist: str | None = None,
 ) -> ActionSync:
     """A real ActionSync of `dist` between two storages, every source signature accepted.
 
-    The target is a `StorageFS` on `target_dir` unless `target_storage` is given; both ends
+    The target is a `StorageFS` on `target_dir` unless `target_storage` is given, naming
+    `target_dist`, by default `dist`; both ends
     select `components`, or read them from the Release when it is None, select `archs`, and
     verify digests unless `verify_digests` is False. The run deletes at most
     `max_delete_percent`, by default with no limit.
@@ -413,7 +415,7 @@ def _fs_action(
     )
     action.target_repo = RepoRW(
         target_storage or StorageFS(str(target_dir)),
-        RepoParams(dist, selected, list(archs), verify_digests=verify_digests),
+        RepoParams(target_dist or dist, selected, list(archs), verify_digests=verify_digests),
     )
     return action
 
@@ -1424,14 +1426,16 @@ def test_sync_refuses_an_index_in_a_nested_dist_tree(
     assert _held_files(tmp_path / "tgt") == before
 
 
+@pytest.mark.parametrize("target_dist", [None, "bookworm"], ids=["same-dist", "target-names-outer"])
 @pytest.mark.parametrize("nested_release", [False, True], ids=["first-sync", "nested-held"])
 @pytest.mark.parametrize("indices_only", [False, True], ids=["full", "indices-only"])
 def test_sync_refuses_an_index_the_dist_around_a_nested_dist_lists(
-    tmp_path: Path, indices_only: bool, nested_release: bool
+    tmp_path: Path, indices_only: bool, nested_release: bool, target_dist: str | None
 ) -> None:
     """Regression: a sync of `bookworm/mongodb-org/8.0` overwrote the index `bookworm` lists
     for its component `mongodb-org/8.0/main`, whose Release then failed its clients' digest
-    checks, and a later sync of `bookworm` was refused as landing in the nested tree."""
+    checks, and a later sync of `bookworm` was refused as landing in the nested tree. The
+    source's keys are copied verbatim, so a target URL naming `bookworm` is refused alike."""
     nested = "bookworm/mongodb-org/8.0"
     write_dist(tmp_path / "src", nested, {"y": "2"}, detached_signature=True)
     write_dist(
@@ -1443,7 +1447,9 @@ def test_sync_refuses_an_index_the_dist_around_a_nested_dist_lists(
     if nested_release:
         (tmp_path / "tgt/dists" / nested / "Release").write_bytes(b"Origin: t\n")
     before = _held_files(tmp_path / "tgt")
-    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt", dist=nested)
+    action = _fs_action(
+        StorageFS(str(tmp_path / "src")), tmp_path / "tgt", dist=nested, target_dist=target_dist
+    )
     action.indices_only = indices_only
 
     with pytest.raises(RepoSyncException, match="would overwrite an index of a dist holding"):

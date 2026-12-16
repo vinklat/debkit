@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from txstore import Storage
 
     from debkit.repo.package import Package
+    from debkit.repo.params import RepoParams
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -295,17 +296,19 @@ class RepoRW(Repo):
             self.storage, self.params, existing, with_digests=with_digests, own_heads=own_heads
         )
 
-    def ancestor_listed(self, existing: set[str]) -> set[str]:
-        """Collect the own-tree keys a dist holding this repository's tree lists.
+    def ancestor_listed(self, existing: set[str], params: RepoParams) -> set[str]:
+        """Collect the keys in a dist's tree that a dist holding that tree lists.
 
         Args:
             existing: Paths this repository's storage listing returned.
+            params: The dist whose tree is looked at: a sync's source, since its keys are
+                copied verbatim, whatever dist the target URL names.
 
         Returns:
-            Each key in the own tree the root Release of a dist the own one is nested in
-            lists -> [VALIDATION.md](VALIDATION.md#index-selection).
+            Each key in that dist's tree the root Release of a dist it is nested in lists
+            -> [VALIDATION.md](VALIDATION.md#index-selection).
         """
-        return ancestor_listed(self.storage, self.params, existing)
+        return ancestor_listed(self.storage, params, existing)
 
     def consistency_lists(
         self, payloads: set[str], *, with_digests: bool = False
