@@ -326,8 +326,9 @@ class ActionSync(Action):
     def _load_target(self) -> str | None:
         """Load the target repo, treating a missing or corrupt one as empty.
 
-        A target that fails a checksum is reset, so nothing it recorded settles an
-        index -> [VALIDATION.md](VALIDATION.md#index-selection). Its Release still
+        A target that fails a checksum is reset, so nothing it recorded settles an index,
+        while the keys its Release named stay deletable
+        -> [VALIDATION.md](VALIDATION.md#index-selection). Its Release still
         floors the source, so the `Date` it carried is returned
         -> [CRYPTO.md](CRYPTO.md#release-freshness).
 

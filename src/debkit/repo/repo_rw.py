@@ -107,9 +107,14 @@ class RepoRW(Repo):
         return saved
 
     def reset(self) -> None:
-        """Reset the repository."""
+        """Drop the loaded indices and distrust the root Release, keeping the keys it named.
+
+        A sync target that failed a checksum settles nothing afterwards, but it still names the
+        root files and the listed indices it held, so the sync deletes one the source dropped
+        -> [VALIDATION.md](VALIDATION.md#index-selection).
+        """
         self.components = {}
-        self.release.reset()
+        self.release.unload()
 
     def remove_pkg(self, fields_patterns: dict[str, re.Pattern[str]]) -> bool:
         """Drop packages matching ``fields_patterns`` from the indices and delete their payloads.

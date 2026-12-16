@@ -294,12 +294,13 @@ def test_transfer_from_lets_a_storage_failure_through(raised: StorageException) 
         repo.transfer_from(src, "incoming/foo.deb", max_size=7)
 
 
-def test_reset_clears_state() -> None:
+def test_reset_drops_the_indices_and_unloads_the_release_without_clearing_it() -> None:
     repo, release = _repo()
     repo.components = cast(dict[str, Component], {"main": MagicMock()})
     repo.reset()
     assert repo.components == {}
-    release.reset.assert_called_once()
+    release.unload.assert_called_once()
+    release.reset.assert_not_called()
 
 
 def test_remove_pkg_of_an_arch_all_payload_on_a_real_storage(tmp_path: Path) -> None:

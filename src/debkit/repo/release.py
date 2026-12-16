@@ -449,6 +449,15 @@ class Release(HexDigests):
         """
         return self.content_sha256 is not None
 
+    def unload(self) -> None:
+        """Distrust the loaded bytes while keeping the keys they named.
+
+        Nothing an unloaded Release records settles an index, yet the root files found and the
+        digest block stay, so a sync target reset as corrupt still names what it held
+        -> [VALIDATION.md](VALIDATION.md#index-selection).
+        """
+        self.content_sha256 = None
+
     def _parse_loaded(self, data: bytes) -> None:
         """Parse loaded Release bytes and record their hash for change detection.
 

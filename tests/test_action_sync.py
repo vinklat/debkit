@@ -17,7 +17,7 @@ from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
 from helpers import trees
-from helpers.factories import make_params
+from helpers.factories import make_clearsigned, make_params
 from helpers.storage import (
     CDN_POLICY,
     TxnStorageStub,
@@ -1272,6 +1272,30 @@ def test_sync_floors_against_the_date_of_a_target_reset_as_corrupt(tmp_path: Pat
         action.sync()
 
     assert (tmp_path / "tgt" / "pool/main/f/foo/foo_3_amd64.deb").exists()
+
+
+@pytest.mark.parametrize("inrelease_only", [False, True], ids=["three-forms", "inrelease-only"])
+def test_sync_deletes_a_root_release_form_the_source_dropped_from_a_reset_target(
+    tmp_path: Path, inrelease_only: bool
+) -> None:
+    """A reset target still names what its Release named, so the default limit lets the repair
+    delete an `InRelease` the source no longer publishes; apt would prefer the stale one."""
+    _write_tree(tmp_path / "src", "Thu, 01 Oct 2026 00:00:00 UTC", "2")
+    _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "1")
+    root = tmp_path / "tgt" / _PREFIX
+    (root / "InRelease").write_bytes(make_clearsigned((root / "Release").read_bytes()))
+    if inrelease_only:
+        (root / "Release").unlink()
+        (root / "Release.gpg").unlink()
+    index = "main/binary-amd64/Packages.gz"
+    (root / index).write_bytes(b"corrupt")
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt")
+
+    action.sync()
+
+    forms = ("InRelease", "Release", "Release.gpg")
+    assert [name for name in forms if (root / name).exists()] == ["Release", "Release.gpg"]
+    assert (root / index).read_bytes() == (tmp_path / "src" / _PREFIX / index).read_bytes()
 
 
 def test_sync_floors_against_a_peer_commit_that_lands_before_the_lock(tmp_path: Path) -> None:

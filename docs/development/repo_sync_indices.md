@@ -71,8 +71,9 @@ filtered by selection rules and by what the source actually publishes.
   sync compares against the Release the previous pass staged, because `ActionSync` reloads the
   target through the transaction before it.
 - A target reset after a checksum failure settles nothing: its stored metadata was written with the
-  bytes the failed check distrusts, so every index it holds is copied again →
-  [VALIDATION.md](../../VALIDATION.md#index-selection).
+  bytes the failed check distrusts, so every index it holds is copied again. It still names the root
+  Release files and the keys its Release listed, so a stale `InRelease` the source dropped is
+  deleted rather than left for apt to prefer → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - A listed path stays in the set whether or not the source publishes it, so a sync never deletes a
   target object the source Release truthfully lists. Its absence from the target is expected and
   does not force the index pass; only a path a parse proved can do that. A run with nothing else to

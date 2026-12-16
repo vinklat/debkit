@@ -1051,6 +1051,20 @@ def test_reset_drops_the_root_digests() -> None:
     assert r.root_digests == {}
 
 
+def test_unload_distrusts_the_bytes_and_keeps_the_keys_they_named() -> None:
+    """A sync target reset as corrupt settles nothing, yet still names what it held."""
+    r = RootRelease(_root_storage(_ROOT_FILES), _params())
+    r.load()
+    found, listed = r.get_indices_paths(), r.listed_indices()
+    was_loaded = r.is_loaded
+    assert found
+
+    r.unload()
+
+    assert (was_loaded, r.is_loaded) == (True, False)
+    assert (r.get_indices_paths(), r.listed_indices()) == (found, listed)
+
+
 # ---------- Release dates
 
 
