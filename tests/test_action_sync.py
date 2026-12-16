@@ -1268,6 +1268,24 @@ def test_sync_refuses_a_payload_copy_into_a_nested_dist_tree(tmp_path: Path) -> 
     assert not own_release.exists()
 
 
+def test_sync_refuses_a_repair_into_a_nested_dist_tree(tmp_path: Path) -> None:
+    """The real-tree twin of the planner case: both indices list a payload in the tree of the
+    nested `bookworm/mongodb-org/8.0` that the target lacks, so the repair is refused too."""
+    intruder = "dists/bookworm/mongodb-org/8.0/pool/x_1_amd64.deb"
+    for side in ("src", "tgt"):
+        write_dist(
+            tmp_path / side, packages={"x": "1"}, filenames={"x": intruder}, detached_signature=True
+        )
+    (tmp_path / "tgt" / intruder).unlink()
+    write_dist(tmp_path / "tgt", "bookworm/mongodb-org/8.0")
+    before = _held_files(tmp_path / "tgt")
+
+    with pytest.raises(RepoSyncException, match="would land in another dist's tree"):
+        _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt").sync()
+
+    assert _held_files(tmp_path / "tgt") == before
+
+
 def test_sync_copies_an_own_tree_payload_beside_a_nested_dist_tree(tmp_path: Path) -> None:
     """The real-tree twin of the planner case: a payload in `bookworm`'s own tree, outside the
     tree of the nested `bookworm/mongodb-org/8.0`, is copied, and the nested tree is untouched."""
