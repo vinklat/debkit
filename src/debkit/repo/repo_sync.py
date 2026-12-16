@@ -354,17 +354,21 @@ class RepoSync(Repo):
         """
         all_pkg_files = self._payload_files()
         copy_pkg_files = diff.get_filenames_to_copy() & all_pkg_files
+        # a key either side refused is never deleted: a source refusing a key its target accepts
+        # leaves it out of the package set, so the diff would remove it, and it is never an
+        # orphan -> [VALIDATION.md](VALIDATION.md#filename-safety)
+        keep = self.refused_payloads() | target_repo.refused_payloads()
         # a vanished stanza naming an index must not delete what the index set keeps, and a
         # payload dropped from one arch index stays while another source index lists it
         # -> [VALIDATION.md](VALIDATION.md#index-selection)
-        remove_pkg_files = self._drop_release_owned(diff.get_filenames_to_remove()) - all_pkg_files
+        remove_pkg_files = (
+            self._drop_release_owned(diff.get_filenames_to_remove()) - all_pkg_files - keep
+        )
 
         # missing packages a previous failed sync left, and orphans; an unlisted target
-        # proves neither; a key either side refused is never an orphan
-        # -> [VALIDATION.md](VALIDATION.md#filename-safety)
+        # proves neither
         repair_files: set[str] = set()
         purge_files: set[str] = set()
-        keep = self.refused_payloads() | target_repo.refused_payloads()
         if can_list:
             repair_files, purge_files = missing_and_unclaimed(
                 all_pkg_files,

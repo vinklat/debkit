@@ -386,6 +386,28 @@ def test_build_sync_lists_refuses_removals_past_the_deletion_limit(limit: int) -
         src.build_sync_lists(tgt, budget=DeletionBudget(limit))
 
 
+@pytest.mark.parametrize("limit", [0, 100])
+def test_build_sync_lists_never_removes_a_key_the_source_refuses_and_the_target_lists(
+    limit: int,
+) -> None:
+    """A `stable` source refuses `dists/bookworm/` keys its `bookworm` target accepts, so the
+    stanza left the source package set and the package diff deleted a payload the source index
+    still lists; under a limit it was charged against a base that leaves it out."""
+    p1 = make_package("pool/p1.deb")
+    key = "dists/bookworm/main/x.deb"
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [p1]}},
+        tgt_components={"main": {"amd64": [p1, make_package(key)]}},
+        tgt_list=["pool/p1.deb", key, *INDICES],
+    )
+    _refuse(src, key)
+
+    plan = src.build_sync_lists(tgt, budget=DeletionBudget(limit))
+
+    assert plan.delete == []
+    assert plan.purge == []
+
+
 @pytest.mark.parametrize("side", ["source", "target"])
 def test_build_sync_lists_leaves_refused_keys_out_of_the_deletion_base(side: str) -> None:
     """A refused key is never purged, so counting it diluted the share: 2 of 4 passed as 2 of 6."""

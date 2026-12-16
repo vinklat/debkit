@@ -286,7 +286,7 @@ checks below constrain both; unsafe names fail before any storage mutation.
 | Index tree contents | Every dist sharing the root keeps its Release and indices in the `dists/` tree. | — |
 | `Packages` payload in the index tree | A stanza `Filename` in the index tree starts with the exact own `dists/<dist>/` and ends in `.deb`, `.udeb`, or `.ddeb` in any letter case, which no index, Release, signature, or `by-hash` object does. | Stanza refused and logged |
 | Index tree without dist | A layout with no dist has no own tree. | — |
-| Refused payload keep | The key of a refused stanza is never purged as an orphan by a sync or `check --fix`. | — |
+| Refused payload keep | The key of a refused stanza is never deleted by a sync, neither as a removal of the package diff nor as an orphan, nor purged by `check --fix`; a source refusing a key its target accepts, as a dist synced under another name, leaves it out of the source package set. | — |
 | Refused payload rewrite | A refused stanza is left out of an index a write rewrites. | Its distinct keys counted in one warning |
 | `Sources` directory in the index tree | A stanza `Directory` is not in the index tree; source file names fit no suffix rule. | → `PackagesException` (Read) |
 | Unmirrorable index | A sync source index that holds stanzas, every one refused under `Packages` payload in the index tree or dropped as an unsafe path, mirrors none of the dist's payloads, as a dist synced under another name. | → `RepoSyncException` (Sync), before any transfer |
