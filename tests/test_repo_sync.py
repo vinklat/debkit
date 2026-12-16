@@ -2524,6 +2524,27 @@ def test_build_sync_lists_plans_an_own_tree_payload_the_release_lists_once(
     assert plan.copy.count(path) == (0 if held else 1)
 
 
+def test_build_sync_lists_keeps_an_own_tree_key_the_index_set_holds_a_vanished_stanza_named(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression: an own-tree `.deb` the source Release lists in a selected component but no
+    source stanza names stays in the index set, yet the vanished target stanza removed it, so
+    the published Release listed a missing object."""
+    entry = _entry("main/x.deb")
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [make_package("p1.deb")]}},
+        tgt_components={"main": {"amd64": [make_package(entry.path)]}},
+        tgt_list=[entry.path, *INDICES],
+        listed=[entry],
+        tgt_listed=[entry],
+    )
+    _fix_shared_root(monkeypatch, tgt, SharedRoot("dists/bookworm/", frozenset(), True))
+
+    plan = src.build_sync_lists(tgt, budget=_no_limit())
+
+    assert entry.path not in plan.delete
+
+
 def test_build_sync_lists_keeps_a_selected_index_a_vanished_target_stanza_named() -> None:
     """The index set keeps a selected index, so removing the stanza must not delete it."""
     index = _entry("main/binary-amd64/Packages.gz")
