@@ -15,7 +15,7 @@ release steps → [SETUP.md](SETUP.md#release).
 | Same dist for sync | A sync whose target dist or flat/componented layout differs from its source's fails before any storage opens; sync each dist to the same dist name → [VALIDATION.md](VALIDATION.md#debian-source-strings). |
 | Nested dists | `sync`, `check`, `insert`, and `remove` fail with a Read error on a root where one dist's tree lies inside another's, as `stable` and `stable/updates`; move one dist to its own root → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Index-directory dist names | A componented dist whose name has three or more segments and ends in `source` or `binary-*` is refused as a deb source string → [VALIDATION.md](VALIDATION.md#debian-source-strings). |
-| Sync report | `brief` adds `Deleted N objects.` and `Refused N index keys.`, and `Kept N objects another dist may claim.` when not zero; `json` adds `deleted`, `deleted_total`, `refused`, `refused_total`, and `withheld_total` → [CONFIG.md](CONFIG.md#sync). |
+| Sync report | `brief` always prints `Deleted N objects.` and `Refused N index keys.`, and prints `Kept N objects another dist may claim.` only when N is not zero; `json` adds the `deleted` and `refused` key lists, each cut at its first keys, with `deleted_total`, `refused_total`, and `withheld_total` → [VALIDATION.md](VALIDATION.md#index-selection), [STYLE.md](STYLE.md#logging). |
 
 ## 0.1.4 - 2026-12-14
 

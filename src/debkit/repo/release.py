@@ -1035,8 +1035,8 @@ class RootRelease(Release):
         """Refuse this source Release when it is expired or older than the target.
 
         A signature proves who signed a Release, not that it is current: a replayed
-        older Release would roll the target back, and the orphan pass would purge every
-        newer object -> [CRYPTO.md](CRYPTO.md#release-freshness).
+        older Release would roll the target back, and the sync would delete every newer
+        object the target named -> [CRYPTO.md](CRYPTO.md#release-freshness).
 
         Args:
             target_date: The target Release `Date` as read, None when it has none or was not
