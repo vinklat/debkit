@@ -170,6 +170,7 @@ settled per entry by its transfer; the source is never probed.
 | Unsettled source | A source whose Release hash still differs after `MAX_UPDATED_REPO_RETRIES` (4) passes is not read again: the run commits the last pass, which matches the Release it loaded | Logged as a warning |
 | Payload naming an index | A stanza `Filename` a Release digest block also lists is an index, not a payload: it leaves the package set, so the rules above alone decide whether it is copied or purged and selection cannot disagree with the payload copy → [CRYPTO.md](CRYPTO.md#verification-order) | Dropped from the package set and logged |
 | Own-tree payload a Release lists | A stanza `Filename` naming a binary package in the own `dists/<dist>/` tree → [Filename safety](#filename-safety) stays a payload even when a Release digest block lists it, and leaves the index set instead, so the payload plan alone copies or purges it; the Release record still checks its bytes | — |
+| Own-tree payload record conflict | A Release record contradicting the stanza digests of such a payload, sharing an algorithm with a different value, names other bytes than the plan compares | → RepoSyncException (Sync), before any transfer |
 
 ## Index exclude globs
 

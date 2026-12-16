@@ -2524,6 +2524,45 @@ def test_build_sync_lists_plans_an_own_tree_payload_the_release_lists_once(
     assert plan.copy.count(path) == (0 if held else 1)
 
 
+@pytest.mark.parametrize("held", [True, False], ids=["held", "new"])
+def test_build_sync_lists_refuses_an_own_tree_payload_the_release_contradicts(
+    monkeypatch: pytest.MonkeyPatch, held: bool
+) -> None:
+    """Regression: the plan compared an own-tree payload's stanza digests while its transfer
+    checked the Release record, so a held copy was kept, or a pinned one overwritten, by bytes
+    the plan never compared."""
+    entry = _entry("pool/x.deb", digest="bbbb")
+    own = make_package(entry.path, SHA256="aaaa")
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [own, make_package("p1.deb")]}},
+        tgt_components={"main": {"amd64": [own] if held else []}},
+        tgt_list=[entry.path, *INDICES] if held else INDICES,
+        listed=[entry],
+        tgt_listed=[entry],
+    )
+    _fix_shared_root(monkeypatch, tgt, SharedRoot("dists/bookworm/", frozenset(), True))
+
+    with pytest.raises(RepoSyncException, match="Release contradicts"):
+        src.build_sync_lists(tgt, budget=_no_limit())
+
+
+def test_build_sync_lists_plans_an_own_tree_payload_the_release_agrees_with(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stanza agreeing with the Release record passes the contradiction guard."""
+    entry = _entry("pool/x.deb", digest="aaaa")
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [make_package(entry.path, SHA256="aaaa")]}},
+        tgt_components={"main": {"amd64": []}},
+        tgt_list=INDICES,
+        listed=[entry],
+        tgt_listed=[entry],
+    )
+    _fix_shared_root(monkeypatch, tgt, SharedRoot("dists/bookworm/", frozenset(), True))
+
+    assert entry.path in src.build_sync_lists(tgt, budget=_no_limit()).copy
+
+
 def test_build_sync_lists_keeps_an_own_tree_key_the_index_set_holds_a_vanished_stanza_named(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -213,6 +213,26 @@ def _refuse_unmirrorable(source: Repo) -> None:
         )
 
 
+def _refuse_release_contradictions(source: Repo) -> None:
+    """Refuse a source whose stanza and Release record name different bytes for one payload.
+
+    The plan reads an own-tree payload's stanza digests, while its transfer is checked against
+    the Release record, so a held copy could be kept or a pinned one overwritten by bytes the
+    plan never compared -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+    Args:
+        source: The loaded source repository.
+
+    Raises:
+        RepoSyncException: If a Release record contradicts an own-tree payload's stanza.
+    """
+    if contradicted := source.release_contradicted_payloads():
+        raise RepoSyncException(
+            f"{len(contradicted)} own-tree payload(s) have stanza digests the source Release "
+            f"contradicts: {named_first(contradicted)}"
+        )
+
+
 class _TargetListing(NamedTuple):
     """What a target listing proves for one pass.
 
@@ -321,7 +341,8 @@ class RepoSync(Repo):
                 -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Raises:
-            RepoSyncException: If every stanza of a source index was dropped, an index or a
+            RepoSyncException: If every stanza of a source index was dropped, a Release record
+                contradicts an own-tree payload's stanza, an index or a
                 payload copy lands in another dist's tree, an index lands on one a dist holding
                 the own tree lists, the run's deletions exceed `budget`, or a held payload would
                 be overwritten while another dist pins other bytes or the shared root is
@@ -333,6 +354,7 @@ class RepoSync(Repo):
         """
         # each pass reloads the source, so each pass checks it again
         _refuse_unmirrorable(self)
+        _refuse_release_contradictions(self)
 
         listed = target_repo.held_paths()
         # the other dists' trees, read once per pass for the index and payload guards

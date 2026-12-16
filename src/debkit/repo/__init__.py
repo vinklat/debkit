@@ -10,7 +10,7 @@ from collections.abc import Generator, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from txstore import StorageException, compare_digests, is_unsafe_path
+from txstore import SUPPORT_HASH_LIST, StorageException, compare_digests, is_unsafe_path
 
 from debkit._escape import quote_brief
 from debkit.repo.component import Component, IndexLoad
@@ -77,6 +77,22 @@ def _package_size(filename: str, package: Package) -> int:
             f"{quote_brief(filename)} has a malformed Size: {quote_brief(package.fields['Size'])}"
         )
     return size
+
+
+def _contradicts(record: dict[str, str], digests: dict[str, str]) -> bool:
+    """Report whether two digest records name different bytes.
+
+    Args:
+        record: Digests a Release lists, with its `Size`.
+        digests: Digests a stanza records.
+
+    Returns:
+        True when an algorithm both record differs.
+    """
+    return any(
+        alg in record and alg in digests and record[alg] != digests[alg]
+        for alg in SUPPORT_HASH_LIST
+    )
 
 
 class Repo:
@@ -632,6 +648,27 @@ class Repo:
         return {
             path for pkg in self.get_packages() if is_own_tree_payload(path := str(pkg), own_tree)
         }
+
+    def release_contradicted_payloads(self) -> list[str]:
+        """Collect the own-tree payloads whose stanza digests every Release record contradicts.
+
+        A sync plans such a payload by its stanza digests but checks its bytes against the
+        Release record, so the two would disagree -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Returns:
+            Each such payload path, sorted; a stanza sharing no algorithm with a record never
+            contradicts it.
+        """
+        own_tree = self.params.own_tree
+        if not own_tree:
+            return []
+        return sorted(
+            path
+            for package in self.get_packages()
+            if is_own_tree_payload(path := str(package), own_tree)
+            and self._release_owns(self.params.release_key(path))
+            and all(_contradicts(record, package.get_digests()) for record in self._records(path))
+        )
 
     def _payload_files(self) -> set[str]:
         """Collect the parsed payload paths, dropping any the Release owns.
