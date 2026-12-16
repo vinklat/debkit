@@ -702,6 +702,20 @@ def test_check_fix_deletes_a_corrupt_payload_no_other_dist_records(tmp_path: Pat
     assert not (tmp_path / _FOO).exists()
 
 
+def test_check_fix_keeps_a_corrupt_payload_in_a_nested_dists_tree(tmp_path: Path) -> None:
+    """Regression: no index of the nested dist records the key, so no record kept the bytes the
+    own index calls corrupt, and `check --fix` deleted a key in another dist's tree."""
+    key = f"dists/{_MONGO}/pool/x_1_amd64.deb"
+    write_dist(tmp_path, "bookworm", {"x": "1"}, filenames={"x": key})
+    write_dist(tmp_path, _MONGO, {"mongodb-org": "8"})
+    (tmp_path / key).write_bytes(b"corrupt")
+
+    report = _rw(tmp_path, "bookworm").check(fix=True)
+
+    assert (tmp_path / key).read_bytes() == b"corrupt"
+    assert report.fixed == 0
+
+
 def test_check_fix_keeps_a_corrupt_payload_while_another_dist_does_not_load(
     tmp_path: Path,
 ) -> None:

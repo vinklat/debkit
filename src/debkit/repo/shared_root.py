@@ -184,13 +184,15 @@ class SharedRoot(NamedTuple):
             digests: The digests of the bytes the root holds at `path`.
 
         Returns:
-            False while another dist's payloads are unknown, when a record of `path` carries no
-            SHA digest, and when one records `digests`; without collected digests, what
-            `deletable` says, which never deletes a claimed path.
+            False while another dist's payloads are unknown, for a path in another dist's tree,
+            when a record of `path` carries no SHA digest, and when one records `digests`;
+            without collected digests, what `deletable` says, which never deletes a claimed path.
         """
         if self.recorded is None:
             return self.deletable(path)
-        if not self.complete:
+        # a key in another dist's tree is kept whole, as `deletable` keeps it: its records name
+        # only the payloads that dist's indices list
+        if not self.complete or under_trees(path, self.neighbours):
             return False
         records = self.recorded.get(path, ())
         if not all(has_sha(record) for record in records):
