@@ -1905,6 +1905,21 @@ def test_sync_verify_existing_replaces_a_corrupt_payload_in_one_transaction(
     assert len(TransactionHistory(StorageFS(str(tmp_path / "tgt"))).load()) == 1
 
 
+def test_sync_verify_existing_deletion_is_outside_the_deletion_limit(tmp_path: Path) -> None:
+    """A corrupt payload `--verify-existing` deletes is placed again, so it spends no limit
+    → VALIDATION.md#index-selection."""
+    _write_tree(tmp_path / "src", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
+    _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
+    deb = tmp_path / "tgt" / "pool/main/f/foo/foo_2_amd64.deb"
+    deb.write_bytes(b"corrupt")
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt", max_delete_percent=0)
+    action.verify_existing = True
+
+    action.sync()
+
+    assert deb.read_bytes() == b"deb 2"
+
+
 # ---------------------------------------------------------------------------
 # check() — consistency of the target with its own indices
 # ---------------------------------------------------------------------------
