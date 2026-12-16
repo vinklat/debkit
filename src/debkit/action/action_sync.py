@@ -21,11 +21,13 @@ from debkit.action import (
     open_target_repo,
     recorded_write,
 )
+from debkit.argtypes import percent_type
 from debkit.repo.component import IndexLoad
 from debkit.repo.hashes import ChecksumException
-from debkit.repo.params import is_valid_arch
+from debkit.repo.log_cap import LINES_MAX
+from debkit.repo.params import RepoParams, is_valid_arch
 from debkit.repo.release import ReleaseNotFoundException
-from debkit.repo.repo_sync import RepoSync
+from debkit.repo.repo_sync import NO_DELETE_LIMIT_PERCENT, DeletionBudget, RepoSync, SyncPlan
 
 if TYPE_CHECKING:
     from argparse import Namespace
@@ -36,6 +38,8 @@ if TYPE_CHECKING:
 
 ARCHITECTURES_DEFAULT = "amd64,arm64"
 INDICES_EXCLUDE_DEFAULT = ""
+# -> [CONFIG.md](CONFIG.md#sync)
+MAX_DELETE_PERCENT_DEFAULT = 50
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -87,6 +91,33 @@ def _selection(pars: Namespace) -> tuple[list[str] | None, list[str] | None]:
     return archs, excludes
 
 
+def _refuse_other_dist(source_url: str, target_url: str) -> None:
+    """Refuse a sync whose target dist differs from its source dist.
+
+    A sync deletes only what the target's indices named, and they name the target dist's own
+    tree, so the source and target must be one dist in one layout
+    -> [VALIDATION.md](VALIDATION.md#debian-source-strings).
+
+    Args:
+        source_url: The source deb source string.
+        target_url: The target deb source string.
+
+    Raises:
+        RepoParamsException: Either deb source string is invalid.
+        ActionException: The two name different dists, or one layout is flat and the other
+            componented.
+    """
+    source, target = RepoParams(), RepoParams()
+    source.from_deb_source(source_url)
+    target.from_deb_source(target_url)
+    if source.dist != target.dist or source.is_flat != target.is_flat:
+        layout = {False: "componented", True: "flat"}
+        raise ActionException(
+            f"target dist {quote_brief(target.dist)} ({layout[target.is_flat]}) is not the "
+            f"source dist {quote_brief(source.dist)} ({layout[source.is_flat]})"
+        )
+
+
 class ActionSync(Action):
     """Sync debian repo from source repository.
 
@@ -106,14 +137,20 @@ class ActionSync(Action):
             create_path: Create path or bucket if True.
 
         Raises:
-            ActionException: An `--architectures` token is not an architecture name; refused
-                before any storage is opened, so no target path or bucket is created.
+            ActionException: An `--architectures` token is not an architecture name, or the
+                target dist is not the source dist; refused before any storage is opened, so no
+                target path or bucket is created.
         """
         archs, indices_exclude = _selection(pars)
+        _refuse_other_dist(pars.source_url, pars.target_url)
         super().__init__(pars)
         self.verify_existing: bool = pars.verify_existing
         self.indices_only: bool = pars.indices_only
         self.allow_release_rollback: bool = pars.allow_release_rollback
+        # one budget for every pass of the run -> [VALIDATION.md](VALIDATION.md#deletion-limit)
+        self._budget = DeletionBudget(pars.max_delete_percent)
+        self._deleted: set[str] = set()
+        self._withheld: set[str] = set()
         self.source_url: str = pars.source_url
         self.target_url: str = pars.target_url
 
@@ -141,6 +178,10 @@ class ActionSync(Action):
         """
         print(f"Added {diff.count_pkgs_to_copy()} packages.")
         print(f"Removed {diff.count_pkgs_to_remove()} packages.")
+        print(f"Deleted {len(self._deleted)} objects.")
+        print(f"Refused {len(self.source_repo.refused_payloads())} index keys.")
+        if self._withheld:
+            print(f"Kept {len(self._withheld)} objects another dist may claim.")
         print(
             f"{self._target_metrics.write_objects_total} objects "
             f"({naturalsize(self._target_metrics.write_bytes)}) transferred."
@@ -153,8 +194,17 @@ class ActionSync(Action):
             diff: Repository diff object.
             source: The source repository the sync read.
         """
+        # the keys come from remote indices and are unbounded, so only the first are listed
+        # -> [STYLE.md](STYLE.md#logging)
+        deleted = sorted(self._deleted)
+        refused = sorted(source.refused_payloads())
         json_dict: dict[str, Any] = {
             "packages": diff.dump(),
+            "deleted": deleted[:LINES_MAX],
+            "deleted_total": len(deleted),
+            "refused": refused[:LINES_MAX],
+            "refused_total": len(refused),
+            "withheld_total": len(self._withheld),
             "transfer": {"metrics": {}},
         }
         json_dict["transfer"]["metrics"]["source_storage"] = source.storage.metrics.dump()
@@ -166,6 +216,10 @@ class ActionSync(Action):
         """Sync debian repo from source storage to target storage."""
         if self.allow_release_rollback:
             logger.warning("Release freshness checks skipped: --allow-release-rollback is set")
+        if self._budget.max_percent >= NO_DELETE_LIMIT_PERCENT:
+            logger.warning(
+                "Deletion limit off: --max-delete-percent is %d", NO_DELETE_LIMIT_PERCENT
+            )
 
         with recorded_write(self.target_repo.storage, self.history_retention):
             # a peer may commit before `history_lock` is granted, so the target every pass
@@ -225,13 +279,29 @@ class ActionSync(Action):
             False when the plan was empty, so nothing was synced.
         """
         logger.info("Building filelists...")
-        plan = self.source_repo.build_sync_lists(self.target_repo, indices_only=self.indices_only)
+        plan = self.source_repo.build_sync_lists(
+            self.target_repo, indices_only=self.indices_only, budget=self._budget
+        )
+        self._record(plan)
         if plan.is_empty():
             logger.info("Nothing to sync.")
             return False
         # a ChecksumException propagates to discard the transaction; cli.py logs it
         self.source_repo.sync(self.target_repo, plan)
         return True
+
+    def _record(self, plan: SyncPlan) -> None:
+        """Record what a pass deletes and withholds, for the run's report.
+
+        A later pass plans against the target the earlier one staged, so a key withheld once and
+        deleted later counts as deleted.
+
+        Args:
+            plan: The pass's plan.
+        """
+        self._deleted.update(plan.delete)
+        self._withheld.update(plan.withheld)
+        self._withheld -= self._deleted
 
     def _check_fresh(self, *floors: str | None) -> None:
         """Check the loaded source Release against each floor, in order.
@@ -286,7 +356,7 @@ class ActionSync(Action):
             target: The loaded target repository.
         """
         logger.info("---------- Verify target repo packages...")
-        # orphans are left to the sync's own purge
+        # orphans are left to `check --fix` -> [CONFIG.md](CONFIG.md#check)
         report = target.verify_payloads(fix=True)
         if report.failed > report.fixed:
             logger.warning(
@@ -348,6 +418,16 @@ class ActionSync(Action):
             help="accept a source Release older than the target or past its Valid-Until",
             action=BooleanOptionalAction,
             default=False,
+        )
+
+        parser.add_env_argument(
+            "--max-delete-percent",
+            env="DEBKIT_MAX_DELETE_PERCENT",
+            dest="max_delete_percent",
+            help="largest share, in percent, of the objects the target indices named that one "
+            f"sync may delete; {NO_DELETE_LIMIT_PERCENT} disables the limit",
+            type=percent_type,
+            default=MAX_DELETE_PERCENT_DEFAULT,
         )
 
         parser.add_argument(

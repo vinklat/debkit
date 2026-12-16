@@ -19,7 +19,7 @@ from debkit.repo.index_selection import ComponentNames, select_index_entry
 from debkit.repo.log_cap import CappedLines
 from debkit.repo.package import PackageException
 from debkit.repo.packages import diff_packages
-from debkit.repo.params import RepoParams
+from debkit.repo.params import RepoParams, is_own_tree_payload
 from debkit.repo.release import (
     ROOT_RELEASE_KEYS,
     DroppedToken,
@@ -55,6 +55,40 @@ class IndexTarget:
 
     digests: dict[str, str] | None
     known_published: bool
+
+
+@dataclass(frozen=True)
+class NamedKeys:
+    """The keys a repository's indices name, by role.
+
+    A sync deletes only keys the target's old indices named and the source no longer names, so
+    both sides read this one value -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+    Attributes:
+        indices: Every index path the index set holds, root Release files included.
+        payloads: Every payload path the package set holds.
+        refused: Every `Filename` key the payload-key rule refused; never copied nor deleted.
+    """
+
+    indices: frozenset[str]
+    payloads: frozenset[str]
+    refused: frozenset[str]
+
+    def owned(self) -> frozenset[str]:
+        """The keys a sync of this side may copy, and the only ones a later sync may delete.
+
+        Returns:
+            The indices and the payloads.
+        """
+        return self.indices | self.payloads
+
+    def all(self) -> frozenset[str]:
+        """Every key the indices name, refused ones included.
+
+        Returns:
+            The indices, the payloads, and the refused keys.
+        """
+        return self.owned() | self.refused
 
 
 class RepoReadException(Exception):
@@ -339,6 +373,54 @@ class Repo:
                 }
         return stats
 
+    def refused_payloads(self) -> set[str]:
+        """Collect the keys the payload-key rule refused in any index of the repository.
+
+        Returns:
+            Every refused `Filename` key, which no purge treats as an orphan
+            -> [VALIDATION.md](VALIDATION.md#filename-safety).
+        """
+        return {
+            key
+            for component in self.components.values()
+            for packages in component.containers()
+            for key in packages.refused
+        }
+
+    def named_keys(self, indices: Iterable[str] | None = None) -> NamedKeys:
+        """Name every key the loaded indices name, by role.
+
+        Args:
+            indices: The index set, as `_get_indices` returned it to a caller that already
+                built it; None builds it.
+
+        Returns:
+            The index set, the payload set, and the refused keys.
+        """
+        return NamedKeys(
+            frozenset(self._get_indices() if indices is None else indices),
+            frozenset(self._payload_files()),
+            frozenset(self.refused_payloads()),
+        )
+
+    def owned_keys(self) -> NamedKeys:
+        """Name what this dist's own Release and loaded indices name, whatever the selection.
+
+        A sync deletes from the target only keys this names. Every safe key the root Release
+        lists is the dist's own, so an index a narrowed selection drops is still named; a payload
+        is named only by an index that loaded -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Returns:
+            `named_keys`, its index set widened to every safe index the root Release lists.
+        """
+        own_tree = self.params.own_tree
+        listed = {
+            entry.path
+            for entry in self.release.listed_indices()
+            if self._index_path_is_safe(entry) and not is_own_tree_payload(entry.path, own_tree)
+        }
+        return self.named_keys(listed.union(self._get_indices()))
+
     def get_packages(self) -> Generator[Package]:
         """Get every package of the repository, each payload once.
 
@@ -441,6 +523,12 @@ class Repo:
             fetched = self.release.root_digests.get(release_key)
             return [] if fetched is None else [fetched]
 
+        # a binary package in the own tree is a payload by its key alone, so its stanzas, which
+        # the signed Release chains by digest, record it even where a Release lists the key too
+        # -> [CRYPTO.md](CRYPTO.md#verification-order)
+        if is_own_tree_payload(filename, self.params.own_tree):
+            return self._stanza_records(filename)
+
         # a package index is remote metadata, so a stanza naming a path the signed Release
         # also covers would define that path's content instead of the GPG-rooted Release.
         # The Release owns every key inside its digest block, keyed by the path it lists, and
@@ -453,9 +541,22 @@ class Repo:
                 if release_key in release.digests
             ]
 
-        # only paths outside every block fall to the containers, each keyed by the `Filename`
-        # field it parsed, so this is one dict lookup and a path no index names simply misses.
-        # A suffix gate here would have to track every compression `dpkg-source` emits
+        # only paths outside every block fall to the containers
+        return self._stanza_records(filename)
+
+    def _stanza_records(self, filename: str) -> list[dict[str, str]]:
+        """Collect the records the loaded indices keep for a payload.
+
+        Each container is keyed by the `Filename` field it parsed, so this is one dict lookup
+        and a path no index names simply misses. A suffix gate here would have to track every
+        compression `dpkg-source` emits.
+
+        Args:
+            filename: The name of the file.
+
+        Returns:
+            Every stanza record keyed by the file; empty when none is.
+        """
         return [
             record
             for component in self.components.values()
@@ -513,6 +614,7 @@ class Repo:
         archs = set(selection.archs)
         arch_universe = archs | set(selection.declared.kept)
         excludes = self.params.indices_exclude or []
+        own_tree = self.params.own_tree
 
         def selected(key: str) -> bool:
             return select_index_entry(
@@ -538,10 +640,18 @@ class Repo:
                     continue
                 ret[path] = IndexTarget(self.release.digests.get(key), known_published=True)
 
+        # a binary package in the own tree is a payload by its key alone, so the payload plan
+        # alone copies or deletes it and the two never disagree
+        # -> [VALIDATION.md](VALIDATION.md#index-selection)
+        payload_listed = 0
         # a hostile Release can list many unsafe keys within its size cap
         with CappedLines(logger, "unsafe index paths in Release") as unsafe:
             for entry in self.release.listed_indices():
                 if entry.path in ret:
+                    continue
+
+                if is_own_tree_payload(entry.path, own_tree):
+                    payload_listed += 1
                     continue
 
                 if not selected(entry.key):
@@ -558,6 +668,13 @@ class Repo:
                 # listed is not published; the transfer settles it
                 ret[entry.path] = IndexTarget(entry.digests, known_published=False)
 
+        if payload_listed:
+            self._log_once(
+                logging.INFO,
+                ("payloads listed", payload_listed),
+                "Release lists %d binary packages in the dist tree; mirrored as payloads.",
+                payload_listed,
+            )
         return ret
 
     def _component_names(self, components: list[str]) -> ComponentNames | None:
@@ -606,23 +723,27 @@ class Repo:
 
         A stanza `Filename` a Release digest block also lists is an index, not a
         payload: the index set alone decides whether it is copied or purged, so index
-        selection and the payload copy and removal cannot disagree
+        selection and the payload copy and removal cannot disagree. A binary package in the own
+        tree stays a payload, which `_get_indices` leaves out
         -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
             paths: Stanza paths, as `str(Package)` gives them.
 
         Returns:
-            The paths no Release digest block lists.
+            The paths no Release digest block lists, and the own-tree binary packages.
         """
         ret: set[str] = set()
         # one walk of the Release blocks, not one per package
         owned_keys = self._release_keys()
+        own_tree = self.params.own_tree
 
         # a hostile index can name many Release-owned paths
         with CappedLines(logger, "Release-owned paths in indices") as owned:
             for path in paths:
-                if self.params.release_key(path) in owned_keys:
+                if self.params.release_key(path) in owned_keys and not is_own_tree_payload(
+                    path, own_tree
+                ):
                     if self._first_report(("Release-owned", path)):
                         owned.add(
                             "%s is named by a Release digest block, not mirrored as a package",

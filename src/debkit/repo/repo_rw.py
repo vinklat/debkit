@@ -24,14 +24,21 @@ from debkit.repo.params import FLAT_COMPONENT, SOURCE_ARCH
 from debkit.repo.shared_root import (
     ConsistencyLists,
     SharedRoot,
-    missing_and_unclaimed,
+    listed_dists,
+    missing_payloads,
+    probe_nested_dists,
+    refuse_overlap,
     shared_root_claims,
+    unclaimed,
     unlisted_shared_root,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from txstore import Storage
 
+    from debkit.repo import NamedKeys
     from debkit.repo.package import Package
 
 logger = logging.getLogger(__name__)
@@ -115,6 +122,7 @@ class RepoRW(Repo):
             fields_patterns: Compiled pattern per package field.
 
         Raises:
+            RepoReadException: Another dist nests in this one's `dists/` tree, or the reverse.
             StorageException: If the backend fails to delete a payload.
 
         Returns:
@@ -131,7 +139,14 @@ class RepoRW(Repo):
         if not removed:
             return False
 
-        shared = self.shared_root()
+        # a flat layout has no `dists/` tree to share, so it is never listed
+        existing = None if self.params.is_flat else self.held_paths()
+        self.refuse_nested_dists(existing)
+        shared = (
+            self.shared_root(existing)
+            if existing is not None
+            else unlisted_shared_root(self.params)
+        )
         for filename in sorted(removed):
             if not shared.deletable(filename):
                 logger.info(
@@ -158,6 +173,27 @@ class RepoRW(Repo):
             for arch in self.get_archs()
             if arch != SOURCE_ARCH and (arch or self.params.is_flat)
         ]
+
+    def refuse_nested_dists(
+        self, existing: set[str] | None, components: Iterable[str] = ()
+    ) -> None:
+        """Refuse a root where another dist nests in this one's `dists/` tree, or the reverse.
+
+        A listing names every other dist; without one, a dist is found by probing its root
+        Release -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Args:
+            existing: Paths this repository's storage listing returned; None probes instead.
+            components: The components a probing write adds to.
+
+        Raises:
+            RepoReadException: Another dist nests with this one.
+        """
+        if existing is not None:
+            refuse_overlap(self.params, listed_dists(existing))
+            return
+        written = {*(self.params.components or ()), *self.components, *components}
+        probe_nested_dists(self.storage, self.params, sorted(written))
 
     def insert_pkg(self, component_name: str, arch: str, package: Package) -> None:
         """Add deb package object to the repo.
@@ -275,25 +311,28 @@ class RepoRW(Repo):
             with_digests: Also collect the digests the other dists record, for a caller that
                 judges a payload's bytes. Defaults to False.
 
+        Raises:
+            RepoReadException: Another dist nests in this one's `dists/` tree, or the reverse.
+
         Returns:
-            The claims; unknown when the storage cannot list, so only the own index tree is
-            deletable.
+            The claims; unknown when the storage cannot list, so only the own index tree's
+            non-payload keys are deletable.
         """
         return shared_root_claims(self.storage, self.params, existing, with_digests=with_digests)
 
     def consistency_lists(
-        self, payloads: set[str], *, with_digests: bool = False
+        self, named: NamedKeys, *, with_digests: bool = False
     ) -> ConsistencyLists:
         """List what this repository's own storage lacks and what it holds unclaimed.
 
         Missing are the payloads and the parsed component indices the listing lacks:
         the root Release files were just read and nothing is probed, so a listing that
         disagrees with a read cannot make them missing. Orphans are listed paths that
-        neither the package set nor the index set holds, and no other dist sharing the root
-        claims -> [CONFIG.md](CONFIG.md#check).
+        neither the package set nor the index set holds, no index refused, and no other dist
+        sharing the root claims -> [CONFIG.md](CONFIG.md#check).
 
         Args:
-            payloads: The payload paths the indices list, from `_payload_files()`.
+            named: What the indices name, from `named_keys()`.
             with_digests: Also collect the digests the other dists record, for a caller that
                 judges a corrupt payload. Defaults to False.
 
@@ -305,15 +344,14 @@ class RepoRW(Repo):
         if existing_files is None:
             return ConsistencyLists([], [], unlisted_shared_root(self.params))
 
-        indices = self._get_indices()
-        missing, orphans = missing_and_unclaimed(payloads, indices, existing_files)
+        missing = missing_payloads(named.payloads, existing_files)
         shared = self.shared_root(existing_files, with_digests=with_digests)
-        orphans = {file for file in orphans if shared.deletable(file)}
+        orphans = {file for file in unclaimed(named, existing_files) if shared.deletable(file)}
         parsed = {
             path for component in self.components.values() for path in component.get_indices_paths()
         }
         root_files = set(self.release.get_indices_paths())
-        missing |= (parsed & indices.keys()) - root_files - existing_files
+        missing |= (parsed & named.indices) - root_files - existing_files
         return ConsistencyLists(sorted(missing), sorted(orphans), shared)
 
     def check(self, *, fix: bool = False) -> CheckReport:
@@ -351,9 +389,9 @@ class RepoRW(Repo):
         Returns:
             The missing and orphan paths, and the failed and fixed counts.
         """
-        payload_set = self._payload_files()
-        missing, orphans, shared = self.consistency_lists(payload_set, with_digests=fix)
-        payloads = sorted(payload_set)
+        named = self.named_keys()
+        missing, orphans, shared = self.consistency_lists(named, with_digests=fix)
+        payloads = sorted(named.payloads)
         absent = set(missing)
         failed = 0
         fixed = 0

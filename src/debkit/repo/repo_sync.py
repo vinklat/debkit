@@ -7,16 +7,17 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, NamedTuple
 
 from txstore import StorageException, StorageNotFoundException, compare_digests
 
 from debkit._escape import brief_error, quote_brief
-from debkit.repo import IndexTarget, Repo
+from debkit.repo import IndexTarget, NamedKeys, Repo
 from debkit.repo.hashes import ChecksumException, refuse_past_recorded_size
 from debkit.repo.log_cap import CappedLines, named_first
-from debkit.repo.shared_root import SharedRoot, missing_and_unclaimed
+from debkit.repo.shared_root import SharedRoot, missing_payloads
 
 if TYPE_CHECKING:
     from debkit.repo.package import Package
@@ -29,6 +30,9 @@ logger.addHandler(logging.NullHandler())
 
 TRANSFER_MAX_ERR_RETRIES = 3
 
+# a deletion limit of this share sets no limit -> [VALIDATION.md](VALIDATION.md#deletion-limit)
+NO_DELETE_LIMIT_PERCENT = 100
+
 
 class SyncPlan(NamedTuple):
     """One pass of a sync, as `RepoSync.build_sync_lists` plans it.
@@ -38,11 +42,14 @@ class SyncPlan(NamedTuple):
         delete: Paths to delete from the target.
         unproven: Paths in `copy` no load or parse proved the source publishes, which `sync` skips
             when the source lacks them.
+        withheld: Paths the old target indices named and the source no longer names, kept
+            since another dist sharing the root may claim them.
     """
 
     copy: list[str]
     delete: list[str]
     unproven: set[str]
+    withheld: frozenset[str] = frozenset()
 
     def is_empty(self) -> bool:
         """Report whether the pass has nothing to copy or delete.
@@ -59,6 +66,112 @@ class RepoSyncException(Exception):
     def __init__(self, message: str) -> None:
         """Initialize with error message."""
         super().__init__(f"Repo sync: {message}")
+
+
+@dataclass
+class DeletionBudget:
+    """What one sync run may still delete, across every pass of its transaction.
+
+    The base is measured once, by the first pass that deletes, so a source that keeps changing
+    cannot spend a fresh limit in each pass -> [VALIDATION.md](VALIDATION.md#deletion-limit).
+
+    Attributes:
+        max_percent: The largest share of the base the run may delete, in percent;
+            `NO_DELETE_LIMIT_PERCENT` sets no limit.
+        base: The keys the old target indices named and the target held, as the first deleting
+            pass found them; None until then.
+        spent: The deletions the run's passes already planned.
+    """
+
+    max_percent: int
+    base: int | None = field(default=None, init=False)
+    spent: int = field(default=0, init=False)
+
+    def charge(self, deleting: int, base: Callable[[], int]) -> None:
+        """Charge a pass's deletions against the run's limit.
+
+        Args:
+            deleting: The deletions the pass plans.
+            base: Counts the keys the limit is a share of; only the first pass that deletes
+                calls it.
+
+        Raises:
+            RepoSyncException: If the run's deletions would exceed the limit.
+        """
+        total = self.spent + deleting
+        if deleting and self.max_percent < NO_DELETE_LIMIT_PERCENT:
+            if self.base is None:
+                self.base = base()
+            if total * 100 > self.max_percent * self.base:
+                raise RepoSyncException(
+                    f"would delete {total} of {self.base} objects the target indices named, "
+                    f"over the deletion limit of {self.max_percent}%"
+                )
+        self.spent = total
+
+
+class _PayloadPlan(NamedTuple):
+    """The payload part of one pass, as `RepoSync._plan_payloads` plans it."""
+
+    # payloads to copy, repairs included, sorted
+    copy: list[str]
+    # keys to delete, sorted
+    delete: list[str]
+    # deletion candidates another dist may claim
+    withheld: frozenset[str]
+
+
+def deletion_candidates(old: NamedKeys, new: NamedKeys, held: set[str]) -> set[str]:
+    """Name what a sync may delete: what the old target indices named and the source does not.
+
+    The one deletion rule of a sync; a key no old index named is never deleted, so a sync never
+    has to guess who owns it -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+    Args:
+        old: What the target's Release and indices named before the pass, as `owned_keys`
+            names it.
+        new: What the source's indices name.
+        held: Paths the target listing returned.
+
+    Returns:
+        `((old indices ∪ old payloads) − every key the source names) ∩ held`.
+    """
+    return set(old.owned() - new.all()) & held
+
+
+def _refuse_unmirrorable(source: Repo) -> None:
+    """Refuse a source with an index none of whose payloads can be mirrored.
+
+    Such a dist is misconfigured, as a dist synced under another name; a partly dropped index
+    is reported instead, since one bad record must not stop a mirror
+    -> [VALIDATION.md](VALIDATION.md#filename-safety).
+
+    Args:
+        source: The loaded source repository.
+
+    Raises:
+        RepoSyncException: If any index had its every stanza dropped as unsafe or refused,
+            naming each as `<component> <arch>`, or a flat one as its component.
+    """
+    slots: list[str] = []
+    for comp_name, component in source.components.items():
+        # every flat arch slot shares the one index
+        # -> [VALIDATION.md](VALIDATION.md#repository-index-paths)
+        if component.is_flat:
+            if any(packages.unmirrorable() for packages in component.containers()):
+                slots.append(comp_name)
+            continue
+        slots.extend(
+            f"{comp_name} {arch}"
+            for arch, packages in component.packages.items()
+            if packages.unmirrorable()
+        )
+    slots.sort()
+    if slots:
+        raise RepoSyncException(
+            "every stanza of the source index was refused or unsafe, so none of its "
+            f"payloads can be mirrored: {named_first(slots)}"
+        )
 
 
 def _settle_overwrites(
@@ -111,7 +224,12 @@ def _settle_overwrites(
 class RepoSync(Repo):
     """Class that extends Repo with sync functionality."""
 
-    def build_sync_lists(self, target_repo: RepoRW, indices_only: bool = False) -> SyncPlan:
+    def build_sync_lists(
+        self,
+        target_repo: RepoRW,
+        indices_only: bool = False,
+        budget: DeletionBudget | None = None,
+    ) -> SyncPlan:
         """Build filelists for sync.
 
         Process some optimizations for reduce copy and remove lists.
@@ -120,19 +238,29 @@ class RepoSync(Repo):
             target_repo: The target repo to sync with.
             indices_only: Force the index pass and plan no payload copy or deletion. Defaults to
                 False.
+            budget: The run's deletion limit, charged with this pass's deletions. Defaults to
+                None (no limit).
+
+        Raises:
+            RepoSyncException: If an index of the source can mirror no payload, or the pass's
+                deletions exceed the run's limit.
+            RepoReadException: If another dist nests in the target dist's `dists/` tree, or the
+                reverse.
 
         Returns:
-            The paths to copy, the paths to delete, and the copied index paths no load or parse
-            proved the source publishes.
+            The paths to copy, the paths to delete, the copied index paths no load or parse
+            proved the source publishes, and the deletions withheld for another dist.
         """
+        _refuse_unmirrorable(self)
         listed = target_repo.held_paths()
+        target_repo.refuse_nested_dists(listed)
         can_list = listed is not None
         existing_files = listed if listed is not None else set()
 
         indices = self._get_indices()
+        named = self.named_keys(indices)
 
-        copy_list: list[str] = []
-        delete_list: list[str] = []
+        payloads = _PayloadPlan([], [], frozenset())
         forced = True
         if not indices_only:
             diff = self.diff(target_repo.snapshot())
@@ -142,9 +270,15 @@ class RepoSync(Repo):
                 self.release.content_sha256 != target_repo.release.content_sha256
                 or not diff.is_empty()
             )
-            copy_list, delete_list = self._plan_payloads(
-                diff, indices, target_repo, existing_files, can_list=can_list
+            payloads = self._plan_payloads(
+                diff, named, target_repo, existing_files, can_list=can_list
             )
+            if budget is not None:
+                held = existing_files
+                budget.charge(
+                    len(payloads.delete),
+                    lambda: len(target_repo.owned_keys().owned() & held),
+                )
 
         logger.info("     indices: %d objects", len(indices))
         logger.info(" target repo: %d objects already existing", len(existing_files))
@@ -158,69 +292,64 @@ class RepoSync(Repo):
             if not indices[file].known_published and file not in existing_files
         }
 
-        return SyncPlan(copy_list + index_copies, delete_list, unproven)
+        return SyncPlan(payloads.copy + index_copies, payloads.delete, unproven, payloads.withheld)
 
     def _plan_payloads(
         self,
         diff: RepoDiff,
-        indices: Collection[str],
+        named: NamedKeys,
         target_repo: RepoRW,
         existing_files: set[str],
         *,
         can_list: bool,
-    ) -> tuple[list[str], list[str]]:
-        """Plan the payload copies and deletions a package diff and the target listing call for.
+    ) -> _PayloadPlan:
+        """Plan the payload copies a package diff calls for, and the deletions of the pass.
 
         Args:
             diff: This repo against the target.
-            indices: Every index path the index set holds.
+            named: What this repo's indices name.
             target_repo: The target repo to sync with.
             existing_files: Paths the target listing returned.
             can_list: Whether `existing_files` is a real listing of the target.
 
         Returns:
-            Payloads to copy, repairs included, and payloads to delete, orphans included; both
-            sorted.
+            Payloads to copy, repairs included; keys to delete, which only the old target indices
+            named; and the deletions withheld for another dist.
         """
-        all_pkg_files = self._payload_files()
+        all_pkg_files = named.payloads
         copy_pkg_files = diff.get_filenames_to_copy() & all_pkg_files
-        # a vanished stanza naming an index must not delete what the index set keeps, and a
-        # payload dropped from one arch index stays while another source index lists it
-        # -> [VALIDATION.md](VALIDATION.md#index-selection)
-        remove_pkg_files = self._drop_release_owned(diff.get_filenames_to_remove()) - all_pkg_files
 
-        # missing packages a previous failed sync left, and orphans; an unlisted target
-        # proves neither
+        # missing packages a previous failed sync left, and what the old target indices named
+        # that the source no longer names; an unlisted target proves neither
         repair_files: set[str] = set()
-        purge_files: set[str] = set()
+        candidates: set[str] = set()
         if can_list:
-            repair_files, purge_files = missing_and_unclaimed(
-                all_pkg_files, indices, existing_files, planned=copy_pkg_files | remove_pkg_files
-            )
+            repair_files = missing_payloads(all_pkg_files, existing_files, copy_pkg_files)
+            candidates = deletion_candidates(target_repo.owned_keys(), named, existing_files)
         source_digests = self._source_digests(diff.get_pkgs_to_copy())
         copy_pkg_files = self._reduce_copies(
             source_digests, copy_pkg_files, target_repo, existing_files
         )
         # what a copy overwrites: a held payload whose stored digests disagree
         replaced = {path: source_digests[path] for path in copy_pkg_files & existing_files}
-        # another dist sharing the root keeps its tree and the payloads it lists, and the bytes
-        # its indices pin; reading those claims loads every other dist, so only a pass that
-        # deletes or overwrites a held payload reads them
-        if can_list and (purge_files or remove_pkg_files or replaced):
+        # another dist sharing the root keeps what its indices list, and the bytes they pin;
+        # reading those claims loads every other dist, so only a pass that deletes or overwrites
+        # reads them
+        delete_files: set[str] = set()
+        if can_list and (candidates or replaced):
             shared = target_repo.shared_root(existing_files, with_digests=bool(replaced))
-            purge_files = {file for file in purge_files if shared.deletable(file)}
-            remove_pkg_files = {file for file in remove_pkg_files if shared.deletable(file)}
+            delete_files = {file for file in candidates if shared.deletable(file)}
             copy_pkg_files -= _settle_overwrites(shared, replaced, target_repo)
-        # files a previous failed sync never got to delete
-        remove_pkg_files &= existing_files
+        withheld = frozenset(candidates - delete_files)
 
         logger.info(" source repo: %d packages (total)", len(all_pkg_files))
         logger.info("     to copy: %d packages", len(copy_pkg_files))
-        logger.info("   to remove: %d packages", len(remove_pkg_files))
-        logger.info("   to repair: %d objects (corrupted or missing)", len(repair_files))
-        logger.info("    to purge: %d objects (orphans)", len(purge_files))
+        logger.info("   to repair: %d objects (missing)", len(repair_files))
+        logger.info("   to delete: %d objects", len(delete_files))
+        if withheld:
+            logger.info("        kept: %d objects another dist may claim", len(withheld))
 
-        return sorted(copy_pkg_files | repair_files), sorted(remove_pkg_files | purge_files)
+        return _PayloadPlan(sorted(copy_pkg_files | repair_files), sorted(delete_files), withheld)
 
     @staticmethod
     def _source_digests(packages: list[Package]) -> dict[str, dict[str, str]]:

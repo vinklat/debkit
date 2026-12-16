@@ -64,6 +64,11 @@ def positive_int_type(value: str) -> int:
     return _int_type(value, 1)
 
 
+def percent_type(value: str) -> int:
+    """Parse a share in percent: ``0..100``."""
+    return _int_type(value, 0, 100)
+
+
 def history_max_age_type(value: str) -> int:
     """Parse a history age in days: ``0..HISTORY_MAX_AGE_LIMIT``, ``0`` disables pruning."""
     return _int_type(value, 0, HISTORY_MAX_AGE_LIMIT)

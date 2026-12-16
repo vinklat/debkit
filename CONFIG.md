@@ -96,8 +96,14 @@ Insert takes exactly one of `--changes-filename` and `--deb-filename`; neither o
 | `--architectures` | `DEBKIT_ARCHITECTURES` | `amd64,arm64` | Comma-separated list; `source` selects source packages → [VALIDATION.md](VALIDATION.md#architectures) |
 | `--indices-exclude` | `DEBKIT_INDICES_EXCLUDE` | empty string | Comma-separated globs of Release-listed index paths to skip → [VALIDATION.md](VALIDATION.md#index-exclude-globs) |
 | `--allow-release-rollback` | `DEBKIT_ALLOW_RELEASE_ROLLBACK` | off | Skips the Release freshness checks → [CRYPTO.md](CRYPTO.md#release-freshness) |
+| `--max-delete-percent` | `DEBKIT_MAX_DELETE_PERCENT` | `50` | Largest share, in percent, of the held objects the target's indices named that one run may delete; `100` sets no limit → [VALIDATION.md](VALIDATION.md#deletion-limit) |
 | `--verify-existing` | none | off | Verify target packages before the first pass → [CRYPTO.md](CRYPTO.md#verification-failures) |
 | `--indices-only` | none | off | Sync index objects only |
+
+A sync deletes only what the target's own indices named and the source no longer names; an orphan no
+index named is left to [`check --fix`](#check) → [VALIDATION.md](VALIDATION.md#index-selection). The
+source and target name one dist in one layout →
+[VALIDATION.md](VALIDATION.md#debian-source-strings).
 
 ## Check
 
@@ -107,11 +113,12 @@ Insert takes exactly one of `--changes-filename` and `--deb-filename`; neither o
 
 Also accepts `--architectures` and `--indices-exclude` with the same variables and defaults as
 [Sync](#sync): a check builds its index and package sets the same way a sync does, so other values
-report the difference as missing or orphan objects. `--fix` deletes those orphans, so a check
-narrower than the sync that built the mirror purges what it leaves out; what another dist sharing
-the target root claims is never an orphan → [VALIDATION.md](VALIDATION.md#index-selection). Missing
-are only the payloads and the parsed component indices the target listing lacks: the root Release
-files were just read, and nothing is probed.
+report the difference as missing or orphan objects. `--fix` deletes those orphans, the one command
+that does, so a check narrower than the sync that built the mirror purges what it leaves out; what
+another dist sharing the target root claims, and a key an index refused, is never an orphan →
+[VALIDATION.md](VALIDATION.md#index-selection). Missing are only the payloads and the parsed
+component indices the target listing lacks: the root Release files were just read, and nothing is
+probed.
 
 ## Log
 

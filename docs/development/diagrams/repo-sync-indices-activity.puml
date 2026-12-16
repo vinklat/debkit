@@ -60,9 +60,9 @@ partition "release.listed_indices()" {
       else (kept)
         :indices[path] = entry.digests, not known published;
         note right
-          nothing is probed here: the
-          orphan pass must see every
-          path the Release lists
+          nothing is probed here: a sync
+          deletes no path the source
+          Release lists
         end note
       endif
     endif

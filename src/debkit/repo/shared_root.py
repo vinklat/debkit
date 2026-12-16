@@ -8,7 +8,7 @@ dist's indices list keeps a path from deletion or replacement
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import TYPE_CHECKING, NamedTuple
 
 from txstore import StorageException, StorageNotSupportedException, compare_digests
@@ -18,18 +18,29 @@ from debkit.repo import Repo, RepoReadException
 from debkit.repo.component import ComponentException, IndexLoad
 from debkit.repo.gnupg import GPGVerifyException
 from debkit.repo.hashes import ChecksumException, has_sha
-from debkit.repo.index_selection import parse_listed_index
+from debkit.repo.index_selection import ComponentNames, parse_listed_index
 from debkit.repo.log_cap import CappedLines, named_first
 from debkit.repo.package import PackageException
 from debkit.repo.packages import PackagesException
-from debkit.repo.params import SOURCE_ARCH, RepoParams, is_safe_name
+from debkit.repo.params import (
+    SOURCE_ARCH,
+    RepoParams,
+    is_own_tree_payload,
+    is_safe_name,
+    reads_as_index_dir,
+)
 from debkit.repo.release import Release, ReleaseReadException, RootRelease
 
 if TYPE_CHECKING:
     from txstore import Storage
 
+    from debkit.repo import NamedKeys
+
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
+
+# the root Release names of a dist, whose keys name the dists of a root
+_DIST_RELEASE_NAMES = ("Release", "InRelease")
 
 
 class SharedRoot(NamedTuple):
@@ -58,12 +69,15 @@ class SharedRoot(NamedTuple):
             path: Storage path in the target root.
 
         Returns:
-            False for a path another dist claims, and for any path outside the own index tree
-            while another dist's payloads are unknown.
+            False for a path another dist claims; while another dist's payloads are unknown,
+            True only for a path in the own index tree that is no binary package, since an
+            unnamed dist nested there may list it.
         """
         if path in self.claimed:
             return False
-        return self.complete or path.startswith(self.prefix)
+        if self.complete:
+            return True
+        return path.startswith(self.prefix) and not is_own_tree_payload(path, self.prefix)
 
     def corrupt_deletable(self, path: str, digests: dict[str, str]) -> bool:
         """Report whether a payload whose bytes fail the own indices may be deleted.
@@ -151,8 +165,8 @@ def unlisted_shared_root(params: RepoParams) -> SharedRoot:
         params: The repository's parameters.
 
     Returns:
-        No claims; for a componented layout incomplete, so nothing outside the own index tree
-        is deletable.
+        No claims; for a componented layout incomplete, so only the own index tree's
+        non-payload keys are deletable.
     """
     if not _has_dists_tree(params):
         return _FLAT_ROOT
@@ -194,6 +208,112 @@ def _listed_slots(release: Release) -> dict[str, set[str]]:
     return slots
 
 
+def listed_dists(existing: Iterable[str]) -> set[str]:
+    """Name the dists of a root by their root Release keys, `dists/<dist>/(In)Release`.
+
+    A dist name may hold `/`, as MongoDB's `bookworm/mongodb-org/8.0`, so it is read from the
+    key of its Release, never from a path segment. A name reading as a component's index
+    directory is that component's Release -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+    Args:
+        existing: Paths a target listing returned.
+
+    Returns:
+        Each dist a root Release key names.
+    """
+    dists: set[str] = set()
+    for path in existing:
+        head, _, name = path.rpartition("/")
+        if name not in _DIST_RELEASE_NAMES or not head.startswith("dists/"):
+            continue
+        dist = head.removeprefix("dists/")
+        if not reads_as_index_dir(dist):
+            dists.add(dist)
+    return dists
+
+
+def refuse_overlap(params: RepoParams, dists: Iterable[str]) -> None:
+    """Refuse a root where another dist's tree lies inside the own one's, or the reverse.
+
+    Each dist writes and deletes in its own `dists/<dist>/` tree, so a nested one would change
+    the other's indices -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+    Args:
+        params: The own dist's parameters.
+        dists: The other dists of the root, as `listed_dists` names them.
+
+    Raises:
+        RepoReadException: Another dist's name is a path prefix of the own one, or the reverse.
+    """
+    own = params.dist
+    if params.is_flat or not own:
+        return
+    for dist in sorted(dists):
+        if dist.startswith(f"{own}/") or own.startswith(f"{dist}/"):
+            raise RepoReadException(
+                f"dists {quote_brief(own)} and {quote_brief(dist)} nest in one dists/ tree"
+            )
+
+
+def _nesting_names(dist: str, components: Iterable[str]) -> set[str]:
+    """Name every dist that would nest with `dist`, given the components it writes.
+
+    Args:
+        dist: The own dist, which may hold `/`.
+        components: The components the own dist writes, each of which may hold `/`.
+
+    Returns:
+        Each proper prefix of `dist`, and each `<dist>/<prefix>` of a component, by `/`
+        segments; a name reading as an index directory names no dist.
+    """
+    parts = dist.split("/")
+    names = {"/".join(parts[:end]) for end in range(1, len(parts))}
+    for component in components:
+        segments = component.split("/")
+        names.update(f"{dist}/{'/'.join(segments[:end])}" for end in range(1, len(segments) + 1))
+    return {name for name in names if not reads_as_index_dir(name)}
+
+
+def probe_nested_dists(storage: Storage, params: RepoParams, components: Iterable[str]) -> None:
+    """Refuse a nesting dist found by probing its root Release, for a caller that does not list.
+
+    A probe cannot find every dist nested below a component the own dist does not write, but
+    that dist's tree is no key the caller writes -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+    Args:
+        storage: The target storage.
+        params: The own dist's parameters.
+        components: The components the caller writes.
+
+    Raises:
+        RepoReadException: A dist whose tree nests with the own one has a root Release.
+        StorageException: A probe fails.
+    """
+    if params.is_flat or not params.dist:
+        return
+    found = {
+        name
+        for name in _nesting_names(params.dist, components)
+        if any(storage.exists(f"dists/{name}/{release}") for release in _DIST_RELEASE_NAMES)
+    }
+    refuse_overlap(params, found)
+
+
+def _unnamed_tree(path: str, dists: ComponentNames) -> bool:
+    """Report whether a `dists/` path lies under no named dist's tree.
+
+    Args:
+        path: A listed path under `dists/`, outside the own tree.
+        dists: The named dists, indexed by `/` segment so the walk stays linear in the path
+            -> [STYLE.md](STYLE.md#performance).
+
+    Returns:
+        True when no named dist's tree holds the path.
+    """
+    # a path below no name splits at its first segment, which is then no name either
+    return not dists.selects(dists.split(path.removeprefix("dists/"))[0] or "")
+
+
 def _claims_of(storage: Storage, dist: str) -> dict[str, list[dict[str, str]]]:
     """Load another dist of the root and return the payloads its indices list.
 
@@ -212,7 +332,8 @@ def _claims_of(storage: Storage, dist: str) -> dict[str, list[dict[str, str]]]:
 
     Returns:
         Each payload path the dist's binary and source indices list -> the digests each index
-        records, so a path two indices record differently keeps both.
+        records, so a path two indices record differently keeps both; a key the payload-key rule
+        refused records none, so it is never replaced nor deleted as a corrupt payload.
     """
     release = RootRelease(storage, RepoParams(dist=dist, verify_gpg=False, verify_digests=False))
     release.load()
@@ -235,6 +356,8 @@ def _claims_of(storage: Storage, dist: str) -> dict[str, list[dict[str, str]]]:
             for packages in component.packages.values():
                 for package in packages.packages.values():
                     claims.setdefault(str(package), []).append(package.get_digests())
+                for key in packages.refused:
+                    claims.setdefault(key, []).append({})
     return claims
 
 
@@ -263,7 +386,10 @@ def shared_root_claims(
 
     Returns:
         The claims; none for a flat layout, which has no `dists/` tree, and unknown when the
-        storage cannot list.
+        storage cannot list or a `dists/` path lies under no named dist's tree.
+
+    Raises:
+        RepoReadException: Another dist nests in the own one's tree, or the reverse.
     """
     if not _has_dists_tree(params):
         return _FLAT_ROOT
@@ -273,11 +399,16 @@ def shared_root_claims(
         except StorageNotSupportedException:
             return unlisted_shared_root(params)
 
-    prefix = f"{params.indices_prefix}/"
+    prefix = params.own_tree
     foreign = {
         path for path in existing if path.startswith("dists/") and not path.startswith(prefix)
     }
-    dists = sorted({path.split("/")[1] for path in foreign if path.count("/") >= 2})
+    # a dist nested in the own tree lists its Release there, so the whole listing is read
+    refuse_overlap(params, listed_dists(existing))
+    dists = sorted(listed_dists(foreign))
+    # a path under no named tree may belong to a dist with no Release, whose payloads are unknown
+    names = ComponentNames(frozenset(dists))
+    unnamed = sum(_unnamed_tree(path, names) for path in foreign)
     claimed = set(foreign)
     recorded: dict[str, list[dict[str, str]]] = {}
     unsafe = failed = 0
@@ -304,15 +435,17 @@ def shared_root_claims(
                 for path, records in claims.items():
                     recorded.setdefault(path, []).extend(records)
 
-    complete = not (unsafe or failed)
+    complete = not (unsafe or failed or unnamed)
     if not complete:
-        # past the cap, a dist that did not load may be only counted; this line keeps both
-        # kinds visible, and is the one line saying what they hold back
+        # past the cap, a dist that did not load may be only counted; this line keeps every
+        # kind visible, and is the one line saying what they hold back
         logger.warning(
-            "Shared root incomplete: %d dists with an unsafe name, %d failing to load; "
-            "nothing outside %s is deleted or overwritten.",
+            "Shared root incomplete: %d dists with an unsafe name, %d failing to load, "
+            "%d dists/ paths under no dist's Release; only indices in %s are deleted, "
+            "and nothing is overwritten.",
             unsafe,
             failed,
+            unnamed,
             prefix,
         )
     if dists:
@@ -325,25 +458,33 @@ def shared_root_claims(
     )
 
 
-def missing_and_unclaimed(
-    payloads: set[str],
-    indices: Collection[str],
-    existing_files: set[str],
-    planned: set[str] | None = None,
-) -> tuple[set[str], set[str]]:
-    """Compare a target listing with the package and index sets.
+def missing_payloads(
+    payloads: Collection[str], existing_files: set[str], planned: Collection[str] = ()
+) -> set[str]:
+    """List the payloads a target listing lacks, as a failed sync leaves them.
 
     Args:
         payloads: Every payload path the package set holds.
-        indices: Every index path the index set holds.
         existing_files: Paths the target listing returned.
-        planned: Paths a package diff already copies or removes, left out of both results.
-            Defaults to None (nothing planned).
+        planned: Paths a package diff already copies or removes, left out.
 
     Returns:
-        The payloads the listing lacks, and the listed paths neither set holds.
+        The payloads neither listed nor planned.
     """
-    planned = planned or set()
-    repair = payloads - planned - existing_files
-    purge = {file for file in existing_files - payloads - planned if file not in indices}
-    return repair, purge
+    return set(payloads) - set(planned) - existing_files
+
+
+def unclaimed(named: NamedKeys, existing_files: set[str]) -> set[str]:
+    """List the paths of a target listing its indices do not name; `check --fix` purges them.
+
+    A refused key is named too, so it is never an orphan
+    -> [VALIDATION.md](VALIDATION.md#filename-safety).
+
+    Args:
+        named: What the repository's indices name.
+        existing_files: Paths the target listing returned.
+
+    Returns:
+        The listed paths no index names.
+    """
+    return existing_files - named.all()

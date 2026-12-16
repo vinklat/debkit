@@ -84,16 +84,18 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   dists) through `log_cap.CappedLines`: at most `LINES_MAX` (10) lines, then one counting the rest.
 - Name the first `LINES_MAX` records in an error or summary naming such records (held payloads a
   sync would overwrite, the shared-root dists kept, the payloads a sync still failed after its
-  retries) and count the rest.
+  retries, the refused stanzas a rewrite leaves out, the source indices no payload of which can be
+  mirrored, the deleted and refused keys of a sync's JSON report) and count the rest.
 - Never cap a per-item line of the work itself (a verify, copy, or check failure, a held payload a
   sync copies again, a `check` listing) or the `using its indices` line naming the architectures a
   load selects: each is the only record of which item failed or was selected.
 - End a shared-root walk that leaves the root incomplete with one uncapped line counting its unsafe
-  dist names and the dists failing to load, since a failure past the cap is only counted.
+  dist names, the dists failing to load, and the `dists/` paths under no dist's Release, since a
+  failure past the cap is only counted.
 - Log the root Release token walks of every `Repo` selection (`load`, `get_archs`, the mirror index
   set) through `Repo._select`, each line once per repository; the selection query
   (`release.select_from_release`) logs nothing. Log an unsafe index path the root Release lists once
-  per repository too.
+  per repository too, and the count of own-tree binary packages it lists in one line.
 - A Release token reader returns why it dropped a token as a `DropReason`, whose value is the
   wording `Repo` logs, so the reader's tests compare reasons and the wording lives in one place.
 - Log only a Release's identifying, date, and selection fields on load (`release.py`

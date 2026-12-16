@@ -34,7 +34,7 @@ from txstore import (
 
 import debkit.repo as repo_package
 from debkit._escape import BRIEF_MAX, ERROR_MAX, brief_error, quote_brief
-from debkit.repo import Repo
+from debkit.repo import NamedKeys, Repo, RepoReadException
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
 from debkit.repo.log_cap import LINES_MAX
@@ -47,6 +47,7 @@ from debkit.repo.shared_root import (
     SharedRoot,
     _claims_of,
     _listed_slots,
+    listed_dists,
     shared_root_claims,
 )
 
@@ -1273,11 +1274,12 @@ def test_shared_root_counts_a_dist_that_did_not_load_past_the_cap_of_unsafe_ones
     assert not shared.complete
     refusals = [m for m in caplog.messages if "is not a safe name" in m]
     assert len(refusals) == LINES_MAX
-    held = "nothing outside dists/bookworm/ is deleted or overwritten."
+    held = "only indices in dists/bookworm/ are deleted, and nothing is overwritten."
     assert sum(held in m for m in caplog.messages) == 1
     assert not any("did not load" in m for m in caplog.messages)
     assert caplog.messages[-1] == (
-        f"Shared root incomplete: {LINES_MAX} dists with an unsafe name, 1 failing to load; {held}"
+        f"Shared root incomplete: {LINES_MAX} dists with an unsafe name, 1 failing to load, "
+        f"0 dists/ paths under no dist's Release; {held}"
     )
 
 
@@ -1287,7 +1289,7 @@ def test_consistency_lists_of_a_flat_layout_on_an_unlisted_storage_share_no_root
         make_storage_mock(list_raises=StorageNotSupportedException("list")), make_params(flat=True)
     )
 
-    shared = repo.consistency_lists(set()).shared
+    shared = repo.consistency_lists(NamedKeys(frozenset(), frozenset(), frozenset())).shared
 
     assert shared.complete
     assert shared.prefix == ""
@@ -1324,3 +1326,124 @@ def test_binary_archs_drops_the_source_arch_and_a_componented_empty_one(
     repo = RepoRW(make_storage_mock(), params)
 
     assert repo.binary_archs() == expected
+
+
+# --- dists named by their Release keys, nesting, and unknown trees -------------------------------
+
+_MONGO_8 = "bookworm/mongodb-org/8.0"
+_MONGO_7 = "bookworm/mongodb-org/7.0"
+
+
+def test_listed_dists_names_each_dist_by_its_root_release_key() -> None:
+    """A name may hold `/`; a component's Release and any other key name no dist."""
+    existing = {
+        "dists/bookworm/Release",
+        f"dists/{_MONGO_8}/InRelease",
+        f"dists/{_MONGO_8}/main/binary-amd64/Release",
+        "dists/bookworm/main/source/Release",
+        "dists/trixie/Release.gpg",
+        "dists/x/foo",
+        "pool/Release",
+    }
+
+    assert listed_dists(existing) == {"bookworm", _MONGO_8}
+
+
+def _loaded(root: Path, dist: str) -> RepoRW:
+    repo = RepoRW(StorageFS(str(root)), RepoParams(dist, ["main"], ["amd64"], verify_gpg=False))
+    repo.load()
+    return repo
+
+
+@pytest.mark.parametrize(("own", "other"), [("bookworm", _MONGO_8), (_MONGO_8, "bookworm")])
+def test_check_refuses_a_dist_nesting_with_another(tmp_path: Path, own: str, other: str) -> None:
+    """Either dist would write and delete in the other's tree, so both directions fail."""
+    write_dist(tmp_path, own, {"foo": "1"})
+    write_dist(tmp_path, other, {"bar": "1"})
+
+    with pytest.raises(RepoReadException, match="nest in one dists/ tree"):
+        _loaded(tmp_path, own).check(fix=True)
+
+    assert (tmp_path / payload_path("bar", "1")).exists()
+
+
+def test_check_fix_keeps_a_slash_named_sibling_dist(tmp_path: Path) -> None:
+    """MongoDB's sibling dists share `dists/bookworm/mongodb-org/`, so neither is an orphan of
+    the other, and each one's payloads in its own tree are its own."""
+    write_dist(tmp_path, _MONGO_8, {"foo": "8"}, in_dist_tree=True)
+    write_dist(tmp_path, _MONGO_7, {"foo": "7"}, in_dist_tree=True)
+
+    report = _loaded(tmp_path, _MONGO_8).check(fix=True)
+
+    assert report == CheckReport([], [], 0, 0)
+    assert (tmp_path / f"dists/{_MONGO_7}" / payload_path("foo", "7")).exists()
+    assert (tmp_path / f"dists/{_MONGO_7}/Release").exists()
+
+
+def test_shared_root_is_unknown_with_a_dists_path_under_no_release(tmp_path: Path) -> None:
+    """A tree with no Release may be a dist whose payloads are unknown, so only the own tree's
+    non-payload keys stay deletable."""
+    write_dist(tmp_path, "bookworm", {"foo": "1"})
+    write_dist(tmp_path, "trixie", {"bar": "1"})
+    stray = tmp_path / "dists/unnamed/main/binary-amd64/Packages"
+    stray.parent.mkdir(parents=True)
+    stray.write_bytes(b"")
+
+    shared = _loaded(tmp_path, "bookworm").shared_root()
+
+    assert not shared.complete
+    assert shared.deletable("dists/bookworm/main/i18n/Translation-en")
+    assert not shared.deletable("dists/bookworm/pool/main/f/foo/foo_1_amd64.deb")
+    assert not shared.deletable(payload_path("foo", "1"))
+
+
+def test_shared_root_of_slash_named_siblings_is_complete(tmp_path: Path) -> None:
+    """Every `dists/` path lies under a named dist's tree, though no dist is named `bookworm`."""
+    write_dist(tmp_path, _MONGO_8, {"bar": "1"}, in_dist_tree=True)
+    write_dist(tmp_path, _MONGO_7, {"baz": "1"}, in_dist_tree=True)
+
+    shared = _loaded(tmp_path, _MONGO_8).shared_root()
+
+    assert shared.complete
+    assert not shared.deletable(f"dists/{_MONGO_7}" + "/" + payload_path("baz", "1"))
+
+
+def test_check_fix_never_purges_a_key_the_own_index_refuses(tmp_path: Path) -> None:
+    """A refused key is named, so it is no orphan; another dist's tree may need it."""
+    refused = "dists/bookworm/main/binary-amd64/evil"
+    write_dist(tmp_path, packages={"foo": "1", "evil": "1"}, filenames={"evil": refused})
+
+    report = _loaded(tmp_path, "bookworm").check(fix=True)
+
+    assert report.orphans == []
+    assert (tmp_path / refused).exists()
+
+
+def test_check_fix_keeps_a_key_another_dist_refuses_in_the_own_tree(tmp_path: Path) -> None:
+    """The neighbour's stanza names a key in the own tree; it claims it, so it is kept."""
+    key = "dists/bookworm/pool/main/x/x/x_1_amd64.deb"
+    write_dist(tmp_path, "bookworm", {"foo": "1"})
+    write_dist(tmp_path, "trixie", {"x": "1"}, filenames={"x": key})
+
+    report = _loaded(tmp_path, "bookworm").check(fix=True)
+
+    assert key not in report.orphans
+    assert (tmp_path / key).exists()
+
+
+def test_check_fix_purges_a_stale_index_of_a_dropped_component(tmp_path: Path) -> None:
+    """Regression: a stale index no Release names froze the dist, since nothing claimed it as
+    an orphan; `check --fix` purges it and the payload only it named."""
+    write_dist(tmp_path, packages={"foo": "1"})
+    stale = tmp_path / "dists/bookworm/contrib/binary-amd64/Packages.gz"
+    stale.parent.mkdir(parents=True)
+    stale.write_bytes(b"stale")
+    dropped = tmp_path / payload_path("a", "1", "contrib")
+    dropped.parent.mkdir(parents=True)
+    dropped.write_bytes(b"deb 1")
+
+    report = _loaded(tmp_path, "bookworm").check(fix=True)
+
+    assert report.fixed == 2
+    assert not stale.exists()
+    assert not dropped.exists()

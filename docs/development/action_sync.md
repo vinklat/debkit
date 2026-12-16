@@ -19,6 +19,8 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
 | -- | -- | -- |
 | Retry loop | `action/action_sync.py` | `ActionSync.sync` runs `_sync_until_settled` inside `recorded_write` (wraps `maybe_transaction`), at most `MAX_UPDATED_REPO_RETRIES` passes |
 | Plan and copy | `repo/repo_sync.py` | `RepoSync.build_sync_lists()` plans; `RepoSync.sync()` copies each object through `_transfer_file()` |
+| Deletion | `repo/repo_sync.py`, `repo/__init__.py` | `deletion_candidates()` over the target's `Repo.owned_keys()` and the source's `Repo.named_keys()`; `DeletionBudget` charges every pass of one run → [VALIDATION.md](../../VALIDATION.md#deletion-limit) |
+| Same dist | `action/action_sync.py` | `_refuse_other_dist()` parses both source strings before any storage opens → [VALIDATION.md](../../VALIDATION.md#debian-source-strings) |
 | Transfer cap | `repo/__init__.py`, `repo/hashes.py`, `repo/repo_sync.py` | `Repo.max_recorded_size()` sets `max_size`; `RepoSync._transfer_file` refuses past it via `refuse_past_recorded_size()` → [VALIDATION.md](../../VALIDATION.md#object-sizes) |
 | Target writes | `repo/repo_rw.py` | `RepoRW.transfer_from()` passes `max_size` to the copy; `RepoRW.delete()` drops an object whose digests mismatch |
 
@@ -74,6 +76,21 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
   best-effort → [STORAGE.md](../../STORAGE.md#transactions).
 - Which index files `build_sync_lists` copies is decided from the root Release digest block →
   [repo_sync_indices.md](repo_sync_indices.md).
+- A sync deletes only what the target named before the pass and the source no longer names, so it
+  never has to guess who owns an object it did not place. 0.1.4 deleted every held object it could
+  not attribute; a source whose payloads it misread as none purged the whole mirror (#25). An orphan
+  no index named is now `check --fix`'s → [VALIDATION.md](../../VALIDATION.md#index-selection).
+- One `DeletionBudget` spans the run, its base counted by the first pass that deletes, so a source
+  that keeps changing cannot spend a fresh limit each pass; a pass over the limit fails before it
+  copies or deletes, and the transaction leaves the target as found →
+  [VALIDATION.md](../../VALIDATION.md#deletion-limit).
+- Before any pass, a source index whose every stanza was refused or unsafe fails the run, and a
+  target root where another dist nests with the own one fails it too →
+  [VALIDATION.md](../../VALIDATION.md#filename-safety),
+  [VALIDATION.md](../../VALIDATION.md#index-selection).
+- The report adds the objects deleted, the keys the source indices refused, and, when any, the
+  deletions withheld because another dist may claim them; JSON names the first `LINES_MAX` deleted
+  and refused keys and counts each → [STYLE.md](../../STYLE.md#logging).
 - Which of its storages follow redirects → [STORAGE.md](../../STORAGE.md#construction) (Redirect
   scope).
 - Exit groups: `RepoSyncException` is Sync; a digest mismatch and a source Release that fails
@@ -91,9 +108,11 @@ its refusal without retry, and the capped warnings for payloads whose source dig
 `tests/test_repo.py` covers `max_recorded_size`; `tests/test_action_sync.py` also covers that the
 source follows redirects and the sync target never does; `tests/test_action.py` covers the note
 `recorded_write` leaves for each transaction outcome and the `Transaction closed.` log;
-`tests/test_action_sync.py` covers a `check --fix` that commits and still fails;
-`tests/test_cli_main.py` covers how the CLI reports the notes →
-[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
+`tests/test_action_sync.py` covers a `check --fix` that commits and still fails, the own-tree
+payloads of #25 on a real tree, the provenance invariant over a table of target roots, the deletion
+limit, the same-dist refusal, and the report fields; `tests/test_repo_sync.py` covers
+`deletion_candidates` and `DeletionBudget`; `tests/test_cli_main.py` covers how the CLI reports the
+notes → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
 [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts

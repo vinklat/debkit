@@ -14,8 +14,10 @@ from debkit.repo.params import (
     SOURCE_ARCH,
     RepoParams,
     RepoParamsException,
+    is_own_tree_payload,
     is_valid_arch,
     pool_path,
+    reads_as_index_dir,
     remove_prefix_from_path,
 )
 
@@ -296,3 +298,177 @@ def test_pool_path_follows_the_debian_source_pool_layout(
 )
 def test_remove_prefix_from_path_strips_only_the_prefix_directory(path: str, expected: str) -> None:
     assert remove_prefix_from_path(path, "dists/bookworm") == expected
+
+
+_MONGO_DIST = "bookworm/mongodb-org/8.0"
+
+
+@pytest.mark.parametrize(
+    ("dist", "path"),
+    [
+        ("foo", "dists/foo/pool/main/x.deb"),
+        ("foo", "dists/foo/main/binary-amd64/x.udeb"),
+        ("foo", "dists/foo/main/binary-amd64/x-dbgsym.ddeb"),
+        (_MONGO_DIST, f"dists/{_MONGO_DIST}/main/binary-amd64/mongodb-org_8.0_amd64.deb"),
+        ("foo", "pool/main/x/x.deb"),
+        ("foo", "dists/foo/pool/x.DEB"),
+    ],
+    ids=[
+        "docker-pool",
+        "udeb",
+        "ddeb",
+        "mongodb-nested-dist",
+        "outside-dists",
+        "upper-case-suffix",
+    ],
+)
+def test_refuses_payload_key_accepts_a_binary_package_of_the_own_tree(dist: str, path: str) -> None:
+    """Docker, MongoDB, pgAdmin, and Proxmox keep their `.deb` files under the own dist tree."""
+    assert not RepoParams(dist=dist, components=["main"]).refuses_payload_key(path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "dists",
+        "dists/other/x.deb",
+        "dists/fooo/x.deb",
+        "Dists/other/InRelease",
+        "DISTS/foo/x.deb",
+        "Dists/foo/x.deb",
+        "diſts/other/x.deb",
+        "dists/foo/InRelease",
+        "dists/foo/inrelease",
+        "dists/foo/Release.gpg",
+        "dists/foo/main/binary-amd64/Packages.gz",
+        "dists/foo/main/i18n/Translation-en",
+        "dists/foo/main/binary-amd64/by-hash/SHA256/ab",
+        "dists/foo/x/Release",
+        "dists/FOO/x.deb",
+    ],
+    ids=[
+        "tree-root",
+        "other-dist",
+        "dist-name-prefix",
+        "case-variant-other",
+        "upper-case-own",
+        "case-variant-own",
+        "long-s",
+        "own-inrelease",
+        "own-inrelease-lower",
+        "own-signature",
+        "own-index",
+        "own-translation",
+        "own-by-hash",
+        "fabricated-dist",
+        "upper-case-dist",
+    ],
+)
+def test_refuses_payload_key_refuses_every_other_key_of_the_index_tree(path: str) -> None:
+    """Only an own-tree binary package is a payload; anything else could overwrite metadata, also
+    through a case-insensitive storage."""
+    assert RepoParams(dist="foo", components=["main"]).refuses_payload_key(path)
+
+
+def test_refuses_payload_key_refuses_the_whole_tree_without_a_dist() -> None:
+    """A layout with no dist has no own tree, so no key in `dists/` is its payload."""
+    assert RepoParams(components=["main"]).refuses_payload_key("dists/foo/pool/x.deb")
+
+
+def _flat_params() -> RepoParams:
+    params = RepoParams(dist="foo", components=["main"])
+    params.is_flat = True
+    return params
+
+
+def test_refuses_payload_key_leaves_a_flat_layout_alone() -> None:
+    """A flat layout has no `dists/` tree, so the path is an ordinary payload there."""
+    assert not _flat_params().refuses_payload_key("dists/other/InRelease")
+
+
+def test_in_index_tree_is_false_on_a_flat_layout() -> None:
+    assert not _flat_params().in_index_tree("Dists/x")
+
+
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        (RepoParams(dist="8.0", components=["main"]), "dists/8.0/"),
+        (RepoParams(dist=_MONGO_DIST, components=["main"]), f"dists/{_MONGO_DIST}/"),
+        (RepoParams(components=["main"]), ""),
+        (_flat_params(), ""),
+    ],
+    ids=["dist", "nested-dist", "no-dist", "flat"],
+)
+def test_own_tree_is_the_slash_terminated_index_tree(params: RepoParams, expected: str) -> None:
+    """The slash keeps `dists/8.0/` from prefixing `dists/8.0.1/`."""
+    assert params.own_tree == expected
+
+
+@pytest.mark.parametrize(
+    ("path", "tree", "expected"),
+    [
+        ("dists/foo/pool/x.deb", "dists/foo/", True),
+        ("dists/foo/x/Release", "dists/foo/", False),
+        ("dists/FOO/x.deb", "dists/foo/", False),
+        ("pool/x.deb", "dists/foo/", False),
+        ("dists/foo/x.deb", "", False),
+        ("dists/foo/pool/x.DEB", "dists/foo/", True),
+    ],
+    ids=[
+        "own-package",
+        "own-release",
+        "case-variant-dist",
+        "outside-tree",
+        "no-tree",
+        "case-variant-suffix",
+    ],
+)
+def test_is_own_tree_payload_holds_only_own_tree_binary_packages(
+    path: str, tree: str, expected: bool
+) -> None:
+    """The one own-tree payload rule the payload-key refusal and the shared root share."""
+    assert is_own_tree_payload(path, tree) is expected
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [("dists/x", True), ("Dists/x", True), ("diſts", True), ("pool/dists/x", False)],
+    ids=["exact", "case-variant", "long-s", "nested-segment"],
+)
+def test_in_index_tree_folds_the_first_segment(path: str, expected: bool) -> None:
+    assert RepoParams(dist="foo", components=["main"]).in_index_tree(path) is expected
+
+
+@pytest.mark.parametrize(
+    ("dist", "expected"),
+    [
+        ("bookworm/main/binary-amd64", True),
+        ("bookworm/main/source", True),
+        ("bookworm/mongodb-org/8.0/main/binary-arm64", True),
+        # two segments cannot be a component's index directory: a component is never empty
+        ("bookworm/binary-amd64", False),
+        ("bookworm/source", False),
+        ("bookworm/mongodb-org/8.0", False),
+        ("bookworm/main/binary", False),
+        ("bookworm", False),
+    ],
+)
+def test_reads_as_index_dir_needs_three_segments_ending_in_an_index_directory(
+    dist: str, expected: bool
+) -> None:
+    assert reads_as_index_dir(dist) is expected
+
+
+def test_from_deb_source_refuses_a_dist_reading_as_an_index_directory() -> None:
+    """Its `dists/<dist>/Release` would read as a component's Release, so no other dist of the
+    root could tell it is a dist."""
+    with pytest.raises(RepoParamsException, match="ends in an index directory"):
+        RepoParams().from_deb_source("https://example.com/debian bookworm/main/binary-amd64 main")
+
+
+def test_from_deb_source_accepts_a_flat_dist_reading_as_an_index_directory() -> None:
+    """A flat layout has no `dists/` tree, so its dist names no Release key there."""
+    p = RepoParams()
+    p.from_deb_source("https://example.com/debian bookworm/main/binary-amd64")
+    assert p.is_flat

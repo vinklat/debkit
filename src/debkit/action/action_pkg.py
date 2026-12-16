@@ -245,6 +245,8 @@ class ActionPkg(Action):
                 in the target.
             ChecksumException: If a transferred `.deb` does not match its `.changes` digest,
                 or is larger than the `Size` it lists.
+            RepoReadException: If another dist nests in the target dist's `dists/` tree, or
+                the reverse.
         """
         # `--incoming-url` is required for `insert`, so argparse already refused a missing one
         assert self.incoming_storage is not None, "insert without --incoming-url"
@@ -264,6 +266,9 @@ class ActionPkg(Action):
 
         with recorded_write(self.target_repo.storage, self.history_retention):
             target_before = self._load_target_or_setup()
+            # an insert never lists the root, so a nesting dist is found by its Release
+            # -> [VALIDATION.md](VALIDATION.md#index-selection)
+            self.target_repo.refuse_nested_dists(None, [self.component])
             binary_archs = self.target_repo.binary_archs()
             for filename in filenames:
                 # the pinned `Size` bounds each read of its payload

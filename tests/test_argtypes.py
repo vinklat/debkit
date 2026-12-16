@@ -16,10 +16,25 @@ from debkit.argtypes import (
     component_type,
     history_max_age_type,
     object_acl_type,
+    percent_type,
     pkg_pattern_type,
     positive_int_type,
     redirect_targets_type,
 )
+
+# ---------- deletion limit
+
+
+@pytest.mark.parametrize(("value", "expected"), [("0", 0), ("50", 50), (" 100 ", 100)])
+def test_percent_type_accepts_zero_to_one_hundred(value: str, expected: int) -> None:
+    assert percent_type(value) == expected
+
+
+@pytest.mark.parametrize("value", ["-1", "101", "", "50%", "0.5", "1_0"])
+def test_percent_type_rejects_out_of_range_and_non_decimal(value: str) -> None:
+    with pytest.raises(ArgumentTypeError):
+        percent_type(value)
+
 
 # ---------- history retention
 

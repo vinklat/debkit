@@ -1,7 +1,14 @@
 @startuml
 start
+note right
+  __init__ refused a target dist other than
+  the source's before any storage opened
+end note
 if (allow_release_rollback?) then (yes)
   :log warning "Release freshness checks skipped";
+endif
+if (max_delete_percent == 100?) then (yes)
+  :log warning "Deletion limit off";
 endif
 
 partition "with maybe_transaction(target.storage)" {
@@ -17,7 +24,7 @@ partition "with maybe_transaction(target.storage)" {
   :target_before = target.snapshot();
   if (verify_existing?) then (yes)
     :report = target.verify_payloads(fix=True)
-    (missing payloads skipped, orphans left to the purge);
+    (missing payloads skipped, orphans left to check --fix);
     note right
       deletions are staged in the transaction;
       the first pass copies them again
@@ -34,7 +41,12 @@ partition "with maybe_transaction(target.storage)" {
     of the maybe_transaction CM
   end note
   repeat
-    :plan = source.build_sync_lists(target, indices_only);
+    :plan = source.build_sync_lists(target, indices_only, budget);
+    note right
+      one DeletionBudget for every pass;
+      RepoSyncException past the limit
+    end note
+    :record plan.delete and plan.withheld for the report;
     if (plan.is_empty()?) then (yes)
       :log "Nothing to sync";
       break

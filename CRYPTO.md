@@ -81,8 +81,8 @@ hash-block layer over them is `repo/hashes.py`.
    cannot vouch for them, and a file the load did not fetch fails; a failed `sync` transfer →
    `ChecksumException` (Distrustful).
 2. A matching entry in any component package index, whatever the path's suffix, but only for a path
-   no `Release` digest block lists: each container keys by the `Filename` field it parsed, so a path
-   no index names misses and falls through.
+   no `Release` digest block lists, or for a binary package of the own tree: each container keys by
+   the `Filename` field it parsed, so a path no index names misses and falls through.
 3. Any `Release` digest block, root or per-component: a disjunction over one iterator, so which
    block answers is not observable.
 
@@ -92,7 +92,10 @@ read; a source that serves other bytes for the copy fails the transfer → `Chec
 
 A signed `Release` owns every key in its digest block, so step 2 is skipped for such a key and the
 digest decides. A package index is remote metadata, and a stanza naming a listed index would
-otherwise define that path's content in place of the GPG-rooted digest.
+otherwise define that path's content in place of the GPG-rooted digest. A binary package of the own
+tree is a payload by its key, never an index → [VALIDATION.md](VALIDATION.md#filename-safety): its
+stanzas alone answer, even where a block lists it too, and the GPG-rooted chain still covers them
+through the digest of the index that holds them.
 
 Steps 1 and 3 look the path up under its Release key, `RepoParams.release_key()`, whatever its
 suffix: a Release-listed `.tar.gz` such as a dep11 icon tarball is an index, not a package →

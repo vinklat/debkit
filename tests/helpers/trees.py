@@ -34,6 +34,8 @@ def write_dist(
     indices: dict[str, bytes | None] | None = None,
     component: str = "main",
     release_components: str | None = None,
+    in_dist_tree: bool = False,
+    filenames: dict[str, str] | None = None,
 ) -> None:
     """Write one dist of `packages` (name → version) under `base`, payloads included.
 
@@ -47,11 +49,17 @@ def write_dist(
             publish, recorded with the digest of empty content.
         component: The one component, which may hold `/`; defaults to `main`.
         release_components: The root Release `Components` field; defaults to `component`.
+        in_dist_tree: Place each payload under `dists/<dist>/`, as Docker and MongoDB do.
+        filenames: Package name → the `Filename` its stanza names and its payload is written
+            to, overriding the pool path.
     """
     stanzas: list[str] = []
     files: dict[str, bytes] = {}
     for name, version in (packages or {"foo": "1"}).items():
         deb, data = payload_path(name, version, component), payload_bytes(version)
+        if in_dist_tree:
+            deb = f"dists/{dist}/{deb}"
+        deb = (filenames or {}).get(name, deb)
         files[deb] = data
         stanzas.append(
             f"Package: {name}\nVersion: {version}\nArchitecture: amd64\nFilename: {deb}\n"

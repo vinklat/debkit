@@ -49,6 +49,8 @@ stripped before parsing.
 | Componented repository | Three or more fields: `url`, `dist`, components; `indices_prefix="dists/<dist>"`. | — |
 | Input type | A string. | Non-string → `RepoParamsException` (Generic) |
 | Names | A componented source's dist and every component pass `is_safe_name()`: non-empty, not `.`, and the [unsafe-key rule](#filename-safety); `/` is allowed, as in `updates/main`. A flat dist names a directory only when it is a real dist. | → `RepoParamsException` (Generic) |
+| Index directory dist | A componented dist of three or more `/` segments whose last is an index directory, `binary-<arch>` or `source`, as `bookworm/main/binary-amd64`: its root Release key would read as a component's → [Index selection](#index-selection). | → `RepoParamsException` (Generic) |
+| Sync dist | A sync's target names the source's dist in the source's layout, flat or componented, since a sync deletes only what the target's own indices named. Checked before any storage opens, so no target path is created. | → `ActionException` (Generic) |
 | `--component` | `component_type()` in `argtypes.py` applies the same rule and also refuses whitespace, which the root Release `Components` field it is written to cannot hold. | → `ArgumentTypeError` (Usage) |
 | Release `Components` token | A root Release token follows the same rule, then the [index directory and depth token rules](#index-selection). | Dropped and logged |
 
@@ -123,18 +125,26 @@ settled per entry by its transfer; the source is never probed.
 | Unparsed index | A key under `debian-installer/` or an `installer-<arch>/` image tree whose `<arch>` is a known architecture, or one with a segment starting `Contents-udeb`, is dropped: nothing parses these, so a mirror would carry metadata for `.udeb` payloads it lacks | — |
 | Unparsed index scope | The unparsed-index rule is structural, so an exclude glob cannot switch it off | — |
 | Compression forms | Every compression of an index the Release lists is its own entry, uncompressed included; the rules above never prefer one form, so the mirror serves every form its signed Release names | — |
-| Unpublished entry | A selected path the source does not publish stays in the set, so it is never purged from the target | — |
-| Payload deletion | A payload dropped from one source index is deleted from the target only when no selected source index still lists it, so a shared `all` payload survives its removal from one architecture | — |
+| Unpublished entry | A selected path the source does not publish stays in the set, so it is never deleted from the target | — |
+| Sync deletion | A sync deletes only a held key the target named before the pass and no source index, payload, or refused key names now, so it never judges a key it did not place; `deletion_candidates()` in `repo/repo_sync.py` is the one rule | — |
+| Target named keys | Every safe key the target's root Release lists, whatever this run selects, and every payload its loaded indices name; `Repo.owned_keys()` | — |
+| Narrowed selection | An index a narrowed selection or exclude glob drops is deleted by the next sync; a payload only an index that no longer loads names is left to `check --fix` → [CONFIG.md](CONFIG.md#check) | — |
+| Unnamed object | A held key no target index named, as an orphan an older release or a failed run left, is never deleted by a sync; `check --fix` purges it | — |
+| No deletion | `--indices-only` and a target storage that cannot list plan no deletion | — |
+| Payload deletion | A payload dropped from one source index stays while another selected source index lists it, so a shared `all` payload survives its removal from one architecture | — |
 | Shared root | A componented root may hold other dists beside the own one, sharing `pool/`: a sync, `check --fix`, or `remove` never deletes a path under another `dists/<dist>/` | — |
-| Shared root payload | A sync, `check --fix`, or `remove` never deletes a payload another dist's index lists, except a corrupt one under the corrupt-payload row | — |
-| Shared root payload key | No source payload key lands under `dists/` → [Filename safety](#filename-safety) | — |
+| Shared root dists | Each other dist is named by its `dists/<dist>/Release` or `InRelease` key, so a name may hold `/`, as MongoDB's `bookworm/mongodb-org/8.0`; a name reading as an index directory is a component's Release → [Debian source strings](#debian-source-strings) | — |
+| Nested dists | No dist's name is a `/`-segment prefix of another's: each would write and delete in the other's tree. A listing names every dist; `insert`, and a `remove` or sync whose target cannot list, probe the root Release of each dist that would nest with the components they write | → `RepoReadException` (Read), before any write |
+| Shared root payload | A sync, `check --fix`, or `remove` never deletes a payload another dist's index lists or refuses, except a corrupt one under the corrupt-payload row | — |
+| Withheld deletion | A sync deletion another dist may claim is kept, counted in the report | — |
+| Shared root payload key | A source payload key lands under `dists/` only as a binary package of the own tree → [Filename safety](#filename-safety) | — |
 | Shared root payload replace | A sync overwrites a held payload whose stored digests differ from the source only when every index of every other dist that lists it records the source's bytes with a SHA digest; skipping the copy would leave the own Release naming bytes the target lacks | Another dist records other bytes, no SHA digest, or did not load → `RepoSyncException` (Sync), before any transfer |
 | Shared root held bytes | A held payload the replace rule refuses is read back first: bytes that are already the source's have their digests recorded and are kept without a copy, so a neighbour that does not load blocks only a real change | — |
 | Shared root corrupt payload | `check --fix` deletes a payload whose bytes fail the own indices unless a record of it in any index of another dist matches those bytes or carries no SHA digest, which cannot tell; bytes no index records serve no dist, so a later sync or insert places the payload again | — |
 | Shared root claims | Each other dist loads exactly the binary and source indices its root Release lists, without signature or digest checks, since its claims and the digests each of its indices records only keep paths; a flat layout has no `dists/` tree, so the shared root rules do not apply | — |
 | Shared root components | An index key claims with its head before `binary-<arch>/` or `source/` as the component, so a component may hold `/`, as `updates/main`; the `Components` field is not read | — |
 | Shared root unselected heads | Every listed head of another dist claims, selected or not | — |
-| Shared root unknown | Another dist whose name is not safe, or whose Release or a listed index does not load or is missing, leaves its payloads unknown; so does a storage that cannot list | → nothing outside the own `dists/<dist>/` is deleted, logged as a warning |
+| Shared root unknown | Another dist whose name is not safe, or whose Release or a listed index does not load or is missing, leaves its payloads unknown; so does a `dists/` path under no dist's root Release, and a storage that cannot list | → only keys of the own `dists/<dist>/` that are no binary package are deleted, and no held payload is overwritten; logged as a warning |
 | Absent entry | A selected path the target lacks and no parse proved is copied by a forced pass without a source probe, even when both root Releases record its digest alike: the last sync copies the Release whether or not it copied the object | Missing at the source → skipped at transfer, logged at debug, never retried |
 | Absent entry recovery | An absent entry never forces the index pass, so a run with nothing else to sync copies nothing; one the source 404ed once is recovered by the next forced pass or `--indices-only` | — |
 | Parse-proven entry | A selected path a load found at the source (a root Release file, a component `Packages` or `Sources` form, or the per-arch `Release` beside it) is copied without a source probe when the target lacks it: the load already found it there → [Index loading](#index-loading) | A source that stops publishing it fails the transfer → `RepoSyncException` (Sync) |
@@ -143,7 +153,20 @@ settled per entry by its transfer; the source is never probed.
 | Unreadable target index | A target index skipped as unreadable forces the index pass even when both root Releases are the same bytes: the plan compares the loaded packages, never the Release hashes alone → [Index loading](#index-loading) | — |
 | Later pass | A pass after the source changed mid-sync reloads the target through the transaction first, so agreement compares against the Release the previous pass staged | — |
 | Unsettled source | A source whose Release hash still differs after `MAX_UPDATED_REPO_RETRIES` (4) passes is not read again: the run commits the last pass, which matches the Release it loaded | Logged as a warning |
-| Payload naming an index | A stanza `Filename` a Release digest block also lists is an index, not a payload: it leaves the package set, so the rules above alone decide whether it is copied or purged and selection cannot disagree with the payload copy → [CRYPTO.md](CRYPTO.md#verification-order) | Dropped from the package set and logged |
+| Payload naming an index | A stanza `Filename` a Release digest block also lists is an index, not a payload: it leaves the package set, so the rules above alone decide whether it is copied or deleted and selection cannot disagree with the payload copy → [CRYPTO.md](CRYPTO.md#verification-order) | Dropped from the package set and logged |
+| Own-tree payload role | A binary package of the own tree is a payload by its key: a Release-listed one leaves the index set and stays in the package set, so it is copied once → [Filename safety](#filename-safety) | Logged once with the count |
+
+## Deletion limit
+
+Implemented by `DeletionBudget` in `repo/repo_sync.py`; the flag → [CONFIG.md](CONFIG.md#sync).
+
+| Rule | Constraint | Failure |
+| -- | -- | -- |
+| Value | `--max-delete-percent`, an integer `0..100`, parsed by `percent_type()` in `argtypes.py`. | → `ArgumentTypeError` (Usage) |
+| Base | The held keys the target named before the run's first deleting pass → [Index selection](#index-selection), counted once. | — |
+| Share | The deletions of every pass of one run, summed, are at most the value's share of the base. | → `RepoSyncException` (Sync), before the pass deletes or copies |
+| No limit | `100` sets no limit and never counts the base. | Logged once as a warning |
+| Scope | A sync only; `check --fix` and `remove` set no limit → [ROADMAP.md](ROADMAP.md#features). | — |
 
 ## Index exclude globs
 
@@ -154,7 +177,7 @@ settled per entry by its transfer; the source is never probed.
 | Match target | The path as the root Release lists it, relative to the layout prefix | — |
 | Matching | Case-sensitive; `*` crosses `/` | — |
 | Scope | Every candidate index, discovered while parsing as well as listed in the Release; the root `Release`, `Release.gpg`, and `InRelease` are never filtered | — |
-| Effect | An excluded index is not mirrored, and is purged from the target as an orphan | — |
+| Effect | An excluded index is not mirrored; a sync deletes a held copy the target's Release listed, and `check --fix` purges any other as an orphan | — |
 
 ## Object sizes
 
@@ -267,7 +290,12 @@ checks below constrain both; unsafe names fail before any storage mutation.
 | `Packages.remove()` | Matched package filename passes the unsafe-key rule. | → `PackagesException` (Read) |
 | `RepoSync` index set | Release-listed index key and path pass the unsafe-key rule. | Entry dropped from the index set and logged |
 | `Packages` index parse | Stanza `Filename`, POSIX-normalized, passes `is_safe_name()`: not empty, not `.`, and the unsafe-key rule. | Stanza dropped from the container and logged |
-| Index tree | In a componented layout, a stanza `Filename` or `Directory` is not `dists` nor under `dists/`, where every dist sharing the root keeps its Release and indices. | `Packages`: stanza dropped and logged; `Sources` → `PackagesException` (Read) |
+| Index tree | In a componented layout, a key whose first segment case-folds to `dists` lies in the index tree, where every dist sharing the root keeps its Release and indices; `RepoParams.in_index_tree()`. | — |
+| Own-tree payload | A stanza `Filename` in the index tree is a payload only under the exact own `dists/<dist>/` and ending `.deb`, `.udeb`, or `.ddeb` in any letter case, as Docker, MongoDB, and Proxmox place them; no index, Release, signature, or `by-hash` key ends so. `RepoParams.refuses_payload_key()`. | `Packages`: stanza refused, its key kept, logged → refused key |
+| Refused key | A refused key is never copied, never deleted by a sync, and never an orphan of `check --fix`, since another dist's tree may hold it; another dist's refused key claims like a listed payload. | — |
+| Refused key rewrite | An `insert` or `remove` rewriting an index leaves its refused stanzas out, so no index then names their keys. | Logged once as a warning naming the count and the first keys |
+| Unmirrorable index | A source index whose every stanza was refused or unsafe names a dist other than its own, as one synced under another name. | → `RepoSyncException` (Sync), before any transfer |
+| `Sources` index tree | A `Sources` `Directory` is never in the index tree: source file names fit no suffix rule. | → `PackagesException` (Read) |
 | `Sources` payload | Stanza `Directory`, each listed file name, and the joined payload key → [Sources stanzas](#sources-stanzas). | → `PackagesException` (Read) |
 | Insert `Package` name | The `.deb` control `Package` field is present and a Debian Policy name, `^[a-z0-9][a-z0-9+.-]+$`, checked before the transfer. | → `DebFileException` (Read) |
 | Insert source name | The control `Source` field, a trailing ` (<version>)` stripped, else the `Package` field, is a Debian Policy name as above, checked before the transfer. | → `DebFileException` (Read) |

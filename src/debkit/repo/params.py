@@ -34,6 +34,29 @@ BINARY_DIR_PREFIX = "binary-"
 BINARY_INDEX_NAME = "Packages"
 SOURCE_INDEX_NAME = "Sources"
 
+# One index directory segment, `binary-<arch>` or `source`.
+INDEX_DIR = re.compile(rf"{re.escape(BINARY_DIR_PREFIX)}[^/]+|{re.escape(SOURCE_ARCH)}")
+
+# Fewest `/` segments of a dist name that reads as a component's index directory: in
+# `dists/<name>/Release`, `bookworm/main/binary-amd64` names a component Release, never a dist
+# -> [VALIDATION.md](VALIDATION.md#distribution-names).
+_INDEX_DIR_DIST_SEGMENTS = 3
+
+
+def reads_as_index_dir(dist: str) -> bool:
+    """Report whether a dist name reads as a component's index directory.
+
+    Args:
+        dist: A dist name, which may hold `/`.
+
+    Returns:
+        True for a name of `_INDEX_DIR_DIST_SEGMENTS` or more segments whose last one is an index
+        directory, as `bookworm/main/binary-amd64`.
+    """
+    parts = dist.split("/")
+    return len(parts) >= _INDEX_DIR_DIST_SEGMENTS and INDEX_DIR.fullmatch(parts[-1]) is not None
+
+
 # The component key of a flat repository whose Release names no `Components`: a flat
 # layout holds one index set, so it has exactly one component slot.
 FLAT_COMPONENT = "/"
@@ -46,6 +69,35 @@ _ARCH_TOKEN = re.compile(r"[a-z0-9][a-z0-9-]*")
 # Longest architecture token; Debian's are under 20 characters, and a remote token of any length
 # would otherwise name a storage directory -> [VALIDATION.md](VALIDATION.md#architectures)
 ARCH_MAX = 64
+
+# The only payloads a componented layout keeps in its own `dists/<dist>/` tree: binary packages,
+# as Docker, MongoDB, and Proxmox place them; no index or Release name ends so, in any case
+# -> [VALIDATION.md](VALIDATION.md#filename-safety)
+OWN_TREE_PAYLOAD_SUFFIXES = (".deb", ".udeb", ".ddeb")
+
+
+def is_own_tree_payload(path: str, own_tree: str) -> bool:
+    """Report whether a key is a binary package in a dist's own `dists/<dist>/` tree.
+
+    The payload-key refusal and `SharedRoot.deletable` share this one rule on purpose: while
+    other dists' claims are unknown, the shared root keeps every key a nested dist's `Filename`
+    may name, so widening the ingest rule widens that caution with it
+    -> [VALIDATION.md](VALIDATION.md#filename-safety).
+
+    Args:
+        path: A POSIX-normalized key.
+        own_tree: The own tree, `dists/<dist>/`; empty when the layout has none.
+
+    Returns:
+        True for a key under `own_tree`, compared in exact case, with a binary package suffix in
+        any case.
+    """
+    return (
+        bool(own_tree)
+        and path.startswith(own_tree)
+        and path.casefold().endswith(OWN_TREE_PAYLOAD_SUFFIXES)
+    )
+
 
 # a real dist names a directory of a flat layout; the empty string names none
 # -> [VALIDATION.md](VALIDATION.md#distribution-names)
@@ -185,6 +237,10 @@ class RepoParams:
         for name in (self.dist, *components) if components else ():
             if not is_safe_name(name):
                 raise RepoParamsException(f"unsafe dist or component name: {name!r}")
+        # the shared root names other dists by their Release keys, so a dist reading as a
+        # component's index directory would make its own Release ambiguous
+        if components and reads_as_index_dir(self.dist):
+            raise RepoParamsException(f"dist name ends in an index directory: {self.dist!r}")
         if components:
             self.components = components
         else:
@@ -284,20 +340,50 @@ class RepoParams:
         """
         return "" if self.is_flat or not self.dist else f"dists/{self.dist}"
 
-    def is_index_tree_key(self, path: str) -> bool:
-        """Report whether a payload key lands in the `dists/` tree of a componented layout.
+    @property
+    def own_tree(self) -> str:
+        """The dist's own index tree as a key prefix, so a prefix test never matches a sibling.
 
-        Every dist sharing the root keeps its Release and indices there, so a remote
-        `Filename` or `Directory` naming that tree would overwrite another dist's metadata
-        -> [VALIDATION.md](VALIDATION.md#filename-safety). A flat layout has no such tree.
+        Returns:
+            `dists/<dist>/` when `indices_prefix` is set, else empty, so `dists/8.0/` never
+            prefixes `dists/8.0.1/` -> [VALIDATION.md](VALIDATION.md#repository-index-paths).
+        """
+        return f"{self.indices_prefix}/" if self.indices_prefix else ""
+
+    def in_index_tree(self, path: str) -> bool:
+        """Report whether a key lands in the `dists/` tree of a componented layout.
+
+        Every dist sharing the root keeps its Release and indices there. The first segment is
+        compared case-folded, since a case-insensitive storage writes `Dists/` or `diſts/`
+        into the same tree -> [VALIDATION.md](VALIDATION.md#filename-safety). A flat layout
+        has no such tree.
+
+        Args:
+            path: A POSIX-normalized key.
+
+        Returns:
+            True for a key whose first segment folds to `dists` in a componented layout.
+        """
+        return not self.is_flat and path.split("/", 1)[0].casefold() == "dists"
+
+    def refuses_payload_key(self, path: str) -> bool:
+        """Report whether a remote `Filename` may not name a payload key.
+
+        A key in the `dists/` tree is a payload only under the exact own `dists/<dist>/`
+        prefix and with a binary package suffix, which no index, Release, signature, or
+        `by-hash` object carries; anything else there could overwrite metadata of this dist
+        or another one sharing the root -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
         Args:
             path: A POSIX-normalized payload key.
 
         Returns:
-            True for `dists` or a key under `dists/` in a componented layout.
+            True for a key in the `dists/` tree outside the own tree, or inside it without a
+            binary package suffix.
         """
-        return not self.is_flat and (path == "dists" or path.startswith("dists/"))
+        if not self.in_index_tree(path):
+            return False
+        return not is_own_tree_payload(path, self.own_tree)
 
     @property
     def _flat_dir(self) -> str | None:

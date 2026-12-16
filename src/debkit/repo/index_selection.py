@@ -16,6 +16,7 @@ from debkit.repo.params import (
     ARCH_ANY,
     BINARY_DIR_PREFIX,
     BINARY_INDEX_NAME,
+    INDEX_DIR,
     SOURCE_ARCH,
     SOURCE_INDEX_NAME,
     RepoParams,
@@ -58,9 +59,6 @@ _INDEX_TAIL = (
 # tail, which holds exactly one `/`, so `updates/main/binary-amd64/Packages` reads as head
 # `updates/main` and arch `amd64`
 _LISTED_INDEX = re.compile(rf"(?P<head>.+)/{_INDEX_TAIL}")
-
-# a component name ending in one of these would claim the indices of the component above it
-_INDEX_DIR = re.compile(rf"{_BINARY_DIR}|{_SOURCE_DIR}")
 
 # Deepest component name a Release names, in `/` segments: `updates/main/debug` is three. A deeper
 # `Components` token is dropped, and a nested head is cut to this many segments below the selected
@@ -129,7 +127,7 @@ def ends_in_index_dir(name: str) -> bool:
         True for `main/binary-amd64` or `main/source`; False for `main` or `main/debug`.
     """
     head, _, last = name.rpartition("/")
-    return bool(head) and _INDEX_DIR.fullmatch(last) is not None
+    return bool(head) and INDEX_DIR.fullmatch(last) is not None
 
 
 def _nested_name(head: str, owner_end: Callable[[str], int | None]) -> str | None:
@@ -151,7 +149,7 @@ def _nested_name(head: str, owner_end: Callable[[str], int | None]) -> str | Non
     if end is None:
         return None
     below = cut_to_component_depth(head[end + 1 :])
-    while below and _INDEX_DIR.fullmatch(below.rpartition("/")[2]):
+    while below and INDEX_DIR.fullmatch(below.rpartition("/")[2]):
         below = below.rpartition("/")[0]
     return f"{head[:end]}/{below}" if below else None
 

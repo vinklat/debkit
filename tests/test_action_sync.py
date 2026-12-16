@@ -38,7 +38,12 @@ from txstore import (
 )
 
 from debkit.action import ROLLED_BACK_NOTE, ActionException, OutputType, recorded_write
-from debkit.action.action_sync import MAX_UPDATED_REPO_RETRIES, ActionCheck, ActionSync
+from debkit.action.action_sync import (
+    MAX_DELETE_PERCENT_DEFAULT,
+    MAX_UPDATED_REPO_RETRIES,
+    ActionCheck,
+    ActionSync,
+)
 from debkit.repo.component import ComponentException, IndexLoad
 from debkit.repo.hashes import ChecksumException
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
@@ -47,7 +52,7 @@ from debkit.repo.params import RepoParams
 from debkit.repo.release import ReleaseNotFoundException, ReleaseReadException, RootRelease
 from debkit.repo.repo_diff import RepoDiff
 from debkit.repo.repo_rw import CheckReport, RepoRW
-from debkit.repo.repo_sync import RepoSync, RepoSyncException, SyncPlan
+from debkit.repo.repo_sync import DeletionBudget, RepoSync, RepoSyncException, SyncPlan
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -71,6 +76,9 @@ def _make_action(*, storage: object = None) -> ActionSync:
     action.indices_only = False
     action.allow_release_rollback = False
     action.history_retention = HistoryRetention(max_age_days=0)
+    action._budget = DeletionBudget(MAX_DELETE_PERCENT_DEFAULT)
+    action._deleted = set()
+    action._withheld = set()
     action.source_url = "fs:///src"
     action.target_url = "s3:///tgt"
 
@@ -342,12 +350,15 @@ def _fs_action(
     verify_digests: bool = True,
     components: tuple[str, ...] | None = ("main",),
     archs: tuple[str, ...] = ("amd64",),
+    max_delete_percent: int = MAX_DELETE_PERCENT_DEFAULT,
+    dist: str = "bookworm",
 ) -> ActionSync:
     """A real ActionSync between two storages, every source signature accepted.
 
     The target is a `StorageFS` on `target_dir` unless `target_storage` is given; both ends
     select `components`, or read them from the Release when it is None, select `archs`, and
-    verify digests unless `verify_digests` is False.
+    verify digests unless `verify_digests` is False; the run syncs `dist` and deletes at most
+    `max_delete_percent`.
     """
     from debkit.repo.repo_rw import RepoRW
     from debkit.repo.repo_sync import RepoSync
@@ -362,16 +373,19 @@ def _fs_action(
     action.indices_only = False
     action.allow_release_rollback = False
     action.history_retention = HistoryRetention(max_age_days=0)
+    action._budget = DeletionBudget(max_delete_percent)
+    action._deleted = set()
+    action._withheld = set()
     action.source_url = "fs:///source"
     action.target_url = "fs:///target"
     action.source_repo = RepoSync(
         source_storage,
-        RepoParams("bookworm", selected, list(archs), verify_digests=verify_digests),
+        RepoParams(dist, selected, list(archs), verify_digests=verify_digests),
         gpg=gpg,
     )
     action.target_repo = RepoRW(
         target_storage or StorageFS(str(target_dir)),
-        RepoParams("bookworm", selected, list(archs), verify_digests=verify_digests),
+        RepoParams(dist, selected, list(archs), verify_digests=verify_digests),
     )
     return action
 
@@ -547,7 +561,8 @@ _BULLSEYE_PATHS = (
 
 @pytest.mark.parametrize("fix", [False, True], ids=["sync", "sync-then-check-fix"])
 def test_sync_keeps_another_dist_sharing_the_target_root(tmp_path: Path, fix: bool) -> None:
-    """A sync or `check --fix` deletes neither another dist's tree nor a payload it lists."""
+    """A sync or `check --fix` deletes neither another dist's tree nor a payload it lists, and
+    only `check --fix` purges an orphan no index named."""
     _write_tree(tmp_path / "src", "Thu, 01 Oct 2026 00:00:00 UTC", "3")
     _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     _write_other_dist(tmp_path / "tgt", "bullseye", {"bar": "1", "foo": "2"})
@@ -563,7 +578,7 @@ def test_sync_keeps_another_dist_sharing_the_target_root(tmp_path: Path, fix: bo
     for path in _BULLSEYE_PATHS:
         assert (tmp_path / "tgt" / path).exists(), path
     assert (tmp_path / "tgt" / "pool/main/f/foo/foo_3_amd64.deb").exists()
-    assert not orphan.exists()
+    assert orphan.exists() is not fix
 
 
 @pytest.mark.parametrize(
@@ -640,7 +655,8 @@ def _unsafe_dist_name(base: Path) -> None:
 def test_sync_deletes_only_its_own_tree_while_another_dist_does_not_load(
     tmp_path: Path, damage: Callable[[Path], None]
 ) -> None:
-    """Another dist's payloads are unknown, so nothing outside `dists/bookworm/` is deleted."""
+    """Another dist's payloads are unknown, so no payload is deleted, and a sync never deletes
+    what no old index named."""
     _write_tree(tmp_path / "src", "Thu, 01 Oct 2026 00:00:00 UTC", "3")
     _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     _write_other_dist(tmp_path / "tgt", "bullseye", {"bar": "1"})
@@ -657,13 +673,14 @@ def test_sync_deletes_only_its_own_tree_while_another_dist_does_not_load(
     assert orphan.exists()
     assert (tmp_path / "tgt" / "pool/main/f/foo/foo_2_amd64.deb").exists()
     assert (tmp_path / "tgt" / "pool/main/b/bar/bar_1_amd64.deb").exists()
-    assert not stale.exists()
+    assert stale.exists()
 
 
-def test_sync_purges_orphans_beside_a_dist_declaring_an_arch_it_has_no_index_for(
+def test_sync_deletes_a_dropped_payload_beside_a_dist_declaring_an_arch_it_has_no_index_for(
     tmp_path: Path,
 ) -> None:
-    """Only listed indices must load, so a debkit-made neighbour does not block the purge."""
+    """Only listed indices must load, so a debkit-made neighbour does not withhold a deletion,
+    and the orphan no index named is left to `check --fix`."""
     _write_tree(tmp_path / "src", "Thu, 01 Oct 2026 00:00:00 UTC", "3")
     _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     _write_other_dist(tmp_path / "tgt", "bullseye", {"bar": "1"})
@@ -675,7 +692,8 @@ def test_sync_purges_orphans_beside_a_dist_declaring_an_arch_it_has_no_index_for
 
     _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt").sync()
 
-    assert not orphan.exists()
+    assert not (tmp_path / "tgt" / "pool/main/f/foo/foo_2_amd64.deb").exists()
+    assert orphan.exists()
     assert (tmp_path / "tgt" / "pool/main/b/bar/bar_1_amd64.deb").exists()
 
 
@@ -829,10 +847,11 @@ def test_sync_ignores_a_per_arch_release_the_source_does_not_list(
     assert not (tmp_path / "tgt" / per_arch).exists()
 
 
-def test_sync_purges_a_well_formed_unlisted_per_arch_release_from_the_target(
+def test_check_fix_purges_a_well_formed_unlisted_per_arch_release_a_sync_keeps(
     tmp_path: Path,
 ) -> None:
-    """One an earlier `--skip-verify` sync mirrored is neither copied again nor kept."""
+    """One an earlier `--skip-verify` sync mirrored is not copied again; no index names it, so
+    the sync keeps it and `check --fix` purges it."""
     src = tmp_path / "src"
     write_dist(src, packages={"foo": "3"}, detached_signature=True)
     per_arch = f"{_PREFIX}/main/binary-amd64/Release"
@@ -846,6 +865,8 @@ def test_sync_purges_a_well_formed_unlisted_per_arch_release_from_the_target(
     action.sync()
 
     assert (tmp_path / "tgt" / payload_path("foo", "3")).read_bytes() == b"deb 3"
+    assert held.read_bytes() == well_formed
+    _check_action(StorageFS(str(tmp_path / "tgt")), fix=True).check()
     assert not held.exists()
 
 
@@ -913,8 +934,9 @@ def test_sync_without_a_selection_mirrors_a_nested_index_only_when_components_na
     assert (tmp_path / "tgt" / _PREFIX / _NESTED_INDEX).exists() is mirrored
 
 
-def test_sync_purges_a_nested_component_index_from_the_target(tmp_path: Path) -> None:
-    """A nested component index an earlier sync mirrored is purged."""
+def test_check_fix_purges_a_nested_component_index_a_sync_keeps(tmp_path: Path) -> None:
+    """A nested component index an earlier sync mirrored is no index the target names, so the
+    sync keeps it and `check --fix` purges it."""
     src = tmp_path / "src"
     write_dist(
         src,
@@ -930,6 +952,8 @@ def test_sync_purges_a_nested_component_index_from_the_target(tmp_path: Path) ->
     _fs_action(StorageFS(str(src)), tmp_path / "tgt").sync()
 
     assert (tmp_path / "tgt" / _PREFIX / "main/binary-amd64/Packages.gz").exists()
+    assert held.exists()
+    _check_action(StorageFS(str(tmp_path / "tgt")), fix=True).check()
     assert not held.exists()
 
 
@@ -1635,6 +1659,7 @@ def _sync_pars(**flags: object) -> Namespace:
         "verify_existing": False,
         "indices_only": False,
         "allow_release_rollback": False,
+        "max_delete_percent": MAX_DELETE_PERCENT_DEFAULT,
     }
     fields.update(flags)
     return storage_namespace(**fields)
@@ -1830,3 +1855,281 @@ def test_check_follows_redirects_for_its_verified_target(monkeypatch: pytest.Mon
         action = ActionCheck(_sync_pars(command="check", fix=False, **_VERIFIED_REDIRECTS))
     assert seen == {_TARGET_ROOT: CDN_POLICY}
     assert action.target_repo.gpg is not None
+
+
+# ---------------------------------------------------------------------------
+# Own-tree payloads, delete-by-provenance, and the run's guards (issue #25)
+# ---------------------------------------------------------------------------
+
+_LATER = "Thu, 01 Oct 2026 00:00:00 UTC"
+_MONGO_8 = "bookworm/mongodb-org/8.0"
+
+
+def _own(dist: str, name: str, version: str) -> str:
+    """The key of a payload a Docker- or MongoDB-style dist keeps in its own tree."""
+    return f"dists/{dist}/{payload_path(name, version)}"
+
+
+def test_sync_mirrors_and_upgrades_payloads_in_the_own_dist_tree(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Regression #25: payloads under `dists/bookworm/` read as none, so the run purged every
+    held payload as an orphan and exited 0."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(src, packages={"foo": "1", "bar": "1"}, in_dist_tree=True, detached_signature=True)
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    write_dist(
+        src,
+        packages={"foo": "2", "bar": "1"},
+        in_dist_tree=True,
+        detached_signature=True,
+        date=_LATER,
+    )
+    capsys.readouterr()
+
+    _fs_action(StorageFS(str(src)), tgt).sync()
+
+    assert (tgt / _own("bookworm", "foo", "2")).read_bytes() == b"deb 2"
+    assert (tgt / _own("bookworm", "bar", "1")).exists()
+    assert not (tgt / _own("bookworm", "foo", "1")).exists()
+    assert "Deleted 1 objects." in capsys.readouterr().out
+    assert _check_action(StorageFS(str(tgt))).check() is True
+
+
+def test_sync_of_an_unchanged_own_tree_source_deletes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(src, packages={"foo": "1"}, in_dist_tree=True, detached_signature=True)
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    capsys.readouterr()
+
+    _fs_action(StorageFS(str(src)), tgt).sync()
+
+    assert (tgt / _own("bookworm", "foo", "1")).exists()
+    assert "Deleted 0 objects." in capsys.readouterr().out
+
+
+def test_sync_after_an_indices_only_pass_drops_a_component_for_check_fix_to_purge(
+    tmp_path: Path,
+) -> None:
+    """Regression: the stale index of a component an `--indices-only` pass dropped kept its
+    payload claimed, so no later sync nor `check --fix` removed either and the dist froze."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(
+        src,
+        packages={"a": "1"},
+        component="contrib",
+        release_components="main contrib",
+        indices={"main/binary-amd64/Packages.gz": gzip.compress(b"", mtime=0)},
+        detached_signature=True,
+    )
+    _fs_action(StorageFS(str(src)), tgt, components=None).sync()
+    write_dist(
+        src, packages={"m": "1"}, detached_signature=True, date="Wed, 02 Sep 2026 00:00:00 UTC"
+    )
+    action = _fs_action(StorageFS(str(src)), tgt, components=None)
+    action.indices_only = True
+    action.sync()
+    write_dist(src, packages={"m": "2"}, detached_signature=True, date=_LATER)
+
+    _fs_action(StorageFS(str(src)), tgt, components=None).sync()
+
+    stale = tgt / "dists/bookworm/contrib/binary-amd64/Packages.gz"
+    dropped = tgt / payload_path("a", "1", "contrib")
+    assert stale.exists()
+    assert dropped.exists()
+    assert (tgt / payload_path("m", "2")).exists()
+    _check_action(StorageFS(str(tgt)), fix=True, components=None).check()
+    assert not stale.exists()
+    assert not dropped.exists()
+    assert _check_action(StorageFS(str(tgt)), components=None).check() is True
+
+
+def test_sync_refuses_a_source_whose_every_stanza_is_refused(tmp_path: Path) -> None:
+    """A source misconfigured as another dist names only keys outside the own tree."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(tgt, packages={"foo": "1"})
+    before = _tree(tgt)
+    write_dist(
+        src,
+        packages={"foo": "2"},
+        detached_signature=True,
+        date=_LATER,
+        filenames={"foo": _own("stable", "foo", "2")},
+    )
+
+    with pytest.raises(RepoSyncException, match="none of its payloads can be mirrored"):
+        _fs_action(StorageFS(str(src)), tgt).sync()
+
+    assert _tree(tgt) == before
+
+
+def test_init_refuses_a_target_dist_other_than_the_source_dist(tmp_path: Path) -> None:
+    """The target's indices name only its own tree, so a sync between two dists would delete
+    what neither names; nothing is opened, so no target path is created."""
+    target = tmp_path / "tgt"
+    pars = _sync_pars(
+        source_url=f"fs://{tmp_path}/src stable main", target_url=f"fs://{target} bookworm main"
+    )
+
+    with pytest.raises(ActionException, match="'bookworm' .* is not the source dist 'stable'"):
+        ActionSync(pars, create_path=True)
+
+    assert not target.exists()
+
+
+def test_init_refuses_a_flat_target_of_a_componented_source(tmp_path: Path) -> None:
+    pars = _sync_pars(
+        source_url=f"fs://{tmp_path}/src bookworm main", target_url=f"fs://{tmp_path}/t bookworm"
+    )
+
+    with pytest.raises(ActionException, match=r"\(flat\) is not the source dist"):
+        ActionSync(pars)
+
+
+def test_sync_prints_what_it_deleted_refused_and_kept_as_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(src, packages={"foo": "1"}, detached_signature=True)
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    # trixie keeps foo 1, which bookworm drops; bookworm's index names one refused key
+    write_dist(tgt, "trixie", {"foo": "1"})
+    refused = "dists/bookworm/main/binary-amd64/evil"
+    write_dist(
+        src,
+        packages={"foo": "2", "evil": "1"},
+        detached_signature=True,
+        date=_LATER,
+        filenames={"evil": refused},
+    )
+    capsys.readouterr()
+    action = _fs_action(StorageFS(str(src)), tgt)
+    action.output = OutputType.json
+
+    action.sync()
+
+    report = json.loads(capsys.readouterr().out)
+    assert (report["deleted"], report["deleted_total"]) == ([], 0)
+    assert (report["refused"], report["refused_total"]) == ([refused], 1)
+    assert report["withheld_total"] == 1
+    assert (tgt / payload_path("foo", "1")).exists()
+
+
+def test_sync_brief_names_the_kept_objects_only_when_there_are_some(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(src, packages={"foo": "1"}, detached_signature=True)
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    assert "Kept" not in capsys.readouterr().out
+    write_dist(tgt, "trixie", {"foo": "1"})
+    write_dist(src, packages={"foo": "2"}, detached_signature=True, date=_LATER)
+
+    _fs_action(StorageFS(str(src)), tgt).sync()
+
+    out = capsys.readouterr().out
+    assert "Refused 0 index keys." in out
+    assert "Kept 1 objects another dist may claim." in out
+
+
+def test_sync_refuses_to_delete_past_the_run_limit_and_changes_nothing(tmp_path: Path) -> None:
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(src, packages={"a": "1", "b": "1", "c": "1"}, detached_signature=True)
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    before = _tree(tgt)
+    write_dist(src, packages={"d": "1"}, detached_signature=True, date=_LATER)
+
+    with pytest.raises(RepoSyncException, match="over the deletion limit of 10%"):
+        _fs_action(StorageFS(str(src)), tgt, max_delete_percent=10).sync()
+
+    assert _tree(tgt) == before
+
+
+def test_sync_warns_once_that_the_deletion_limit_is_off(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    write_dist(tmp_path / "src", packages={"foo": "1"}, detached_signature=True)
+
+    _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt", max_delete_percent=100).sync()
+
+    assert caplog.messages.count("Deletion limit off: --max-delete-percent is 100") == 1
+
+
+# --- the provenance invariant over root topologies ------------------------------------------------
+
+
+def _tree(root: Path) -> dict[str, bytes]:
+    """Every object of a tree, txstore footmarks and state left out."""
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file() and not any(part.startswith(".") for part in path.relative_to(root).parts)
+    }
+
+
+def _write_target(tgt: Path, topology: str, dist: str) -> None:
+    """Lay out the target root of one topology beside the synced dist's previous state."""
+    in_tree = topology in ("own-tree", "slash-siblings")
+    write_dist(tgt, dist, {"foo": "1", "bar": "1"}, in_dist_tree=in_tree)
+    if topology == "shared-pool":
+        write_dist(tgt, "trixie", {"foo": "1", "baz": "1"})
+    elif topology == "slash-siblings":
+        write_dist(tgt, "bookworm/mongodb-org/7.0", {"foo": "7"}, in_dist_tree=True)
+    elif topology == "unknown-tree":
+        (tgt / "dists/unnamed/x").parent.mkdir(parents=True)
+        (tgt / "dists/unnamed/x").write_bytes(b"x")
+    elif topology == "orphans":
+        for junk in ("pool/main/z/zz/zz_1_amd64.deb", f"dists/{dist}/main/junk"):
+            (tgt / junk).parent.mkdir(parents=True, exist_ok=True)
+            (tgt / junk).write_bytes(b"junk")
+
+
+@pytest.mark.parametrize(
+    ("topology", "dist"),
+    [
+        ("alone", "bookworm"),
+        ("shared-pool", "bookworm"),
+        ("own-tree", "bookworm"),
+        ("slash-siblings", _MONGO_8),
+        ("unknown-tree", "bookworm"),
+        ("orphans", "bookworm"),
+    ],
+)
+def test_sync_deletes_only_what_the_old_target_named_and_the_source_does_not(
+    tmp_path: Path, topology: str, dist: str
+) -> None:
+    """A sync deletes a subset of the old named keys the source no longer names, and never
+    changes another dist's tree, whatever shares the root."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_target(tgt, topology, dist)
+    in_tree = topology in ("own-tree", "slash-siblings")
+    write_dist(
+        src,
+        dist,
+        {"foo": "2", "bar": "1"},
+        in_dist_tree=in_tree,
+        detached_signature=True,
+        date=_LATER,
+    )
+    params = RepoParams(dist, ["main"], ["amd64"], verify_gpg=False)
+    old = RepoRW(StorageFS(str(tgt)), params)
+    old.load(IndexLoad.READ_ONLY)
+    old_owned = old.owned_keys().owned()
+    new = RepoSync(StorageFS(str(src)), params)
+    new.load(IndexLoad.STRICT)
+    new_named = new.named_keys().all()
+    before = _tree(tgt)
+
+    _fs_action(StorageFS(str(src)), tgt, dist=dist, max_delete_percent=100).sync()
+
+    after = _tree(tgt)
+    assert before.keys() - after.keys() <= old_owned - new_named
+    own_tree = f"dists/{dist}/"
+    for path, data in before.items():
+        if path.startswith("dists/") and not path.startswith(own_tree):
+            assert after.get(path) == data, path
+    old_foo = _own(dist, "foo", "1") if in_tree else payload_path("foo", "1")
+    # the old payload goes unless another dist may claim it
+    assert (old_foo in after) is (topology in ("shared-pool", "unknown-tree"))

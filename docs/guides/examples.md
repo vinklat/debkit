@@ -205,13 +205,33 @@ that form, since matching runs on the whole path:
 debkit sync --indices-exclude '*/Contents-all,*/Contents-amd64,*/Contents-arm64'
 ```
 
-An excluded index is also removed from the target →
+An excluded index the target already holds is removed by the next sync →
 [VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
+
+A sync deletes only what the target's own indices named and the source no longer names. Anything
+else it finds, such as files an older release or an interrupted run left behind, stays until
+[Check and fix](#check-and-fix). One run deletes at most half of what the target's indices named;
+raise the share, or turn the limit off with `100`, when a source really dropped that much →
+[CONFIG.md](../../CONFIG.md#sync):
+
+```bash
+debkit sync --max-delete-percent 100
+```
+
+The source and target name the same dist: syncing `stable` into `bookworm` fails before anything is
+opened → [VALIDATION.md](../../VALIDATION.md#debian-source-strings).
 
 Several dists can share one target root, as in the Debian archive: sync each into the same URL with
 its own dist. A sync removes only what its own dist drops, and keeps every other dist's
 `dists/<dist>/` tree and the `pool/` files that dist lists →
-[VALIDATION.md](../../VALIDATION.md#index-selection).
+[VALIDATION.md](../../VALIDATION.md#index-selection). A dist name may hold `/`, as MongoDB's
+`bookworm/mongodb-org/8.0`, but no dist may nest inside another's tree: `bookworm` beside
+`bookworm/mongodb-org/8.0` in one root fails every command that writes or checks either.
+
+Repositories such as Docker, MongoDB, and Proxmox keep their `.deb` files under their own
+`dists/<dist>/` tree rather than `pool/`; those are mirrored like any payload. A package file any
+other key under `dists/` names is refused and logged, and a source of nothing but refused files
+fails the run → [VALIDATION.md](../../VALIDATION.md#filename-safety).
 
 Source packages are mirrored only when you select the `source` architecture, which brings both the
 `Sources` indices and every `.dsc`, `.orig.tar.*`, and `.debian.tar.*` payload they name:
@@ -307,8 +327,9 @@ debkit check
 
 ### Check and fix
 
-Deletes orphan files not referenced by any index and files with invalid checksums. The signed root
-`Release` decides what is an index, so a per-arch `Release` it does not list is an orphan too →
+Deletes orphan files not referenced by any index and files with invalid checksums; it is the only
+command that deletes orphans, since a sync deletes only what the target's indices named. The signed
+root `Release` decides what is an index, so a per-arch `Release` it does not list is an orphan too →
 [VALIDATION.md](../../VALIDATION.md#index-loading). A check selects indices and packages the way a
 sync does, so pass it the same `--architectures` and `--indices-exclude` the mirror was synced with:
 anything outside them counts as an orphan and is deleted → [CONFIG.md](../../CONFIG.md#check). The

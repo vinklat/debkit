@@ -17,7 +17,7 @@ from txstore import calc_digests, is_unsafe_path
 from debkit._escape import quote_brief
 from debkit.repo.compress import CODECS, CorruptStreamError, SizeLimitError, codec_for, read_capped
 from debkit.repo.hashes import ChecksumException, largest_recorded_size
-from debkit.repo.log_cap import CappedLines
+from debkit.repo.log_cap import CappedLines, named_first
 from debkit.repo.package import Package
 from debkit.repo.params import is_safe_name
 from debkit.repo.release import Release, RootRelease
@@ -105,6 +105,11 @@ class Packages:
         params: The parameters for the Packages object.
         release: The release object.
         packages: The packages objects from Packages indices file.
+        refused: Keys of the stanzas the payload-key rule refused, never mirrored nor purged;
+            a binary index alone records them, since a `Sources` stanza in the index tree fails
+            its load instead -> [VALIDATION.md](VALIDATION.md#filename-safety).
+        unsafe_total: The number of stanzas dropped for an unsafe `Filename`; counted, not
+            kept, since their keys could never land in storage.
         used_indices_path: The Packages file used for self.packages.
         found_indices_paths: Every index form the Release lists that this container reads or
             writes: found by `load`, planned by `setup`.
@@ -126,6 +131,8 @@ class Packages:
         self.params = params
         self.release = Release(storage, params)
         self.packages: dict[str, Package] = {}
+        self.refused: set[str] = set()
+        self.unsafe_total = 0
         self.used_indices_path = ""
         self.found_indices_paths: list[str] = []
         self.modified = False
@@ -205,14 +212,18 @@ class Packages:
                         "%s named in an index is an unsafe package path. Skipped.",
                         quote_brief(pkg_name),
                     )
+                    self.unsafe_total += 1
                     continue
-                # a payload under `dists/` would overwrite the metadata of any dist sharing the
-                # root -> [VALIDATION.md](VALIDATION.md#filename-safety)
-                if self.params.is_index_tree_key(pkg_name):
+                # a key in the `dists/` tree outside the own tree, or one there that is no binary
+                # package, could overwrite the metadata of any dist sharing the root; its key is
+                # kept so no purge takes it for an orphan
+                # -> [VALIDATION.md](VALIDATION.md#filename-safety)
+                if self.params.refuses_payload_key(pkg_name):
                     skipped.add(
-                        "%s named in an index lies in the dists/ tree. Skipped.",
+                        "%s named in an index is no payload of this dist's dists/ tree. Skipped.",
                         quote_brief(pkg_name),
                     )
+                    self.refused.add(pkg_name)
                     continue
 
                 self.packages[pkg_name] = package
@@ -414,6 +425,17 @@ class Packages:
         if not self.modified:
             return None
 
+        # a refused stanza names no payload this dist may hold, so a rewrite leaves it out rather
+        # than sign it; no index then names its key, so a later purge no longer keeps it, and the
+        # first keys are named -> [VALIDATION.md](VALIDATION.md#filename-safety)
+        if self.refused:
+            logger.warning(
+                "Stanzas naming %d refused keys left out of the rewritten index, which no longer "
+                "keeps them: %s",
+                len(self.refused),
+                named_first(sorted(self.refused)),
+            )
+
         data = self._serialize_indices()
         raw = data.encode("utf-8")
         ret: dict[str, dict[str, str]] = {}
@@ -533,6 +555,14 @@ class Packages:
         if package is None:
             return None
         return {**package.get_digests(), "Size": str(package.fields.get("Size", ""))}
+
+    def unmirrorable(self) -> bool:
+        """Report whether every stanza of the index was dropped as unsafe or refused.
+
+        Returns:
+            True when the index holds dropped stanzas and no kept one.
+        """
+        return not self.packages and bool(self.refused or self.unsafe_total)
 
     def __len__(self) -> int:
         """Return the number of packages.

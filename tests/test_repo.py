@@ -1283,3 +1283,52 @@ def test_index_path_arch_warning_shortens_a_long_directory(
 
     assert f"...(+{len(arch) - BRIEF_MAX} chars) in a Release index path" in caplog.text
     assert arch not in caplog.text
+
+
+# --- key roles: own-tree payloads and named keys ------------------------------------------------
+
+_OWN_DEB = "dists/bookworm/pool/main/h/hello/hello_1.0_amd64.deb"
+_OWN_DEB_KEY = "pool/main/h/hello/hello_1.0_amd64.deb"
+
+
+def _listing(repo: Repo, keys: dict[str, dict[str, str]]) -> None:
+    """Give the root Release one component and arch, and the digest block `keys`."""
+    repo.release.fields = {"Components": "main", "Architectures": "amd64"}
+    repo.release.digests = keys
+
+
+def test_verify_checksum_checks_a_release_listed_own_tree_payload_against_its_stanza() -> None:
+    """Its key makes it a payload, so its stanza records it and the Release record is not read."""
+    repo = _repo()
+    _with_component_package(repo, _OWN_DEB, _DIGEST)
+    _listing(repo, {_OWN_DEB_KEY: _OTHER_DIGEST})
+
+    assert repo.verify_checksum(_OWN_DEB, _DIGEST) is True
+    assert repo.verify_checksum(_OWN_DEB, _OTHER_DIGEST) is False
+
+
+def test_named_keys_name_a_release_listed_own_tree_package_only_as_a_payload() -> None:
+    """Index and payload never disagree on one key, so a sync copies it once."""
+    repo = _repo()
+    _with_component_package(repo, _OWN_DEB, _DIGEST)
+    _listing(repo, {_OWN_DEB_KEY: _DIGEST, "main/binary-amd64/Packages": _DIGEST})
+
+    named = repo.named_keys()
+
+    assert _OWN_DEB in named.payloads
+    assert _OWN_DEB not in named.indices
+    assert "dists/bookworm/main/binary-amd64/Packages" in named.indices
+
+
+def test_owned_keys_name_every_listed_index_whatever_the_selection() -> None:
+    """The Release is the dist's own, so an index a narrowed selection drops is still named."""
+    repo = _repo(RepoParams("bookworm", ["main"], ["amd64"], indices_exclude=["*/i18n/*"]))
+    _with_component_package(repo, _DEB, _DIGEST)
+    _listing(repo, {"main/i18n/Translation-en": _DIGEST, "../escape": _DIGEST})
+    i18n = "dists/bookworm/main/i18n/Translation-en"
+
+    assert i18n not in repo.named_keys().indices
+    owned = repo.owned_keys()
+    assert i18n in owned.indices
+    assert _DEB in owned.payloads
+    assert not any("escape" in key for key in owned.indices)

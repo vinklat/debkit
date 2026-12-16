@@ -19,6 +19,7 @@ from helpers.storage import (
     record_redirects,
     seed_history,
 )
+from helpers.trees import payload_path, write_dist
 from txstore import (
     HistoryRetention,
     StorageFS,
@@ -32,6 +33,7 @@ from debkit._escape import quote_brief
 from debkit.action import ROLLED_BACK_NOTE, ActionException, OutputType, recorded_write
 from debkit.action.action_pkg import ActionPkg
 from debkit.argparser import parse_cli
+from debkit.repo import RepoReadException
 from debkit.repo.component import ComponentException
 from debkit.repo.debfile import DebFileException
 from debkit.repo.hashes import ChecksumException
@@ -232,8 +234,10 @@ def _insert_into_real_repo(
     output: OutputType = OutputType.brief,
     arch: str = "amd64",
     verify_digests: bool = False,
+    dist: str = "bookworm",
 ) -> ActionPkg:
-    """Insert one *arch* deb into an `fs` repository under *tmp_path*, signed only with *gpg*."""
+    """Insert one *arch* deb into *dist* of an `fs` repository under *tmp_path*, signed only with
+    *gpg*."""
     deb = f"{name}_1.0_{arch}.deb"
     incoming = StorageFS(str(tmp_path / "in"))
     incoming.put(deb, name.encode())
@@ -242,7 +246,7 @@ def _insert_into_real_repo(
     action.output = output
     action.incoming_storage = incoming
     action.deb_filename = deb
-    params = make_params(verify_gpg=gpg is not None, verify_digests=verify_digests)
+    params = make_params(dist=dist, verify_gpg=gpg is not None, verify_digests=verify_digests)
     action.target_repo = RepoRW(StorageFS(str(tmp_path / "repo")), params, gpg=gpg)
     instance = MagicMock()
     instance.get_package.return_value = make_package(
@@ -1339,3 +1343,38 @@ def test_insert_follows_redirects_for_the_target_and_never_for_the_incoming_uplo
         f"fs://{tmp_path / 'repo'}": CDN_POLICY,
         f"fs://{tmp_path / 'in'}": None,
     }
+
+
+@pytest.mark.parametrize(
+    ("dist", "nesting_release"),
+    [("bookworm", "dists/bookworm/main/Release"), ("bookworm/updates", "dists/bookworm/InRelease")],
+    ids=["nested-below-a-written-component", "nesting-above-the-dist"],
+)
+@patch("debkit.action.action_pkg.DebFile")
+def test_insert_refuses_a_dist_nesting_with_the_target_without_writing(
+    mock_debfile_cls: MagicMock, tmp_path: Path, dist: str, nesting_release: str
+) -> None:
+    """An insert never lists the root, so it probes the root Release of every dist whose tree
+    would nest with the one it writes."""
+    nesting = tmp_path / "repo" / nesting_release
+    nesting.parent.mkdir(parents=True)
+    nesting.write_bytes(b"Suite: other\n")
+
+    with pytest.raises(RepoReadException, match="nest in one dists/ tree"):
+        _insert_into_real_repo(tmp_path, mock_debfile_cls, "foo", dist=dist)
+
+    assert not (tmp_path / "repo" / f"dists/{dist}/Release").exists()
+    assert not (tmp_path / "repo" / "pool").exists()
+
+
+def test_remove_refuses_a_dist_nesting_in_the_target_tree(tmp_path: Path) -> None:
+    write_dist(tmp_path, packages={"foo": "1"})
+    write_dist(tmp_path, "bookworm/mongodb-org/8.0", {"bar": "1"}, in_dist_tree=True)
+    action = _make_pkg_action()
+    action.target_repo = RepoRW(StorageFS(str(tmp_path)), make_params())
+    action.pkg_pattern = {"Package": re.compile("foo")}
+
+    with pytest.raises(RepoReadException, match="nest in one dists/ tree"):
+        action.remove()
+
+    assert (tmp_path / payload_path("foo", "1")).exists()

@@ -5,6 +5,18 @@ release steps → [SETUP.md](SETUP.md#release).
 
 ## Unreleased
 
+| Change | Migration |
+| -- | -- |
+| Own-tree payloads | A `.deb`, `.udeb`, or `.ddeb` whose `Filename` lies under `dists/<dist>/`, as in the Docker, MongoDB, pgAdmin, and Proxmox repositories, is mirrored as a payload; 0.1.4 skipped it, read the source as empty, and deleted every held payload (#25) → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Target emptied by 0.1.4 | On a transactional target a 0.1.4 sync emptied, run `debkit revert` to the transaction before it, then sync again → [CONFIG.md](CONFIG.md#revert). |
+| Refused index keys | Any other key under `dists/` an index names is refused and counted, never deleted nor an orphan; a source index whose every stanza is refused or unsafe fails the sync with `Sync failed.` and leaves the target unchanged → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Sync deletes by provenance | A sync deletes only what the target's old indices named and the source no longer names, so a file no index names is kept; run `debkit check --fix` to purge orphans → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Deletion limit | A sync that would delete more than `--max-delete-percent` (`DEBKIT_MAX_DELETE_PERCENT`, default 50) of what the target's indices named fails before deleting; pass `100` to turn the limit off → [VALIDATION.md](VALIDATION.md#deletion-limit). |
+| Same dist for sync | A sync whose target dist or flat/componented layout differs from its source's fails before any storage opens; sync each dist to the same dist name → [VALIDATION.md](VALIDATION.md#debian-source-strings). |
+| Nested dists | `sync`, `check`, `insert`, and `remove` fail with a Read error on a root where one dist's tree lies inside another's, as `stable` and `stable/updates`; move one dist to its own root → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Index-directory dist names | A componented dist whose name has three or more segments and ends in `source` or `binary-*` is refused as a deb source string → [VALIDATION.md](VALIDATION.md#debian-source-strings). |
+| Sync report | `brief` adds `Deleted N objects.` and `Refused N index keys.`, and `Kept N objects another dist may claim.` when not zero; `json` adds `deleted`, `deleted_total`, `refused`, `refused_total`, and `withheld_total` → [CONFIG.md](CONFIG.md#sync). |
+
 ## 0.1.4 - 2026-12-14
 
 Approved redirects of GPG-verified repositories, the transaction outcome after a failed write, and
