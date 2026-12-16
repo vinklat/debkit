@@ -27,7 +27,7 @@ from debkit.repo.hashes import ChecksumException
 from debkit.repo.log_cap import LINES_MAX
 from debkit.repo.params import is_valid_arch
 from debkit.repo.release import ReleaseNotFoundException
-from debkit.repo.repo_sync import DeletionBudget, RepoSync
+from debkit.repo.repo_sync import NO_DELETE_LIMIT_PERCENT, DeletionBudget, RepoSync
 
 if TYPE_CHECKING:
     from argparse import Namespace
@@ -183,7 +183,9 @@ class ActionSync(Action):
         if self.allow_release_rollback:
             logger.warning("Release freshness checks skipped: --allow-release-rollback is set")
         if self._budget.unlimited:
-            logger.warning("Deletion limit off: --max-delete-percent is 100")
+            logger.warning(
+                "Deletion limit off: --max-delete-percent is %d", NO_DELETE_LIMIT_PERCENT
+            )
 
         with recorded_write(self.target_repo.storage, self.history_retention):
             # a peer may commit before `history_lock` is granted, so the target every pass
@@ -377,8 +379,8 @@ class ActionSync(Action):
             "--max-delete-percent",
             env="DEBKIT_MAX_DELETE_PERCENT",
             dest="max_delete_percent",
-            help="largest share, in percent, of its deletable objects a sync may delete; 100 "
-            "disables the limit",
+            help="largest share, in percent, of its deletable objects a sync may delete; "
+            f"{NO_DELETE_LIMIT_PERCENT} disables the limit",
             type=percent_type,
             default=MAX_DELETE_PERCENT_DEFAULT,
         )

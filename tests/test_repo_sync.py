@@ -439,6 +439,20 @@ def test_build_sync_lists_passes_a_pass_that_deletes_nothing_under_a_zero_limit(
     assert src.build_sync_lists(tgt, budget=DeletionBudget(0)).delete == []
 
 
+def test_build_sync_lists_passes_a_removal_the_target_lacks_under_a_zero_limit() -> None:
+    """The target index lists `p2.deb` but its storage lacks it, as a failed sync leaves it: the
+    removal deletes nothing, so it is dropped before the limit is charged."""
+    p1 = make_package("p1.deb")
+    p2 = make_package("p2.deb")
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [p1]}},
+        tgt_components={"main": {"amd64": [p1, p2]}},
+        tgt_list=["p1.deb", *INDICES],
+    )
+
+    assert src.build_sync_lists(tgt, budget=DeletionBudget(0)).delete == []
+
+
 def test_build_sync_lists_refuses_orphans_alone_under_a_zero_limit() -> None:
     """The limit counts an orphan like a removal, so a pass that only purges is refused too."""
     p1 = make_package("p1.deb")
@@ -519,6 +533,14 @@ def test_deletion_budget_passes_a_share_just_under_the_limit(deleting: int, limi
     budget.charge(deleting, lambda: 3)
 
     assert budget.spent == deleting
+
+
+def test_deletion_budget_below_100_refuses_deleting_the_whole_base() -> None:
+    """Only 100 turns the limit off: 99 still measures the base and refuses deleting all of it."""
+    budget = DeletionBudget(99)
+
+    with pytest.raises(RepoSyncException):
+        budget.charge(3, lambda: 3)
 
 
 def test_build_sync_lists_deletion_share_leaves_out_the_index_set() -> None:

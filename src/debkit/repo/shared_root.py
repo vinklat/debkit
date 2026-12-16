@@ -130,7 +130,8 @@ class SharedRoot(NamedTuple):
             case or no Release names, and of the own tree frozen beside an unlisted own index.
         complete: Whether every other dist loaded, so `claimed` holds all of its payloads.
         recorded: Payload path -> the digests every index of every other dist records for it;
-            None only when the caller did not ask for them.
+            None only when the caller did not ask for them, which keeps every corrupt or
+            replaced payload.
         neighbours: The `dists/<dist>/` tree of each other dist the listing names, case-folded
             for `under_trees`, a dist nested in the own tree included and one the own tree is
             nested in left out; a prefix guard for keys `claimed` cannot hold.
@@ -188,12 +189,12 @@ class SharedRoot(NamedTuple):
             digests: The digests of the bytes the root holds at `path`.
 
         Returns:
-            False while another dist's payloads are unknown, for a path in another dist's tree,
-            when a record of `path` carries no SHA digest, and when one records `digests`;
-            without collected digests, what `deletable` says, which never deletes a claimed path.
+            False while another dist's payloads or their digests are unknown, for a path in
+            another dist's tree, when a record of `path` carries no SHA digest, and when one
+            records `digests`.
         """
         if self.recorded is None:
-            return self.deletable(path)
+            return False
         # a key in another dist's tree is kept whole, as `deletable` keeps it: its records name
         # only the payloads that dist's indices list
         if not self.complete or under_trees(path, self.neighbours):
@@ -216,13 +217,14 @@ class SharedRoot(NamedTuple):
 
         Returns:
             True when no other dist records `path`, or every record of it carries a SHA digest
-            matching `digests`; False while another dist's payloads are unknown, and for a path
-            in another dist's tree, as `deletable` and `corrupt_deletable` keep it.
+            matching `digests`; False while another dist's payloads or their digests are
+            unknown, and for a path in another dist's tree, as `deletable` and
+            `corrupt_deletable` keep it.
         """
         if not self.complete or under_trees(path, self.neighbours):
             return False
         if self.recorded is None:
-            return path not in self.claimed
+            return False
         records = self.recorded.get(path, ())
         return all(has_sha(record) and compare_digests(record, digests) for record in records)
 
@@ -540,7 +542,7 @@ def _listing_claims(
     # tree is, and compared folded
     nested = fold_trees(tree for tree in topology.neighbours if tree.startswith(own_tree))
     named = TreeIndex(topology.trees)
-    foreign: set[str] = set()
+    claimed: set[str] = set()
     top_trees: set[str] = set()
     own_found: set[str] = set()
     found_heads: dict[str, set[str]] = {}
@@ -553,7 +555,7 @@ def _listing_claims(
             continue
         # a tree in another case, as `Dists/`, is the `dists/` directory on a case-insensitive
         # storage, so its paths are claimed too -> [VALIDATION.md](VALIDATION.md#index-selection)
-        foreign.add(path)
+        claimed.add(path)
         # an unnamed tree, or an unlisted index head in a named one, leaves claims unknown
         # -> [VALIDATION.md](VALIDATION.md#index-selection)
         tree = named.deepest(path)
@@ -568,7 +570,6 @@ def _listing_claims(
             found_heads.setdefault(tree, set()).add(listed.head)
     lost = _unlisted_own_trees(own_tree, own_found, own_heads)
     unnamed = sorted(top_trees | lost)
-    claimed = set(foreign)
     # any unlisted own tree freezes the whole own tree
     if lost:
         claimed.update(path for path in existing if path.startswith(own_tree))
@@ -626,13 +627,13 @@ def shared_root_claims(
     with CappedLines(logger, "shared root dists") as lines:
         for tree in unnamed:
             lines.add("Tree %s holds no Release of a dist.", quote_brief(tree))
-        for dist in dists:
+        for dist, tree in zip(dists, topology.trees, strict=True):
             if not is_safe_name(dist):
                 lines.add("Shared root dist %s is not a safe name.", quote_brief(dist))
                 unsafe += 1
                 continue
             try:
-                claims = _claims_of(storage, dist, frozenset(found_heads.get(f"dists/{dist}/", ())))
+                claims = _claims_of(storage, dist, frozenset(found_heads.get(tree, ())))
             except _NOT_LOADED as exc:
                 lines.add(
                     "Dist %s shares the target root but did not load (%s).",

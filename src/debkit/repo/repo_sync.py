@@ -76,6 +76,10 @@ class RepoSyncException(Exception):
         super().__init__(f"Repo sync: {message}")
 
 
+NO_DELETE_LIMIT_PERCENT = 100
+"""The deletion limit that sets no limit -> [CONFIG.md](CONFIG.md#sync)."""
+
+
 @dataclass
 class DeletionBudget:
     """What one sync run may still delete, across every pass of its transaction.
@@ -84,8 +88,8 @@ class DeletionBudget:
     cannot spend a fresh limit in each pass -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Attributes:
-        max_percent: The largest share of the base the run may delete, in percent; 100 sets no
-            limit.
+        max_percent: The largest share of the base the run may delete, in percent;
+            `NO_DELETE_LIMIT_PERCENT` sets no limit.
         base: The deletable objects the limit is a share of, as the first deleting pass found
             them -> [VALIDATION.md](VALIDATION.md#index-selection); None until then.
         spent: The deletions the run's passes already planned.
@@ -100,9 +104,9 @@ class DeletionBudget:
         """Report whether the run sets no limit.
 
         Returns:
-            True at 100 percent, which never refuses and never measures a base.
+            True at `NO_DELETE_LIMIT_PERCENT`, which never refuses and never measures a base.
         """
-        return self.max_percent >= 100
+        return self.max_percent >= NO_DELETE_LIMIT_PERCENT
 
     def charge(self, deleting: int, base: Callable[[], int]) -> None:
         """Charge a pass's deletions against the run's limit.

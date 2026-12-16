@@ -16,12 +16,18 @@ from datetime import UTC
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import IO, cast
-from unittest.mock import ANY, MagicMock, call, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 import txstore
 from helpers import trees
-from helpers.factories import make_package, make_params, make_repo_rw, make_storage_mock
+from helpers.factories import (
+    make_clearsigned,
+    make_package,
+    make_params,
+    make_repo_rw,
+    make_storage_mock,
+)
 from helpers.logs import not_logged
 from helpers.storage import CDN_POLICY
 from helpers.trees import payload_path, write_dist
@@ -943,6 +949,13 @@ def test_corrupt_deletable_keeps_a_claimed_payload_without_collected_digests(
     assert not shared.corrupt_deletable(_FOO, {"SHA256": hashlib.sha256(b"deb 1").hexdigest()})
 
 
+def test_corrupt_deletable_keeps_an_unclaimed_payload_without_collected_digests() -> None:
+    """Uncollected digests leave the bytes unproven, so even an unclaimed path is kept."""
+    shared = SharedRoot("dists/bookworm/", frozenset(), complete=True)
+
+    assert shared.corrupt_deletable(_FOO, _NEW) is False
+
+
 _NEW = {"SHA256": "11" * 32}
 _OLD = {"SHA256": "22" * 32}
 
@@ -956,7 +969,8 @@ _OLD = {"SHA256": "22" * 32}
         (SharedRoot("dists/bookworm/", frozenset({_FOO}), True, {_FOO: ({"MD5Sum": "x"},)}), False),
         (SharedRoot("dists/bookworm/", frozenset(), False, {}), False),
         (SharedRoot("dists/bookworm/", frozenset({_FOO}), True, None), False),
-        (SharedRoot("", frozenset(), True, None), True),
+        (SharedRoot("dists/bookworm/", frozenset(), True, None), False),
+        (SharedRoot("", frozenset(), True, {}), True),
     ],
     ids=[
         "unclaimed",
@@ -965,6 +979,7 @@ _OLD = {"SHA256": "22" * 32}
         "md5-only-record",
         "incomplete",
         "claimed-without-digests",
+        "unclaimed-without-digests",
         "flat",
     ],
 )
@@ -1407,6 +1422,25 @@ def test_remove_pkg_rewrite_drops_a_refused_stanza_and_ends_its_keep(
     assert not (tmp_path / stray).exists()
 
 
+def test_insert_pkg_rewrite_drops_a_refused_stanza_and_ends_its_keep(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """`insert` rewrites the index as `remove` does, so its refused key is no longer kept either."""
+    stray = "dists/bookworm/stray.txt"
+    write_dist(tmp_path, "bookworm", {"foo": "1", "stray": "1"}, filenames={"stray": stray})
+    repo = _rw(tmp_path, "bookworm")
+    assert repo.refused_payloads() == {stray}
+
+    with caplog.at_level(logging.WARNING):
+        repo.insert_pkg("main", "amd64", make_package("pool/n/new/new_1_amd64.deb", Package="new"))
+        repo.save()
+    report = _rw(tmp_path, "bookworm").check(fix=True)
+
+    assert f"which no longer keeps them: {stray!r}" in caplog.text
+    assert report.orphans == [stray]
+    assert not (tmp_path / stray).exists()
+
+
 def test_check_fix_keeps_an_own_tree_key_another_dist_names_but_refuses(tmp_path: Path) -> None:
     """Regression: trixie's refused key never claimed, so bookworm purged it as an orphan."""
     key = f"dists/bookworm/{payload_path('x', '1')}"
@@ -1709,16 +1743,17 @@ def test_shared_root_is_unknown_while_a_dists_tree_lies_in_another_case() -> Non
     assert not shared.deletable("pool/t.deb")
 
 
-def test_shared_root_names_a_dist_by_its_inrelease_alone() -> None:
-    existing = {"dists/trixie/InRelease", "dists/trixie/main/binary-amd64/Packages"}
+def test_shared_root_names_a_dist_by_its_inrelease_alone(tmp_path: Path) -> None:
+    write_dist(tmp_path, "bookworm", {"bar": "1"})
+    write_dist(tmp_path, "trixie", {"foo": "1"})
+    release = tmp_path / "dists/trixie/Release"
+    (release.parent / "InRelease").write_bytes(make_clearsigned(release.read_bytes()))
+    release.unlink()
 
-    with patch("debkit.repo.shared_root._claims_of", return_value={}) as claims_of:
-        shared = shared_root_claims(
-            make_storage_mock(), make_params(), existing=existing, own_heads=None
-        )
+    shared = _rw(tmp_path, "bookworm").shared_root()
 
-    claims_of.assert_called_once_with(ANY, "trixie", frozenset({"main"}))
     assert shared.complete
+    assert _FOO in shared.claimed
     assert shared.neighbours.trees == ("dists/trixie/",)
 
 
@@ -1805,11 +1840,15 @@ def test_tree_index_walks_the_folded_key_when_folding_changes_its_length() -> No
 
 def test_deletable_among_does_not_try_each_tree() -> None:
     """The trees come from the listing, so a planted root may name any number: trying each tree
-    in turn took about 12 s for 100 000 keys beside 50 000 trees. Measured: the segment walk takes
-    about 0.04 s, so the bound leaves room for a loaded runner."""
-    keys = [f"pool/main/p/pkg{i}_amd64.deb" for i in range(50_000)] + [
-        f"dists/own/main/binary-amd64/x{i}" for i in range(50_000)
-    ]
+    in turn took about 12 s for 100 000 keys beside 50 000 trees, and slicing each key at every
+    `/`, as a set of its prefixes would, about 10 s for the 1000 deep keys alone. Measured: the
+    segment walk takes about 0.1 s, so the bound leaves room for a loaded runner."""
+    deep = "dists/own/" + "a/" * 5_000
+    keys = (
+        [f"pool/main/p/pkg{i}_amd64.deb" for i in range(50_000)]
+        + [f"dists/own/main/binary-amd64/x{i}" for i in range(50_000)]
+        + [f"{deep}x{i}" for i in range(1_000)]
+    )
     shared = SharedRoot(
         "dists/own/", frozenset(), True, None, fold_trees(f"dists/d{i}/" for i in range(50_000))
     )
@@ -1906,16 +1945,19 @@ def test_neighbour_trees_of_a_flat_layout_are_none() -> None:
     assert neighbour_trees(make_params(flat=True), {"dists/trixie/Release"}).trees == ()
 
 
-def test_shared_root_names_no_dist_by_a_per_component_release() -> None:
-    existing = {"dists/trixie/Release", "dists/trixie/main/binary-amd64/Release"}
+def test_shared_root_names_no_dist_by_a_per_component_release(tmp_path: Path) -> None:
+    """A per-arch `Release` is no index head, so one in a component `trixie` does not list
+    leaves it loading."""
+    write_dist(tmp_path, "bookworm", {"bar": "1"})
+    write_dist(tmp_path, "trixie", {"foo": "1"})
+    per_arch = tmp_path / "dists/trixie/contrib/binary-amd64/Release"
+    per_arch.parent.mkdir(parents=True)
+    per_arch.write_bytes(b"per-arch")
 
-    with patch("debkit.repo.shared_root._claims_of", return_value={}) as claims_of:
-        shared = shared_root_claims(
-            make_storage_mock(), make_params(), existing=existing, own_heads=None
-        )
+    shared = _rw(tmp_path, "bookworm").shared_root()
 
-    claims_of.assert_called_once_with(ANY, "trixie", frozenset())
     assert shared.complete
+    assert _FOO in shared.claimed
     assert shared.neighbours.trees == ("dists/trixie/",)
 
 

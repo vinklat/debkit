@@ -1174,6 +1174,25 @@ def test_sync_refuses_deletions_past_the_limit_and_leaves_the_target(tmp_path: P
     assert _held_files(tmp_path / "tgt") == before
 
 
+def test_sync_purges_an_orphan_within_the_limit_and_reports_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An orphan is 1 of the 4 deletable objects, 25 %, so a 50 % limit lets the purge run."""
+    write_dist(tmp_path / "src", packages={"a": "1", "b": "1", "c": "1"}, detached_signature=True)
+    write_dist(tmp_path / "tgt", packages={"a": "1", "b": "1", "c": "1"}, detached_signature=True)
+    junk = tmp_path / "tgt/pool/main/j/junk/junk_1_amd64.deb"
+    junk.parent.mkdir(parents=True)
+    junk.write_bytes(b"junk")
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt", max_delete_percent=50)
+    action.output = OutputType.json
+
+    action.sync()
+
+    report = json.loads(capsys.readouterr().out)
+    assert not junk.exists()
+    assert report["purged"] == ["pool/main/j/junk/junk_1_amd64.deb"]
+
+
 def test_sync_deletion_share_leaves_out_another_dists_objects(tmp_path: Path) -> None:
     """`trixie` shares the root, so its tree and payloads would dilute the share: 2 of the 3
     payloads `bookworm` may delete is 67 %, far less of every held object."""
@@ -1231,7 +1250,8 @@ def test_sync_pins_the_deviation_reading_a_lost_nested_dist_its_selection_names_
     """Pins the known deviation: no Release names `bookworm/mongodb-org/8.0` any more, and a
     `bookworm` sync selecting component `mongodb-org/8.0/main` cannot tell it from a component it
     dropped, so it overwrites the lost dist's index and deletes the payload that index listed;
-    remove with its row -> [ROADMAP.md](../ROADMAP.md#known-deviations)."""
+    remove with its row -> [ROADMAP.md](../ROADMAP.md#known-deviations). It runs with no deletion
+    limit: at 50 % the deletion is 3 of 3 objects and refused, which hides the deviation."""
     write_dist(
         tmp_path / "src",
         packages={"x": "1"},
@@ -1368,16 +1388,22 @@ def test_sync_fails_on_a_source_index_of_refused_stanzas_alone(tmp_path: Path) -
 
 
 def test_sync_charges_every_pass_against_one_deletion_budget() -> None:
-    """A source that keeps changing gets one limit for the run, not a fresh one per pass."""
+    """A source that keeps changing gets one limit for the run, not a fresh one per pass: each
+    pass deletes 1 of a base of 4, which alone fits 30 %, but the second brings the run to 50 %."""
     action = _make_action(storage=TxnStorageStub())
     _source_keeps_changing(action)
+    action._budget = DeletionBudget(30)
 
-    action.sync()
+    def plan(*_args: object, budget: DeletionBudget, **_kwargs: object) -> SyncPlan:
+        budget.charge(1, lambda: 4)
+        return SyncPlan(["pkg.deb"], [], [], set())
 
-    calls = _source(action).build_sync_lists.call_args_list
-    assert len(calls) == MAX_UPDATED_REPO_RETRIES
-    budget = calls[0].kwargs["budget"]
-    assert all(call.kwargs["budget"] is budget for call in calls)
+    _source(action).build_sync_lists.side_effect = plan
+
+    with pytest.raises(RepoSyncException, match="deletion limit"):
+        action.sync()
+
+    assert _source(action).build_sync_lists.call_count == 2
 
 
 def test_sync_reports_the_orphans_every_pass_purged(capsys: pytest.CaptureFixture[str]) -> None:
@@ -1393,36 +1419,44 @@ def test_sync_reports_the_orphans_every_pass_purged(capsys: pytest.CaptureFixtur
     assert f"Purged {MAX_UPDATED_REPO_RETRIES} objects." in capsys.readouterr().out
 
 
-def test_sync_prints_purged_and_capped_refused_keys() -> None:
+def test_sync_prints_purged_and_capped_refused_keys(capsys: pytest.CaptureFixture[str]) -> None:
     """The refused keys come from a remote index, so the JSON lists the first few and a total."""
     action = _make_action()
     action.output = OutputType.json
     _source(action).build_sync_lists.return_value = SyncPlan(["pkg.deb"], [], ["junk.deb"], set())
     refused = {f"dists/other/{i:02}.deb" for i in range(LINES_MAX + 2)}
     _source(action).refused_payloads.return_value = refused
+    # a mock's `dump` returns another mock, which the JSON encoder would dump without end
+    _source(action).storage.metrics.dump.return_value = {}
+    _source(action).diff.return_value.dump.return_value = {}
+    _target(action).storage.metrics.dump.return_value = {}
 
-    # the mocked storages carry no real metrics, so the report is read before it is serialized
-    with patch("debkit.action.action_sync.dump_json", return_value="{}") as dumped:
-        action.sync()
+    action.sync()
 
-    report = dumped.call_args.args[0]
+    report = json.loads(capsys.readouterr().out)
     assert report["purged"] == ["junk.deb"]
     assert report["refused"] == sorted(refused)[:LINES_MAX]
     assert report["refused_total"] == LINES_MAX + 2
 
 
+@pytest.mark.parametrize(
+    ("refused", "line"),
+    [({"dists/other/x.deb"}, "Refused 1 index keys."), (set(), None)],
+    ids=["refused", "none-refused"],
+)
 def test_sync_brief_counts_purged_objects_and_refused_keys(
-    capsys: pytest.CaptureFixture[str],
+    capsys: pytest.CaptureFixture[str], refused: set[str], line: str | None
 ) -> None:
+    """The refused line counts the refused keys, and is left out when there are none."""
     action = _make_action()
     _source(action).build_sync_lists.return_value = SyncPlan(["pkg.deb"], [], ["junk.deb"], set())
-    _source(action).refused_payloads.return_value = {"dists/other/x.deb"}
+    _source(action).refused_payloads.return_value = refused
 
     action.sync()
 
     out = capsys.readouterr().out.splitlines()
     assert "Purged 1 objects." in out
-    assert "Refused 1 index keys." in out
+    assert [text for text in out if text.startswith("Refused")] == ([line] if line else [])
 
 
 def test_sync_over_an_older_mirror_replaces_its_stale_payload(tmp_path: Path) -> None:
