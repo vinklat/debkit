@@ -128,9 +128,9 @@ class SharedRoot(NamedTuple):
             case or no Release names, and of the own tree frozen beside an unlisted own index.
         complete: Whether the shared root is known: every other dist loaded and every listed
             `dists/` tree is named, so `claimed` holds all of their payloads.
-        recorded: Payload path -> the digests every index of every other dist records for it;
-            None only when the caller did not ask for them, which keeps every corrupt or
-            replaced payload.
+        recorded: Payload path -> the digests every index and root Release of every other
+            dist records for it; None only when the caller did not ask for them, which keeps
+            every corrupt or replaced payload.
         neighbours: The `dists/<dist>/` tree of each other dist the listing names, case-folded
             for `under_trees`, a dist nested in the own tree included and one the own tree is
             nested in left out; a prefix guard for keys `claimed` cannot hold.
@@ -551,13 +551,15 @@ def _claims_of(
             claims nothing.
 
     Returns:
-        Each key the root Release lists -> no record, as it is no payload whose bytes a caller
-        judges; once every index loads, also what `_index_claims` returns, and otherwise the
-        error that stopped them.
+        Each key the root Release lists -> the digests the Release records for it, so bytes
+        it pins are neither replaced nor deleted as corrupt; once every index loads, also what
+        `_index_claims` returns, and otherwise the error that stopped them.
     """
     release = RootRelease(storage, RepoParams(dist=dist, verify_gpg=False, verify_digests=False))
     release.load()
-    claims: dict[str, list[dict[str, str]]] = {f"dists/{dist}/{key}": [] for key in release.digests}
+    claims: dict[str, list[dict[str, str]]] = {
+        f"dists/{dist}/{key}": [dict(record)] for key, record in release.digests.items()
+    }
     try:
         indexed = _index_claims(storage, dist, release, found_slots)
     except _NOT_LOADED as exc:
@@ -793,10 +795,8 @@ def shared_root_claims(
                 failed += 1
             claimed.update(claims)
             if with_digests:
-                # a Release-listed key carries no record, so it never joins the payload digests
                 for path, records in claims.items():
-                    if records:
-                        recorded.setdefault(path, []).extend(records)
+                    recorded.setdefault(path, []).extend(records)
 
     complete = not (unsafe or failed or unnamed)
     if not complete:

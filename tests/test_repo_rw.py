@@ -801,7 +801,8 @@ def test_shared_root_claims_keep_digests_only_when_asked(tmp_path: Path) -> None
         storage, make_params(), listing, with_digests=True, own_heads=None
     ).recorded
     assert recorded is not None
-    assert list(recorded) == [_FOO]
+    assert [path for path in recorded if not path.startswith("dists/trixie/")] == [_FOO]
+    assert "dists/trixie/main/binary-amd64/Packages.gz" in recorded
     assert recorded[_FOO][0]["SHA256"] == hashlib.sha256(b"deb 1").hexdigest()
 
 
@@ -1744,6 +1745,29 @@ def test_check_fix_of_a_nested_dist_keeps_an_index_the_dist_around_it_lists(
 
     assert held.exists()
     assert report.orphans == []
+
+
+def test_check_fix_of_a_nested_dist_keeps_a_payload_the_dist_around_it_pins(
+    tmp_path: Path,
+) -> None:
+    """Regression: a key the Release of `bookworm` lists in the tree of a nested dist carried no
+    record, so bytes that fail the nested dist's index but match that Release were deleted as
+    corrupt, and other bytes could replace them."""
+    key = "mongodb-org/8.0/main/x/x_1_amd64.deb"
+    path = f"dists/bookworm/{key}"
+    pinned = b"bytes bookworm pins"
+    write_dist(tmp_path, "bookworm", {"foo": "1"}, indices={key: pinned})
+    write_dist(tmp_path, "bookworm/mongodb-org/8.0", {"x": "1"}, filenames={"x": path})
+    (tmp_path / path).write_bytes(pinned)
+    repo = _rw(tmp_path, "bookworm/mongodb-org/8.0")
+    shared = repo.shared_root(with_digests=True)
+
+    report = repo.check(fix=True)
+
+    assert shared.complete
+    assert not shared.replaceable(path, {"SHA256": hashlib.sha256(b"other").hexdigest()})
+    assert report.fixed == 0
+    assert (tmp_path / path).read_bytes() == pinned
 
 
 def test_ancestor_listed_reads_nothing_from_a_release_that_does_not_load(
