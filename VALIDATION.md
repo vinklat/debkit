@@ -126,7 +126,7 @@ settled per entry by its transfer; the source is never probed.
 | Unparsed index scope | The unparsed-index rule is structural, so an exclude glob cannot switch it off | — |
 | Compression forms | Every compression of an index the Release lists is its own entry, uncompressed included; the rules above never prefer one form, so the mirror serves every form its signed Release names | — |
 | Unpublished entry | A selected path the source does not publish stays in the set, so it is never deleted from the target | — |
-| Sync deletion | A sync deletes only a held key the target named before the pass and no source index, payload, or refused key names now, so it never judges a key it did not place; `deletion_candidates()` in `repo/repo_sync.py` is the one rule | — |
+| Sync deletion | A sync deletes only a held key the target's Release or indices named before the pass and no source index, payload, or refused key names now, so it never judges a key its own dist did not name; `deletion_candidates()` in `repo/repo_sync.py` is the one rule | — |
 | Target named keys | Every safe key the target's root Release lists, whatever this run selects, and every payload its loaded indices name; `Repo.listed_named_keys()` | — |
 | Narrowed selection | An index a narrowed selection or exclude glob drops is deleted by the next sync; a payload only an index that no longer loads names is left to `check --fix` → [CONFIG.md](CONFIG.md#check) | — |
 | Unnamed object | A held key no target index named, as an orphan an older release or a failed run left, is never deleted by a sync; `check --fix` purges it | — |
@@ -134,6 +134,7 @@ settled per entry by its transfer; the source is never probed.
 | Payload deletion | A payload dropped from one source index stays while another selected source index lists it, so a shared `all` payload survives its removal from one architecture | — |
 | Shared root | A componented root may hold other dists beside the own one, sharing `pool/`: a sync, `check --fix`, or `remove` never deletes a path under another `dists/<dist>/` | — |
 | Shared root dists | Each other dist is named by its `dists/<dist>/Release` or `InRelease` key, so a name may hold `/`, as MongoDB's `bookworm/mongodb-org/8.0`; a name reading as an index directory is a component's Release → [Debian source strings](#debian-source-strings) | — |
+| Nested dist Release | A listed `Release` or `InRelease` below the own tree whose directory is no index directory, as `main/InRelease`, would name a dist nested in the own one, so it is dropped, logged, and never mirrored nor deleted; `RepoParams.names_nested_dist()` | — |
 | Nested dists | No dist's name is a `/`-segment prefix of another's: each would write and delete in the other's tree. A listing names every dist; `insert`, and a `remove` or sync whose target cannot list, probe the root Release of each dist that would nest with the components they write | → `RepoReadException` (Read), before any write |
 | Shared root payload | A sync, `check --fix`, or `remove` never deletes a payload another dist's index lists or refuses, except a corrupt one under the corrupt-payload row | — |
 | Withheld deletion | A sync deletion another dist may claim is kept, counted in the report | — |

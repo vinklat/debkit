@@ -37,6 +37,9 @@ SOURCE_INDEX_NAME = "Sources"
 # One index directory segment, `binary-<arch>` or `source`.
 INDEX_DIR = re.compile(rf"{re.escape(BINARY_DIR_PREFIX)}[^/]+|{re.escape(SOURCE_ARCH)}")
 
+# The root Release names of a dist, whose `dists/<dist>/` keys name the dists of a root.
+DIST_RELEASE_NAMES = ("Release", "InRelease")
+
 # Fewest `/` segments of a dist name that reads as a component's index directory: in
 # `dists/<name>/Release`, `bookworm/main/binary-amd64` names a component Release, never a dist
 # -> [VALIDATION.md](VALIDATION.md#distribution-names).
@@ -384,6 +387,30 @@ class RepoParams:
         if not self.in_index_tree(path):
             return False
         return not is_own_tree_payload(path, self.own_tree)
+
+    def names_nested_dist(self, key: str) -> bool:
+        """Report whether a Release key would name another dist inside the own tree.
+
+        A `Release` or `InRelease` below the own tree reads as the root Release of a dist
+        nested there unless its directory is an index directory, so mirroring it would make
+        the target refuse itself as a root of nested dists
+        -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Args:
+            key: A Release key, relative to the own tree.
+
+        Returns:
+            True for a componented layout's key whose directory names no index directory and
+            whose last segment is a root Release name, as `main/InRelease`.
+        """
+        if not self.own_tree:
+            return False
+        head, _, name = key.rpartition("/")
+        return (
+            bool(head)
+            and name in DIST_RELEASE_NAMES
+            and not reads_as_index_dir(f"{self.dist}/{head}")
+        )
 
     @property
     def _flat_dir(self) -> str | None:

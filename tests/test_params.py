@@ -460,6 +460,38 @@ def test_reads_as_index_dir_needs_three_segments_ending_in_an_index_directory(
     assert reads_as_index_dir(dist) is expected
 
 
+@pytest.mark.parametrize(
+    ("source", "key", "expected"),
+    [
+        ("bookworm main", "main/InRelease", True),
+        ("bookworm main", "main/updates/Release", True),
+        ("bookworm main", "main/binary-amd64/Release", False),
+        ("bookworm main", "main/debian-installer/binary-amd64/Release", False),
+        ("bookworm main", "main/source/Release", False),
+        ("bookworm main", "main/binary-amd64/Packages", False),
+        ("bookworm main", "InRelease", False),
+        ("bookworm", "main/InRelease", False),
+    ],
+    ids=[
+        "component-inrelease",
+        "nested-release",
+        "binary-release",
+        "installer-release",
+        "source-release",
+        "index",
+        "root-release",
+        "flat",
+    ],
+)
+def test_names_nested_dist_reads_a_release_below_the_own_tree_as_another_dist(
+    source: str, key: str, expected: bool
+) -> None:
+    params = RepoParams()
+    params.from_deb_source(f"https://example.com/debian {source}")
+
+    assert params.names_nested_dist(key) is expected
+
+
 def test_from_deb_source_refuses_a_dist_reading_as_an_index_directory() -> None:
     """Its `dists/<dist>/Release` would read as a component's Release, so no other dist of the
     root could tell it is a dist."""

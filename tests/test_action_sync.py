@@ -2154,3 +2154,26 @@ def test_sync_refuses_a_dist_nesting_with_the_target_without_writing(
         _fs_action(StorageFS(str(src)), tgt, dist=own).sync()
 
     assert _tree(tgt) == before
+
+
+@pytest.mark.parametrize("name", ["main/InRelease", "main/Release", "main/updates/Release"])
+def test_sync_never_mirrors_a_listed_release_that_would_name_a_nested_dist(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, name: str
+) -> None:
+    """A copied `dists/<dist>/main/InRelease` would read as a dist nested in the own tree, so
+    every later sync of the target would refuse it as a root of nested dists."""
+    write_dist(
+        tmp_path / "src",
+        packages={"foo": "1"},
+        detached_signature=True,
+        indices={name: b"Suite: other\n", "main/binary-amd64/Release": b"Architecture: amd64\n"},
+    )
+    target = tmp_path / "tgt"
+
+    with caplog.at_level(logging.WARNING):
+        _fs_action(StorageFS(str(tmp_path / "src")), target).sync()
+    _fs_action(StorageFS(str(tmp_path / "src")), target).sync()
+
+    assert not (target / _PREFIX / name).exists()
+    assert (target / _PREFIX / "main/binary-amd64/Release").exists()
+    assert "would name a dist nested in 'bookworm'. Skipped." in caplog.text

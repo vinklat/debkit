@@ -75,7 +75,7 @@ class NamedKeys:
     refused: frozenset[str]
 
     def owned(self) -> frozenset[str]:
-        """The keys a sync of this side may copy, and the only ones a later sync may delete.
+        """The index and payload keys; on a target, the only keys a sync may delete.
 
         Returns:
             The indices and the payloads.
@@ -407,8 +407,9 @@ class Repo:
         """Name what this dist's own Release and loaded indices name, whatever the selection.
 
         A sync deletes from the target only keys this names. Every safe key the root Release
-        lists is the dist's own, so an index a narrowed selection drops is still named; a payload
-        is named only by an index that loaded -> [VALIDATION.md](VALIDATION.md#index-selection).
+        lists, but one that would name a nested dist, is the dist's own, so an index a narrowed
+        selection drops is still named; a payload is named only by an index that loaded
+        -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Returns:
             `named_keys`, its index set widened to every safe index the root Release lists.
@@ -417,7 +418,9 @@ class Repo:
         listed = {
             entry.path
             for entry in self.release.listed_indices()
-            if self._index_path_is_safe(entry) and not is_own_tree_payload(entry.path, own_tree)
+            if self._index_path_is_safe(entry)
+            and not is_own_tree_payload(entry.path, own_tree)
+            and not self.params.names_nested_dist(entry.key)
         }
         return self.named_keys(listed.union(self._get_indices()))
 
@@ -662,6 +665,15 @@ class Repo:
                         unsafe.add(
                             "%s listed in Release is an unsafe index path. Skipped.",
                             quote_brief(entry.key),
+                        )
+                    continue
+
+                if self.params.names_nested_dist(entry.key):
+                    if self._first_report(("nested dist", entry.key)):
+                        unsafe.add(
+                            "%s listed in Release would name a dist nested in %s. Skipped.",
+                            quote_brief(entry.key),
+                            quote_brief(self.params.dist),
                         )
                     continue
 

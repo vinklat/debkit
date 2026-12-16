@@ -23,6 +23,7 @@ from debkit.repo.log_cap import CappedLines, named_first
 from debkit.repo.package import PackageException
 from debkit.repo.packages import PackagesException
 from debkit.repo.params import (
+    DIST_RELEASE_NAMES,
     SOURCE_ARCH,
     RepoParams,
     is_own_tree_payload,
@@ -38,9 +39,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
-
-# the root Release names of a dist, whose keys name the dists of a root
-_DIST_RELEASE_NAMES = ("Release", "InRelease")
 
 
 class SharedRoot(NamedTuple):
@@ -224,7 +222,7 @@ def listed_dists(existing: Iterable[str]) -> set[str]:
     dists: set[str] = set()
     for path in existing:
         head, _, name = path.rpartition("/")
-        if name not in _DIST_RELEASE_NAMES or not head.startswith("dists/"):
+        if name not in DIST_RELEASE_NAMES or not head.startswith("dists/"):
             continue
         dist = head.removeprefix("dists/")
         if not reads_as_index_dir(dist):
@@ -294,7 +292,7 @@ def probe_nested_dists(storage: Storage, params: RepoParams, components: Iterabl
     found = {
         name
         for name in _nesting_names(params.dist, components)
-        if any(storage.exists(f"dists/{name}/{release}") for release in _DIST_RELEASE_NAMES)
+        if any(storage.exists(f"dists/{name}/{release}") for release in DIST_RELEASE_NAMES)
     }
     refuse_overlap(params, found)
 

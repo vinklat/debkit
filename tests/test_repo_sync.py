@@ -1205,6 +1205,27 @@ def test_build_sync_lists_logs_an_unsafe_index_path_once_per_repository(
     assert caplog.text.count("is an unsafe index path") == 1
 
 
+def test_build_sync_lists_logs_a_nested_dist_release_once_per_repository(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Each sync pass builds the index set again → STYLE.md#logging."""
+    pkg = make_package("p1.deb")
+    nested = _entry("main/InRelease")
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [pkg]}},
+        tgt_components={"main": {"amd64": [pkg]}},
+        tgt_list=["p1.deb", *INDICES],
+        listed=[nested],
+    )
+
+    with caplog.at_level(logging.WARNING):
+        copy_list, *_ = src.build_sync_lists(tgt)
+        src.build_sync_lists(tgt)
+
+    assert nested.path not in copy_list
+    assert caplog.text.count("would name a dist nested in 'bookworm'") == 1
+
+
 def test_build_sync_lists_unsafe_release_key_is_logged_brief(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
