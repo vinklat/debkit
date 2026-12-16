@@ -222,7 +222,8 @@ nothing. A dist on the root that does not load, or a `dists` tree listed in anot
 as `Dists/`, leaves the root unknown: the sync then deletes nothing outside its own `dists/<dist>/`,
 and fails rather than replace a held `pool/` file with different bytes. An index in its own tree
 that its Release does not list, as one of a nested dist that lost its Release or of a component you
-dropped, also freezes that tree: nothing in it is deleted until you remove the index →
+dropped, also freezes that tree: nothing in it is deleted until you remove the index. Such an index
+in another dist's tree leaves the root unknown in the same way →
 [VALIDATION.md](../../VALIDATION.md#index-selection).
 
 Source packages are mirrored only when you select the `source` architecture, which brings both the

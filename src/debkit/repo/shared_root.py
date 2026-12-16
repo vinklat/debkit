@@ -419,19 +419,25 @@ def _listed_slots(release: Release) -> dict[str, set[str]]:
     return slots
 
 
-def _claims_of(storage: Storage, dist: str) -> dict[str, list[dict[str, str]]]:
+def _claims_of(
+    storage: Storage, dist: str, found_heads: Collection[str]
+) -> dict[str, list[dict[str, str]]]:
     """Load another dist of the root and return the payloads its indices list.
 
     Exactly the indices its root Release lists are loaded, and each must load: one skipped
-    would leave its payloads unclaimed, so they would read as orphans
+    would leave its payloads unclaimed, so they would read as orphans. An index in its tree the
+    Release does not list belongs to a dist nested in it that lost its Release, or to a component
+    it dropped; nothing names that index's payloads, so the dist does not load
     -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
         storage: The target storage.
         dist: The other dist.
+        found_heads: The index heads the listing holds in the dist's tree, outside any dist
+            nested in it.
 
     Raises:
-        RepoReadException: A listed component is not a safe name.
+        RepoReadException: A listed component is not a safe name, or a found head is unlisted.
         ReleaseReadException: The dist has no root Release, or it does not parse.
         ComponentException: A listed index is missing or does not load.
 
@@ -442,9 +448,14 @@ def _claims_of(storage: Storage, dist: str) -> dict[str, list[dict[str, str]]]:
     """
     release = RootRelease(storage, RepoParams(dist=dist, verify_gpg=False, verify_digests=False))
     release.load()
+    slots = _listed_slots(release)
+    if unlisted := sorted(set(found_heads) - slots.keys()):
+        raise RepoReadException(
+            f"dist {dist} holds indices its Release does not list: {named_first(unlisted)}"
+        )
 
     claims: dict[str, list[dict[str, str]]] = {}
-    for head, archs in sorted(_listed_slots(release).items()):
+    for head, archs in sorted(slots.items()):
         if not is_safe_name(head):
             raise RepoReadException(f"dist {dist} lists an unsafe component {quote_brief(head)}")
         params = RepoParams(
@@ -475,10 +486,13 @@ class _Unknown(NamedTuple):
         unnamed: Each such tree, sorted.
         held: The listed paths in another dist's tree or in such a tree, and every listed path
             of the own tree once an own-tree index is unlisted.
+        found_heads: Another dist's tree -> the index heads the listing holds in it, outside
+            any dist nested in it, each relative to that tree.
     """
 
     unnamed: list[str]
     held: set[str]
+    found_heads: dict[str, set[str]]
 
 
 def _unknown_trees(
@@ -497,8 +511,9 @@ def _unknown_trees(
             when the own root Release did not load.
 
     Returns:
-        The unknown trees, and every listed path another dist's or an unknown tree holds,
-        the whole own tree once an own-tree index is unlisted.
+        The unknown trees; every listed path another dist's or an unknown tree holds, the
+        whole own tree once an own-tree index is unlisted; and the index heads found in each
+        other dist's tree.
     """
     own_tree = params.own_tree
     # a dist nested in the own tree owns its subtree; it is chosen in exact case, as the own
@@ -508,6 +523,7 @@ def _unknown_trees(
     foreign: set[str] = set()
     top_trees: set[str] = set()
     own_found: set[str] = set()
+    found_heads: dict[str, set[str]] = {}
     for path in existing:
         if not params.in_index_tree(path):
             continue
@@ -519,9 +535,13 @@ def _unknown_trees(
         # storage, so its paths are claimed too -> [VALIDATION.md](VALIDATION.md#index-selection)
         foreign.add(path)
         # a tree no listed Release names, as a dist that lost its Release or a tree in another
-        # case, holds unknown claims
-        if path.count("/") >= 2 and not named.covers(path):
-            top_trees.add(_top_tree(path))
+        # case, holds unknown claims; in a named tree, the dist's Release is to list each index
+        tree = named.deepest(path)
+        if tree is None:
+            if path.count("/") >= 2:
+                top_trees.add(_top_tree(path))
+        elif listed := parse_listed_index(path.removeprefix(tree)):
+            found_heads.setdefault(tree, set()).add(listed.head)
     # an own-tree index the own Release does not list belongs to a nested dist that lost its
     # Release, or to a component the own dist dropped; which one, and how far a nested dist's
     # tree reaches, nothing names, so it freezes the whole own tree. A target whose own root
@@ -531,7 +551,7 @@ def _unknown_trees(
     held = set(foreign)
     if lost:
         held.update(path for path in existing if path.startswith(own_tree))
-    return _Unknown(unnamed, held)
+    return _Unknown(unnamed, held, found_heads)
 
 
 def shared_root_claims(
@@ -577,7 +597,7 @@ def shared_root_claims(
     own_tree = params.own_tree
     topology = _topology(params, existing)
     dists, neighbours = topology.dists, topology.neighbours
-    unnamed, claimed = _unknown_trees(params, existing, topology, own_heads)
+    unnamed, claimed, found_heads = _unknown_trees(params, existing, topology, own_heads)
     recorded: dict[str, list[dict[str, str]]] = {}
     unsafe = failed = 0
 
@@ -591,7 +611,7 @@ def shared_root_claims(
                 unsafe += 1
                 continue
             try:
-                claims = _claims_of(storage, dist)
+                claims = _claims_of(storage, dist, frozenset(found_heads.get(f"dists/{dist}/", ())))
             except _NOT_LOADED as exc:
                 lines.add(
                     "Dist %s shares the target root but did not load (%s).",

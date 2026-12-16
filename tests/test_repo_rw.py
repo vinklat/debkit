@@ -1453,6 +1453,67 @@ def test_check_fix_keeps_a_nested_dist_that_lost_its_release(
     assert report.orphans == []
 
 
+_LOST_UNDER_TRIXIE = "trixie/mongodb-org/8.0"
+
+
+def _lost_under_a_neighbour(tmp_path: Path, *, in_dist_tree: bool) -> Path:
+    """`bookworm` and `trixie`, with a dist nested in `trixie` that lost its Release files."""
+    write_dist(tmp_path, "bookworm", {"foo": "1"})
+    write_dist(tmp_path, "trixie", {"bar": "1"})
+    write_dist(tmp_path, _LOST_UNDER_TRIXIE, {"mongodb-org": "8"}, in_dist_tree=in_dist_tree)
+    for name in ("Release", "InRelease", "Release.gpg"):
+        (tmp_path / f"dists/{_LOST_UNDER_TRIXIE}/{name}").unlink(missing_ok=True)
+    payload = payload_path("mongodb-org", "8")
+    return tmp_path / (f"dists/{_LOST_UNDER_TRIXIE}/{payload}" if in_dist_tree else payload)
+
+
+@pytest.mark.parametrize("in_dist_tree", [False, True], ids=["payload-in-pool", "payload-in-tree"])
+def test_check_fix_keeps_a_lost_dist_nested_in_another_dist(
+    tmp_path: Path, in_dist_tree: bool
+) -> None:
+    """Regression: `trixie`'s Release still loaded, so the lost dist's indices read as its tree
+    and the root as complete, and `check --fix` of `bookworm` deleted the lost dist's `pool/`
+    payload as an orphan."""
+    payload = _lost_under_a_neighbour(tmp_path, in_dist_tree=in_dist_tree)
+    repo = _rw(tmp_path, "bookworm")
+
+    assert not repo.shared_root().complete
+    report = repo.check(fix=True)
+
+    assert payload.exists()
+    assert report.orphans == []
+
+
+def test_shared_root_keeps_a_file_directly_in_dists_without_naming_a_tree() -> None:
+    """A file such as `dists/README` sits in no `dists/<x>/` tree, so it marks none unknown."""
+    existing = {"dists/bookworm/Release", "dists/README"}
+
+    shared = shared_root_claims(
+        make_storage_mock(), make_params(), existing=existing, own_heads=None
+    )
+
+    assert shared.complete
+    assert "dists/README" in shared.claimed
+
+
+def test_shared_root_is_unknown_beside_a_neighbour_index_its_release_does_not_list(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A component `trixie` dropped cannot be told from a lost nested dist, so it holds back
+    deletion as an unlisted own index does."""
+    write_dist(tmp_path, "bookworm", {"foo": "1"})
+    write_dist(tmp_path, "trixie", {"bar": "1"})
+    stale = tmp_path / "dists/trixie/contrib/binary-amd64/Packages"
+    stale.parent.mkdir(parents=True)
+    stale.write_bytes(b"")
+
+    with caplog.at_level(logging.WARNING):
+        shared = _rw(tmp_path, "bookworm").shared_root()
+
+    assert not shared.complete
+    assert "trixie holds indices its Release does not list: 'contrib'" in caplog.text
+
+
 def _beside_a_dropped_component(root: Path) -> tuple[Path, Path]:
     """`bookworm` holding a `contrib` index its Release no longer lists, and a stale root file."""
     write_dist(root, "bookworm", {"foo": "1"})
@@ -1580,7 +1641,7 @@ def test_shared_root_names_a_dist_by_its_inrelease_alone() -> None:
             make_storage_mock(), make_params(), existing=existing, own_heads=None
         )
 
-    claims_of.assert_called_once_with(ANY, "trixie")
+    claims_of.assert_called_once_with(ANY, "trixie", frozenset({"main"}))
     assert shared.complete
     assert shared.neighbours.trees == ("dists/trixie/",)
 
@@ -1786,7 +1847,7 @@ def test_shared_root_names_no_dist_by_a_per_component_release() -> None:
             make_storage_mock(), make_params(), existing=existing, own_heads=None
         )
 
-    claims_of.assert_called_once_with(ANY, "trixie")
+    claims_of.assert_called_once_with(ANY, "trixie", frozenset())
     assert shared.complete
     assert shared.neighbours.trees == ("dists/trixie/",)
 

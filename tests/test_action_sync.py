@@ -1182,6 +1182,22 @@ def test_sync_deletion_share_leaves_out_what_an_unknown_root_keeps(tmp_path: Pat
     assert _held_files(tmp_path / "tgt") == before
 
 
+def test_sync_keeps_the_payload_of_a_lost_dist_nested_in_another_dist(tmp_path: Path) -> None:
+    """Regression: `trixie`'s Release still loaded, so the root read as complete and a `bookworm`
+    sync purged the `pool/` payload of `trixie/mongodb-org/8.0`, which lost its Release."""
+    write_dist(tmp_path / "src", packages={"a": "1"}, detached_signature=True)
+    write_dist(tmp_path / "tgt", packages={"a": "1"}, detached_signature=True)
+    write_dist(tmp_path / "tgt", "trixie", {"t": "1"})
+    write_dist(tmp_path / "tgt", "trixie/mongodb-org/8.0", {"mongodb-org": "8"})
+    for name in ("Release", "InRelease"):
+        (tmp_path / f"tgt/dists/trixie/mongodb-org/8.0/{name}").unlink(missing_ok=True)
+    payload = tmp_path / "tgt" / payload_path("mongodb-org", "8")
+
+    _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt", max_delete_percent=100).sync()
+
+    assert payload.exists()
+
+
 def test_sync_refuses_a_payload_copy_into_a_nested_dist_tree(tmp_path: Path) -> None:
     """`bookworm` may not plant objects in the tree of `bookworm/mongodb-org/8.0`, which the
     target root holds beside it."""
