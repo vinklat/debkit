@@ -1979,8 +1979,12 @@ def test_init_refuses_a_flat_target_of_a_componented_source(tmp_path: Path) -> N
         source_url=f"fs://{tmp_path}/src bookworm main", target_url=f"fs://{tmp_path}/t bookworm"
     )
 
-    with pytest.raises(ActionException, match=r"\(flat\) is not the source dist"):
-        ActionSync(pars)
+    with pytest.raises(
+        ActionException, match=r"\(flat\) is not the source dist 'bookworm' \(componented\)"
+    ):
+        ActionSync(pars, create_path=True)
+
+    assert not (tmp_path / "t").exists()
 
 
 def test_sync_prints_what_it_deleted_refused_and_kept_as_json(

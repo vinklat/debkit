@@ -111,11 +111,15 @@ def _refuse_other_dist(source_url: str, target_url: str) -> None:
     source.from_deb_source(source_url)
     target.from_deb_source(target_url)
     if source.dist != target.dist or source.is_flat != target.is_flat:
-        layout = {False: "componented", True: "flat"}
         raise ActionException(
-            f"target dist {quote_brief(target.dist)} ({layout[target.is_flat]}) is not the "
-            f"source dist {quote_brief(source.dist)} ({layout[source.is_flat]})"
+            f"target dist {quote_brief(target.dist)} ({_layout(target)}) is not the "
+            f"source dist {quote_brief(source.dist)} ({_layout(source)})"
         )
+
+
+def _layout(params: RepoParams) -> str:
+    """Name the layout a deb source string parsed to, for a refusal message."""
+    return "flat" if params.is_flat else "componented"
 
 
 class ActionSync(Action):
