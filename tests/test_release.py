@@ -1073,6 +1073,23 @@ def test_parse_release_date_returns_an_aware_date(value: str, expected: datetime
 
 
 @pytest.mark.parametrize(
+    ("value", "year"),
+    [
+        ("Sat, 10 Jun 0049 08:47:46 UTC", 2049),
+        ("Sat, 10 Jun 0099 08:47:46 UTC", 1999),
+        ("Sat, 10 Jun 23 08:47:46 UTC", 2023),
+        ("Wed Dec  9 00:36:17 0049", 2049),
+        ("Wed Dec  9 00:36:17 0099", 1999),
+    ],
+    ids=["rfc-0049", "rfc-0099", "rfc-two-digit", "asctime-0049", "asctime-0099"],
+)
+def test_parse_release_date_reads_a_year_below_100_as_email_utils_does(
+    value: str, year: int
+) -> None:
+    assert parse_release_date(value).year == year
+
+
+@pytest.mark.parametrize(
     "value",
     [
         "Sat, 10 Jun 2023 08:47:46 CEST",
@@ -1166,6 +1183,8 @@ def test_parse_release_date_reads_an_asctime_date_as_utc(value: str) -> None:
         "Wed Dec 9 00:36:17 2026 junk",
         "Dec 9 00:36:17 2026",
         "Wed, Dec 9 00:36:17 2026",
+        "Wednesday Dec 9 00:36:17 2026",
+        "Wed December 9 00:36:17 2026",
         "Wed Dec 9 00:36:17 26",
         "Wed Dec 9 00:36 2026",
         "Wed Dec 9 00:36:17 \u0662\u0660\u0662\u0666",
@@ -1177,6 +1196,8 @@ def test_parse_release_date_reads_an_asctime_date_as_utc(value: str) -> None:
         "trailing-text",
         "no-weekday",
         "comma-weekday",
+        "full-weekday",
+        "full-month",
         "short-year",
         "no-seconds",
         "non-ascii-digits",

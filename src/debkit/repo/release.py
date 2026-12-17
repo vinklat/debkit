@@ -221,7 +221,7 @@ _NUMERIC_ZONE = re.compile(r"[+-]\d{4}")
 # exactly day, month, year, time, and zone, and it reads the zone from that fifth token
 _WEEKDAYS = frozenset({"mon", "tue", "wed", "thu", "fri", "sat", "sun"})
 _RELEASE_DATE_TOKENS = 5
-# an asctime date such as `Wed Dec  9 00:36:17 2026` has no zone; apt reads it as UTC
+# the asctime form -> [VALIDATION.md](VALIDATION.md#release-dates)
 _ASCTIME_DATE = re.compile(
     r"[ \t]*(?:mon|tue|wed|thu|fri|sat|sun)"
     r"[ \t]+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)"
@@ -235,7 +235,7 @@ _BLANK_CONTINUATION = re.compile(r"^[ \t]+$", re.MULTILINE)
 
 
 def _parse_asctime(value: str) -> datetime:
-    """Parse an asctime date, which has no zone, as UTC, as apt reads it."""
+    """Parse an asctime date and attach UTC."""
     # the pattern only gates the form; `email.utils` parses asctime and returns no zone
     try:
         parsed = parsedate_to_datetime(value)
@@ -247,8 +247,8 @@ def _parse_asctime(value: str) -> datetime:
 def parse_release_date(value: str) -> datetime:
     """Parse a Release date field such as `Date` or `Valid-Until`.
 
-    An RFC 2822 date needs zone `UTC`, `GMT`, `UT`, `Z`, or a numeric offset; `-0000` reads as UTC.
-    An asctime date has no zone and reads as UTC -> [VALIDATION.md](VALIDATION.md#release-dates).
+    Accepts an RFC 2822 date with an accepted zone, or an asctime date read as UTC
+    -> [VALIDATION.md](VALIDATION.md#release-dates).
 
     Args:
         value: Raw field value.
