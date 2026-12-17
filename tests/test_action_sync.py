@@ -596,6 +596,8 @@ def test_sync_mirrors_payloads_a_source_keeps_in_its_own_dists_tree(tmp_path: Pa
         key: data for key, data in synced.items() if key.endswith(".deb")
     }
     assert _check_action(StorageFS(str(tgt)), fix=True).check() is True
+    # a later sync would copy back what the check deleted, so compare before it runs
+    assert _objects(tgt) == synced
     _fs_action(StorageFS(str(src)), tgt).sync()
     assert _objects(tgt) == synced
 
