@@ -22,6 +22,7 @@ from debkit.argtypes import (
     redirect_targets_type,
 )
 from debkit.repo.params import is_safe_name
+from debkit.repo.repo_sync import NO_DELETE_LIMIT_PERCENT
 
 # ---------- deletion limit
 
@@ -236,3 +237,8 @@ def test_redirect_targets_type_never_echoes_entry_credentials() -> None:
     with pytest.raises(ArgumentTypeError) as excinfo:
         redirect_targets_type("https://user:s3cr3t@cdn.example/")
     assert "s3cr3t" not in str(excinfo.value)
+
+
+def test_percent_type_accepts_the_no_limit_share() -> None:
+    """`argtypes` cannot import `repo`, so this pins the flag's range to the no-limit sentinel."""
+    assert percent_type(str(NO_DELETE_LIMIT_PERCENT)) == NO_DELETE_LIMIT_PERCENT

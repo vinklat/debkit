@@ -2123,6 +2123,14 @@ def _named(
     return NamedKeys(frozenset(indices), frozenset(payloads), frozenset(refused))
 
 
+def test_named_keys_delete_only_indices_and_payloads_and_claim_the_refused_too() -> None:
+    """A refused key is never deletable, yet it is named, so it is never an orphan either."""
+    named = NamedKeys(frozenset({"i"}), frozenset({"p"}), frozenset({"r"}))
+
+    assert named.indices_and_payloads() == {"i", "p"}
+    assert named.claimed() == {"i", "p", "r"}
+
+
 def test_deletion_candidates_are_old_named_keys_the_source_no_longer_names_and_held() -> None:
     old = _named(("i1", "i2"), ("p1", "p2", "p3"), ("r1",))
     new = _named(("i1",), ("p1",), ("p2",))

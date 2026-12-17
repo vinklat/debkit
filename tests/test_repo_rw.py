@@ -1584,6 +1584,21 @@ def test_shared_root_is_unknown_with_a_dists_path_under_no_release(tmp_path: Pat
     assert not shared.deletable(payload_path("foo", "1"))
 
 
+def test_shared_root_of_an_own_tree_without_its_release_is_complete(tmp_path: Path) -> None:
+    """A directory under the own tree with no root Release is the own dist's, so losing the
+    Release, as a partial commit may, leaves the root complete and a neighbour still claims
+    its payloads → VALIDATION.md#index-selection."""
+    write_dist(tmp_path, "bookworm", {"foo": "1"})
+    write_dist(tmp_path, "trixie", {"bar": "1"})
+    repo = _loaded(tmp_path, "bookworm")
+    (tmp_path / "dists/bookworm/Release").unlink()
+
+    shared = _shared_root(repo)
+
+    assert shared.complete
+    assert not shared.deletable(payload_path("bar", "1"))
+
+
 def test_shared_root_of_slash_named_siblings_is_complete(tmp_path: Path) -> None:
     """Every `dists/` path lies under a named dist's tree, though no dist is named `bookworm`."""
     write_dist(tmp_path, _MONGO_8, {"bar": "1"}, in_dist_tree=True)

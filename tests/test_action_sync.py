@@ -2115,7 +2115,7 @@ def test_sync_mirrors_and_upgrades_payloads_in_the_own_dist_tree(
 
 
 def test_sync_reads_a_release_listed_own_tree_payload_no_stanza_names_as_unnamed(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
 ) -> None:
     """A listed `.deb` is a payload by its key, so the Release alone neither copies nor keeps it:
     an old mirror converges on what a fresh one holds, and `check` agrees with both."""
@@ -2141,8 +2141,10 @@ def test_sync_reads_a_release_listed_own_tree_payload_no_stanza_names_as_unnamed
     )
     capsys.readouterr()
 
-    _fs_action(StorageFS(str(src)), tgt).sync()
+    with caplog.at_level(logging.INFO):
+        _fs_action(StorageFS(str(src)), tgt).sync()
 
+    assert "Release lists 2 binary packages in the dist tree" in caplog.text
     foo = _own("bookworm", "foo", "1")
     assert (src / foo).exists()
     assert not (tgt / foo).exists()

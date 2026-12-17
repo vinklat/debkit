@@ -14,6 +14,7 @@ from debkit.repo.params import (
     SOURCE_ARCH,
     RepoParams,
     RepoParamsException,
+    is_own_index_key,
     is_own_tree_payload,
     is_valid_arch,
     pool_path,
@@ -448,6 +449,25 @@ def test_is_own_tree_payload_holds_only_own_tree_binary_packages(
 ) -> None:
     """The one own-tree payload rule the payload-key refusal and the shared root share."""
     assert is_own_tree_payload(path, tree) is expected
+
+
+@pytest.mark.parametrize(
+    ("path", "tree", "expected"),
+    [
+        ("dists/bookworm/main/binary-amd64/Packages", "dists/bookworm/", True),
+        ("dists/bookworm/InRelease", "dists/bookworm/", True),
+        ("dists/bookworm/pool/main/f/foo/foo_1_amd64.deb", "dists/bookworm/", False),
+        ("dists/bookworm2/main/binary-amd64/Packages", "dists/bookworm/", False),
+        ("pool/main/f/foo/foo_1_amd64.deb", "dists/bookworm/", False),
+        ("Packages.gz", "", False),
+    ],
+    ids=["index", "root-form", "own-payload", "sibling-dist", "outside-tree", "no-tree"],
+)
+def test_is_own_index_key_holds_every_own_tree_key_but_a_payload(
+    path: str, tree: str, expected: bool
+) -> None:
+    """The complement of the payload rule inside the own tree, and nothing outside it."""
+    assert is_own_index_key(path, tree) is expected
 
 
 @pytest.mark.parametrize(
