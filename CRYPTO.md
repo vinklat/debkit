@@ -119,7 +119,7 @@ older Release no longer lists → [VALIDATION.md](VALIDATION.md#index-selection)
 | Source `Date` or `Valid-Until` malformed → [VALIDATION.md](VALIDATION.md#release-dates) | → `ReleaseFreshnessException` (Distrustful) |
 | Target trust | The operator owns the target, so its Release sets the floor unverified: whoever can write the target can roll it back directly, and `--allow-release-rollback` recovers from a bad floor. |
 | Target compared | The target as read under txstore's `history_lock` → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#locking), so a peer commit that lands before the lock is granted is the floor; `--verify-existing` checks that same read |
-| Target reset as corrupt | Its indices are ignored → [Verification failures](#verification-failures), but the `Date` its Release carried before the reset stays the floor |
+| Target unloaded as corrupt | Its indices are ignored → [Verification failures](#verification-failures), but the `Date` its Release carried before `RepoRW.unload()` stays the floor |
 | Later pass | The source is compared with the staged target and with the target as the run found it, so a staged target cannot lower the floor |
 | Target loaded from `InRelease` | Its `Date` is read from the signed body → [GPG](#gpg), even though the target is not verified |
 | Source `Valid-Until` missing, target not loaded, or target without `Date` | Not compared |
@@ -143,7 +143,7 @@ older Release no longer lists → [VALIDATION.md](VALIDATION.md#index-selection)
 | `insert` signed `.changes` | Parsed from its `cleartext_body`; its signature is not verified, so `--changes-sha256` is the only check on the file. |
 | `insert` trust in the incoming storage | Trusted like `--deb-filename` input: whoever can write it can publish, since an unpinned `.changes` only shows the upload is consistent with itself. Pin `--changes-sha256` from a channel the uploader cannot write; uploader signatures → [ROADMAP.md](ROADMAP.md#features). |
 | `insert` `.changes` with malformed armor | → `ChangesException` (Read). |
-| Corrupted target indices during `sync` | Logged, target reset, sync proceeds and copies every selected index again → [VALIDATION.md](VALIDATION.md#index-selection); a reset target lists no package for `--verify-existing` to check. |
+| Corrupted target indices during `sync` | Logged, target unloaded, sync proceeds and copies every selected index again → [VALIDATION.md](VALIDATION.md#index-selection); an unloaded target lists no package for `--verify-existing` to check. |
 | GPG verification failure | `GPGVerifyException` (Read). |
 
 ## Implementation rules
