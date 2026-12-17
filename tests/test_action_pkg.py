@@ -237,9 +237,10 @@ def _insert_into_real_repo(
     verify_digests: bool = False,
     dist: str = "bookworm",
     target_cls: type[StorageFS] = StorageFS,
+    flat: bool = False,
 ) -> ActionPkg:
     """Insert one *arch* deb into *dist* of an `fs` repository under *tmp_path*, signed only with
-    *gpg*; the target storage is a *target_cls*."""
+    *gpg*; the target storage is a *target_cls*, its layout flat when *flat*."""
     deb = f"{name}_1.0_{arch}.deb"
     incoming = StorageFS(str(tmp_path / "in"))
     incoming.put(deb, name.encode())
@@ -248,7 +249,9 @@ def _insert_into_real_repo(
     action.output = output
     action.incoming_storage = incoming
     action.deb_filename = deb
-    params = make_params(dist=dist, verify_gpg=gpg is not None, verify_digests=verify_digests)
+    params = make_params(
+        flat=flat, dist=dist, verify_gpg=gpg is not None, verify_digests=verify_digests
+    )
     action.target_repo = RepoRW(target_cls(str(tmp_path / "repo")), params, gpg=gpg)
     instance = MagicMock()
     instance.get_package.return_value = make_package(
@@ -1386,16 +1389,18 @@ def test_insert_refuses_a_dist_nesting_with_the_dist_it_creates_without_writing(
     assert not (tmp_path / "repo" / "pool").exists()
 
 
+@pytest.mark.parametrize(("flat", "lists"), [(False, 1), (True, 0)], ids=["componented", "flat"])
 @patch("debkit.action.action_pkg.DebFile")
 def test_insert_lists_the_root_only_when_it_creates_its_dist(
-    mock_debfile_cls: MagicMock, tmp_path: Path
+    mock_debfile_cls: MagicMock, tmp_path: Path, flat: bool, lists: int
 ) -> None:
-    """The listing costs one call per dist, never one per insert into a large shared root."""
+    """The listing costs one call per dist, never one per insert into a large shared root; a flat
+    layout has no `dists/` tree to nest in, so it never lists."""
     with patch.object(StorageFS, "list", autospec=True, side_effect=StorageFS.list) as listed:
-        _insert_into_real_repo(tmp_path, mock_debfile_cls, "foo")
-        assert listed.call_count == 1
-        _insert_into_real_repo(tmp_path, mock_debfile_cls, "bar")
-        assert listed.call_count == 1
+        _insert_into_real_repo(tmp_path, mock_debfile_cls, "foo", flat=flat)
+        assert listed.call_count == lists
+        _insert_into_real_repo(tmp_path, mock_debfile_cls, "bar", flat=flat)
+        assert listed.call_count == lists
 
 
 @patch("debkit.action.action_pkg.DebFile")

@@ -202,10 +202,12 @@ class ActionPkg(Action):
             logger.debug("Target repository not found... (%s)", exc)
 
             # a new dist is the one insert that can nest above a dist no probe names, so it
-            # lists the root once -> [VALIDATION.md](VALIDATION.md#index-selection)
-            existing = self.target_repo.held_paths()
-            if existing is not None:
-                self.target_repo.refuse_nested_dists(existing)
+            # lists the root once; a flat layout has no `dists/` tree to nest in, so it never
+            # lists -> [VALIDATION.md](VALIDATION.md#index-selection)
+            if not self.target_repo.params.is_flat:
+                existing = self.target_repo.held_paths()
+                if existing is not None:
+                    self.target_repo.refuse_nested_dists(existing)
             self.target_repo.setup(fields=DEFAULT_REPO_FIELDS)
         return self.target_repo.snapshot()
 
