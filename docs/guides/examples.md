@@ -213,9 +213,14 @@ its own dist. A sync removes only what its own dist drops, and keeps every other
 `dists/<dist>/` tree and the `pool/` files that dist lists →
 [VALIDATION.md](../../VALIDATION.md#index-selection).
 
+Some repositories keep their binary packages under their own `dists/<dist>/` instead of `pool/`; a
+sync mirrors them there, while source packages kept there are still refused →
+[VALIDATION.md](../../VALIDATION.md#filename-safety).
+
 A dist nested in another's tree, as `dists/bookworm/mongodb-org/8.0/` in `dists/bookworm/`, is not
-kept: a sync of the outer dist writes the packages it lists into the nested tree, over the nested
-dist's copies, and a sync or `check --fix` deletes the rest →
+kept: a sync of the outer dist writes the packages its index places under the nested tree over the
+nested dist's copies, and a sync or `check --fix` of the outer dist deletes the nested Release,
+indices, and the packages only the nested dist lists →
 [ROADMAP.md](../../ROADMAP.md#known-deviations). Sync such dists into separate target roots.
 
 Source packages are mirrored only when you select the `source` architecture, which brings both the
