@@ -1132,8 +1132,17 @@ def test_parse_release_date_refuses_tokens_past_the_zone_it_reads(value: str) ->
         # email.utils drops any first token ending in a comma, weekday or not
         ("Foo, 10 Jun 2023 08:47:46 UTC", datetime(2023, 6, 10, 8, 47, 46, tzinfo=UTC)),
         ("Sat,  10 Jun 2023 08:47:46 Z", datetime(2023, 6, 10, 8, 47, 46, tzinfo=UTC)),
+        # five tokens with a zone last; email.utils reads their order, so asctime with a zone passes
+        ("Wed Dec 9 00:36:17 2026 UTC", datetime(2026, 12, 9, 0, 36, 17, tzinfo=UTC)),
     ],
-    ids=["no-weekday", "weekday-without-comma", "lowercase-weekday", "comma-token", "extra-space"],
+    ids=[
+        "no-weekday",
+        "weekday-without-comma",
+        "lowercase-weekday",
+        "comma-token",
+        "extra-space",
+        "asctime-order-with-zone",
+    ],
 )
 def test_parse_release_date_accepts_the_leading_token_and_spacing_email_utils_drops(
     value: str, expected: datetime
