@@ -271,7 +271,7 @@ class RepoSync(Repo):
         indices = self._get_indices()
         named = self.named_keys(indices)
 
-        payloads = _PassPlan([], [], frozenset(), None)
+        pass_plan = _PassPlan(copy=[], delete=[], withheld=frozenset(), old=None)
         forced = True
         if not indices_only:
             diff = self.diff(target_repo.snapshot())
@@ -281,15 +281,15 @@ class RepoSync(Repo):
                 self.release.content_sha256 != target_repo.release.content_sha256
                 or not diff.is_empty()
             )
-            payloads = self._plan_pass(diff, named, target_repo, existing_files, can_list=can_list)
+            pass_plan = self._plan_pass(diff, named, target_repo, existing_files, can_list=can_list)
             # an unlisted target plans no deletion, so it leaves the budget untouched; a root
             # form goes because the source's root Release replaces it, so it is outside the limit
             # -> [VALIDATION.md](VALIDATION.md#deletion-limit)
-            old = payloads.old
+            old = pass_plan.old
             if budget is not None and old is not None:
                 roots = target_repo.root_form_paths()
                 budget.charge(
-                    len(set(payloads.delete) - roots),
+                    len(set(pass_plan.delete) - roots),
                     lambda: len((old.owned() - roots) & existing_files),
                 )
 
@@ -305,7 +305,9 @@ class RepoSync(Repo):
             if not indices[file].known_published and file not in existing_files
         }
 
-        return SyncPlan(payloads.copy + index_copies, payloads.delete, unproven, payloads.withheld)
+        return SyncPlan(
+            pass_plan.copy + index_copies, pass_plan.delete, unproven, pass_plan.withheld
+        )
 
     def _plan_pass(
         self,

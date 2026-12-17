@@ -662,7 +662,7 @@ class Repo:
         # -> [VALIDATION.md](VALIDATION.md#index-selection)
         payload_listed = 0
         # a hostile Release can list many unsafe keys within its size cap
-        with CappedLines(logger, "unsafe index paths in Release") as unsafe:
+        with CappedLines(logger, "skipped index paths in Release") as unsafe:
             for entry in self.release.listed_indices():
                 if entry.path in ret:
                     continue

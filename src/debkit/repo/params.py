@@ -86,9 +86,8 @@ def is_own_tree_payload(path: str, own_tree: str) -> bool:
     """Report whether a key is a binary package in a dist's own `dists/<dist>/` tree.
 
     The payload-key refusal and `SharedRoot.deletable`, through `is_own_index_key`, share this
-    one rule on purpose: while
-    other dists' claims are unknown, the shared root keeps every key a nested dist's `Filename`
-    may name, so widening the ingest rule widens that caution with it
+    one rule on purpose: while other dists' claims are unknown, the shared root keeps every key
+    a nested dist's `Filename` may name, so widening the ingest rule widens that caution with it
     -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
     Args:

@@ -146,18 +146,6 @@ class ConsistencyLists(NamedTuple):
 _FLAT_ROOT = SharedRoot("", frozenset(), complete=True, recorded={})
 
 
-def _has_dists_tree(params: RepoParams) -> bool:
-    """Report whether the repository's indices sit under a `dists/<dist>/` tree.
-
-    Args:
-        params: The repository's parameters.
-
-    Returns:
-        False for a flat layout, and for one with no dist to name the tree.
-    """
-    return bool(params.own_tree)
-
-
 def unlisted_shared_root(params: RepoParams) -> SharedRoot:
     """The claims of a root whose storage cannot list.
 
@@ -168,7 +156,7 @@ def unlisted_shared_root(params: RepoParams) -> SharedRoot:
         No claims; for a componented layout incomplete, so only the own index tree's
         non-payload keys are deletable.
     """
-    if not _has_dists_tree(params):
+    if not params.own_tree:
         return _FLAT_ROOT
     return SharedRoot(params.own_tree, frozenset(), complete=False, recorded={})
 
@@ -246,7 +234,7 @@ def refuse_overlap(params: RepoParams, dists: Iterable[str]) -> None:
         RepoReadException: Another dist's name is a path prefix of the own one, or the reverse.
     """
     own = params.dist
-    if own is None or not _has_dists_tree(params):
+    if own is None or not params.own_tree:
         return
     for dist in sorted(dists):
         if dist.startswith(f"{own}/") or own.startswith(f"{dist}/"):
@@ -274,7 +262,7 @@ def _nesting_names(dist: str, components: Iterable[str]) -> set[str]:
     return {name for name in names if not reads_as_index_dir(name)}
 
 
-def probe_nested_dists(storage: Storage, params: RepoParams, components: Iterable[str]) -> None:
+def refuse_probed_overlap(storage: Storage, params: RepoParams, components: Iterable[str]) -> None:
     """Refuse a nesting dist found by probing its root Release, for a caller that does not list.
 
     A probe cannot find every dist nested below a component the own dist does not write: that
@@ -291,7 +279,7 @@ def probe_nested_dists(storage: Storage, params: RepoParams, components: Iterabl
         StorageException: A probe fails.
     """
     own = params.dist
-    if own is None or not _has_dists_tree(params):
+    if own is None or not params.own_tree:
         return
     found = {
         name
@@ -392,7 +380,7 @@ def shared_root_claims(
         The claims; none for a flat layout, which has no `dists/` tree, and unknown when the
         storage cannot list or a `dists/` path lies under no named dist's tree.
     """
-    if not _has_dists_tree(params):
+    if not params.own_tree:
         return _FLAT_ROOT
     if existing is None:
         return unlisted_shared_root(params)
@@ -462,7 +450,7 @@ def missing_payloads(
     Args:
         payloads: Every payload path the package set holds.
         existing_files: Paths the target listing returned.
-        planned: Paths a package diff already copies or removes, left out.
+        planned: Paths a package diff already copies, left out.
 
     Returns:
         The payloads neither listed nor planned.

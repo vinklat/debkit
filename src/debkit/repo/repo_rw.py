@@ -26,8 +26,8 @@ from debkit.repo.shared_root import (
     SharedRoot,
     listed_dists,
     missing_payloads,
-    probe_nested_dists,
     refuse_overlap,
+    refuse_probed_overlap,
     shared_root_claims,
     unclaimed,
     unlisted_shared_root,
@@ -195,24 +195,11 @@ class RepoRW(Repo):
         """
         existing = self.held_paths()
         if existing is not None:
-            self.refuse_nested_dists(existing)
+            # a flat layout, or one with no dist, has no `dists/` tree, so it never refuses
+            refuse_overlap(self.params, listed_dists(existing))
         elif probe_unlisted:
             self.probe_nested_dists()
         return existing
-
-    def refuse_nested_dists(self, existing: set[str]) -> None:
-        """Refuse a root where another dist nests in this one's `dists/` tree, or the reverse.
-
-        A flat layout, or one with no dist, has no `dists/` tree, so it never refuses
-        -> [VALIDATION.md](VALIDATION.md#index-selection).
-
-        Args:
-            existing: Paths this repository's storage listing returned.
-
-        Raises:
-            RepoReadException: Another dist nests with this one.
-        """
-        refuse_overlap(self.params, listed_dists(existing))
 
     def probe_nested_dists(self, components: Iterable[str] = ()) -> None:
         """Refuse a nesting dist found by probing its root Release, for a caller that never lists.
@@ -225,7 +212,7 @@ class RepoRW(Repo):
             StorageException: A probe fails.
         """
         written = {*(self.params.components or ()), *self.components, *components}
-        probe_nested_dists(self.storage, self.params, sorted(written))
+        refuse_probed_overlap(self.storage, self.params, sorted(written))
 
     def insert_pkg(self, component_name: str, arch: str, package: Package) -> None:
         """Add deb package object to the repo.

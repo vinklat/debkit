@@ -49,8 +49,8 @@ from debkit.repo.shared_root import (
     _listed_slots,
     _nesting_names,
     listed_dists,
-    probe_nested_dists,
     refuse_overlap,
+    refuse_probed_overlap,
     shared_root_claims,
 )
 
@@ -1507,30 +1507,30 @@ def test_refuse_overlap_passes_a_layout_without_a_dists_tree(params: RepoParams)
 
 
 @pytest.mark.parametrize("release", ["Release", "InRelease"])
-def test_probe_nested_dists_refuses_a_nesting_dist_by_either_root_release(release: str) -> None:
+def test_refuse_probed_overlap_refuses_a_nesting_dist_by_either_root_release(release: str) -> None:
     storage = make_storage_mock()
     storage.exists.side_effect = lambda key: key == f"dists/bookworm/main/{release}"
 
     with pytest.raises(RepoReadException, match="'bookworm/main'"):
-        probe_nested_dists(storage, RepoParams("bookworm", ["main"], ["amd64"]), ["main"])
+        refuse_probed_overlap(storage, RepoParams("bookworm", ["main"], ["amd64"]), ["main"])
 
 
-def test_probe_nested_dists_passes_when_no_nesting_name_holds_a_release() -> None:
+def test_refuse_probed_overlap_passes_when_no_nesting_name_holds_a_release() -> None:
     """Every name `_nesting_names` derives is probed in both root forms, and none holds one."""
     storage = make_storage_mock()
     storage.exists.return_value = False
 
-    probe_nested_dists(storage, RepoParams(_MONGO_8, ["main"], ["amd64"]), ["main"])
+    refuse_probed_overlap(storage, RepoParams(_MONGO_8, ["main"], ["amd64"]), ["main"])
 
     probed = {c.args[0] for c in storage.exists.call_args_list}
     names = ("bookworm", "bookworm/mongodb-org", f"{_MONGO_8}/main")
     assert probed == {f"dists/{n}/{r}" for n in names for r in ("Release", "InRelease")}
 
 
-def test_probe_nested_dists_never_probes_a_flat_layout() -> None:
+def test_refuse_probed_overlap_never_probes_a_flat_layout() -> None:
     storage = make_storage_mock()
 
-    probe_nested_dists(storage, make_params(flat=True), ["main"])
+    refuse_probed_overlap(storage, make_params(flat=True), ["main"])
 
     storage.exists.assert_not_called()
 

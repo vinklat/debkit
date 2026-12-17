@@ -557,9 +557,9 @@ def test_build_sync_lists_counts_each_inconsistent_payload_once(
     assert caplog.messages[-1] == not_logged(2, "payloads with inconsistent digests in source repo")
 
 
-def test_build_sync_lists_remove_pkg_reduced_when_not_in_target_existing() -> None:
-    # Locks the line in build_sync_lists that drops remove_pkg_files entries
-    # which are no longer present in target.storage.list().
+def test_build_sync_lists_never_deletes_a_key_the_target_listing_lacks() -> None:
+    # deletion_candidates() intersects with the listing, so a payload the old index named but
+    # the target no longer holds is never planned for deletion
     p1 = make_package("p1.deb")
     p_removed = make_package("p_old.deb")
     src, tgt = _two_repos(
@@ -1189,7 +1189,7 @@ def test_build_sync_lists_caps_the_unsafe_index_path_warnings_once_per_repositor
 
     assert caplog.text.count("is an unsafe index path") == LINES_MAX
     assert [m for m in caplog.messages if "not logged" in m] == [
-        not_logged(2, "unsafe index paths in Release")
+        not_logged(2, "skipped index paths in Release")
     ]
 
 
