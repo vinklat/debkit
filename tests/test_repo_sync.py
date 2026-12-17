@@ -1306,7 +1306,7 @@ def test_build_sync_lists_never_lists_or_probes_the_source() -> None:
         listed=entries,
     )
 
-    copy_list, _, unproven, _ = src.build_sync_lists(tgt)
+    copy_list, _, unproven, *_ = src.build_sync_lists(tgt)
 
     _mock_storage(src).list.assert_not_called()
     _mock_storage(src).exists.assert_not_called()
@@ -1338,7 +1338,7 @@ def test_sync_skips_an_unproven_index_the_source_does_not_publish() -> None:
         tgt_list=["p1.deb", *INDICES],
         listed=[absent],
     )
-    copy_list, delete_list, unproven, _ = src.build_sync_lists(tgt)
+    copy_list, delete_list, unproven, *_ = src.build_sync_lists(tgt)
     src_storage = _serve_all_but(src, absent.path)
 
     src.sync(tgt, SyncPlan(copy_list, delete_list, unproven))
@@ -1364,7 +1364,7 @@ def test_sync_fails_on_a_proven_index_the_source_stops_serving(held: bool) -> No
         tgt_listed=[_entry("main/binary-amd64/Packages.xz", digest="bbbb")],
         src_component_indices=None if held else {"main": [index.path]},
     )
-    copy_list, delete_list, unproven, _ = src.build_sync_lists(tgt)
+    copy_list, delete_list, unproven, *_ = src.build_sync_lists(tgt)
     _serve_all_but(src, index.path)
 
     assert index.path in copy_list
@@ -1427,7 +1427,7 @@ def test_build_sync_lists_indices_only_recovers_an_absent_index() -> None:
         same_hash=True,
     )
 
-    copy_list, delete_list, unproven, _ = src.build_sync_lists(tgt, indices_only=True)
+    copy_list, delete_list, unproven, *_ = src.build_sync_lists(tgt, indices_only=True)
 
     assert recovered.path in copy_list
     assert recovered.path in unproven
@@ -1655,7 +1655,7 @@ def test_build_sync_lists_held_index_with_changed_digests_is_not_probed() -> Non
         tgt_listed=[stale],
     )
 
-    copy_list, _, unproven, _ = src.build_sync_lists(tgt)
+    copy_list, _, unproven, *_ = src.build_sync_lists(tgt)
 
     assert dep11.path in copy_list
     assert dep11.path not in unproven
@@ -1684,7 +1684,7 @@ def test_build_sync_lists_forced_pass_copies_an_absent_index_unproven(
         tgt_listed=tgt_listed,
     )
 
-    copy_list, _, unproven, _ = src.build_sync_lists(tgt)
+    copy_list, _, unproven, *_ = src.build_sync_lists(tgt)
 
     assert absent.path in copy_list
     assert absent.path in unproven

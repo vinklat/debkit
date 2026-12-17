@@ -70,16 +70,10 @@ from debkit.repo.repo_sync import (
 # ---------------------------------------------------------------------------
 
 
-def _make_action(*, storage: object = None) -> ActionSync:
-    """Build a minimally-patched ActionSync instance.
+def _bare_action(source_url: str, target_url: str, max_delete_percent: int) -> ActionSync:
+    """An ActionSync with the options and run state `__init__` sets, but no repositories.
 
     Bypasses ``__init__`` to avoid argparse / storage attachment logic.
-
-    Args:
-        storage: The storage object attached to the target repo.  Pass a
-            ``TxnStorageStub`` for transactional tests, txstore's ``StorageNull``
-            for a backend that refuses transactions, or ``None`` to get a plain
-            ``MagicMock``.
     """
     action = ActionSync.__new__(ActionSync)
     action.output = OutputType.brief
@@ -87,11 +81,27 @@ def _make_action(*, storage: object = None) -> ActionSync:
     action.indices_only = False
     action.allow_release_rollback = False
     action.history_retention = HistoryRetention(max_age_days=0)
-    action._budget = DeletionBudget(MAX_DELETE_PERCENT_DEFAULT)
+    action._budget = DeletionBudget(max_delete_percent)
     action._deleted = set()
     action._withheld = set()
-    action.source_url = "fs:///src"
-    action.target_url = "s3:///tgt"
+    action.source_url = source_url
+    action.target_url = target_url
+    return action
+
+
+def _make_action(
+    *, storage: object = None, max_delete_percent: int = MAX_DELETE_PERCENT_DEFAULT
+) -> ActionSync:
+    """Build a minimally-patched ActionSync instance.
+
+    Args:
+        storage: The storage object attached to the target repo.  Pass a
+            ``TxnStorageStub`` for transactional tests, txstore's ``StorageNull``
+            for a backend that refuses transactions, or ``None`` to get a plain
+            ``MagicMock``.
+        max_delete_percent: The run's deletion limit.
+    """
+    action = _bare_action("fs:///src", "s3:///tgt", max_delete_percent)
 
     # autospecced, so a renamed `Repo*` method or a changed signature fails here as well;
     # the instance attributes `__init__` sets are set by hand
@@ -379,17 +389,7 @@ def _fs_action(
 
     gpg = MagicMock()
     gpg.verify.side_effect = lambda data, detach_sign=None: data
-    action = ActionSync.__new__(ActionSync)
-    action.output = OutputType.brief
-    action.verify_existing = False
-    action.indices_only = False
-    action.allow_release_rollback = False
-    action.history_retention = HistoryRetention(max_age_days=0)
-    action._budget = DeletionBudget(max_delete_percent)
-    action._deleted = set()
-    action._withheld = set()
-    action.source_url = "fs:///source"
-    action.target_url = "fs:///target"
+    action = _bare_action("fs:///source", "fs:///target", max_delete_percent)
     action.source_repo = RepoSync(
         source_storage,
         RepoParams(dist, selected, list(archs), verify_digests=verify_digests),
@@ -1355,7 +1355,7 @@ def test_sync_deletes_a_release_gpg_the_target_holds_without_any_release(tmp_pat
 
 @pytest.mark.parametrize("named_by", ["source", "neighbour"])
 def test_sync_deletes_a_root_form_only_a_refused_stanza_names(
-    tmp_path: Path, named_by: str
+    tmp_path: Path, named_by: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A stanza whose `Filename` is the own `InRelease`, in the source or in another dist of the
     target root, is refused; it names no index, so the stale `InRelease` the source dropped goes
@@ -1379,16 +1379,19 @@ def test_sync_deletes_a_root_form_only_a_refused_stanza_names(
     # write_dist placed the refused stanza's bytes there: the source publishes no InRelease
     (tmp_path / "src" / _PREFIX / "InRelease").unlink(missing_ok=True)
     action = _fs_action(StorageFS(str(tmp_path / "src")), target)
+    action.output = OutputType.json
 
     action.sync()
 
     forms = ("InRelease", "Release", "Release.gpg")
     assert [name for name in forms if (root / name).exists()] == ["Release", "Release.gpg"]
-    assert f"{_PREFIX}/InRelease" in action._deleted
+    assert f"{_PREFIX}/InRelease" in json.loads(capsys.readouterr().out)["deleted"]
 
 
 @pytest.mark.parametrize("dist", ["stable", "./"])
-def test_sync_deletes_a_flat_root_form_a_source_stanza_names(tmp_path: Path, dist: str) -> None:
+def test_sync_deletes_a_flat_root_form_a_source_stanza_names(
+    tmp_path: Path, dist: str, capsys: pytest.CaptureFixture[str]
+) -> None:
     """A flat layout has no `dists/` tree to refuse a stanza naming its `InRelease`, so the root
     form leaves the payload set by its path: the stale `InRelease` the source dropped goes, and
     no copy of it is attempted → VALIDATION.md#index-selection."""
@@ -1410,6 +1413,7 @@ def test_sync_deletes_a_flat_root_form_a_source_stanza_names(tmp_path: Path, dis
     action = _fs_action(
         StorageFS(str(src)), tgt, components=None, dist=dist, flat=True, max_delete_percent=100
     )
+    action.output = OutputType.json
 
     action.sync()
 
@@ -1418,7 +1422,7 @@ def test_sync_deletes_a_flat_root_form_a_source_stanza_names(tmp_path: Path, dis
         "Release",
         "Release.gpg",
     ]
-    assert f"{prefix}InRelease" in action._deleted
+    assert f"{prefix}InRelease" in json.loads(capsys.readouterr().out)["deleted"]
 
 
 def test_sync_keeps_an_index_a_dotted_release_key_aliases(
@@ -2407,8 +2411,7 @@ def test_sync_refuses_to_delete_past_the_run_limit_and_changes_nothing(tmp_path:
 
 def _two_pass_action(max_delete_percent: int) -> ActionSync:
     """A stubbed sync whose source changes once mid-run, so the run plans two passes."""
-    action = _make_action(storage=TxnStorageStub())
-    action._budget = DeletionBudget(max_delete_percent)
+    action = _make_action(storage=TxnStorageStub(), max_delete_percent=max_delete_percent)
     hashes = iter(["hash1", "hash2", "hash2"])
 
     def update(mode: IndexLoad = IndexLoad.WRITABLE) -> None:

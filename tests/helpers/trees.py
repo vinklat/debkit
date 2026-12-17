@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+from collections.abc import Callable
 from pathlib import Path
 
 DATE = "Tue, 01 Sep 2026 00:00:00 UTC"
@@ -25,12 +26,38 @@ def payload_bytes(version: str) -> bytes:
 
 
 def read_tree(root: Path) -> dict[str, bytes]:
-    """Every object of a tree by its relative path, txstore footmarks and state left out."""
+    """Every object of a tree by its relative path, txstore footmarks and state left out.
+
+    txstore names each of those files with a leading `.`, beside the object it records or at
+    the root, so a key under a `.`-leading directory stays visible.
+    """
     return {
         path.relative_to(root).as_posix(): path.read_bytes()
         for path in root.rglob("*")
-        if path.is_file() and not any(part.startswith(".") for part in path.relative_to(root).parts)
+        if path.is_file() and not path.name.startswith(".")
     }
+
+
+def _payloads(
+    packages: dict[str, str], deb_of: Callable[[str, str], str]
+) -> tuple[bytes, dict[str, bytes]]:
+    """The gzipped `Packages` index of `packages` and each payload by the key `deb_of` names."""
+    stanzas: list[str] = []
+    files: dict[str, bytes] = {}
+    for name, version in packages.items():
+        deb, data = deb_of(name, version), payload_bytes(version)
+        files[deb] = data
+        stanzas.append(
+            f"Package: {name}\nVersion: {version}\nArchitecture: amd64\nFilename: {deb}\n"
+            f"Size: {len(data)}\nSHA256: {hashlib.sha256(data).hexdigest()}\n"
+        )
+    return gzip.compress("\n".join(stanzas).encode(), mtime=0), files
+
+
+def _write_files(base: Path, files: dict[str, bytes]) -> None:
+    for path, data in files.items():
+        (base / path).parent.mkdir(parents=True, exist_ok=True)
+        (base / path).write_bytes(data)
 
 
 def write_dist(
@@ -62,22 +89,14 @@ def write_dist(
         filenames: Package name → the `Filename` its stanza names and its payload is written
             to, overriding the pool path.
     """
-    stanzas: list[str] = []
-    files: dict[str, bytes] = {}
-    for name, version in (packages or {"foo": "1"}).items():
-        deb, data = payload_path(name, version, component), payload_bytes(version)
-        if in_dist_tree:
-            deb = f"dists/{dist}/{deb}"
-        deb = (filenames or {}).get(name, deb)
-        files[deb] = data
-        stanzas.append(
-            f"Package: {name}\nVersion: {version}\nArchitecture: amd64\nFilename: {deb}\n"
-            f"Size: {len(data)}\nSHA256: {hashlib.sha256(data).hexdigest()}\n"
-        )
+    tree = f"dists/{dist}/" if in_dist_tree else ""
+
+    def deb_of(name: str, version: str) -> str:
+        return (filenames or {}).get(name, tree + payload_path(name, version, component))
+
+    index, files = _payloads(packages or {"foo": "1"}, deb_of)
     listed: dict[str, bytes | None] = {
-        f"{component}/binary-amd64/Packages.gz": gzip.compress(
-            "\n".join(stanzas).encode(), mtime=0
-        ),
+        f"{component}/binary-amd64/Packages.gz": index,
         **(indices or {}),
     }
     block = ""
@@ -93,9 +112,7 @@ def write_dist(
     ).encode()
     if detached_signature:
         files[f"dists/{dist}/Release.gpg"] = b"signature"
-    for path, data in files.items():
-        (base / path).parent.mkdir(parents=True, exist_ok=True)
-        (base / path).write_bytes(data)
+    _write_files(base, files)
 
 
 def write_flat_dist(
@@ -123,17 +140,11 @@ def write_flat_dist(
             to, overriding the default path.
     """
     prefix = f"{dist}/" if dist.isalnum() else ""
-    stanzas: list[str] = []
-    files: dict[str, bytes] = {}
-    for name, version in packages.items():
-        deb = (filenames or {}).get(name, f"{prefix}{name}_{version}_amd64.deb")
-        data = payload_bytes(version)
-        files[deb] = data
-        stanzas.append(
-            f"Package: {name}\nVersion: {version}\nArchitecture: amd64\nFilename: {deb}\n"
-            f"Size: {len(data)}\nSHA256: {hashlib.sha256(data).hexdigest()}\n"
-        )
-    index = gzip.compress("\n".join(stanzas).encode(), mtime=0)
+
+    def deb_of(name: str, version: str) -> str:
+        return (filenames or {}).get(name, f"{prefix}{name}_{version}_amd64.deb")
+
+    index, files = _payloads(packages, deb_of)
     files[f"{prefix}Packages.gz"] = index
     files[f"{prefix}Release"] = (
         f"Origin: t\nDate: {date}\nArchitectures: amd64\nSHA256:\n"
@@ -141,6 +152,4 @@ def write_flat_dist(
     ).encode()
     if detached_signature:
         files[f"{prefix}Release.gpg"] = b"signature"
-    for path, data in files.items():
-        (base / path).parent.mkdir(parents=True, exist_ok=True)
-        (base / path).write_bytes(data)
+    _write_files(base, files)
