@@ -23,7 +23,7 @@ from helpers import trees
 from helpers.factories import make_package, make_params, make_repo_rw, make_storage_mock
 from helpers.logs import not_logged
 from helpers.storage import CDN_POLICY, UnlistedFS
-from helpers.trees import payload_path, write_dist
+from helpers.trees import payload_path, read_tree, write_dist
 from txstore import (
     StorageException,
     StorageFS,
@@ -49,6 +49,8 @@ from debkit.repo.shared_root import (
     _listed_slots,
     _nesting_names,
     listed_dists,
+    probe_nested_dists,
+    refuse_overlap,
     shared_root_claims,
 )
 
@@ -1403,6 +1405,76 @@ def test_listed_dists_names_each_dist_by_its_root_release_key() -> None:
     assert listed_dists(existing) == {"bookworm", _MONGO_8}
 
 
+@pytest.mark.parametrize(
+    ("own", "other", "nests"),
+    [
+        ("bookworm", "bookworm/updates", True),
+        ("bookworm/updates", "bookworm", True),
+        ("bookworm", _MONGO_8, True),
+        ("bookworm", "bookworm-backports", False),
+        ("bookworm-backports", "bookworm", False),
+        (_MONGO_8, _MONGO_7, False),
+        ("bookworm", "bookworm", False),
+    ],
+    ids=[
+        "nested-below",
+        "nesting-above",
+        "slash-named-below",
+        "shared-prefix-sibling",
+        "shared-prefix-sibling-above",
+        "slash-named-siblings",
+        "own-dist",
+    ],
+)
+def test_refuse_overlap_refuses_only_a_dist_nesting_by_path_segments(
+    own: str, other: str, nests: bool
+) -> None:
+    """A name is nested only below a `/`-segment boundary: `bookworm-backports` shares a string
+    prefix with `bookworm`, not a tree."""
+    params = RepoParams(own, ["main"], ["amd64"])
+
+    if nests:
+        with pytest.raises(RepoReadException, match="nest in one dists/ tree"):
+            refuse_overlap(params, {other})
+    else:
+        refuse_overlap(params, {other})
+
+
+@pytest.mark.parametrize("params", [make_params(flat=True), RepoParams()], ids=["flat", "no-dist"])
+def test_refuse_overlap_passes_a_layout_without_a_dists_tree(params: RepoParams) -> None:
+    """A flat layout or one with no dist writes no `dists/` tree, so nothing nests with it."""
+    refuse_overlap(params, {"bookworm", "bookworm/updates"})
+
+
+@pytest.mark.parametrize("release", ["Release", "InRelease"])
+def test_probe_nested_dists_refuses_a_nesting_dist_by_either_root_release(release: str) -> None:
+    storage = make_storage_mock()
+    storage.exists.side_effect = lambda key: key == f"dists/bookworm/main/{release}"
+
+    with pytest.raises(RepoReadException, match="'bookworm/main'"):
+        probe_nested_dists(storage, RepoParams("bookworm", ["main"], ["amd64"]), ["main"])
+
+
+def test_probe_nested_dists_passes_when_no_nesting_name_holds_a_release() -> None:
+    """Every name `_nesting_names` derives is probed in both root forms, and none holds one."""
+    storage = make_storage_mock()
+    storage.exists.return_value = False
+
+    probe_nested_dists(storage, RepoParams(_MONGO_8, ["main"], ["amd64"]), ["main"])
+
+    probed = {c.args[0] for c in storage.exists.call_args_list}
+    names = ("bookworm", "bookworm/mongodb-org", f"{_MONGO_8}/main")
+    assert probed == {f"dists/{n}/{r}" for n in names for r in ("Release", "InRelease")}
+
+
+def test_probe_nested_dists_never_probes_a_flat_layout() -> None:
+    storage = make_storage_mock()
+
+    probe_nested_dists(storage, make_params(flat=True), ["main"])
+
+    storage.exists.assert_not_called()
+
+
 def _loaded(root: Path, dist: str) -> RepoRW:
     repo = RepoRW(StorageFS(str(root)), RepoParams(dist, ["main"], ["amd64"], verify_gpg=False))
     repo.load()
@@ -1414,11 +1486,12 @@ def test_check_refuses_a_dist_nesting_with_another(tmp_path: Path, own: str, oth
     """Either dist would write and delete in the other's tree, so both directions fail."""
     write_dist(tmp_path, own, {"foo": "1"})
     write_dist(tmp_path, other, {"bar": "1"})
+    before = read_tree(tmp_path)
 
     with pytest.raises(RepoReadException, match="nest in one dists/ tree"):
         _loaded(tmp_path, own).check(fix=True)
 
-    assert (tmp_path / payload_path("bar", "1")).exists()
+    assert read_tree(tmp_path) == before
 
 
 def test_check_fix_keeps_a_slash_named_sibling_dist(tmp_path: Path) -> None:

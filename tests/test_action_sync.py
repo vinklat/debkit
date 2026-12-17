@@ -27,7 +27,7 @@ from helpers.storage import (
     seed_history,
     storage_namespace,
 )
-from helpers.trees import payload_path, write_dist
+from helpers.trees import payload_path, read_tree, write_dist
 from txstore import (
     HistoryRetention,
     Storage,
@@ -2088,7 +2088,7 @@ def test_sync_refuses_a_source_whose_every_stanza_is_refused(tmp_path: Path) -> 
     """A source misconfigured as another dist names only keys outside the own tree."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     write_dist(tgt, packages={"foo": "1"})
-    before = _tree(tgt)
+    before = read_tree(tgt)
     write_dist(
         src,
         packages={"foo": "2"},
@@ -2100,7 +2100,7 @@ def test_sync_refuses_a_source_whose_every_stanza_is_refused(tmp_path: Path) -> 
     with pytest.raises(RepoSyncException, match="none of its payloads can be mirrored"):
         _fs_action(StorageFS(str(src)), tgt).sync()
 
-    assert _tree(tgt) == before
+    assert read_tree(tgt) == before
 
 
 def test_init_refuses_a_target_dist_other_than_the_source_dist(tmp_path: Path) -> None:
@@ -2202,13 +2202,13 @@ def test_sync_refuses_to_delete_past_the_run_limit_and_changes_nothing(tmp_path:
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     write_dist(src, packages={"a": "1", "b": "1", "c": "1"}, detached_signature=True)
     _fs_action(StorageFS(str(src)), tgt).sync()
-    before = _tree(tgt)
+    before = read_tree(tgt)
     write_dist(src, packages={"d": "1"}, detached_signature=True, date=_LATER)
 
     with pytest.raises(RepoSyncException, match="over the deletion limit of 10%"):
         _fs_action(StorageFS(str(src)), tgt, max_delete_percent=10).sync()
 
-    assert _tree(tgt) == before
+    assert read_tree(tgt) == before
 
 
 def _two_pass_action(max_delete_percent: int) -> ActionSync:
@@ -2282,16 +2282,28 @@ def test_sync_json_lists_the_first_deleted_keys_and_counts_them_all(
     assert report["deleted_total"] == LINES_MAX + 1
 
 
+def test_sync_json_lists_the_first_refused_keys_and_counts_them_all(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    refused = {f"e{i:02}": f"{_PREFIX}/main/binary-amd64/e{i:02}" for i in range(LINES_MAX + 1)}
+    write_dist(
+        src,
+        packages={"keep": "1", **dict.fromkeys(refused, "1")},
+        detached_signature=True,
+        filenames=refused,
+    )
+    action = _fs_action(StorageFS(str(src)), tgt)
+    action.output = OutputType.json
+
+    action.sync()
+
+    report = json.loads(capsys.readouterr().out)
+    assert report["refused"] == sorted(refused.values())[:LINES_MAX]
+    assert report["refused_total"] == LINES_MAX + 1
+
+
 # --- the provenance invariant over root topologies ------------------------------------------------
-
-
-def _tree(root: Path) -> dict[str, bytes]:
-    """Every object of a tree, txstore footmarks and state left out."""
-    return {
-        path.relative_to(root).as_posix(): path.read_bytes()
-        for path in root.rglob("*")
-        if path.is_file() and not any(part.startswith(".") for part in path.relative_to(root).parts)
-    }
 
 
 def _write_target(tgt: Path, topology: str, dist: str) -> None:
@@ -2345,11 +2357,11 @@ def test_sync_deletes_only_what_the_old_target_named_and_the_source_does_not(
     new = RepoSync(StorageFS(str(src)), params)
     new.load(IndexLoad.STRICT)
     new_named = new.named_keys().claimed()
-    before = _tree(tgt)
+    before = read_tree(tgt)
 
     _fs_action(StorageFS(str(src)), tgt, dist=dist, max_delete_percent=100).sync()
 
-    after = _tree(tgt)
+    after = read_tree(tgt)
     assert before.keys() - after.keys() <= old_owned - new_named
     own_tree = f"dists/{dist}/"
     for path, data in before.items():
@@ -2384,12 +2396,12 @@ def test_sync_refuses_a_dist_nesting_with_the_target_without_writing(
     write_dist(src, own, {"foo": "1"}, detached_signature=True)
     write_dist(tgt, own, {"foo": "1"})
     write_dist(tgt, other, {"bar": "1"}, in_dist_tree=True)
-    before = _tree(tgt)
+    before = read_tree(tgt)
 
     with pytest.raises(RepoReadException, match="nest in one dists/ tree"):
         _fs_action(StorageFS(str(src)), target_storage=storage_cls(str(tgt)), dist=own).sync()
 
-    assert _tree(tgt) == before
+    assert read_tree(tgt) == before
 
 
 @pytest.mark.parametrize("name", ["main/InRelease", "main/Release", "main/updates/Release"])

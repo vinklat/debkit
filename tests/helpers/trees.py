@@ -24,6 +24,15 @@ def payload_bytes(version: str) -> bytes:
     return f"deb {version}".encode()
 
 
+def read_tree(root: Path) -> dict[str, bytes]:
+    """Every object of a tree by its relative path, txstore footmarks and state left out."""
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file() and not any(part.startswith(".") for part in path.relative_to(root).parts)
+    }
+
+
 def write_dist(
     base: Path,
     dist: str = "bookworm",

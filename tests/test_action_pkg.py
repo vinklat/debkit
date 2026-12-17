@@ -20,7 +20,7 @@ from helpers.storage import (
     record_redirects,
     seed_history,
 )
-from helpers.trees import payload_path, write_dist
+from helpers.trees import read_tree, write_dist
 from txstore import (
     HistoryRetention,
     StorageFS,
@@ -1457,8 +1457,9 @@ def test_remove_refuses_a_dist_nesting_in_the_target_tree(
     action = _make_pkg_action()
     action.target_repo = RepoRW(storage_cls(str(tmp_path)), make_params(dist=own))
     action.pkg_pattern = {"Package": re.compile("foo")}
+    before = read_tree(tmp_path)
 
     with pytest.raises(RepoReadException, match="nest in one dists/ tree"):
         action.remove()
 
-    assert (tmp_path / payload_path("foo", "1")).exists()
+    assert read_tree(tmp_path) == before
