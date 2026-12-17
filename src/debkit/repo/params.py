@@ -315,14 +315,14 @@ class RepoParams:
             path: A POSIX-normalized payload key.
 
         Returns:
-            True for a key under `dists/<dist>/`, compared in exact case, whose suffix is in
-            `OWN_TREE_PAYLOAD_SUFFIXES` in any letter case; False for a flat layout.
+            True for a key under `dists/<dist>/` whose suffix is in `OWN_TREE_PAYLOAD_SUFFIXES`,
+            both compared in exact case; False for a flat layout.
         """
         prefix = self.indices_prefix
         return (
             bool(prefix)
             and path.startswith(f"{prefix}/")
-            and path.casefold().endswith(OWN_TREE_PAYLOAD_SUFFIXES)
+            and path.endswith(OWN_TREE_PAYLOAD_SUFFIXES)
         )
 
     @property

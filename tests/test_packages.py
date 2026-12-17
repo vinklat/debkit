@@ -152,7 +152,7 @@ def test_packages_parse_indices_drops_a_filename_in_the_dists_tree(
     assert "dists/ tree" in caplog.text
 
 
-@pytest.mark.parametrize("suffix", [".deb", ".udeb", ".ddeb", ".DEB"])
+@pytest.mark.parametrize("suffix", [".deb", ".udeb", ".ddeb"])
 def test_packages_parse_indices_keeps_a_binary_package_in_the_own_tree(suffix: str) -> None:
     """Regression (#25): Docker, MongoDB, and Proxmox keep their packages under
     `dists/<dist>/`, so skipping them read the source as empty and purged the mirror."""
