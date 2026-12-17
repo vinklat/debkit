@@ -1141,6 +1141,39 @@ def test_parse_release_date_shortens_the_value_it_refuses(value: str) -> None:
     assert len(str(raised.value)) < 200
 
 
+@pytest.mark.parametrize(
+    "value",
+    ["Wed Dec  9 00:36:17 2026", "Wed Dec 9 00:36:17 2026", "wed dec 9 00:36:17 2026"],
+    ids=["obs-padding", "single-space", "lowercase"],
+)
+def test_parse_release_date_reads_an_asctime_date_as_utc(value: str) -> None:
+    """Regression (#29): OBS, as on pkgs.k8s.io, writes asctime with no zone, which apt reads as
+    UTC; the zone rule read the year as the zone and refused every such Release."""
+    assert parse_release_date(value) == datetime(2026, 12, 9, 0, 36, 17, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "Wed Dec 9 00:36:17 2026 PST",
+        "Wed Dec 9 00:36:17 2026 junk",
+        "Dec 9 00:36:17 2026",
+        "Wed, Dec 9 00:36:17 2026",
+    ],
+    ids=["named-zone", "trailing-text", "no-weekday", "comma-weekday"],
+)
+def test_parse_release_date_refuses_asctime_beyond_the_form_apt_reads(value: str) -> None:
+    """`email.utils` would read each of these, `PST` as -0800; apt refuses them."""
+    with pytest.raises(ValueError, match="with a UTC or numeric zone"):
+        parse_release_date(value)
+
+
+@pytest.mark.parametrize("value", ["Wed Feb 30 00:00:00 2026", "Wed Dec 9 25:00:00 2026"])
+def test_parse_release_date_rejects_an_impossible_asctime_date(value: str) -> None:
+    with pytest.raises(ValueError, match=r"^not an RFC 2822 date: "):
+        parse_release_date(value)
+
+
 # ---------- Release freshness
 
 OLD_DATE = "Sat, 10 Jun 2023 08:47:46 UTC"
@@ -1156,7 +1189,11 @@ def _dated(fields: dict[str, str]) -> RootRelease:
     return release
 
 
-@pytest.mark.parametrize("src_date", [NEW_DATE, OLD_DATE], ids=["newer", "equal"])
+@pytest.mark.parametrize(
+    "src_date",
+    [NEW_DATE, OLD_DATE, "Sat Jun 10 08:47:46 2023"],
+    ids=["newer", "equal", "equal-asctime"],
+)
 def test_fresh_accepts_a_source_not_older_than_the_target(src_date: str) -> None:
     _dated({"Date": src_date}).check_fresh_against(OLD_DATE, NOW)
 
@@ -1164,6 +1201,12 @@ def test_fresh_accepts_a_source_not_older_than_the_target(src_date: str) -> None
 def test_fresh_refuses_a_source_older_than_the_target() -> None:
     with pytest.raises(ReleaseFreshnessException, match="older than the target"):
         _dated({"Date": OLD_DATE}).check_fresh_against(NEW_DATE, NOW)
+
+
+def test_fresh_refuses_an_asctime_source_older_than_an_rfc_2822_target() -> None:
+    """An OBS source (#29) is compared in UTC with a target dated in RFC 2822 form."""
+    with pytest.raises(ReleaseFreshnessException, match="older than the target"):
+        _dated({"Date": "Sat Jun 10 08:47:45 2023"}).check_fresh_against(OLD_DATE, NOW)
 
 
 def test_fresh_refuses_an_expired_source() -> None:
