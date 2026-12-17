@@ -28,7 +28,13 @@ from debkit.repo.index_selection import (
     ends_in_index_dir,
     parse_listed_index,
 )
-from debkit.repo.params import ARCH_ANY, FLAT_COMPONENT, is_safe_name, is_valid_arch
+from debkit.repo.params import (
+    ARCH_ANY,
+    DIST_RELEASE_NAMES,
+    FLAT_COMPONENT,
+    is_safe_name,
+    is_valid_arch,
+)
 from debkit.repo.stanza import parse_stanza
 
 if TYPE_CHECKING:
@@ -52,8 +58,9 @@ _CONTINUATION_FIELDS = frozenset({"Architectures", "Components"})
 MAX_RELEASE_BYTES = 16 * 1024 * 1024
 
 # Every root Release file a load fetches and records digests for; no index stanza may vouch
-# for one -> [CRYPTO.md](CRYPTO.md#verification-order)
-ROOT_RELEASE_KEYS = frozenset({"Release", "InRelease", "Release.gpg"})
+# for one -> [CRYPTO.md](CRYPTO.md#verification-order). A lone detached signature names no
+# dist, so it is the one form `DIST_RELEASE_NAMES` lacks
+ROOT_RELEASE_KEYS = frozenset({*DIST_RELEASE_NAMES, "Release.gpg"})
 
 # gpg creating no signature most often means the passphrase is wrong
 _GPG_ERR_MSG = "GnuPG sign error (maybe wrong passphrase?)"

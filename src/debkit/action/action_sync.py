@@ -91,6 +91,11 @@ def _selection(pars: Namespace) -> tuple[list[str] | None, list[str] | None]:
     return archs, excludes
 
 
+def _layout(params: RepoParams) -> str:
+    """Name the layout a deb source string parsed to, for a refusal message."""
+    return "flat" if params.is_flat else "componented"
+
+
 def _refuse_other_dist(source_url: str, target_url: str) -> None:
     """Refuse a sync whose target dist differs from its source dist.
 
@@ -117,11 +122,6 @@ def _refuse_other_dist(source_url: str, target_url: str) -> None:
             f"target dist {quote_brief(target.dist)} ({_layout(target)}) is not the "
             f"source dist {quote_brief(source.dist)} ({_layout(source)})"
         )
-
-
-def _layout(params: RepoParams) -> str:
-    """Name the layout a deb source string parsed to, for a refusal message."""
-    return "flat" if params.is_flat else "componented"
 
 
 class ActionSync(Action):

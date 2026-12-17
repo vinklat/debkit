@@ -664,7 +664,8 @@ class Repo:
                 ret[path] = IndexTarget(self.release.digests.get(key), known_published=True)
 
         # a binary package in the own tree is a payload by its key alone, so the payload plan
-        # alone copies or deletes it and the two never disagree
+        # alone copies or deletes it and the two never disagree; it is counted before the
+        # selection, since a payload is no index the selection filters
         # -> [VALIDATION.md](VALIDATION.md#index-selection)
         payload_listed = 0
         # a hostile Release can list many unsafe keys within its size cap
