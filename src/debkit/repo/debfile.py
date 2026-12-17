@@ -13,12 +13,12 @@ from typing import IO, TYPE_CHECKING
 
 from debian import debfile
 from debian.arfile import ArError
-from txstore import StorageException, StorageTooLargeException, is_unsafe_path
+from txstore import StorageException, StorageTooLargeException
 
 from debkit._escape import quote_brief
 from debkit.repo.compress import CODECS, CorruptStreamError, SizeLimitError, zstd_decompress
 from debkit.repo.package import Package
-from debkit.repo.params import pool_path
+from debkit.repo.params import is_safe_name, pool_path
 
 if TYPE_CHECKING:
     from txstore import Storage
@@ -248,7 +248,7 @@ class DebFile:
             )
 
         filename = pool_path(self.comp, source, self.path)
-        if is_unsafe_path(filename):
+        if not is_safe_name(filename):
             raise DebFileException(
                 f"unsafe pool path for {quote_brief(self.path)}: {quote_brief(filename)}"
             )

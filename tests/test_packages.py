@@ -809,6 +809,16 @@ def test_packages_remove_rejects_traversal_filename() -> None:
     assert "../../etc/passwd" in pkgs.packages
 
 
+def test_packages_remove_rejects_a_dot_segment_filename() -> None:
+    """A `.` segment aliases another key, so a dotted name in the index is refused, not dropped
+    → VALIDATION.md#filename-safety."""
+    pkgs = _new_packages()
+    pkgs.packages = {"pool/./foo.deb": make_package("pool/./foo.deb", Package="evil")}
+    with pytest.raises(PackagesException, match="unsafe filename"):
+        pkgs.remove({"Package": re.compile("evil")})
+    assert "pool/./foo.deb" in pkgs.packages
+
+
 def test_packages_remove_rejects_leading_slash() -> None:
     pkgs = _new_packages()
     pkgs.packages = {"/etc/passwd": make_package("/etc/passwd", Package="evil")}

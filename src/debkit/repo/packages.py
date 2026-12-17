@@ -12,7 +12,7 @@ from typing import (
     NamedTuple,
 )
 
-from txstore import calc_digests, is_unsafe_path
+from txstore import calc_digests
 
 from debkit._escape import quote_brief
 from debkit.repo.compress import CODECS, CorruptStreamError, SizeLimitError, codec_for, read_capped
@@ -520,7 +520,7 @@ class Packages:
         """
         removed = self.matching(fields)
         for pkg_name in removed:
-            if is_unsafe_path(pkg_name):
+            if not is_safe_name(pkg_name):
                 raise PackagesException(f"unsafe filename: {quote_brief(pkg_name)}")
 
         for pkg_name in removed:
