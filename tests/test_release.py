@@ -1143,8 +1143,13 @@ def test_parse_release_date_shortens_the_value_it_refuses(value: str) -> None:
 
 @pytest.mark.parametrize(
     "value",
-    ["Wed Dec  9 00:36:17 2026", "Wed Dec 9 00:36:17 2026", "wed dec 9 00:36:17 2026"],
-    ids=["obs-padding", "single-space", "lowercase"],
+    [
+        "Wed Dec  9 00:36:17 2026",
+        "Wed Dec 9 00:36:17 2026",
+        "wed dec 9 00:36:17 2026",
+        "Wed Dec 9 00:36:17 2026 \t",
+    ],
+    ids=["obs-padding", "single-space", "lowercase", "trailing-blank"],
 )
 def test_parse_release_date_reads_an_asctime_date_as_utc(value: str) -> None:
     """Regression (#29): OBS, as on pkgs.k8s.io, writes asctime with no zone, which apt reads as
@@ -1159,8 +1164,19 @@ def test_parse_release_date_reads_an_asctime_date_as_utc(value: str) -> None:
         "Wed Dec 9 00:36:17 2026 junk",
         "Dec 9 00:36:17 2026",
         "Wed, Dec 9 00:36:17 2026",
+        "Wed Dec 9 00:36:17 26",
+        "Wed Dec 9 00:36 2026",
+        "Wed Dec 9 00:36:17 \u0662\u0660\u0662\u0666",
     ],
-    ids=["named-zone", "trailing-text", "no-weekday", "comma-weekday"],
+    ids=[
+        "named-zone",
+        "trailing-text",
+        "no-weekday",
+        "comma-weekday",
+        "short-year",
+        "no-seconds",
+        "non-ascii-digits",
+    ],
 )
 def test_parse_release_date_refuses_asctime_beyond_the_form_apt_reads(value: str) -> None:
     """`email.utils` would read each of these, `PST` as -0800; apt refuses them."""
