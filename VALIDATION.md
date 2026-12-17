@@ -172,7 +172,7 @@ Implemented by `DeletionBudget` in `repo/repo_sync.py`; the flag → [CONFIG.md]
 | -- | -- | -- |
 | Value | `--max-delete-percent`, an integer `0..100`, parsed by `percent_type()` in `argtypes.py`. | → `ArgumentTypeError` (Usage) |
 | Base | The held keys the target named before the run's first deleting pass → [Index selection](#index-selection), counted once. | — |
-| Share | The deletions of every pass of one run, summed, are at most the value's share of the base. | → `RepoSyncException` (Sync), before the pass deletes or copies |
+| Share | The deletions of every pass of one run, summed, are at most the value's share of the base. | → `DeletionLimitException` (Sync), before the pass deletes or copies; noted with the flag and its variable |
 | No limit | `100` sets no limit and never counts the base. | Logged once as a warning |
 | Root forms | A root `Release`, `InRelease`, or `Release.gpg` a sync deletes goes because the source's root Release replaces it, so it is outside the share and the base: a target holding only a stale `Release.gpg` loses it in one run. | — |
 | Scope | A sync only; `check --fix` and `remove` set no limit → [ROADMAP.md](ROADMAP.md#features). | — |

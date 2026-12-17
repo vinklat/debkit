@@ -40,6 +40,7 @@ from txstore import (
 
 from debkit.action import ROLLED_BACK_NOTE, ActionException, OutputType, recorded_write
 from debkit.action.action_sync import (
+    DELETION_LIMIT_NOTE,
     MAX_DELETE_PERCENT_DEFAULT,
     MAX_UPDATED_REPO_RETRIES,
     ActionCheck,
@@ -58,6 +59,7 @@ from debkit.repo.repo_rw import CheckReport, RepoRW
 from debkit.repo.repo_sync import (
     NO_DELETE_LIMIT_PERCENT,
     DeletionBudget,
+    DeletionLimitException,
     RepoSync,
     RepoSyncException,
     SyncPlan,
@@ -2394,10 +2396,13 @@ def test_sync_refuses_to_delete_past_the_run_limit_and_changes_nothing(tmp_path:
     before = read_tree(tgt)
     write_dist(src, packages={"d": "1"}, detached_signature=True, date=_LATER)
 
-    with pytest.raises(RepoSyncException, match="over the deletion limit of 10%"):
+    with pytest.raises(DeletionLimitException, match="over the deletion limit of 10%") as exc:
         _fs_action(StorageFS(str(src)), tgt, max_delete_percent=10).sync()
 
     assert read_tree(tgt) == before
+    # the flag hint comes first, the transaction outcome last → EXCEPTIONS.md#cli-exit-groups
+    assert exc.value.__notes__[0] == DELETION_LIMIT_NOTE
+    assert exc.value.__notes__[-1] == ROLLED_BACK_NOTE
 
 
 def _two_pass_action(max_delete_percent: int) -> ActionSync:

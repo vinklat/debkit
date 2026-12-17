@@ -27,7 +27,13 @@ from debkit.repo.hashes import ChecksumException
 from debkit.repo.log_cap import LINES_MAX
 from debkit.repo.params import RepoParams, is_valid_arch
 from debkit.repo.release import ReleaseNotFoundException
-from debkit.repo.repo_sync import NO_DELETE_LIMIT_PERCENT, DeletionBudget, RepoSync, SyncPlan
+from debkit.repo.repo_sync import (
+    NO_DELETE_LIMIT_PERCENT,
+    DeletionBudget,
+    DeletionLimitException,
+    RepoSync,
+    SyncPlan,
+)
 
 if TYPE_CHECKING:
     from argparse import Namespace
@@ -40,6 +46,9 @@ ARCHITECTURES_DEFAULT = "amd64,arm64"
 INDICES_EXCLUDE_DEFAULT = ""
 # -> [CONFIG.md](CONFIG.md#sync)
 MAX_DELETE_PERCENT_DEFAULT = 50
+DELETION_LIMIT_NOTE = (
+    "Raise --max-delete-percent (DEBKIT_MAX_DELETE_PERCENT), or set it to 100 to lift the limit."
+)
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -291,9 +300,14 @@ class ActionSync(Action):
             False when the plan was empty, so nothing was synced.
         """
         logger.info("Building filelists...")
-        plan = self.source_repo.build_sync_lists(
-            self.target_repo, indices_only=self.indices_only, budget=self._budget
-        )
+        try:
+            plan = self.source_repo.build_sync_lists(
+                self.target_repo, indices_only=self.indices_only, budget=self._budget
+            )
+        except DeletionLimitException as exc:
+            # the repo layer names no flag; the action that took it from the CLI does
+            exc.add_note(DELETION_LIMIT_NOTE)
+            raise
         self._record(plan)
         if plan.is_empty():
             logger.info("Nothing to sync.")

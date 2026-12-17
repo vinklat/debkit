@@ -20,6 +20,7 @@ statuses. Routing → [AGENTS.md](AGENTS.md#canonical-sources).
 | `ActionException` | `action/__init__.py` | Orchestration failure, including "no package matched" and unsupported history operations |
 | `RepoReadException` | `repo/__init__.py` | Repository read or update failure |
 | `RepoSyncException` | `repo/repo_sync.py` | Sync or mirror failure |
+| `DeletionLimitException` | `repo/repo_sync.py` | A sync's planned deletions exceed its deletion limit; subclass of `RepoSyncException`, so the `sync` action notes the flag that sets the limit |
 | `ReleaseReadException` | `repo/release.py` | Release parse or verify failure |
 | `ReleaseNotFoundException` | `repo/release.py` | Neither a root `Release` nor an `InRelease` exists; subclass of `ReleaseReadException` |
 | `ReleaseWriteException` | `repo/release.py` | Release signing failure, including an empty signature from GnuPG, or a root save with GPG verification on and no `GnuPG` |

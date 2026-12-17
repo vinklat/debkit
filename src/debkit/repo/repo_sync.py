@@ -69,6 +69,13 @@ class RepoSyncException(Exception):
         super().__init__(f"Repo sync: {message}")
 
 
+class DeletionLimitException(RepoSyncException):
+    """A sync run's planned deletions exceed its deletion limit.
+
+    -> [VALIDATION.md](VALIDATION.md#deletion-limit)
+    """
+
+
 @dataclass
 class DeletionBudget:
     """What one sync run may still delete, across every pass of its transaction.
@@ -102,14 +109,14 @@ class DeletionBudget:
                 calls it.
 
         Raises:
-            RepoSyncException: If the run's deletions would exceed the limit.
+            DeletionLimitException: If the run's deletions would exceed the limit.
         """
         total = self.spent + deleting
         if deleting and not self.unlimited:
             if self.base is None:
                 self.base = base()
             if total * 100 > self.max_percent * self.base:
-                raise RepoSyncException(
+                raise DeletionLimitException(
                     f"would delete {total} of {self.base} objects the target indices named, "
                     f"over the deletion limit of {self.max_percent}%"
                 )
