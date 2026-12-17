@@ -1404,6 +1404,29 @@ def test_insert_lists_the_root_only_when_it_creates_its_dist(
 
 
 @patch("debkit.action.action_pkg.DebFile")
+def test_insert_into_a_held_dist_finds_no_dist_below_a_component_it_does_not_write(
+    mock_debfile_cls: MagicMock, tmp_path: Path
+) -> None:
+    """No probe names `bookworm/contrib/x`, and the insert writes nothing in its tree; the next
+    run that lists refuses the root."""
+    write_dist(tmp_path / "repo", "bookworm", {"foo": "1"})
+    nested = tmp_path / "repo/dists/bookworm/contrib/x/Release"
+    nested.parent.mkdir(parents=True)
+    nested.write_bytes(b"Suite: other\n")
+
+    _insert_into_real_repo(tmp_path, mock_debfile_cls, "baz")
+
+    assert nested.read_bytes() == b"Suite: other\n"
+    repo = RepoRW(
+        StorageFS(str(tmp_path / "repo")),
+        RepoParams("bookworm", ["main"], ["amd64"], verify_gpg=False),
+    )
+    repo.load()
+    with pytest.raises(RepoReadException, match="nest in one dists/ tree"):
+        repo.check(fix=False)
+
+
+@patch("debkit.action.action_pkg.DebFile")
 def test_insert_creates_its_dist_by_its_probes_alone_on_a_target_that_cannot_list(
     mock_debfile_cls: MagicMock, tmp_path: Path
 ) -> None:
