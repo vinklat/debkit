@@ -532,7 +532,13 @@ class Repo:
         Returns:
             Every record listing the file; empty when none does.
         """
-        release_key = self.params.release_key(filename)
+        release_key = self.params.owned_release_key(filename)
+
+        # a path outside the layout prefix has no Release key: a block listing the same text
+        # names the dist's own file, so only the stanzas naming this one record it
+        # -> [VALIDATION.md](VALIDATION.md#repository-index-paths)
+        if release_key is None:
+            return self._stanza_records(filename)
 
         # no digest block lists the root Release files, so each copy is bound to the bytes
         # the load fetched and verified, and no stanza may vouch for one
@@ -792,8 +798,11 @@ class Repo:
         # a hostile index can name many Release-owned paths
         with CappedLines(logger, "Release-owned paths in indices") as owned:
             for path in paths:
-                if self.params.release_key(path) in release_keys and not is_own_tree_payload(
-                    path, own_tree
+                key = self.params.owned_release_key(path)
+                if (
+                    key is not None
+                    and key in release_keys
+                    and not is_own_tree_payload(path, own_tree)
                 ):
                     if self._first_report(("Release-owned", path)):
                         owned.add(

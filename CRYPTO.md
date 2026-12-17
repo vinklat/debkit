@@ -97,9 +97,10 @@ tree is a payload by its key, never an index → [VALIDATION.md](VALIDATION.md#f
 stanzas alone answer, even where a block lists it too, and the GPG-rooted chain still covers them
 through the digest of the index that holds them.
 
-Steps 1 and 3 look the path up under its Release key, `RepoParams.release_key()`, whatever its
+Steps 1 and 3 look the path up under its Release key, `RepoParams.owned_release_key()`, whatever its
 suffix: a Release-listed `.tar.gz` such as a dep11 icon tarball is an index, not a package →
-[VALIDATION.md](VALIDATION.md#repository-index-paths).
+[VALIDATION.md](VALIDATION.md#repository-index-paths). A path outside the layout prefix has no
+Release key, so its stanzas alone answer.
 
 Otherwise it returns `False`; callers differ → [Verification failures](#verification-failures).
 

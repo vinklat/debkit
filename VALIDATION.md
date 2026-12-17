@@ -89,6 +89,7 @@ Built by `RepoParams.indices_path()` from the layout prefix, component, and inne
 | Flat arch-less package | A package with no `Architecture` is in every flat arch slot. |
 | Flat payload plan | A flat sync copies its one index whole, so the package diff and the payload plan read the whole index whatever `--architectures` selects. |
 | Release key | `RepoParams.release_key()` inverts the layout prefix: it strips exactly what `indices_path()` prepends |
+| Release-owned key | `RepoParams.owned_release_key()` maps a stanza path to a Release key only when it carries the layout prefix, `dists/<dist>/` or the flat directory, or the layout has none: a path outside it, as a root `pool/x.deb`, is never owned or verified by a Release block listing the same text, which names the dist's own file → [Index selection](#index-selection) |
 
 Every other index, `Contents`, `Translation`, dep11, and `Commands` among them, is reached through
 its Release-listed path rather than a built one.
@@ -301,7 +302,7 @@ checks below constrain both; unsafe names fail before any storage mutation.
 | `Packages` index parse | Stanza `Filename`, POSIX-normalized, passes `is_safe_name()`: not empty, no `.` segment, and the unsafe-key rule. | Stanza dropped from the container and logged |
 | Index tree | In a componented layout, a key whose first segment case-folds to `dists` lies in the index tree, where every dist sharing the root keeps its Release and indices; `RepoParams.in_index_tree()`. | — |
 | Own-tree payload | A stanza `Filename` in the index tree is a payload only under the exact own `dists/<dist>/` and ending `.deb`, `.udeb`, or `.ddeb` in any letter case, as Docker, MongoDB, and Proxmox place them; no index, Release, signature, or `by-hash` key ends so. `RepoParams.refuses_payload_key()`. | `Packages`: stanza refused, its key kept, logged → refused key |
-| Root payload key | In a componented layout a stanza `Filename` outside the index tree is a payload wherever it lies, `pool/` or not, since Debian reads it relative to the archive root: it may overwrite a held object no dist records, and a later sync deletes it only once an old target index named it → [Index selection](#index-selection). | — |
+| Root payload key | In a componented layout a stanza `Filename` outside the index tree is a payload wherever it lies, `pool/` or not, since Debian reads it relative to the archive root: it may overwrite a held object no dist records, and a later sync deletes it only once an old target index named it; no Release block owns it, whatever the Release lists → [Index selection](#index-selection). | — |
 | Refused key | A refused key is never copied or deleted as a payload, and never an orphan of `check --fix`, since another dist's tree may hold it; another dist's refused key claims like a listed payload, but never an [own index key](#index-selection). | — |
 | Refused own index | A refused key the dist's own Release lists stays an index, since no other dist's tree holds it: a selected one is copied as an index, and a sync deletes it once the source's Release no longer lists it, a source stanza refusing it or not → [Index selection](#index-selection). | — |
 | Refused key rewrite | An `insert` or `remove` rewriting an index leaves its refused stanzas out, so no index then names their keys. | Logged once as a warning naming the count and the first keys |

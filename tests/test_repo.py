@@ -188,6 +188,23 @@ def test_verify_checksum_maps_a_non_package_index_through_the_release_key() -> N
     assert repo.verify_checksum("bookworm/Packages.xz", _DIGEST) is True
 
 
+@pytest.mark.parametrize("flat", [False, True], ids=["componented", "flat"])
+def test_verify_checksum_of_a_path_outside_the_prefix_reads_its_stanza_not_a_shared_key(
+    flat: bool,
+) -> None:
+    """The Release key `pool/x.deb` names the dist's own file, so a root `pool/x.deb` sharing
+    its text is recorded by its stanza alone, and the Release's digest neither verifies nor
+    caps it."""
+    repo = _repo(make_params(flat=flat))
+    _with_component_package(repo, "pool/x.deb", _DIGEST)
+    repo.release.digests["pool/x.deb"] = {**_OTHER_DIGEST, "Size": "99"}
+
+    assert repo.verify_checksum("pool/x.deb", _DIGEST) is True
+    assert repo.verify_checksum("pool/x.deb", _OTHER_DIGEST) is False
+    assert repo.max_recorded_size("pool/x.deb") != 99
+    assert repo.named_keys().payloads == {"pool/x.deb"}
+
+
 @pytest.mark.parametrize(
     "filename",
     [

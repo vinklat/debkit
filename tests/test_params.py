@@ -183,6 +183,27 @@ def test_release_key_leaves_unprefixed_path_unchanged() -> None:
     assert p.release_key("Packages.xz") == "Packages.xz"
 
 
+@pytest.mark.parametrize(
+    ("dist", "is_flat", "path", "expected"),
+    [
+        ("bookworm", False, "dists/bookworm/pool/x.deb", "pool/x.deb"),
+        ("bookworm", False, "pool/x.deb", None),
+        ("bookworm", False, "dists/bookworm2/pool/x.deb", None),
+        ("stable", True, "stable/pool/x.deb", "pool/x.deb"),
+        ("stable", True, "pool/x.deb", None),
+        ("/", True, "pool/x.deb", "pool/x.deb"),
+    ],
+    ids=["own-tree", "root", "sibling", "flat-dir", "flat-root", "rootless"],
+)
+def test_owned_release_key_maps_only_a_path_under_the_layout_prefix(
+    dist: str, is_flat: bool, path: str, expected: str | None
+) -> None:
+    """A path outside the prefix shares a Release key's text, never its file."""
+    p = RepoParams(dist=dist)
+    p.is_flat = is_flat
+    assert p.owned_release_key(path) == expected
+
+
 def test_indices_path_flat_without_dist_returns_bare_inner() -> None:
     """A flat repo with no dist has no prefix to add (failure-side of the flat branch)."""
     p = RepoParams()

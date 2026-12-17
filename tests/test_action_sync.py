@@ -2119,6 +2119,35 @@ def test_sync_reads_a_release_listed_own_tree_payload_no_stanza_names_as_unnamed
     assert not (fresh / foo).exists()
 
 
+def test_sync_keeps_a_root_payload_whose_text_a_release_key_shares(tmp_path: Path) -> None:
+    """The Release lists `pool/x.deb` for the dist's own `dists/bookworm/pool/x.deb`, which
+    names no root `pool/x.deb`: a fresh and an old mirror both copy the root payload with its
+    stanza's bytes, and `check` verifies it against that stanza, not the listed digest."""
+    src, tgt, fresh = tmp_path / "src", tmp_path / "tgt", tmp_path / "fresh"
+    own, root = "dists/bookworm/pool/x.deb", "pool/x.deb"
+
+    def _write(**kwargs: Any) -> None:
+        write_dist(
+            src,
+            packages={"foo": "1", "bar": "2"},
+            filenames={"foo": own, "bar": root},
+            detached_signature=True,
+            **kwargs,
+        )
+
+    _write()
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    _write(date=_LATER, indices={root: trees.payload_bytes("1")})
+
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    _fs_action(StorageFS(str(src)), fresh).sync()
+
+    for mirror in (tgt, fresh):
+        assert (mirror / root).read_bytes() == trees.payload_bytes("2")
+        assert (mirror / own).read_bytes() == trees.payload_bytes("1")
+        assert _check_action(StorageFS(str(mirror))).check() is True
+
+
 def test_sync_of_an_unchanged_own_tree_source_deletes_nothing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

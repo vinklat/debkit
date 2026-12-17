@@ -354,6 +354,24 @@ class RepoParams:
             return remove_prefix_from_path(path, self.indices_prefix)
         return path
 
+    def owned_release_key(self, path: str) -> str | None:
+        """Map a stanza path to its Release key only when the path lies under the layout prefix.
+
+        `release_key()` returns a path without the prefix unchanged, so a root `pool/x.deb`
+        would match the key the Release lists the dist's own `dists/<dist>/pool/x.deb` under;
+        this returns None for it instead -> [VALIDATION.md](VALIDATION.md#repository-index-paths).
+
+        Args:
+            path: Full storage path.
+
+        Returns:
+            The Release key, or None when the layout has a prefix and `path` lies outside it.
+        """
+        prefix = self._flat_dir if self.is_flat else self.indices_prefix
+        if prefix and not path.startswith(f"{prefix}/"):
+            return None
+        return self.release_key(path)
+
     @property
     def indices_prefix(self) -> str:
         """The dist's index tree, derived so it never disagrees with `dist` and `is_flat`.
