@@ -214,8 +214,7 @@ its own dist. A sync removes only what its own dist drops, and keeps every other
 [VALIDATION.md](../../VALIDATION.md#index-selection).
 
 Some repositories keep their binary packages under their own `dists/<dist>/` instead of `pool/`; a
-sync mirrors them there, while source packages kept there are still refused →
-[VALIDATION.md](../../VALIDATION.md#filename-safety).
+sync mirrors them there → [VALIDATION.md](../../VALIDATION.md#filename-safety).
 
 A dist nested in another's tree, as `dists/bookworm/mongodb-org/8.0/` in `dists/bookworm/`, is not
 kept: a sync of the outer dist writes the packages its index places under the nested tree over the
@@ -232,7 +231,9 @@ debkit sync --architectures amd64,arm64,source
 
 Without it the source indices are skipped, like any unselected architecture. Selecting `source`
 against a repository that publishes none fails the run, as an unavailable architecture does →
-[VALIDATION.md](../../VALIDATION.md#index-loading). `insert` does not accept source packages →
+[VALIDATION.md](../../VALIDATION.md#index-loading). A sync with `source` selected also fails when
+the repository keeps its source packages under its own `dists/<dist>/` →
+[VALIDATION.md](../../VALIDATION.md#filename-safety). `insert` does not accept source packages →
 [ROADMAP.md](../../ROADMAP.md#features).
 
 ### Into an S3 bucket
