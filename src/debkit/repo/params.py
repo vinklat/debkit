@@ -34,6 +34,11 @@ BINARY_DIR_PREFIX = "binary-"
 BINARY_INDEX_NAME = "Packages"
 SOURCE_INDEX_NAME = "Sources"
 
+# The only payloads a componented dist keeps in its own `dists/<dist>/` tree: binary packages,
+# as Docker, MongoDB, pgAdmin, and Proxmox place them; no index, Release, signature, or
+# `by-hash` key ends so -> [VALIDATION.md](VALIDATION.md#filename-safety).
+OWN_TREE_PAYLOAD_SUFFIXES = (".deb", ".udeb", ".ddeb")
+
 # The component key of a flat repository whose Release names no `Components`: a flat
 # layout holds one index set, so it has exactly one component slot.
 FLAT_COMPONENT = "/"
@@ -298,6 +303,27 @@ class RepoParams:
             True for `dists` or a key under `dists/` in a componented layout.
         """
         return not self.is_flat and (path == "dists" or path.startswith("dists/"))
+
+    def is_own_tree_payload(self, path: str) -> bool:
+        """Report whether a payload key is a binary package in the dist's own index tree.
+
+        Some repositories keep their packages under `dists/<dist>/`; a binary package suffix
+        names no metadata, and the exact own prefix keeps the key out of every other dist's tree
+        -> [VALIDATION.md](VALIDATION.md#filename-safety).
+
+        Args:
+            path: A POSIX-normalized payload key.
+
+        Returns:
+            True for a key under `dists/<dist>/`, compared in exact case, whose suffix is in
+            `OWN_TREE_PAYLOAD_SUFFIXES` in any letter case; False for a flat layout.
+        """
+        prefix = self.indices_prefix
+        return (
+            bool(prefix)
+            and path.startswith(f"{prefix}/")
+            and path.casefold().endswith(OWN_TREE_PAYLOAD_SUFFIXES)
+        )
 
     @property
     def _flat_dir(self) -> str | None:

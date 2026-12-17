@@ -148,6 +148,33 @@ def test_indices_prefix_follows_the_layout_it_is_derived_from() -> None:
     assert p.indices_prefix == ""
 
 
+@pytest.mark.parametrize(
+    ("dist", "is_flat", "path", "expected"),
+    [
+        ("bookworm", False, "dists/bookworm/pool/x.deb", True),
+        ("bookworm", False, "dists/bookworm/main/binary-amd64/x.udeb", True),
+        ("bookworm", False, "dists/bookworm/x.ddeb", True),
+        ("bookworm", False, "dists/bookworm/x.DEB", True),
+        ("bookworm/mongodb-org/8.0", False, "dists/bookworm/mongodb-org/8.0/x.deb", True),
+        ("bookworm", False, "dists/trixie/x.deb", False),
+        ("bookworm", False, "dists/bookworm2/x.deb", False),
+        ("bookworm/mongodb-org/8.0", False, "dists/bookworm/mongodb-org/7.0/x.deb", False),
+        ("bookworm", False, "dists/Bookworm/x.deb", False),
+        ("bookworm", False, "dists/bookworm/main/binary-amd64/Packages.gz", False),
+        ("bookworm", False, "dists/bookworm/InRelease", False),
+        ("bookworm", False, "pool/main/x.deb", False),
+        ("bookworm", True, "dists/bookworm/x.deb", False),
+    ],
+)
+def test_is_own_tree_payload_names_only_binary_packages_in_the_own_tree(
+    dist: str, is_flat: bool, path: str, expected: bool
+) -> None:
+    p = RepoParams(dist=dist)
+    p.is_flat = is_flat
+
+    assert p.is_own_tree_payload(path) is expected
+
+
 @pytest.mark.parametrize(("dist", "is_flat", "comp", "inner", "expected"), _LAYOUTS)
 def test_indices_path_layouts(
     dist: str | None, is_flat: bool, comp: str | None, inner: str, expected: tuple[str, str]

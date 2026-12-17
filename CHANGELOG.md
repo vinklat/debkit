@@ -5,6 +5,11 @@ release steps → [SETUP.md](SETUP.md#release).
 
 ## Unreleased
 
+| Change | Migration |
+| -- | -- |
+| Own-tree payloads | A `.deb`, `.udeb`, or `.ddeb` whose `Filename` lies under the dist's own `dists/<dist>/`, as in the Docker, MongoDB, pgAdmin, and Proxmox repositories, is mirrored as a payload; 0.1.4 skipped it, read the source as empty, and deleted every held payload (#25) → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Target emptied by 0.1.4 | On a transactional target a 0.1.4 sync of such a repository emptied, run `debkit revert` to the transaction before it, then sync again → [CONFIG.md](CONFIG.md#revert). |
+
 ## 0.1.4 - 2026-12-14
 
 Approved redirects of GPG-verified repositories, the transaction outcome after a failed write, and

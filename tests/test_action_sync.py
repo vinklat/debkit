@@ -566,6 +566,64 @@ def test_sync_keeps_another_dist_sharing_the_target_root(tmp_path: Path, fix: bo
     assert not orphan.exists()
 
 
+def _objects(root: Path) -> dict[str, bytes]:
+    """Every object of a tree by its relative path; txstore's `.`-named files left out."""
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file() and not path.name.startswith(".")
+    }
+
+
+def test_sync_mirrors_payloads_a_source_keeps_in_its_own_dists_tree(tmp_path: Path) -> None:
+    """Regression (#25): payloads under `dists/<dist>/` were skipped, so the source read as
+    empty and the sync deleted every one the target held as an orphan."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(tgt, packages={"foo": "1"}, in_dist_tree=True, detached_signature=True)
+    newer = "Thu, 01 Oct 2026 00:00:00 UTC"
+    write_dist(
+        src,
+        packages={"foo": "1", "bar": "1"},
+        date=newer,
+        in_dist_tree=True,
+        detached_signature=True,
+    )
+
+    _fs_action(StorageFS(str(src)), tgt).sync()
+
+    synced = _objects(tgt)
+    assert {key: data for key, data in _objects(src).items() if key.endswith(".deb")} == {
+        key: data for key, data in synced.items() if key.endswith(".deb")
+    }
+    assert _check_action(StorageFS(str(tgt)), fix=True).check() is True
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    assert _objects(tgt) == synced
+
+
+def test_sync_deletes_a_dropped_own_tree_payload_and_keeps_another_dist(tmp_path: Path) -> None:
+    """A package the source drops goes from the own tree; a sibling dist's tree, payloads in
+    it included, is left byte for byte."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(src, packages={"foo": "1", "bar": "1"}, in_dist_tree=True, detached_signature=True)
+    write_dist(tgt, "bullseye", {"bar": "1"}, in_dist_tree=True)
+    other = _objects(tgt)
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    write_dist(
+        src,
+        packages={"foo": "1"},
+        date="Thu, 01 Oct 2026 00:00:00 UTC",
+        in_dist_tree=True,
+        detached_signature=True,
+    )
+
+    _fs_action(StorageFS(str(src)), tgt).sync()
+
+    held = _objects(tgt)
+    assert "dists/bookworm/" + payload_path("foo", "1") in held
+    assert "dists/bookworm/" + payload_path("bar", "1") not in held
+    assert {key: held.get(key) for key in other} == other
+
+
 @pytest.mark.parametrize(
     "victim",
     [
