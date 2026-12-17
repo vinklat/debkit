@@ -148,6 +148,59 @@ def test_indices_prefix_follows_the_layout_it_is_derived_from() -> None:
     assert p.indices_prefix == ""
 
 
+@pytest.mark.parametrize(
+    ("dist", "is_flat", "path", "expected"),
+    [
+        ("bookworm", False, "dists/bookworm/pool/x.deb", True),
+        ("bookworm", False, "dists/bookworm/main/binary-amd64/x.udeb", True),
+        ("bookworm", False, "dists/bookworm/x.ddeb", True),
+        ("bookworm/mongodb-org/8.0", False, "dists/bookworm/mongodb-org/8.0/x.deb", True),
+        ("bookworm", False, "dists/trixie/x.deb", False),
+        ("bookworm", False, "dists/bookworm2/x.deb", False),
+        ("bookworm/mongodb-org/8.0", False, "dists/bookworm/mongodb-org/7.0/x.deb", False),
+        ("bookworm", False, "dists/Bookworm/x.deb", False),
+        ("bookworm", False, "dists/bookworm/x.DEB", False),
+        ("bookworm", False, "dists/bookworm/x.deb.gz", False),
+        ("bookworm", False, "dists/bookworm/main/binary-amd64/Packages.gz", False),
+        ("bookworm", False, "dists/bookworm/InRelease", False),
+        ("bookworm", False, "pool/main/x.deb", False),
+        ("bookworm", True, "dists/bookworm/x.deb", False),
+        (None, False, "dists/x.deb", False),
+    ],
+    ids=[
+        "deb",
+        "udeb",
+        "ddeb",
+        "nested-own",
+        "other-dist",
+        "prefix-alike",
+        "nested-sibling",
+        "dist-case",
+        "suffix-case",
+        "suffix-near-miss",
+        "own-index",
+        "own-inrelease",
+        "pool",
+        "flat",
+        "no-dist",
+    ],
+)
+def test_is_own_tree_payload_names_only_binary_packages_in_the_own_tree(
+    dist: str | None, is_flat: bool, path: str, expected: bool
+) -> None:
+    p = RepoParams(dist=dist)
+    p.is_flat = is_flat
+
+    assert p.is_own_tree_payload(path) is expected
+
+
+def test_is_own_tree_payload_pins_the_deviation_reading_a_nested_dist_tree_as_the_parents() -> None:
+    """Pins the known deviation: a nested dist's tree lies under the parent's prefix, so the
+    parent reads its packages as its own (#32); remove with its row
+    -> [ROADMAP.md](../ROADMAP.md#known-deviations)."""
+    assert RepoParams(dist="bookworm").is_own_tree_payload("dists/bookworm/mongodb-org/8.0/x.deb")
+
+
 @pytest.mark.parametrize(("dist", "is_flat", "comp", "inner", "expected"), _LAYOUTS)
 def test_indices_path_layouts(
     dist: str | None, is_flat: bool, comp: str | None, inner: str, expected: tuple[str, str]

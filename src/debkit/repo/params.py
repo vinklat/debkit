@@ -34,6 +34,10 @@ BINARY_DIR_PREFIX = "binary-"
 BINARY_INDEX_NAME = "Packages"
 SOURCE_INDEX_NAME = "Sources"
 
+# The only payloads a componented dist keeps in its own `dists/<dist>/` tree: binary packages,
+# whose suffix names no metadata -> [VALIDATION.md](VALIDATION.md#filename-safety).
+_BINARY_PACKAGE_SUFFIXES = (".deb", ".udeb", ".ddeb")
+
 # The component key of a flat repository whose Release names no `Components`: a flat
 # layout holds one index set, so it has exactly one component slot.
 FLAT_COMPONENT = "/"
@@ -288,8 +292,10 @@ class RepoParams:
         """Report whether a payload key lands in the `dists/` tree of a componented layout.
 
         Every dist sharing the root keeps its Release and indices there, so a remote
-        `Filename` or `Directory` naming that tree would overwrite another dist's metadata
-        -> [VALIDATION.md](VALIDATION.md#filename-safety). A flat layout has no such tree.
+        `Filename` or `Directory` naming that tree could overwrite another dist's metadata
+        -> [VALIDATION.md](VALIDATION.md#filename-safety). A flat layout has no such tree. This
+        reports location only: a `Packages` caller exempts `is_own_tree_payload()` keys, a
+        `Sources` caller exempts none.
 
         Args:
             path: A POSIX-normalized payload key.
@@ -298,6 +304,28 @@ class RepoParams:
             True for `dists` or a key under `dists/` in a componented layout.
         """
         return not self.is_flat and (path == "dists" or path.startswith("dists/"))
+
+    def is_own_tree_payload(self, path: str) -> bool:
+        """Report whether a payload key is a binary package in the dist's own index tree.
+
+        Some repositories keep their packages under `dists/<dist>/`; a binary package suffix
+        names no metadata, and the exact own prefix keeps the key out of every sibling dist's
+        tree -> [VALIDATION.md](VALIDATION.md#filename-safety). A dist nested under the prefix
+        still reads as own (#32) -> [ROADMAP.md](ROADMAP.md#known-deviations).
+
+        Args:
+            path: A POSIX-normalized payload key.
+
+        Returns:
+            True for a key under `dists/<dist>/` whose suffix is in `_BINARY_PACKAGE_SUFFIXES`,
+            both compared in exact case; False for a flat layout or a missing dist.
+        """
+        prefix = self.indices_prefix
+        return (
+            bool(prefix)
+            and path.startswith(f"{prefix}/")
+            and path.endswith(_BINARY_PACKAGE_SUFFIXES)
+        )
 
     @property
     def _flat_dir(self) -> str | None:

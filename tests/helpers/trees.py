@@ -34,6 +34,7 @@ def write_dist(
     indices: dict[str, bytes | None] | None = None,
     component: str = "main",
     release_components: str | None = None,
+    in_dist_tree: bool = False,
 ) -> None:
     """Write one dist of `packages` (name → version) under `base`, payloads included.
 
@@ -47,11 +48,13 @@ def write_dist(
             publish, recorded with the digest of empty content.
         component: The one component, which may hold `/`; defaults to `main`.
         release_components: The root Release `Components` field; defaults to `component`.
+        in_dist_tree: Place each payload under `dists/<dist>/`, as some repositories do.
     """
     stanzas: list[str] = []
     files: dict[str, bytes] = {}
+    tree = f"dists/{dist}/" if in_dist_tree else ""
     for name, version in (packages or {"foo": "1"}).items():
-        deb, data = payload_path(name, version, component), payload_bytes(version)
+        deb, data = tree + payload_path(name, version, component), payload_bytes(version)
         files[deb] = data
         stanzas.append(
             f"Package: {name}\nVersion: {version}\nArchitecture: amd64\nFilename: {deb}\n"

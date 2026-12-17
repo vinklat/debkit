@@ -7,8 +7,8 @@ rebuilt by name. Rules are owned by [CONFIG.md](../../CONFIG.md#sync) (flags),
 [VALIDATION.md](../../VALIDATION.md#index-selection) (selection and skip rules),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which listed files load),
 [VALIDATION.md](../../VALIDATION.md#index-exclude-globs) (exclude globs),
-[VALIDATION.md](../../VALIDATION.md#filename-safety) (unsafe listed paths dropped),
-[STYLE.md](../../STYLE.md#logging) (capped warnings),
+[VALIDATION.md](../../VALIDATION.md#filename-safety) (unsafe listed paths dropped, own-tree payloads
+kept), [STYLE.md](../../STYLE.md#logging) (capped warnings),
 [CRYPTO.md](../../CRYPTO.md#verification-order) (checksum sources),
 [VALIDATION.md](../../VALIDATION.md#object-sizes) (index copy caps), and
 [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#storage-abi)
@@ -24,6 +24,7 @@ rebuilt by name. Rules are owned by [CONFIG.md](../../CONFIG.md#sync) (flags),
 | Layout inverse | `repo/params.py` | `RepoParams.release_key()` maps a storage path back to its Release key |
 | Path safety | txstore | `is_unsafe_path()` rejects an unsafe index key → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Source payloads | `repo/sources.py` | `Sources` expands each stanza so payload files join the package set, unless a Release lists them |
+| Index tree payloads | `repo/params.py`, `repo/packages.py`, `repo/sources.py` | `RepoParams.is_index_tree_key()` reports a key under `dists/`: `Packages` drops and logs the stanza unless `RepoParams.is_own_tree_payload()` exempts it, `Sources` refuses its `Directory` → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Manifest | `repo/release.py` | `IndexEntry`, `Release.listed_indices()` over the digest block; `select_from_release()` → `ReleaseSelection`: the selected components and archs, the root Release `declared` tokens, and the `listed` index-path architectures → [VALIDATION.md](../../VALIDATION.md#architectures); it logs nothing → [STYLE.md](../../STYLE.md#logging) |
 | Selection | `repo/index_selection.py` | `select_index_entry()` applies exclude, component, source, unparsed-index, and architecture rules; the last three read the key below its component, which `ComponentNames` splits at the longest selected or nested name |
 | Index set | `repo/__init__.py` | `Repo._get_indices()` takes one selection through `Repo._select()`, which logs what it dropped, and builds path → `IndexTarget` (expected digests, and whether a parse proved the path) |
@@ -121,8 +122,14 @@ filtered by selection rules and by what the source actually publishes.
 - A parsed stanza cannot put a dropped index back. A `Filename` a Release digest block also lists is
   an index whatever names it, so it leaves the package set and the rules above settle it alone:
   otherwise a d-i stanza naming its own `Packages.gz` would copy that index as an ordinary payload,
-  and the orphan pass would spare it for being a package. A Release never lists a pool object, so no
-  real payload is dropped → [VALIDATION.md](../../VALIDATION.md#index-selection).
+  and the orphan pass would spare it for being a package. A Release lists no pool object, and
+  own-tree payloads rest on an assumed suffix rule, so no real payload is dropped →
+  [VALIDATION.md](../../VALIDATION.md#index-selection),
+  [VALIDATION.md](../../VALIDATION.md#filename-safety).
+- A binary package under the own `dists/<dist>/` is a payload, so a source that keeps its packages
+  there is not read as empty, which would purge the mirror →
+  [VALIDATION.md](../../VALIDATION.md#filename-safety). The prefix test cannot tell a dist nested in
+  the own tree from the own one → [ROADMAP.md](../../ROADMAP.md#known-deviations).
 - `by-hash/` objects are not mirrored because the Release does not list them. apt falls back to the
   canonical index path after a 404 → [ROADMAP.md](../../ROADMAP.md#known-deviations).
 - Index checksums need no new verification path: `Repo.verify_checksum` maps the path back through
@@ -165,7 +172,10 @@ Release blocks; `tests/test_repo_sync.py` covers the transfer cap and its refusa
 `tests/test_action_sync.py` refuses a loaded index past its recorded `Size` at the source load,
 before any copy; `tests/test_release.py` covers the `load_component` skip of an unlisted per-arch
 `Release`, and `tests/test_action_sync.py` covers the sync that neither mirrors one nor keeps one
-the target holds, and the check that reads one as an orphan →
+the target holds, and the check that reads one as an orphan; `tests/test_params.py` covers
+`is_own_tree_payload` and pins the nested-dist deviation, `tests/test_packages.py` and
+`tests/test_sources.py` the own-tree exemption and its `Sources` refusal, and
+`tests/test_action_sync.py` mirroring, keeping, and deleting own-tree payloads →
 [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts

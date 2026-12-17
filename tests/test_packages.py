@@ -130,7 +130,16 @@ def test_packages_parse_indices_drops_an_empty_filename(caplog: pytest.LogCaptur
     assert "unsafe package path" in caplog.text
 
 
-@pytest.mark.parametrize("filename", ["dists/bullseye/InRelease", "dists"])
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "dists/bullseye/InRelease",
+        "dists",
+        "dists/bullseye/pool/main/e/evil/evil_1_amd64.deb",
+        "dists/bookworm/main/binary-amd64/Packages.gz",
+    ],
+    ids=["other-release", "dists", "other-dist-deb", "own-index"],
+)
 def test_packages_parse_indices_drops_a_filename_in_the_dists_tree(
     filename: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -141,6 +150,16 @@ def test_packages_parse_indices_drops_a_filename_in_the_dists_tree(
 
     assert n == 0
     assert "dists/ tree" in caplog.text
+
+
+def test_packages_parse_indices_keeps_a_binary_package_in_the_own_tree() -> None:
+    """Regression (#25): some repositories keep their packages under `dists/<dist>/`, so
+    skipping them read the source as empty and purged the mirror."""
+    filename = "dists/bookworm/pool/main/o/ok/ok_1_amd64.deb"
+    pkgs = _new_packages()
+
+    assert pkgs._parse_indices(make_packages_block("ok", filename=filename)) == 1
+    assert filename in pkgs.packages
 
 
 def test_packages_parse_indices_keeps_a_dists_filename_of_a_flat_layout() -> None:
