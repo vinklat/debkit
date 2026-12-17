@@ -36,7 +36,7 @@ SOURCE_INDEX_NAME = "Sources"
 
 # The only payloads a componented dist keeps in its own `dists/<dist>/` tree: binary packages,
 # whose suffix names no metadata -> [VALIDATION.md](VALIDATION.md#filename-safety).
-BINARY_PACKAGE_SUFFIXES = (".deb", ".udeb", ".ddeb")
+_BINARY_PACKAGE_SUFFIXES = (".deb", ".udeb", ".ddeb")
 
 # The component key of a flat repository whose Release names no `Components`: a flat
 # layout holds one index set, so it has exactly one component slot.
@@ -317,14 +317,14 @@ class RepoParams:
             path: A POSIX-normalized payload key.
 
         Returns:
-            True for a key under `dists/<dist>/` whose suffix is in `BINARY_PACKAGE_SUFFIXES`,
+            True for a key under `dists/<dist>/` whose suffix is in `_BINARY_PACKAGE_SUFFIXES`,
             both compared in exact case; False for a flat layout or a missing dist.
         """
         prefix = self.indices_prefix
         return (
             bool(prefix)
             and path.startswith(f"{prefix}/")
-            and path.endswith(BINARY_PACKAGE_SUFFIXES)
+            and path.endswith(_BINARY_PACKAGE_SUFFIXES)
         )
 
     @property
