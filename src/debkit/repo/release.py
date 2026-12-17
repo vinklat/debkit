@@ -223,8 +223,9 @@ _WEEKDAYS = frozenset({"mon", "tue", "wed", "thu", "fri", "sat", "sun"})
 _RELEASE_DATE_TOKENS = 5
 # an asctime date such as `Wed Dec  9 00:36:17 2026` has no zone; apt reads it as UTC
 _ASCTIME_DATE = re.compile(
-    r"(?:mon|tue|wed|thu|fri|sat|sun)[ \t]+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)"
-    r"[ \t]+[0-9]{1,2}[ \t]+[0-9]{2}:[0-9]{2}:[0-9]{2}[ \t]+[0-9]{4}",
+    r"[ \t]*(?:mon|tue|wed|thu|fri|sat|sun)"
+    r"[ \t]+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)"
+    r"[ \t]+[0-9]{1,2}[ \t]+[0-9]{2}:[0-9]{2}:[0-9]{2}[ \t]+[0-9]{4}[ \t]*",
     re.IGNORECASE,
 )
 
@@ -249,7 +250,7 @@ def parse_release_date(value: str) -> datetime:
     Returns:
         The zone-aware date.
     """
-    if not _ASCTIME_DATE.fullmatch(value.strip()):
+    if not _ASCTIME_DATE.fullmatch(value):
         tokens = value.split()
         if tokens and (tokens[0].endswith(",") or tokens[0].lower() in _WEEKDAYS):
             tokens = tokens[1:]
@@ -265,6 +266,7 @@ def parse_release_date(value: str) -> datetime:
         parsed = parsedate_to_datetime(value)
     except (TypeError, ValueError):
         raise ValueError(f"not an RFC 2822 date: {quote_brief(value)}") from None
+    # asctime and `-0000` parse without a zone; both are UTC
     return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
 
 
