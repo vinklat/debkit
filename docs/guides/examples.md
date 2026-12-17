@@ -213,6 +213,11 @@ its own dist. A sync removes only what its own dist drops, and keeps every other
 `dists/<dist>/` tree and the `pool/` files that dist lists →
 [VALIDATION.md](../../VALIDATION.md#index-selection).
 
+A dist nested in another's tree, as `dists/bookworm/mongodb-org/8.0/` in `dists/bookworm/`, is not
+kept: a sync of the outer dist overwrites the packages both list, and a sync or `check --fix`
+deletes the rest → [ROADMAP.md](../../ROADMAP.md#known-deviations). Sync such dists into separate
+target roots.
+
 Source packages are mirrored only when you select the `source` architecture, which brings both the
 `Sources` indices and every `.dsc`, `.orig.tar.*`, and `.debian.tar.*` payload they name:
 
