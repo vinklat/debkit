@@ -154,7 +154,9 @@ def test_component_type_accepts_a_safe_name(value: str) -> None:
     assert component_type(value) == value
 
 
-@pytest.mark.parametrize("value", ["", ".", "..", "../x", "/abs", "main?x", "a b", "a\tb"])
+@pytest.mark.parametrize(
+    "value", ["", ".", "..", "../x", "main/.", "./main", "a/./b", "/abs", "main?x", "a b", "a\tb"]
+)
 def test_component_type_rejects_an_unsafe_name(value: str) -> None:
     with pytest.raises(ArgumentTypeError, match="unsafe component name"):
         component_type(value)

@@ -48,7 +48,7 @@ stripped before parsing.
 | Flat repository | Two fields: `url`, `dist`; no components; `is_flat=True`; `indices_prefix=""`. | — |
 | Componented repository | Three or more fields: `url`, `dist`, components; `indices_prefix="dists/<dist>"`. | — |
 | Input type | A string. | Non-string → `RepoParamsException` (Generic) |
-| Names | A componented source's dist and every component pass `is_safe_name()`: non-empty, not `.`, and the [unsafe-key rule](#filename-safety); `/` is allowed, as in `updates/main`. A flat dist names a directory only when it is a real dist. | → `RepoParamsException` (Generic) |
+| Names | A componented source's dist and every component pass `is_safe_name()`: non-empty, no `.` segment, and the [unsafe-key rule](#filename-safety); `/` is allowed, as in `updates/main`. A `.` segment is refused, not normalized: `bookworm/./x` would alias `bookworm/x`, and `bookworm/main/binary-amd64/.` would hide an index directory dist. A flat dist names a directory only when it is a real dist. | → `RepoParamsException` (Generic) |
 | Index directory dist | A componented dist of three or more `/` segments whose last is an index directory, `binary-<arch>` or `source`, as `bookworm/main/binary-amd64`: its root Release key would read as a component's → [Index selection](#index-selection). | → `RepoParamsException` (Generic) |
 | Sync dist | A sync's target names the source's dist in the source's layout, flat or componented, since a sync deletes only what the target's own indices named. Checked before any storage opens, so no target path is created. | → `ActionException` (Generic) |
 | `--component` | `component_type()` in `argtypes.py` applies the same rule and also refuses whitespace, which the root Release `Components` field it is written to cannot hold. | → `ArgumentTypeError` (Usage) |
@@ -296,7 +296,7 @@ checks below constrain both; unsafe names fail before any storage mutation.
 | Unsafe key | txstore's `is_unsafe_path()`, shared by every caller below → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#filename-safety). | — |
 | `Packages.remove()` | Matched package filename passes the unsafe-key rule. | → `PackagesException` (Read) |
 | `RepoSync` index set | Release-listed index key and path pass the unsafe-key rule. | Entry dropped from the index set and logged |
-| `Packages` index parse | Stanza `Filename`, POSIX-normalized, passes `is_safe_name()`: not empty, not `.`, and the unsafe-key rule. | Stanza dropped from the container and logged |
+| `Packages` index parse | Stanza `Filename`, POSIX-normalized, passes `is_safe_name()`: not empty, no `.` segment, and the unsafe-key rule. | Stanza dropped from the container and logged |
 | Index tree | In a componented layout, a key whose first segment case-folds to `dists` lies in the index tree, where every dist sharing the root keeps its Release and indices; `RepoParams.in_index_tree()`. | — |
 | Own-tree payload | A stanza `Filename` in the index tree is a payload only under the exact own `dists/<dist>/` and ending `.deb`, `.udeb`, or `.ddeb` in any letter case, as Docker, MongoDB, and Proxmox place them; no index, Release, signature, or `by-hash` key ends so. `RepoParams.refuses_payload_key()`. | `Packages`: stanza refused, its key kept, logged → refused key |
 | Refused key | A refused key is never copied, never deleted by a sync, and never an orphan of `check --fix`, since another dist's tree may hold it; another dist's refused key claims like a listed payload. | — |

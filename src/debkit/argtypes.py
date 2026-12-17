@@ -93,13 +93,18 @@ def redirect_targets_type(value: str) -> RedirectPolicy:
 
 
 def component_type(value: str) -> str:
-    """Parse a component name: non-empty, not ``.``, no path-steering segment, no whitespace.
+    """Parse a component name: non-empty, no ``.`` or path-steering segment, no whitespace.
 
     The rule of `is_safe_name()` in `repo/params.py`, which `argtypes` may not import, plus no
     whitespace: the root Release `Components` field it is written to splits on whitespace
     → [VALIDATION.md](VALIDATION.md#debian-source-strings).
     """
-    if value in ("", ".") or is_unsafe_path(value) or any(char.isspace() for char in value):
+    if (
+        not value
+        or "." in value.split("/")
+        or is_unsafe_path(value)
+        or any(char.isspace() for char in value)
+    ):
         raise ArgumentTypeError(f"unsafe component name: {value!r}")
     return value
 

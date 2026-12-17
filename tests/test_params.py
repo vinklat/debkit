@@ -499,6 +499,21 @@ def test_from_deb_source_refuses_a_dist_reading_as_an_index_directory() -> None:
         RepoParams().from_deb_source("https://example.com/debian bookworm/main/binary-amd64 main")
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        "bookworm/main/binary-amd64/. main",
+        "bookworm/./x main",
+        "bookworm main/.",
+        "bookworm ./main",
+    ],
+)
+def test_from_deb_source_refuses_a_dot_segment(source: str) -> None:
+    """A `.` segment aliases another name's keys, and hides an index directory dist."""
+    with pytest.raises(RepoParamsException, match="unsafe dist or component name"):
+        RepoParams().from_deb_source(f"https://example.com/debian {source}")
+
+
 def test_from_deb_source_accepts_a_flat_dist_reading_as_an_index_directory() -> None:
     """A flat layout has no `dists/` tree, so its dist names no Release key there."""
     p = RepoParams()
