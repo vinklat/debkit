@@ -193,11 +193,13 @@ def test_packages_with_one_kept_stanza_is_mirrorable() -> None:
     assert not pkgs.unmirrorable()
 
 
-def test_packages_parse_indices_keeps_a_dists_filename_of_a_flat_layout() -> None:
-    """A flat layout has no `dists/` tree, so the path is an ordinary payload there."""
+def test_packages_parse_indices_refuses_a_dists_filename_of_a_flat_layout() -> None:
+    """A flat layout owns no `dists/` tree, so a key there may be another dist's metadata."""
     pkgs = _new_packages(params=make_params(flat=True))
+    data = make_packages_block("bad", filename="dists/bookworm/Release")
 
-    assert pkgs._parse_indices(make_packages_block("ok", filename="dists/ok.deb")) == 1
+    assert pkgs._parse_indices(data + "\n" + make_packages_block("ok", filename="ok.deb")) == 1
+    assert pkgs.refused == {"dists/bookworm/Release"}
 
 
 _FOO, _BAR = make_packages_block("foo"), make_packages_block("bar")

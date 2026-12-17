@@ -401,13 +401,33 @@ def _flat_params() -> RepoParams:
     return params
 
 
-def test_refuses_payload_key_leaves_a_flat_layout_alone() -> None:
-    """A flat layout has no `dists/` tree, so the path is an ordinary payload there."""
-    assert not _flat_params().refuses_payload_key("dists/other/InRelease")
+def _rootless_flat_params() -> RepoParams:
+    params = RepoParams(dist="./")
+    params.is_flat = True
+    return params
 
 
-def test_in_index_tree_is_false_on_a_flat_layout() -> None:
-    assert not _flat_params().in_index_tree("Dists/x")
+@pytest.mark.parametrize(
+    "params", [_flat_params(), _rootless_flat_params()], ids=["dir", "rootless"]
+)
+@pytest.mark.parametrize(
+    "path",
+    ["dists/other/InRelease", "dists/other/pool/x.deb", "Dists/other/Release", "dists/x.deb"],
+)
+def test_refuses_payload_key_refuses_the_dists_tree_in_a_flat_layout(
+    params: RepoParams, path: str
+) -> None:
+    """A flat layout owns no `dists/` tree, so every key there may be another dist's."""
+    assert params.refuses_payload_key(path)
+
+
+@pytest.mark.parametrize("path", ["foo/x.deb", "pool/main/x.deb", "x.deb"])
+def test_refuses_payload_key_keeps_a_flat_payload_outside_the_dists_tree(path: str) -> None:
+    assert not _flat_params().refuses_payload_key(path)
+
+
+def test_in_index_tree_folds_the_first_segment_in_a_flat_layout() -> None:
+    assert _flat_params().in_index_tree("Dists/x")
 
 
 @pytest.mark.parametrize(

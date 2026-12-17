@@ -2583,6 +2583,38 @@ def test_sync_deletes_only_the_dropped_payload_of_a_flat_dist(tmp_path: Path, di
     assert after["index.html"] == b"operator"
 
 
+@pytest.mark.parametrize("dist", ["stable", "./"], ids=["flat", "rootless-flat"])
+def test_sync_of_a_flat_dist_never_writes_or_deletes_a_dists_key(tmp_path: Path, dist: str) -> None:
+    """A flat dist owns no `dists/` tree, so a stanza naming a key there is refused: a sync
+    neither overwrites a co-hosted dist's metadata nor deletes it once the source drops the
+    stanza → VALIDATION.md#filename-safety."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(tgt, "bookworm", {"foo": "1"})
+    write_flat_dist(tgt, dist, {"own": "1"})
+    neighbour = {k: v for k, v in read_tree(tgt).items() if k.startswith("dists/")}
+    index = "dists/bookworm/main/binary-amd64/Packages.gz"
+    names = {"evil": "dists/bookworm/Release", "evil2": index}
+    write_flat_dist(
+        src,
+        dist,
+        {"own": "1", "evil": "9", "evil2": "8"},
+        date=_LATER,
+        detached_signature=True,
+        filenames=names,
+    )
+
+    dropped = {"own": "2"}, "Fri, 02 Oct 2026 00:00:00 UTC"
+    for packages, date in [({}, ""), dropped]:
+        if packages:
+            write_flat_dist(src, dist, packages, date=date, detached_signature=True)
+        _fs_action(
+            StorageFS(str(src)), tgt, components=None, dist=dist, flat=True, max_delete_percent=100
+        ).sync()
+
+        after = read_tree(tgt)
+        assert {k: v for k, v in after.items() if k.startswith("dists/")} == neighbour
+
+
 @pytest.mark.parametrize(
     ("own", "other", "storage_cls"),
     [

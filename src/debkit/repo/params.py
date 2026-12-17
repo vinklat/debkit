@@ -393,20 +393,20 @@ class RepoParams:
         return f"{self.indices_prefix}/" if self.indices_prefix else ""
 
     def in_index_tree(self, path: str) -> bool:
-        """Report whether a key lands in the `dists/` tree of a componented layout.
+        """Report whether a key lands in the `dists/` tree of the storage root.
 
-        Every dist sharing the root keeps its Release and indices there. The first segment is
-        compared case-folded, since a case-insensitive storage writes `Dists/` or `diſts/`
-        into the same tree -> [VALIDATION.md](VALIDATION.md#filename-safety). A flat layout
-        has no such tree.
+        Every componented dist sharing the root keeps its Release and indices there, so a flat
+        layout, which has no own tree in it, may share the root with them as well. The first
+        segment is compared case-folded, since a case-insensitive storage writes `Dists/` or
+        `diſts/` into the same tree -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
         Args:
             path: A POSIX-normalized key.
 
         Returns:
-            True for a key whose first segment folds to `dists` in a componented layout.
+            True for a key whose first segment folds to `dists`, in any layout.
         """
-        return not self.is_flat and path.split("/", 1)[0].casefold() == "dists"
+        return path.split("/", 1)[0].casefold() == "dists"
 
     def refuses_payload_key(self, path: str) -> bool:
         """Report whether a remote `Filename` may not name a payload key.
