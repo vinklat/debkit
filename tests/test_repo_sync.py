@@ -2127,6 +2127,16 @@ def test_deletion_candidates_are_old_named_keys_the_source_no_longer_names_and_h
     assert deletion_candidates(old, new, {"i2", "p2", "r1", "p1", "junk"}) == {"i2"}
 
 
+def test_deletion_candidates_hold_an_own_index_an_old_stanza_refused() -> None:
+    """A refused key the dist's own Release lists stays an index: no other dist's tree holds it,
+    so it goes once the source names it nowhere, and stays while the source still refuses it."""
+    key = "dists/stable/main/i18n/Translation-en"
+    old = _named((key,), (), (key,))
+
+    assert deletion_candidates(old, _named(), {key}) == {key}
+    assert not deletion_candidates(old, _named(refused=(key,)), {key})
+
+
 @pytest.mark.parametrize(
     ("max_percent", "deleting", "refused"),
     [(0, 0, False), (0, 1, True), (50, 5, False), (50, 6, True), (100, 10, False)],

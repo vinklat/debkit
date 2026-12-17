@@ -71,7 +71,8 @@ class NamedKeys:
     Attributes:
         indices: Every index path the index set holds, root Release files included.
         payloads: Every payload path the package set holds.
-        refused: Every `Filename` key the payload-key rule refused; never copied nor deleted.
+        refused: Every `Filename` key the payload-key rule refused; never copied nor deleted as
+            a payload, though one the Release lists stays in `indices`.
     """
 
     indices: frozenset[str]
