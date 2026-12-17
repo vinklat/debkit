@@ -151,10 +151,14 @@ def test_sources_parse_missing_directory_names_a_missing_package_as_none() -> No
         src._parse_indices(stanza)
 
 
-def test_sources_parse_rejects_a_directory_in_the_dists_tree() -> None:
-    """Every dist sharing a componented root keeps its metadata under `dists/`."""
+@pytest.mark.parametrize(
+    "directory", ["dists/bullseye", "dists/bookworm/pool/main/h/hello"], ids=["other", "own"]
+)
+def test_sources_parse_rejects_a_directory_in_the_dists_tree(directory: str) -> None:
+    """Every dist sharing a componented root keeps its metadata under `dists/`; the own-tree
+    payload exception covers only `Packages`."""
     src = _new_sources()
-    stanza = "Package: hello\nDirectory: dists/bullseye\nChecksums-Sha256:\n aaaa 1 Release\n"
+    stanza = f"Package: hello\nDirectory: {directory}\nChecksums-Sha256:\n aaaa 1 Release\n"
 
     with pytest.raises(PackagesException, match="dists/ tree"):
         src._parse_indices(stanza)

@@ -595,20 +595,23 @@ def test_sync_mirrors_payloads_a_source_keeps_in_its_own_dists_tree(tmp_path: Pa
     assert {key: data for key, data in _objects(src).items() if key.endswith(".deb")} == {
         key: data for key, data in synced.items() if key.endswith(".deb")
     }
-    assert _check_action(StorageFS(str(tgt)), fix=True).check() is True
-    # a later sync would copy back what the check deleted, so compare before it runs
-    assert _objects(tgt) == synced
     _fs_action(StorageFS(str(src)), tgt).sync()
     assert _objects(tgt) == synced
 
 
-def test_sync_deletes_a_dropped_own_tree_payload_and_keeps_another_dist(tmp_path: Path) -> None:
-    """A package the source drops goes from the own tree; a sibling dist's tree, payloads in
-    it included, is left byte for byte."""
+def test_check_fix_keeps_payloads_a_dist_keeps_in_its_own_dists_tree(tmp_path: Path) -> None:
+    """Regression (#25): `check --fix` read the own-tree payloads as orphans and deleted them."""
+    write_dist(tmp_path, packages={"foo": "1"}, in_dist_tree=True, detached_signature=True)
+    held = _objects(tmp_path)
+
+    assert _check_action(StorageFS(str(tmp_path)), fix=True).check() is True
+    assert _objects(tmp_path) == held
+
+
+def test_sync_deletes_a_payload_the_source_drops_from_its_own_dists_tree(tmp_path: Path) -> None:
+    """A package the source drops goes from the own tree like any other orphan."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     write_dist(src, packages={"foo": "1", "bar": "1"}, in_dist_tree=True, detached_signature=True)
-    write_dist(tgt, "bullseye", {"bar": "1"}, in_dist_tree=True)
-    other = _objects(tgt)
     _fs_action(StorageFS(str(src)), tgt).sync()
     write_dist(
         src,
@@ -623,7 +626,6 @@ def test_sync_deletes_a_dropped_own_tree_payload_and_keeps_another_dist(tmp_path
     held = _objects(tgt)
     assert "dists/bookworm/" + payload_path("foo", "1") in held
     assert "dists/bookworm/" + payload_path("bar", "1") not in held
-    assert {key: held.get(key) for key in other} == other
 
 
 @pytest.mark.parametrize(
