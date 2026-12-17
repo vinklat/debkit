@@ -1261,6 +1261,14 @@ def test_fresh_refuses_an_asctime_source_older_than_an_rfc_2822_target() -> None
         _dated({"Date": "Sat Jun 10 08:47:45 2023"}).check_fresh_against(OLD_DATE, NOW)
 
 
+def test_fresh_refuses_a_source_older_than_an_asctime_target() -> None:
+    """A target stored from an OBS source (#29) still floors the next sync, in UTC."""
+    with pytest.raises(ReleaseFreshnessException, match="older than the target"):
+        _dated({"Date": "Sat, 10 Jun 2023 08:47:45 UTC"}).check_fresh_against(
+            "Sat Jun 10 08:47:46 2023", NOW
+        )
+
+
 def test_fresh_refuses_an_expired_source() -> None:
     source = _dated({"Date": NEW_DATE, "Valid-Until": NEW_DATE})
     with pytest.raises(ReleaseFreshnessException, match="expired"):
