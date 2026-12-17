@@ -1,6 +1,6 @@
 [project]
 name = "debkit"
-version = "0.1.4"
+version = "0.1.5"
 description = "Build, mirror, and verify Debian package repositories on filesystem, S3, and HTTP storage."
 authors = [{name = "Václav Vinklát"}]
 license = "MIT"
