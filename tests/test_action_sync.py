@@ -27,7 +27,7 @@ from helpers.storage import (
     seed_history,
     storage_namespace,
 )
-from helpers.trees import payload_path, read_tree, write_dist
+from helpers.trees import payload_bytes, payload_path, read_tree, write_dist, write_flat_dist
 from txstore import (
     HistoryRetention,
     Storage,
@@ -361,13 +361,14 @@ def _fs_action(
     archs: tuple[str, ...] = ("amd64",),
     max_delete_percent: int = MAX_DELETE_PERCENT_DEFAULT,
     dist: str = "bookworm",
+    flat: bool = False,
 ) -> ActionSync:
     """A real ActionSync between two storages, every source signature accepted.
 
     The target is a `StorageFS` on `target_dir` unless `target_storage` is given; both ends
     select `components`, or read them from the Release when it is None, select `archs`, and
-    verify digests unless `verify_digests` is False; the run syncs `dist` and deletes at most
-    `max_delete_percent`.
+    verify digests unless `verify_digests` is False; the run syncs `dist`, in a flat layout
+    when `flat` is True, and deletes at most `max_delete_percent`.
     """
     from debkit.repo.repo_rw import RepoRW
     from debkit.repo.repo_sync import RepoSync
@@ -396,6 +397,8 @@ def _fs_action(
         target_storage or StorageFS(str(target_dir)),
         RepoParams(dist, selected, list(archs), verify_digests=verify_digests),
     )
+    for repo in (action.source_repo, action.target_repo):
+        repo.params.is_flat = flat
     return action
 
 
@@ -2445,8 +2448,9 @@ def _write_target(tgt: Path, topology: str, dist: str) -> None:
 def test_sync_deletes_only_what_the_old_target_named_and_the_source_does_not(
     tmp_path: Path, topology: str, dist: str
 ) -> None:
-    """A sync deletes a subset of the old named keys the source no longer names, never a key
-    no old index named, and never changes another dist's tree, whatever shares the root."""
+    """A sync deletes exactly the old named keys the source no longer names and no other dist
+    may claim, never a key no old index named, and never changes another dist's tree, whatever
+    shares the root."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     _write_target(tgt, topology, dist)
     in_tree = topology in ("own-tree", "slash-siblings")
@@ -2458,29 +2462,44 @@ def test_sync_deletes_only_what_the_old_target_named_and_the_source_does_not(
         detached_signature=True,
         date=_LATER,
     )
-    params = RepoParams(dist, ["main"], ["amd64"], verify_gpg=False)
-    old = RepoRW(StorageFS(str(tgt)), params)
-    old.load(IndexLoad.READ_ONLY)
-    old_owned = old.listed_named_keys().owned()
-    new = RepoSync(StorageFS(str(src)), params)
-    new.load(IndexLoad.STRICT)
-    new_named = new.named_keys().claimed()
     before = read_tree(tgt)
 
     _fs_action(StorageFS(str(src)), tgt, dist=dist, max_delete_percent=100).sync()
 
     after = read_tree(tgt)
-    assert before.keys() - after.keys() <= old_owned - new_named
+    # the stale index the source dropped goes; the old payload too, unless another dist, known
+    # or unnamed, may claim it; the junk of the orphans topology no old index named stays
+    expected = {f"dists/{dist}/main/i18n/Translation-en"}
+    if topology not in ("shared-pool", "unknown-tree"):
+        expected.add(_own(dist, "foo", "1") if in_tree else payload_path("foo", "1"))
+    assert before.keys() - after.keys() == expected
     own_tree = f"dists/{dist}/"
     for path, data in before.items():
         if path.startswith("dists/") and not path.startswith(own_tree):
             assert after.get(path) == data, path
-    old_foo = _own(dist, "foo", "1") if in_tree else payload_path("foo", "1")
-    # the old payload goes unless another dist may claim it
-    assert (old_foo in after) is (topology in ("shared-pool", "unknown-tree"))
-    assert f"dists/{dist}/main/i18n/Translation-en" not in after
-    if topology == "orphans":
-        assert {"pool/main/z/zz/zz_1_amd64.deb", f"dists/{dist}/main/junk"} <= after.keys()
+
+
+@pytest.mark.parametrize("dist", ["stable", "./"], ids=["flat", "rootless-flat"])
+def test_sync_deletes_only_the_dropped_payload_of_a_flat_dist(tmp_path: Path, dist: str) -> None:
+    """A flat dist has no `dists/` tree, and a rootless one deletes at the storage root, so a
+    sync deletes exactly what its old index named and the source dropped, and keeps an object
+    no index named → VALIDATION.md#index-selection."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_flat_dist(tgt, dist, {"foo": "1", "bar": "1"})
+    (tgt / "index.html").write_bytes(b"operator")
+    write_flat_dist(src, dist, {"foo": "2", "bar": "1"}, date=_LATER, detached_signature=True)
+    before = read_tree(tgt)
+    action = _fs_action(
+        StorageFS(str(src)), tgt, components=None, dist=dist, flat=True, max_delete_percent=100
+    )
+
+    action.sync()
+
+    prefix = "stable/" if dist == "stable" else ""
+    after = read_tree(tgt)
+    assert before.keys() - after.keys() == {f"{prefix}foo_1_amd64.deb"}
+    assert after[f"{prefix}foo_2_amd64.deb"] == payload_bytes("2")
+    assert after["index.html"] == b"operator"
 
 
 @pytest.mark.parametrize(

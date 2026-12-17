@@ -2208,6 +2208,28 @@ def test_build_sync_lists_charges_the_run_budget_with_the_pass_deletions() -> No
         src.build_sync_lists(tgt, budget=DeletionBudget(10))
 
 
+@pytest.mark.parametrize("unlisted", [True, False], ids=["unlisted-target", "indices-only"])
+def test_build_sync_lists_charges_nothing_for_a_pass_that_plans_no_deletion(
+    unlisted: bool,
+) -> None:
+    """An unlisted target and `--indices-only` plan no deletion, so even a zero limit lets the
+    pass through and counts no base → VALIDATION.md#index-selection."""
+    p0, p1 = make_package("p0.deb"), make_package("p1.deb")
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [p1]}},
+        tgt_components={"main": {"amd64": [p0, p1]}},
+        tgt_list=["p0.deb", "p1.deb", *INDICES],
+        tgt_list_raises=StorageNotSupportedException("list") if unlisted else None,
+    )
+    budget = DeletionBudget(0)
+
+    plan = src.build_sync_lists(tgt, indices_only=not unlisted, budget=budget)
+
+    assert plan.delete == []
+    assert budget.spent == 0
+    assert budget.base is None
+
+
 def test_build_sync_lists_reports_a_deletion_another_dist_may_claim_as_withheld(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

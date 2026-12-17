@@ -96,3 +96,47 @@ def write_dist(
     for path, data in files.items():
         (base / path).parent.mkdir(parents=True, exist_ok=True)
         (base / path).write_bytes(data)
+
+
+def write_flat_dist(
+    base: Path,
+    dist: str,
+    packages: dict[str, str],
+    *,
+    date: str = DATE,
+    detached_signature: bool = False,
+) -> None:
+    """Write one flat dist of `packages` (name → version) under `base`, payloads included.
+
+    A real dist keeps its `Release`, `Packages.gz`, and payloads under `<dist>/`; any other
+    spelling, as `./`, is rootless and keeps them at the root
+    → [VALIDATION.md](../../VALIDATION.md#repository-index-paths).
+
+    Args:
+        base: The repository root.
+        dist: The flat dist.
+        packages: Package name → version.
+        date: The root Release `Date`.
+        detached_signature: Also write a placeholder `Release.gpg`.
+    """
+    prefix = f"{dist}/" if dist.isalnum() else ""
+    stanzas: list[str] = []
+    files: dict[str, bytes] = {}
+    for name, version in packages.items():
+        deb, data = f"{prefix}{name}_{version}_amd64.deb", payload_bytes(version)
+        files[deb] = data
+        stanzas.append(
+            f"Package: {name}\nVersion: {version}\nArchitecture: amd64\nFilename: {deb}\n"
+            f"Size: {len(data)}\nSHA256: {hashlib.sha256(data).hexdigest()}\n"
+        )
+    index = gzip.compress("\n".join(stanzas).encode(), mtime=0)
+    files[f"{prefix}Packages.gz"] = index
+    files[f"{prefix}Release"] = (
+        f"Origin: t\nDate: {date}\nArchitectures: amd64\nSHA256:\n"
+        f" {hashlib.sha256(index).hexdigest()} {len(index)} Packages.gz\n"
+    ).encode()
+    if detached_signature:
+        files[f"{prefix}Release.gpg"] = b"signature"
+    for path, data in files.items():
+        (base / path).parent.mkdir(parents=True, exist_ok=True)
+        (base / path).write_bytes(data)

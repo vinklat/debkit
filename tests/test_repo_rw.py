@@ -1444,6 +1444,28 @@ def test_listed_dists_names_each_dist_by_its_root_release_key() -> None:
 
 
 @pytest.mark.parametrize(
+    "key",
+    [
+        "main/InRelease",
+        "main/updates/Release",
+        "main/binary-amd64/Release",
+        "main/source/Release",
+        "main/binary-amd64/Packages",
+        "InRelease",
+    ],
+)
+def test_names_nested_dist_and_listed_dists_read_a_release_key_alike(key: str) -> None:
+    """The sync drops a listed key that would name a nested dist, and the shared root names
+    dists by their Release keys; the two read one rule, so a key the sync mirrors never names a
+    dist the next listing refuses → VALIDATION.md#index-selection."""
+    params = RepoParams("bookworm", ["main"], ["amd64"])
+
+    nested = bool(listed_dists({params.own_tree + key}) - {params.dist})
+
+    assert params.names_nested_dist(key) is nested
+
+
+@pytest.mark.parametrize(
     ("own", "other", "nests"),
     [
         ("bookworm", "bookworm/updates", True),
