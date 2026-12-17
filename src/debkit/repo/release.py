@@ -234,11 +234,21 @@ _ASCTIME_DATE = re.compile(
 _BLANK_CONTINUATION = re.compile(r"^[ \t]+$", re.MULTILINE)
 
 
+def _parse_asctime(value: str) -> datetime:
+    """Parse an asctime date, which has no zone, as UTC, as apt reads it."""
+    # the pattern only gates the form; `email.utils` parses asctime and returns no zone
+    try:
+        parsed = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"not an RFC 2822 date: {quote_brief(value)}") from None
+    return parsed.replace(tzinfo=UTC)
+
+
 def parse_release_date(value: str) -> datetime:
     """Parse a Release date field such as `Date` or `Valid-Until`.
 
-    The zone must be `UTC`, `GMT`, `UT`, `Z`, or a numeric offset; `-0000` is read as UTC, and so
-    is an asctime date, which has no zone -> [VALIDATION.md](VALIDATION.md#release-dates).
+    An RFC 2822 date needs zone `UTC`, `GMT`, `UT`, `Z`, or a numeric offset; `-0000` reads as UTC.
+    An asctime date has no zone and reads as UTC -> [VALIDATION.md](VALIDATION.md#release-dates).
 
     Args:
         value: Raw field value.
@@ -250,23 +260,21 @@ def parse_release_date(value: str) -> datetime:
     Returns:
         The zone-aware date.
     """
-    if not _ASCTIME_DATE.fullmatch(value):
-        tokens = value.split()
-        if tokens and (tokens[0].endswith(",") or tokens[0].lower() in _WEEKDAYS):
-            tokens = tokens[1:]
-        zone = tokens[-1] if tokens else ""
-        if zone.upper() not in _RELEASE_DATE_ZONES and not _NUMERIC_ZONE.fullmatch(zone):
-            raise ValueError(
-                f"not an RFC 2822 date with a UTC or numeric zone: {quote_brief(value)}"
-            )
-        # past the fifth token a named zone would read as UTC behind an accepted last token
-        if len(tokens) != _RELEASE_DATE_TOKENS:
-            raise ValueError(f"not an RFC 2822 date: {quote_brief(value)}")
+    if _ASCTIME_DATE.fullmatch(value):
+        return _parse_asctime(value)
+    tokens = value.split()
+    if tokens and (tokens[0].endswith(",") or tokens[0].lower() in _WEEKDAYS):
+        tokens = tokens[1:]
+    zone = tokens[-1] if tokens else ""
+    if zone.upper() not in _RELEASE_DATE_ZONES and not _NUMERIC_ZONE.fullmatch(zone):
+        raise ValueError(f"not an RFC 2822 date with a UTC or numeric zone: {quote_brief(value)}")
+    # past the fifth token a named zone would read as UTC behind an accepted last token
+    if len(tokens) != _RELEASE_DATE_TOKENS:
+        raise ValueError(f"not an RFC 2822 date: {quote_brief(value)}")
     try:
         parsed = parsedate_to_datetime(value)
     except (TypeError, ValueError):
         raise ValueError(f"not an RFC 2822 date: {quote_brief(value)}") from None
-    # asctime and `-0000` parse without a zone; both are UTC
     return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
 
 
