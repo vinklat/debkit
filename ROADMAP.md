@@ -20,6 +20,7 @@ Changes a user of the CLI or of a published repository would see.
 
 | Feature | Revisit when | Area |
 | -- | -- | -- |
+| Source packages under a dist's own `dists/<dist>/` tree; a `Sources` `Directory` there is still refused, while binary packages there are mirrored | A source repository publishes its source packages there | [VALIDATION.md](VALIDATION.md#filename-safety) |
 | `insert` and `remove` of source packages; `insert` refuses them and `remove` keeps their payloads today | A user publishes source packages, or the `IndexKind` work starts | [VALIDATION.md](VALIDATION.md#sources-stanzas) |
 | Case-insensitive `Release` field names, as Debian Policy 5.1 requires; the email parser matches case-sensitively, so a lowercase `sha256:` block is ignored | A source publishes lowercase field names, or the deb822 reader work starts | [VALIDATION.md](VALIDATION.md#release-fields) |
 | `brief` output that never fails on a storage key with bytes that are not UTF-8: stdout encodes strictly, so `prune` printing such a footmark path on Linux exits through the uncaught-exception hook | An FS repository holds such a key, or the `brief` printers share one helper | [CONFIG.md](CONFIG.md#output-flag) |
@@ -54,6 +55,7 @@ Restructuring a user would not see.
 | `IndexKind` value object owning the arch directory, index name, container class, and writability, replacing the `SOURCE_ARCH` comparisons | A second index kind is written, or `insert` of source packages starts | [STRUCTURE.md](STRUCTURE.md#dependencies) |
 | `insert` reads each `.deb` control from the stored copy after its `.changes` digest check, so the index stanza and the verified payload come from one read | The pool key no longer needs the control before the transfer | [CRYPTO.md](CRYPTO.md#verification-failures) |
 | `Layout` value object (componented, flat, rootless flat) owning the index prefix, component slot, component Release, `Components` field, pool-key rules, and a flat layout's one index shared by every arch slot under the empty arch, replacing the `is_flat`/`is_real_dist` branches and the identity dedup in `Component.containers()` | A new layout is added, or the `IndexKind` work starts | [VALIDATION.md](VALIDATION.md#repository-index-paths) |
+| One key classifier and one key canonicalization at ingest: each key a Release or index names gets exactly one role (index, payload, root Release form, or skipped) from one table-tested function, after `.` segments, letter case, and Unicode normalization are settled, replacing the separate `is_index_tree_key`, `is_own_tree_payload`, and Release-ownership checks | A second rule on keys under `dists/`, as nested-dist refusal (#32) or a sync deletion model change | [VALIDATION.md](VALIDATION.md#filename-safety) |
 
 ## Known deviations
 
