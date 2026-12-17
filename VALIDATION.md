@@ -170,6 +170,7 @@ Implemented by `DeletionBudget` in `repo/repo_sync.py`; the flag → [CONFIG.md]
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
+| Purpose | Keeps a misread or truncated source from purging the target in one run; each run counts a fresh base, so it does not bound a signed source that drops objects over several runs. | — |
 | Value | `--max-delete-percent`, an integer `0..100`, parsed by `percent_type()` in `argtypes.py`. | → `ArgumentTypeError` (Usage) |
 | Base | The held keys the target named before the run's first deleting pass → [Index selection](#index-selection), counted once. | — |
 | Share | The deletions of every pass of one run, summed, are at most the value's share of the base. | → `DeletionLimitException` (Sync), before the pass deletes or copies; noted with the flag and its variable |
@@ -306,7 +307,7 @@ checks below constrain both; unsafe names fail before any storage mutation.
 | Refused key | A refused key is never copied or deleted as a payload, and never an orphan of `check --fix`, since another dist's tree may hold it; another dist's refused key claims like a listed payload, but never an [own index key](#index-selection). | — |
 | Refused own index | A refused key the dist's own Release lists stays an index, since no other dist's tree holds it: a selected one is copied as an index, and a sync deletes it once the source's Release no longer lists it, a source stanza refusing it or not → [Index selection](#index-selection). | — |
 | Refused key rewrite | An `insert` or `remove` rewriting an index leaves its refused stanzas out, so no index then names their keys. | Logged once as a warning naming the count and the first keys |
-| Unmirrorable index | A source index whose every stanza was refused or unsafe names another dist's payloads, as a source fetched under an alias of its dist whose indices name another `dists/<dist>/` tree. | → `RepoSyncException` (Sync), before any transfer |
+| Unmirrorable index | A source index whose every stanza was refused or unsafe names another dist's payloads, as a source fetched under an alias of its dist whose indices name another `dists/<dist>/` tree. Only stanzas the parse refuses count: one dropped later as a root form or a Release-owned key leaves an index that reads as emptied, whose deletions the [deletion limit](#deletion-limit) bounds. | → `RepoSyncException` (Sync), before any transfer |
 | `Sources` index tree | A `Sources` `Directory` is never in the index tree: source file names fit no suffix rule. | → `PackagesException` (Read) |
 | `Sources` payload | Stanza `Directory`, each listed file name, and the joined payload key → [Sources stanzas](#sources-stanzas). | → `PackagesException` (Read) |
 | Insert `Package` name | The `.deb` control `Package` field is present and a Debian Policy name, `^[a-z0-9][a-z0-9+.-]+$`, checked before the transfer. | → `DebFileException` (Read) |

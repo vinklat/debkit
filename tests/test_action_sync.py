@@ -2588,6 +2588,28 @@ def test_sync_deletes_only_the_dropped_payload_of_a_flat_dist(tmp_path: Path, di
     assert after["index.html"] == b"operator"
 
 
+@pytest.mark.parametrize("packages", [{"evil": "1"}, {}], ids=["root-form-only", "emptied"])
+def test_sync_reads_a_flat_index_naming_only_a_root_form_as_emptied(
+    tmp_path: Path, packages: dict[str, str]
+) -> None:
+    """A stanza naming a root form drops out after the parse, so the unmirrorable guard does
+    not count it: the index reads as emptied, and the dropped payload goes under the deletion
+    limit → VALIDATION.md#filename-safety."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_flat_dist(tgt, "./", {"foo": "1"})
+    write_flat_dist(
+        src, "./", packages, date=_LATER, detached_signature=True, filenames={"evil": "InRelease"}
+    )
+    (src / "InRelease").unlink(missing_ok=True)
+    before = read_tree(tgt)
+
+    _fs_action(StorageFS(str(src)), tgt, components=None, dist="./", flat=True).sync()
+
+    after = read_tree(tgt)
+    assert before.keys() - after.keys() == {"foo_1_amd64.deb"}
+    assert "InRelease" not in after
+
+
 @pytest.mark.parametrize("dist", ["stable", "./"], ids=["flat", "rootless-flat"])
 def test_sync_of_a_flat_dist_never_writes_or_deletes_a_dists_key(tmp_path: Path, dist: str) -> None:
     """A flat dist owns no `dists/` tree, so a stanza naming a key there is refused: a sync
