@@ -85,7 +85,8 @@ OWN_TREE_PAYLOAD_SUFFIXES = (".deb", ".udeb", ".ddeb")
 def is_own_tree_payload(path: str, own_tree: str) -> bool:
     """Report whether a key is a binary package in a dist's own `dists/<dist>/` tree.
 
-    The payload-key refusal and `SharedRoot.deletable` share this one rule on purpose: while
+    The payload-key refusal and `SharedRoot.deletable`, through `is_own_index_key`, share this
+    one rule on purpose: while
     other dists' claims are unknown, the shared root keeps every key a nested dist's `Filename`
     may name, so widening the ingest rule widens that caution with it
     -> [VALIDATION.md](VALIDATION.md#filename-safety).
@@ -103,6 +104,23 @@ def is_own_tree_payload(path: str, own_tree: str) -> bool:
         and path.startswith(own_tree)
         and path.casefold().endswith(OWN_TREE_PAYLOAD_SUFFIXES)
     )
+
+
+def is_own_index_key(path: str, own_tree: str) -> bool:
+    """Report whether a key is metadata of a dist's own `dists/<dist>/` tree.
+
+    Only the dist itself keeps its Release, signatures, and indices there: a dist nested in the
+    tree is refused before any claim is read, so no other dist's index, nor a refused `Filename`,
+    keeps such a key -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+    Args:
+        path: A POSIX-normalized key.
+        own_tree: The own tree, `dists/<dist>/`; empty when the layout has none.
+
+    Returns:
+        True for a key under `own_tree`, compared in exact case, that is no binary package.
+    """
+    return bool(own_tree) and path.startswith(own_tree) and not is_own_tree_payload(path, own_tree)
 
 
 # a real dist names a directory of a flat layout; the empty string names none

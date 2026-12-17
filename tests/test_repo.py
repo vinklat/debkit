@@ -1329,7 +1329,7 @@ def test_listed_named_keys_name_every_listed_index_whatever_the_selection() -> N
 
     assert i18n not in repo.named_keys().indices
     owned = repo.listed_named_keys()
-    assert owned.indices == {i18n}
+    assert owned.indices == {i18n} | repo.root_form_paths()
     assert _DEB in owned.payloads
 
 
@@ -1346,6 +1346,6 @@ def test_index_set_and_listed_named_keys_skip_one_listed_key_alike(key: str) -> 
     packages = "dists/bookworm/main/binary-amd64/Packages"
 
     copied = set(repo._get_indices())
-    named = repo.listed_named_keys().indices
+    named = repo.listed_named_keys().indices - repo.root_form_paths()
 
     assert copied == named == {packages}

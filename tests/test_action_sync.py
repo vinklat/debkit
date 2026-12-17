@@ -1324,6 +1324,63 @@ def test_sync_deletes_an_unpaired_release_gpg_the_source_does_not_pair(tmp_path:
     assert [name for name in forms if (root / name).exists()] == ["InRelease", "Release"]
 
 
+def test_sync_deletes_a_release_gpg_the_target_holds_without_any_release(tmp_path: Path) -> None:
+    """No root form of the target loads, yet its `Release.gpg` is still the dist's own: under the
+    default limit one sync deletes it, so a GPG load never verifies it against the new `Release`
+    → VALIDATION.md#deletion-limit."""
+    from debkit.repo.gnupg import cleartext_body
+
+    write_dist(tmp_path / "src", packages={"foo": "2"})
+    source = tmp_path / "src" / _PREFIX
+    (source / "InRelease").write_bytes(make_clearsigned((source / "Release").read_bytes()))
+    root = tmp_path / "tgt" / _PREFIX
+    root.mkdir(parents=True)
+    (root / "Release.gpg").write_bytes(b"stale")
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt")
+    cast(MagicMock, action.source_repo.gpg).verify.side_effect = lambda data, detach_sign=None: (
+        data if detach_sign else cleartext_body(data)
+    )
+
+    action.sync()
+
+    forms = ("InRelease", "Release", "Release.gpg")
+    assert [name for name in forms if (root / name).exists()] == ["InRelease", "Release"]
+
+
+@pytest.mark.parametrize("named_by", ["source", "neighbour"])
+def test_sync_deletes_a_root_form_only_a_refused_stanza_names(
+    tmp_path: Path, named_by: str
+) -> None:
+    """A stanza whose `Filename` is the own `InRelease`, in the source or in another dist of the
+    target root, is refused; it names no index, so the stale `InRelease` the source dropped goes
+    and apt never prefers it → VALIDATION.md#index-selection."""
+    target = tmp_path / "tgt"
+    write_dist(
+        target, packages={"foo": "1"}, date="Tue, 01 Sep 2026 00:00:00 UTC", detached_signature=True
+    )
+    root = target / _PREFIX
+    stale = make_clearsigned((root / "Release").read_bytes())
+    evil = {"evil": f"{_PREFIX}/InRelease"}
+    if named_by == "neighbour":
+        write_dist(target, "stable", {"bar": "1", "evil": "1"}, filenames=evil)
+    (root / "InRelease").write_bytes(stale)
+    write_dist(
+        tmp_path / "src",
+        packages={"foo": "2", "evil": "1"} if named_by == "source" else {"foo": "2"},
+        detached_signature=True,
+        filenames=evil if named_by == "source" else None,
+    )
+    # write_dist placed the refused stanza's bytes there: the source publishes no InRelease
+    (tmp_path / "src" / _PREFIX / "InRelease").unlink(missing_ok=True)
+    action = _fs_action(StorageFS(str(tmp_path / "src")), target)
+
+    action.sync()
+
+    forms = ("InRelease", "Release", "Release.gpg")
+    assert [name for name in forms if (root / name).exists()] == ["Release", "Release.gpg"]
+    assert f"{_PREFIX}/InRelease" in action._deleted
+
+
 def test_sync_floors_against_a_peer_commit_that_lands_before_the_lock(tmp_path: Path) -> None:
     """A peer holding `history_lock` commits a newer Release; this run must floor on it."""
     from contextlib import contextmanager

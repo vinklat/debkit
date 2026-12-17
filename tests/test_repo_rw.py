@@ -454,6 +454,19 @@ def test_shared_root_of_a_storage_that_cannot_list_keeps_all_but_the_own_tree() 
     assert shared.deletable("dists/bookworm/main/binary-amd64/Packages.gz")
 
 
+@pytest.mark.parametrize("complete", [True, False])
+def test_shared_root_never_keeps_an_own_index_another_dist_claims(complete: bool) -> None:
+    """Another dist's refused `Filename` may name the own `InRelease`; only the own dist keeps
+    its index tree, so the claim keeps an own-tree payload but no own index
+    → VALIDATION.md#index-selection."""
+    own_index = "dists/bookworm/InRelease"
+    own_payload = "dists/bookworm/pool/f/foo_1_amd64.deb"
+    shared = SharedRoot("dists/bookworm/", frozenset({own_index, own_payload}), complete)
+
+    assert shared.deletable(own_index)
+    assert not shared.deletable(own_payload)
+
+
 def test_shared_root_never_loads_other_dists_from_a_storage_that_follows_redirects() -> None:
     """Other dists load unverified, so a redirected body must never reach them; an `http(s)`
     storage cannot list today → STORAGE.md#construction."""

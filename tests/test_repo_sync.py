@@ -2124,17 +2124,29 @@ def test_deletion_candidates_are_old_named_keys_the_source_no_longer_names_and_h
     new = _named(("i1",), ("p1",), ("p2",))
 
     # p2 the source now refuses, r1 no old index owned, p3 not held
-    assert deletion_candidates(old, new, {"i2", "p2", "r1", "p1", "junk"}) == {"i2"}
+    assert deletion_candidates(old, new, {"i2", "p2", "r1", "p1", "junk"}, "") == {"i2"}
 
 
-def test_deletion_candidates_hold_an_own_index_an_old_stanza_refused() -> None:
+@pytest.mark.parametrize("source_refuses", [False, True])
+def test_deletion_candidates_delete_an_own_index_whatever_the_source_refuses(
+    source_refuses: bool,
+) -> None:
     """A refused key the dist's own Release lists stays an index: no other dist's tree holds it,
-    so it goes once the source names it nowhere, and stays while the source still refuses it."""
-    key = "dists/stable/main/i18n/Translation-en"
-    old = _named((key,), (), (key,))
+    so it goes once the source's Release no longer lists it, a source stanza refusing it or not;
+    this holds for a root form → VALIDATION.md#index-selection."""
+    held = {"dists/stable/main/i18n/Translation-en", "dists/stable/InRelease"}
+    old = _named(tuple(held), (), tuple(held))
+    new = _named(refused=tuple(held) if source_refuses else ())
 
-    assert deletion_candidates(old, _named(), {key}) == {key}
-    assert not deletion_candidates(old, _named(refused=(key,)), {key})
+    assert deletion_candidates(old, new, held, "dists/stable/") == held
+
+
+def test_deletion_candidates_keep_an_own_tree_payload_the_source_refuses() -> None:
+    """A refused own-tree `.deb` is no index, so a source refusing it still keeps it."""
+    key = "dists/stable/pool/f/foo_1_amd64.deb"
+    old = _named(payloads=(key,))
+
+    assert not deletion_candidates(old, _named(refused=(key,)), {key}, "dists/stable/")
 
 
 @pytest.mark.parametrize(
@@ -2186,8 +2198,9 @@ def test_build_sync_lists_charges_the_run_budget_with_the_pass_deletions() -> No
         tgt_list=["p0.deb", "p1.deb", *INDICES],
     )
 
-    # the base is every held key the target named: both payloads and the indices
-    with pytest.raises(RepoSyncException, match=f"would delete 2 of {2 + len(INDICES)} objects"):
+    # the base is every held key the target named but its root forms: both payloads and the
+    # Packages index, not the root Release → VALIDATION.md#deletion-limit
+    with pytest.raises(RepoSyncException, match="would delete 2 of 3 objects"):
         src.build_sync_lists(tgt, budget=DeletionBudget(10))
 
 

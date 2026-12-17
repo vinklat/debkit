@@ -17,6 +17,7 @@ from debkit._escape import brief_error, quote_brief
 from debkit.repo import IndexTarget, NamedKeys, Repo
 from debkit.repo.hashes import ChecksumException, refuse_past_recorded_size
 from debkit.repo.log_cap import CappedLines, named_first
+from debkit.repo.params import is_own_index_key
 from debkit.repo.shared_root import SharedRoot, missing_payloads
 
 if TYPE_CHECKING:
@@ -128,22 +129,26 @@ class _PassPlan(NamedTuple):
     old: NamedKeys | None
 
 
-def deletion_candidates(old: NamedKeys, new: NamedKeys, held: set[str]) -> set[str]:
+def deletion_candidates(old: NamedKeys, new: NamedKeys, held: set[str], own_tree: str) -> set[str]:
     """Name what a sync may delete: what the old target indices named and the source does not.
 
     The one deletion rule of a sync; a key no old index named is never deleted, so a sync never
-    has to guess who owns it -> [VALIDATION.md](VALIDATION.md#index-selection).
+    has to guess who owns it. A refused source key keeps no own index key, which only the own
+    Release names -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
         old: What the target's Release and indices named before the pass, as `listed_named_keys`
             names it.
         new: What the source's indices name.
         held: Paths the target listing returned.
+        own_tree: The synced dist's own index tree, as `RepoParams.own_tree`.
 
     Returns:
-        `((old indices ∪ old payloads) − every key the source names) ∩ held`.
+        `((old indices ∪ old payloads) − source indices − source payloads − refused source keys
+        that are no own index key) ∩ held`.
     """
-    return held & (old.owned() - new.claimed())
+    refused = {key for key in new.refused if not is_own_index_key(key, own_tree)}
+    return held & (old.owned() - new.owned() - refused)
 
 
 def _refuse_unmirrorable(source: Repo) -> None:
@@ -277,10 +282,16 @@ class RepoSync(Repo):
                 or not diff.is_empty()
             )
             payloads = self._plan_pass(diff, named, target_repo, existing_files, can_list=can_list)
-            # an unlisted target plans no deletion, so it leaves the budget untouched
+            # an unlisted target plans no deletion, so it leaves the budget untouched; a root
+            # form goes because the source's root Release replaces it, so it is outside the limit
+            # -> [VALIDATION.md](VALIDATION.md#deletion-limit)
             old = payloads.old
             if budget is not None and old is not None:
-                budget.charge(len(payloads.delete), lambda: len(old.owned() & existing_files))
+                roots = target_repo.root_form_paths()
+                budget.charge(
+                    len(set(payloads.delete) - roots),
+                    lambda: len((old.owned() - roots) & existing_files),
+                )
 
         logger.info("     indices: %d objects", len(indices))
         logger.info(" target repo: %d objects already existing", len(existing_files))
@@ -329,7 +340,9 @@ class RepoSync(Repo):
         if can_list:
             repair_files = missing_payloads(all_pkg_files, existing_files, copy_pkg_files)
             old = target_repo.listed_named_keys()
-            candidates = deletion_candidates(old, named, existing_files)
+            candidates = deletion_candidates(
+                old, named, existing_files, target_repo.params.own_tree
+            )
         source_digests = self._source_digests(diff.get_pkgs_to_copy())
         copy_pkg_files = self._reduce_copies(
             source_digests, copy_pkg_files, target_repo, existing_files

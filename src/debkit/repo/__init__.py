@@ -414,23 +414,30 @@ class Repo:
 
         A sync deletes from the target only keys this names. Every safe key the root Release
         lists, but one that would name a nested dist, is the dist's own, so an index a narrowed
-        selection drops is still named; a payload is named only by an index that loaded. Once a
-        root Release form was found, every root form's layout path is the dist's own too, so a
-        `Release.gpg` its load skipped as unpaired is named and goes unless the source pairs it
+        selection drops is still named; a payload is named only by an index that loaded. Every
+        root form's layout path is the dist's own too, found or not, so a `Release.gpg` its load
+        skipped as unpaired is named and goes unless the source pairs it
         -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Returns:
-            `named_keys`, its index set widened to every safe index the root Release lists and,
-            once a root form was found, every root form's path.
+            `named_keys`, its index set widened to every safe index the root Release lists and
+            every root form's path.
         """
         listed = {
             entry.path
             for entry in self.release.listed_indices()
             if self._listed_index_skip(entry) is None
         }
-        if self.release.get_indices_paths():
-            listed.update(self.params.indices_path(key) for key in ROOT_RELEASE_KEYS)
+        listed.update(self.root_form_paths())
         return self.named_keys(listed.union(self._get_indices()))
+
+    def root_form_paths(self) -> frozenset[str]:
+        """Name the layout path of each root Release form of this dist.
+
+        Returns:
+            The paths of `Release`, `InRelease`, and `Release.gpg`, held or not.
+        """
+        return frozenset(self.params.indices_path(key) for key in ROOT_RELEASE_KEYS)
 
     def get_packages(self) -> Generator[Package]:
         """Get every package of the repository, each payload once.

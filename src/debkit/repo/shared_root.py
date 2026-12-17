@@ -26,7 +26,7 @@ from debkit.repo.params import (
     DIST_RELEASE_NAMES,
     SOURCE_ARCH,
     RepoParams,
-    is_own_tree_payload,
+    is_own_index_key,
     is_safe_name,
     reads_as_index_dir,
 )
@@ -68,15 +68,14 @@ class SharedRoot(NamedTuple):
             path: Storage path in the target root.
 
         Returns:
-            False for a path another dist claims; while another dist's payloads are unknown,
-            True only for a path in the own index tree that is no binary package, since an
-            unnamed dist nested there may list it.
+            True for a path in the own index tree that is no binary package, which only the own
+            dist keeps, whatever another dist's refused key names; False for any other path
+            another dist claims, and for every other path while another dist's payloads are
+            unknown, since an unnamed dist nested in the own tree may list an own-tree payload.
         """
-        if path in self.claimed:
-            return False
-        if self.complete:
+        if is_own_index_key(path, self.own_tree):
             return True
-        return path.startswith(self.own_tree) and not is_own_tree_payload(path, self.own_tree)
+        return self.complete and path not in self.claimed
 
     def corrupt_deletable(self, path: str, digests: dict[str, str]) -> bool:
         """Report whether a payload whose bytes fail the own indices may be deleted.
