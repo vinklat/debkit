@@ -613,6 +613,7 @@ def test_sync_deletes_a_payload_the_source_drops_from_its_own_dists_tree(tmp_pat
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     write_dist(src, packages={"foo": "1", "bar": "1"}, in_dist_tree=True, detached_signature=True)
     _fs_action(StorageFS(str(src)), tgt).sync()
+    assert "dists/bookworm/" + payload_path("bar", "1") in _objects(tgt)
     write_dist(
         src,
         packages={"foo": "1"},
