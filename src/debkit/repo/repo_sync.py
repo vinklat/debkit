@@ -115,8 +115,8 @@ class DeletionBudget:
         self.spent = total
 
 
-class _PayloadPlan(NamedTuple):
-    """The payload part of one pass, as `RepoSync._plan_payloads` plans it."""
+class _PassPlan(NamedTuple):
+    """The payload copies and every deletion of one pass, as `RepoSync._plan_pass` plans it."""
 
     # payloads to copy, repairs included, sorted
     copy: list[str]
@@ -266,7 +266,7 @@ class RepoSync(Repo):
         indices = self._get_indices()
         named = self.named_keys(indices)
 
-        payloads = _PayloadPlan([], [], frozenset(), None)
+        payloads = _PassPlan([], [], frozenset(), None)
         forced = True
         if not indices_only:
             diff = self.diff(target_repo.snapshot())
@@ -276,9 +276,7 @@ class RepoSync(Repo):
                 self.release.content_sha256 != target_repo.release.content_sha256
                 or not diff.is_empty()
             )
-            payloads = self._plan_payloads(
-                diff, named, target_repo, existing_files, can_list=can_list
-            )
+            payloads = self._plan_pass(diff, named, target_repo, existing_files, can_list=can_list)
             # an unlisted target plans no deletion, so it leaves the budget untouched
             old = payloads.old
             if budget is not None and old is not None:
@@ -298,7 +296,7 @@ class RepoSync(Repo):
 
         return SyncPlan(payloads.copy + index_copies, payloads.delete, unproven, payloads.withheld)
 
-    def _plan_payloads(
+    def _plan_pass(
         self,
         diff: RepoDiff,
         named: NamedKeys,
@@ -306,7 +304,7 @@ class RepoSync(Repo):
         existing_files: set[str],
         *,
         can_list: bool,
-    ) -> _PayloadPlan:
+    ) -> _PassPlan:
         """Plan the payload copies a package diff calls for, and the deletions of the pass.
 
         Args:
@@ -355,9 +353,7 @@ class RepoSync(Repo):
         if withheld:
             logger.info("        kept: %d objects another dist may claim", len(withheld))
 
-        return _PayloadPlan(
-            sorted(copy_pkg_files | repair_files), sorted(delete_files), withheld, old
-        )
+        return _PassPlan(sorted(copy_pkg_files | repair_files), sorted(delete_files), withheld, old)
 
     @staticmethod
     def _source_digests(packages: list[Package]) -> dict[str, dict[str, str]]:

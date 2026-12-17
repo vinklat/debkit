@@ -1354,7 +1354,7 @@ def test_consistency_lists_of_a_flat_layout_on_an_unlisted_storage_share_no_root
     shared = repo.consistency_lists(NamedKeys(frozenset(), frozenset(), frozenset())).shared
 
     assert shared.complete
-    assert shared.prefix == ""
+    assert shared.own_tree == ""
 
 
 def test_binary_archs_reads_the_release_setup_just_wrote() -> None:

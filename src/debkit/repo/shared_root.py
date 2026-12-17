@@ -47,7 +47,8 @@ class SharedRoot(NamedTuple):
     The rules are in [VALIDATION.md](VALIDATION.md#index-selection).
 
     Attributes:
-        prefix: The synced dist's own index tree, `dists/<dist>/`, or empty for a flat layout.
+        own_tree: The synced dist's own index tree, `dists/<dist>/`, or empty for a flat
+            layout, as `RepoParams.own_tree`.
         claimed: Paths another dist holds: its `dists/<dist>/` tree and the payloads its indices
             list.
         complete: Whether every other dist loaded, so `claimed` holds all of its payloads.
@@ -55,7 +56,7 @@ class SharedRoot(NamedTuple):
             None only when the caller did not ask for them.
     """
 
-    prefix: str
+    own_tree: str
     claimed: frozenset[str]
     complete: bool
     recorded: Mapping[str, tuple[dict[str, str], ...]] | None = None
@@ -75,7 +76,7 @@ class SharedRoot(NamedTuple):
             return False
         if self.complete:
             return True
-        return path.startswith(self.prefix) and not is_own_tree_payload(path, self.prefix)
+        return path.startswith(self.own_tree) and not is_own_tree_payload(path, self.own_tree)
 
     def corrupt_deletable(self, path: str, digests: dict[str, str]) -> bool:
         """Report whether a payload whose bytes fail the own indices may be deleted.
@@ -397,9 +398,9 @@ def shared_root_claims(
     if existing is None:
         return unlisted_shared_root(params)
 
-    prefix = params.own_tree
+    own_tree = params.own_tree
     foreign = {
-        path for path in existing if path.startswith("dists/") and not path.startswith(prefix)
+        path for path in existing if path.startswith("dists/") and not path.startswith(own_tree)
     }
     dists = sorted(listed_dists(foreign))
     # a path under no named tree may belong to a dist with no Release, whose payloads are unknown
@@ -442,12 +443,12 @@ def shared_root_claims(
             unsafe,
             failed,
             unnamed,
-            prefix,
+            own_tree,
         )
     if dists:
         logger.info("Shared root: keeping what dists %s claim", named_first(dists))
     return SharedRoot(
-        prefix,
+        own_tree,
         frozenset(claimed),
         complete,
         {path: tuple(records) for path, records in recorded.items()} if with_digests else None,
