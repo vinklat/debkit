@@ -179,6 +179,9 @@ class ActionSync(Action):
     def _print_sync_brief(self, diff: RepoDiff) -> None:
         """Print sync brief output.
 
+        The package counts and the refused keys describe the source the run committed; the
+        deleted and kept objects total every pass of the run.
+
         Args:
             diff: Repository diff object.
         """
@@ -195,6 +198,9 @@ class ActionSync(Action):
 
     def _print_sync_json(self, diff: RepoDiff, source: RepoSync) -> None:
         """Print sync json output.
+
+        As in `_print_sync_brief`, `packages` and `refused` describe the committed source, and
+        `deleted` and `withheld` total every pass.
 
         Args:
             diff: Repository diff object.
