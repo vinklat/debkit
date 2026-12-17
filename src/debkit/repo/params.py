@@ -292,8 +292,10 @@ class RepoParams:
         """Report whether a payload key lands in the `dists/` tree of a componented layout.
 
         Every dist sharing the root keeps its Release and indices there, so a remote
-        `Filename` or `Directory` naming that tree would overwrite another dist's metadata
-        -> [VALIDATION.md](VALIDATION.md#filename-safety). A flat layout has no such tree.
+        `Filename` or `Directory` naming that tree could overwrite another dist's metadata
+        -> [VALIDATION.md](VALIDATION.md#filename-safety). A flat layout has no such tree. This
+        reports location only: a `Packages` caller exempts `is_own_tree_payload()` keys, a
+        `Sources` caller exempts none.
 
         Args:
             path: A POSIX-normalized payload key.
@@ -307,8 +309,9 @@ class RepoParams:
         """Report whether a payload key is a binary package in the dist's own index tree.
 
         Some repositories keep their packages under `dists/<dist>/`; a binary package suffix
-        names no metadata, and the exact own prefix keeps the key out of every other dist's tree
-        -> [VALIDATION.md](VALIDATION.md#filename-safety).
+        names no metadata, and the exact own prefix keeps the key out of every sibling dist's
+        tree -> [VALIDATION.md](VALIDATION.md#filename-safety). A dist nested under the prefix
+        still reads as own (#32) -> [ROADMAP.md](ROADMAP.md#known-deviations).
 
         Args:
             path: A POSIX-normalized payload key.
