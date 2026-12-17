@@ -155,8 +155,6 @@ def test_indices_prefix_follows_the_layout_it_is_derived_from() -> None:
         ("bookworm", False, "dists/bookworm/main/binary-amd64/x.udeb", True),
         ("bookworm", False, "dists/bookworm/x.ddeb", True),
         ("bookworm/mongodb-org/8.0", False, "dists/bookworm/mongodb-org/8.0/x.deb", True),
-        # a nested dist's tree lies under the parent's prefix -> ROADMAP.md known deviations
-        ("bookworm", False, "dists/bookworm/mongodb-org/8.0/x.deb", True),
         ("bookworm", False, "dists/trixie/x.deb", False),
         ("bookworm", False, "dists/bookworm2/x.deb", False),
         ("bookworm/mongodb-org/8.0", False, "dists/bookworm/mongodb-org/7.0/x.deb", False),
@@ -173,7 +171,6 @@ def test_indices_prefix_follows_the_layout_it_is_derived_from() -> None:
         "udeb",
         "ddeb",
         "nested-own",
-        "nested-in-parent",
         "other-dist",
         "prefix-alike",
         "nested-sibling",
@@ -193,6 +190,13 @@ def test_is_own_tree_payload_names_only_binary_packages_in_the_own_tree(
     p.is_flat = is_flat
 
     assert p.is_own_tree_payload(path) is expected
+
+
+def test_is_own_tree_payload_pins_the_deviation_reading_a_nested_dist_tree_as_the_parents() -> None:
+    """Pins the known deviation: a nested dist's tree lies under the parent's prefix, so the
+    parent reads its packages as its own (#32); remove with its row
+    -> [ROADMAP.md](../ROADMAP.md#known-deviations)."""
+    assert RepoParams(dist="bookworm").is_own_tree_payload("dists/bookworm/mongodb-org/8.0/x.deb")
 
 
 @pytest.mark.parametrize(("dist", "is_flat", "comp", "inner", "expected"), _LAYOUTS)
