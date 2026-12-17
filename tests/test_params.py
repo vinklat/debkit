@@ -165,6 +165,7 @@ def test_indices_prefix_follows_the_layout_it_is_derived_from() -> None:
         ("bookworm", False, "dists/bookworm/InRelease", False),
         ("bookworm", False, "pool/main/x.deb", False),
         ("bookworm", True, "dists/bookworm/x.deb", False),
+        (None, False, "dists/x.deb", False),
     ],
     ids=[
         "deb",
@@ -181,10 +182,11 @@ def test_indices_prefix_follows_the_layout_it_is_derived_from() -> None:
         "own-inrelease",
         "pool",
         "flat",
+        "no-dist",
     ],
 )
 def test_is_own_tree_payload_names_only_binary_packages_in_the_own_tree(
-    dist: str, is_flat: bool, path: str, expected: bool
+    dist: str | None, is_flat: bool, path: str, expected: bool
 ) -> None:
     p = RepoParams(dist=dist)
     p.is_flat = is_flat
