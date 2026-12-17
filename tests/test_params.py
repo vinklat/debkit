@@ -310,21 +310,19 @@ _MONGO_DIST = "bookworm/mongodb-org/8.0"
         ("foo", "dists/foo/main/binary-amd64/x.udeb"),
         ("foo", "dists/foo/main/binary-amd64/x-dbgsym.ddeb"),
         (_MONGO_DIST, f"dists/{_MONGO_DIST}/main/binary-amd64/mongodb-org_8.0_amd64.deb"),
-        ("foo", "pool/main/x/x.deb"),
         ("foo", "dists/foo/pool/x.DEB"),
     ],
-    ids=[
-        "docker-pool",
-        "udeb",
-        "ddeb",
-        "mongodb-nested-dist",
-        "outside-dists",
-        "upper-case-suffix",
-    ],
+    ids=["docker-pool", "udeb", "ddeb", "mongodb-nested-dist", "upper-case-suffix"],
 )
 def test_refuses_payload_key_accepts_a_binary_package_of_the_own_tree(dist: str, path: str) -> None:
     """Docker, MongoDB, pgAdmin, and Proxmox keep their `.deb` files under the own dist tree."""
     assert not RepoParams(dist=dist, components=["main"]).refuses_payload_key(path)
+
+
+@pytest.mark.parametrize("path", ["pool/main/x/x.deb", "pool/main/x/x.dsc", "x.deb"])
+def test_refuses_payload_key_accepts_any_key_outside_the_index_tree(path: str) -> None:
+    """The payload-key rule judges only keys under `dists/`; the pool is every dist's."""
+    assert not RepoParams(dist="foo", components=["main"]).refuses_payload_key(path)
 
 
 @pytest.mark.parametrize(

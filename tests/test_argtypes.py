@@ -21,6 +21,7 @@ from debkit.argtypes import (
     positive_int_type,
     redirect_targets_type,
 )
+from debkit.repo.params import is_safe_name
 
 # ---------- deletion limit
 
@@ -160,6 +161,47 @@ def test_component_type_accepts_a_safe_name(value: str) -> None:
 def test_component_type_rejects_an_unsafe_name(value: str) -> None:
     with pytest.raises(ArgumentTypeError, match="unsafe component name"):
         component_type(value)
+
+
+_NAMES = [
+    "main",
+    "updates/main",
+    "non-free-firmware",
+    ".hidden",
+    "...",
+    "a..b",
+    "",
+    ".",
+    "..",
+    "./a",
+    "a/.",
+    "a/./b",
+    "a/../b",
+    "a//b",
+    "/a",
+    "a/",
+    "a?b",
+    "a#b",
+    "a%2e",
+    "a\x00b",
+    "a\u202eb",
+    "a b",
+    "a\u00a0b",
+]
+
+
+@pytest.mark.parametrize("name", _NAMES)
+def test_component_type_applies_is_safe_name_and_refuses_whitespace(name: str) -> None:
+    """`argtypes` may not import `repo/params.py`, so the rule is written twice; this keeps the
+    two copies from drifting → STRUCTURE.md#dependencies."""
+    try:
+        component_type(name)
+    except ArgumentTypeError:
+        accepted = False
+    else:
+        accepted = True
+
+    assert accepted is (is_safe_name(name) and not any(char.isspace() for char in name))
 
 
 @pytest.mark.parametrize(
