@@ -1299,6 +1299,31 @@ def test_sync_deletes_a_root_release_form_the_source_dropped_from_a_reset_target
     assert (root / index).read_bytes() == (tmp_path / "src" / _PREFIX / index).read_bytes()
 
 
+def test_sync_deletes_an_unpaired_release_gpg_the_source_does_not_pair(tmp_path: Path) -> None:
+    """The target's load skips a `Release.gpg` without its `Release`, yet still names it: once
+    the source's `Release` lands beside it, a GPG load would verify the stale signature."""
+    from debkit.repo.gnupg import cleartext_body
+
+    write_dist(tmp_path / "src", packages={"foo": "2"}, date="Thu, 01 Oct 2026 00:00:00 UTC")
+    source = tmp_path / "src" / _PREFIX
+    (source / "InRelease").write_bytes(make_clearsigned((source / "Release").read_bytes()))
+    write_dist(tmp_path / "tgt", packages={"foo": "1"}, date="Tue, 01 Sep 2026 00:00:00 UTC")
+    root = tmp_path / "tgt" / _PREFIX
+    (root / "InRelease").write_bytes(make_clearsigned((root / "Release").read_bytes()))
+    (root / "Release.gpg").write_bytes(b"stale")
+    (root / "Release").unlink()
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt")
+    # an inline form verifies to its body, so it matches the source's detached Release
+    cast(MagicMock, action.source_repo.gpg).verify.side_effect = lambda data, detach_sign=None: (
+        data if detach_sign else cleartext_body(data)
+    )
+
+    action.sync()
+
+    forms = ("InRelease", "Release", "Release.gpg")
+    assert [name for name in forms if (root / name).exists()] == ["InRelease", "Release"]
+
+
 def test_sync_floors_against_a_peer_commit_that_lands_before_the_lock(tmp_path: Path) -> None:
     """A peer holding `history_lock` commits a newer Release; this run must floor on it."""
     from contextlib import contextmanager
