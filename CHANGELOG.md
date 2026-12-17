@@ -5,6 +5,11 @@ release steps → [SETUP.md](SETUP.md#release).
 
 ## Unreleased
 
+## 0.1.5 - 2026-12-17
+
+Own-tree payloads and asctime Release dates. Release →
+[v0.1.5](https://github.com/vinklat/debkit/releases/tag/v0.1.5).
+
 | Change | Migration |
 | -- | -- |
 | Own-tree payloads | A `.deb`, `.udeb`, or `.ddeb` whose `Filename` lies under the dist's own `dists/<dist>/`, as in the Docker, MongoDB, pgAdmin, and Proxmox repositories, is mirrored and kept as a payload; 0.1.0 to 0.1.4 skipped it, so a sync read the source as empty and deleted every held payload, and `check --fix` deleted those payloads as orphans (#25) → [VALIDATION.md](VALIDATION.md#filename-safety). |
