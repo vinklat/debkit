@@ -126,6 +126,10 @@ filtered by selection rules and by what the source actually publishes.
   own-tree payloads rest on an assumed suffix rule, so no real payload is dropped →
   [VALIDATION.md](../../VALIDATION.md#index-selection),
   [VALIDATION.md](../../VALIDATION.md#filename-safety).
+- A binary package under the own `dists/<dist>/` is a payload, so a source that keeps its packages
+  there is not read as empty, which would purge the mirror →
+  [VALIDATION.md](../../VALIDATION.md#filename-safety). The prefix test cannot tell a dist nested in
+  the own tree from the own one → [ROADMAP.md](../../ROADMAP.md#known-deviations).
 - `by-hash/` objects are not mirrored because the Release does not list them. apt falls back to the
   canonical index path after a 404 → [ROADMAP.md](../../ROADMAP.md#known-deviations).
 - Index checksums need no new verification path: `Repo.verify_checksum` maps the path back through
