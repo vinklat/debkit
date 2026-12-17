@@ -1382,6 +1382,30 @@ def test_sync_deletes_a_root_form_only_a_refused_stanza_names(
     assert f"{_PREFIX}/InRelease" in action._deleted
 
 
+def test_sync_keeps_an_index_a_dotted_release_key_aliases(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """On `fs://` a listed `main/./i18n/...` is the same file as `main/i18n/...`; it is skipped,
+    so the sync never copies the alias and then deletes the index under its canonical key
+    → VALIDATION.md#filename-safety."""
+    index = "main/i18n/Translation-en"
+    write_dist(tmp_path / "tgt", indices={index: b"old\n"})
+    write_dist(
+        tmp_path / "src",
+        packages={"foo": "2"},
+        indices={index: b"new\n", "main/./i18n/Translation-en": b"new\n"},
+        date="Thu, 01 Oct 2026 00:00:00 UTC",
+        detached_signature=True,
+    )
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt")
+
+    with caplog.at_level(logging.WARNING):
+        action.sync()
+
+    assert (tmp_path / "tgt" / _PREFIX / index).read_bytes() == b"new\n"
+    assert "'main/./i18n/Translation-en' listed in Release is an unsafe index path" in caplog.text
+
+
 def test_sync_floors_against_a_peer_commit_that_lands_before_the_lock(tmp_path: Path) -> None:
     """A peer holding `history_lock` commits a newer Release; this run must floor on it."""
     from contextlib import contextmanager
