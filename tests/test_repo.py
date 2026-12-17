@@ -1329,9 +1329,8 @@ def test_listed_named_keys_name_every_listed_index_whatever_the_selection() -> N
 
     assert i18n not in repo.named_keys().indices
     owned = repo.listed_named_keys()
-    assert i18n in owned.indices
+    assert owned.indices == {i18n}
     assert _DEB in owned.payloads
-    assert not any("escape" in key for key in owned.indices)
 
 
 @pytest.mark.parametrize(
@@ -1349,6 +1348,4 @@ def test_index_set_and_listed_named_keys_skip_one_listed_key_alike(key: str) -> 
     copied = set(repo._get_indices())
     named = repo.listed_named_keys().indices
 
-    assert packages in copied
-    assert packages in named
-    assert not any(key.rsplit("/", 1)[-1] in path for path in copied | named)
+    assert copied == named == {packages}

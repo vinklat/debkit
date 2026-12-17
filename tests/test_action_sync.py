@@ -2309,7 +2309,9 @@ def test_sync_json_lists_the_first_refused_keys_and_counts_them_all(
 def _write_target(tgt: Path, topology: str, dist: str) -> None:
     """Lay out the target root of one topology beside the synced dist's previous state."""
     in_tree = topology in ("own-tree", "slash-siblings")
-    write_dist(tgt, dist, {"foo": "1", "bar": "1"}, in_dist_tree=in_tree)
+    # the source no longer lists this index, so the sync deletes it
+    stale: dict[str, bytes | None] = {"main/i18n/Translation-en": b"stale"}
+    write_dist(tgt, dist, {"foo": "1", "bar": "1"}, in_dist_tree=in_tree, indices=stale)
     if topology == "shared-pool":
         write_dist(tgt, "trixie", {"foo": "1", "baz": "1"})
     elif topology == "slash-siblings":
@@ -2333,12 +2335,13 @@ def _write_target(tgt: Path, topology: str, dist: str) -> None:
         ("unknown-tree", "bookworm"),
         ("orphans", "bookworm"),
     ],
+    ids=["alone", "shared-pool", "own-tree", "slash-siblings", "unknown-tree", "orphans"],
 )
 def test_sync_deletes_only_what_the_old_target_named_and_the_source_does_not(
     tmp_path: Path, topology: str, dist: str
 ) -> None:
-    """A sync deletes a subset of the old named keys the source no longer names, and never
-    changes another dist's tree, whatever shares the root."""
+    """A sync deletes a subset of the old named keys the source no longer names, never a key
+    no old index named, and never changes another dist's tree, whatever shares the root."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     _write_target(tgt, topology, dist)
     in_tree = topology in ("own-tree", "slash-siblings")
@@ -2370,6 +2373,9 @@ def test_sync_deletes_only_what_the_old_target_named_and_the_source_does_not(
     old_foo = _own(dist, "foo", "1") if in_tree else payload_path("foo", "1")
     # the old payload goes unless another dist may claim it
     assert (old_foo in after) is (topology in ("shared-pool", "unknown-tree"))
+    assert f"dists/{dist}/main/i18n/Translation-en" not in after
+    if topology == "orphans":
+        assert {"pool/main/z/zz/zz_1_amd64.deb", f"dists/{dist}/main/junk"} <= after.keys()
 
 
 @pytest.mark.parametrize(
