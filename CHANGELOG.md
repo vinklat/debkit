@@ -10,6 +10,7 @@ release steps → [SETUP.md](SETUP.md#release).
 | Own-tree payloads | A `.deb`, `.udeb`, or `.ddeb` whose `Filename` lies under the dist's own `dists/<dist>/`, as in the Docker, MongoDB, pgAdmin, and Proxmox repositories, is mirrored and kept as a payload; 0.1.0 to 0.1.4 skipped it, so a sync read the source as empty and deleted every held payload, and `check --fix` deleted those payloads as orphans (#25) → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Target emptied by an earlier release | On a transactional target an earlier sync or `check --fix` of such a repository emptied, run `debkit revert` until that run is undone, each run reverting the latest transaction `debkit log` lists, then sync again → [CONFIG.md](CONFIG.md#revert). |
 | Nested dist in an own tree | A sync of a dist writes the binary packages its index lists under a dist nested in its tree, as `dists/bookworm/mongodb-org/8.0/` in `dists/bookworm/`, over the nested dist's copies; sync such dists into separate target roots (#32) → [ROADMAP.md](ROADMAP.md#known-deviations). |
+| asctime Release dates | A `Date` or `Valid-Until` in asctime form, as the Open Build Service writes it for `pkgs.k8s.io` and CRI-O, is read as UTC as apt reads it; 0.1.0 to 0.1.4 refused it, so every sync that checked Release freshness rolled back (#29) → [VALIDATION.md](VALIDATION.md#release-dates). |
 
 ## 0.1.4 - 2026-12-14
 

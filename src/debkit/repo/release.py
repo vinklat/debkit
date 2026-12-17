@@ -221,27 +221,47 @@ _NUMERIC_ZONE = re.compile(r"[+-]\d{4}")
 # exactly day, month, year, time, and zone, and it reads the zone from that fifth token
 _WEEKDAYS = frozenset({"mon", "tue", "wed", "thu", "fri", "sat", "sun"})
 _RELEASE_DATE_TOKENS = 5
+# the asctime form -> [VALIDATION.md](VALIDATION.md#release-dates)
+_ASCTIME_DATE = re.compile(
+    r"[ \t]*(?:mon|tue|wed|thu|fri|sat|sun)"
+    r"[ \t]+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)"
+    r"[ \t]+[0-9]{1,2}[ \t]+[0-9]{2}:[0-9]{2}:[0-9]{2}[ \t]+[0-9]{4}[ \t]*",
+    re.IGNORECASE | re.ASCII,
+)
 
 # a continuation line of only blanks: apt continues the value over it, but a deb822 reader
 # ends the stanza there, so it is written as the ` .` that stands for an empty line
 _BLANK_CONTINUATION = re.compile(r"^[ \t]+$", re.MULTILINE)
 
 
+def _parse_asctime(value: str) -> datetime:
+    """Parse an asctime date and attach UTC."""
+    # the pattern only gates the form; `email.utils` parses asctime and returns no zone
+    try:
+        parsed = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"not an RFC 2822 date: {quote_brief(value)}") from None
+    return parsed.replace(tzinfo=UTC)
+
+
 def parse_release_date(value: str) -> datetime:
     """Parse a Release date field such as `Date` or `Valid-Until`.
 
-    The zone must be `UTC`, `GMT`, `UT`, `Z`, or a numeric offset; `-0000` is read as
-    UTC -> [VALIDATION.md](VALIDATION.md#release-dates).
+    Accepts an RFC 2822 date with an accepted zone, or an asctime date read as UTC
+    -> [VALIDATION.md](VALIDATION.md#release-dates).
 
     Args:
         value: Raw field value.
 
     Raises:
-        ValueError: If *value* is not an RFC 2822 date with an accepted zone.
+        ValueError: If *value* is neither an RFC 2822 date with an accepted zone nor an asctime
+            date.
 
     Returns:
         The zone-aware date.
     """
+    if _ASCTIME_DATE.fullmatch(value):
+        return _parse_asctime(value)
     tokens = value.split()
     if tokens and (tokens[0].endswith(",") or tokens[0].lower() in _WEEKDAYS):
         tokens = tokens[1:]
