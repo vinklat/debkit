@@ -16,6 +16,7 @@ Owns: directories, module ownership, internal import directions, and the txstore
 | `src/debkit/_env.py` | Environment access → [CONFIG.md](CONFIG.md#resolution); value rules → [VALIDATION.md](VALIDATION.md#environment-values); the environment of a child process → [CONFIG.md](CONFIG.md#secrets). |
 | `src/debkit/_logging.py` | `configure_logging()`: root handler, plain or JSON lines, message cut, and escaping exception hooks → [STYLE.md](STYLE.md#logging). |
 | `src/debkit/_escape.py` | `escape_control()`, `escape_traceback()`, `quote_brief()`, `brief_error()`, `cut_text()`: untrusted text escaped, quoted, and cut → [STYLE.md](STYLE.md#logging). |
+| `src/debkit/_names.py` | `is_safe_name()`: the storage name rule `argtypes` and `repo` share → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | `src/debkit/action/__init__.py` | `ActionException`, `open_storage()`, `storage_url()`, `history_retention()`, `verify_policy()`, `redirect_policy()`, the `attach_storage_*` helpers, `open_repo()`, `open_target_repo()`, `Action` base → [STORAGE.md](STORAGE.md#construction). |
 | `src/debkit/action/__init__.py` writes | `recorded_write()` and its outcome notes → [STORAGE.md](STORAGE.md#transaction-outcome). |
 | `src/debkit/action/action_pkg.py` | `ActionPkg`: list (`list_packages()`), dump, stats, insert, remove. |
@@ -63,9 +64,9 @@ cli → argparser → action → repo → txstore
 | Boundary | Direction |
 | -- | -- |
 | `cli` | May import any layer for dispatch and exception grouping. |
-| Leaves | `_env` and `_escape` import no `debkit` module; `_logging` imports only `_escape`; `_options` imports only `_env`; `argtypes` imports only the standard library and txstore. |
+| Leaves | `_env`, `_escape`, and `_names` import no `debkit` module; `_logging` imports only `_escape`; `_options` imports only `_env`; `argtypes` imports only the standard library, txstore, and `_names`. |
 | `action` | Uses `repo`, `_options` for flag registration types, `argtypes` for flag converters, `_escape` for brief output and quoted tokens, and txstore; never imports `cli`, `argparser`, or `_logging`. |
-| `repo` | Uses txstore, `debian`, `gnupg`, `_env` for the child-process environment (`child_env`), and `_escape` for quoted tokens and cut error messages (`quote_brief`, `brief_error`); never imports `action`, `cli`, `argparser`, `argtypes`, `_options`, or `_logging`. |
+| `repo` | Uses txstore, `debian`, `gnupg`, `_env` for the child-process environment (`child_env`), `_escape` for quoted tokens and cut error messages (`quote_brief`, `brief_error`), and `_names` for `is_safe_name`; never imports `action`, `cli`, `argparser`, `argtypes`, `_options`, or `_logging`. |
 | `repo` internals | `repo/__init__.py` (`Repo`) never imports `shared_root`, `repo_rw`, or `repo_sync`; `shared_root` builds the other dists' `Repo`, and `RepoRW` and `RepoSync` use `shared_root`. |
 | Target storage | `RepoSync` reaches its target's storage only through `RepoRW` methods, never its `storage` attribute. |
 | `debkit` → `txstore` | Every import is `from txstore import ...` of a name in its `__all__`; a `txstore.<module>` import is a boundary violation. |

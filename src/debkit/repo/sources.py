@@ -10,10 +10,10 @@ from typing import Any, ClassVar
 from txstore import is_unsafe_path
 
 from debkit._escape import quote_brief
+from debkit._names import is_safe_name
 from debkit.repo.hashes import CHECKSUM_FIELDS, has_sha, parse_hash_block
 from debkit.repo.package import FILENAME_FIELD_KEY, Package
 from debkit.repo.packages import Packages, PackagesException
-from debkit.repo.params import is_safe_name
 from debkit.repo.stanza import parse_stanza
 
 logger = logging.getLogger(__name__)

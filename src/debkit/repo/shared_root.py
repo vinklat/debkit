@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from txstore import StorageException, compare_digests
 
 from debkit._escape import brief_error, quote_brief
+from debkit._names import is_safe_name
 from debkit.repo import Repo, RepoReadException
 from debkit.repo.component import ComponentException, IndexLoad
 from debkit.repo.gnupg import GPGVerifyException
@@ -27,7 +28,6 @@ from debkit.repo.params import (
     SOURCE_ARCH,
     RepoParams,
     is_own_index_key,
-    is_safe_name,
     reads_as_index_dir,
 )
 from debkit.repo.release import Release, ReleaseReadException, RootRelease

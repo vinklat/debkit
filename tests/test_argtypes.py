@@ -9,6 +9,7 @@ from argparse import ArgumentTypeError
 import pytest
 from txstore import RedirectPolicy
 
+from debkit._names import is_safe_name
 from debkit.argtypes import (
     HISTORY_MAX_AGE_LIMIT,
     PKG_PATTERN_MAX_LENGTH,
@@ -21,7 +22,6 @@ from debkit.argtypes import (
     positive_int_type,
     redirect_targets_type,
 )
-from debkit.repo.params import is_safe_name
 from debkit.repo.repo_sync import NO_DELETE_LIMIT_PERCENT
 
 # ---------- deletion limit
@@ -193,8 +193,8 @@ _NAMES = [
 
 @pytest.mark.parametrize("name", _NAMES)
 def test_component_type_applies_is_safe_name_and_refuses_whitespace(name: str) -> None:
-    """`argtypes` may not import `repo/params.py`, so the rule is written twice; this keeps the
-    two copies from drifting → STRUCTURE.md#dependencies."""
+    """The converter is `is_safe_name()` plus the whitespace rule of the `Components` field
+    → VALIDATION.md#debian-source-strings."""
     try:
         component_type(name)
     except ArgumentTypeError:

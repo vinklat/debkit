@@ -18,10 +18,11 @@ from txstore import (
     BucketCannedACL,
     ObjectCannedACL,
     RedirectPolicy,
-    is_unsafe_path,
     parse_bucket_acl,
     parse_object_acl,
 )
+
+from debkit._names import is_safe_name
 
 # Upper bound of `--history-max-age`; `txstore.HistoryRetention` rejects larger values
 # → [VALIDATION.md](VALIDATION.md#history-retention).
@@ -95,16 +96,10 @@ def redirect_targets_type(value: str) -> RedirectPolicy:
 def component_type(value: str) -> str:
     """Parse a component name: non-empty, no ``.`` or path-steering segment, no whitespace.
 
-    The rule of `is_safe_name()` in `repo/params.py`, which `argtypes` may not import, plus no
-    whitespace: the root Release `Components` field it is written to splits on whitespace
-    → [VALIDATION.md](VALIDATION.md#debian-source-strings).
+    The rule of `is_safe_name()`, plus no whitespace: the root Release `Components` field it is
+    written to splits on whitespace → [VALIDATION.md](VALIDATION.md#debian-source-strings).
     """
-    if (
-        not value
-        or "." in value.split("/")
-        or is_unsafe_path(value)
-        or any(char.isspace() for char in value)
-    ):
+    if not is_safe_name(value) or any(char.isspace() for char in value):
         raise ArgumentTypeError(f"unsafe component name: {value!r}")
     return value
 

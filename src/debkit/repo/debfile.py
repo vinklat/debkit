@@ -16,9 +16,10 @@ from debian.arfile import ArError
 from txstore import StorageException, StorageTooLargeException
 
 from debkit._escape import quote_brief
+from debkit._names import is_safe_name
 from debkit.repo.compress import CODECS, CorruptStreamError, SizeLimitError, zstd_decompress
 from debkit.repo.package import Package
-from debkit.repo.params import is_safe_name, pool_path
+from debkit.repo.params import pool_path
 
 if TYPE_CHECKING:
     from txstore import Storage

@@ -15,11 +15,11 @@ from typing import (
 from txstore import calc_digests
 
 from debkit._escape import quote_brief
+from debkit._names import is_safe_name
 from debkit.repo.compress import CODECS, CorruptStreamError, SizeLimitError, codec_for, read_capped
 from debkit.repo.hashes import ChecksumException, largest_recorded_size
 from debkit.repo.log_cap import CappedLines, named_first
 from debkit.repo.package import Package
-from debkit.repo.params import is_safe_name
 from debkit.repo.release import Release, RootRelease
 
 if TYPE_CHECKING:

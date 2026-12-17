@@ -6,7 +6,9 @@ import logging
 import posixpath
 import re
 
-from txstore import is_unsafe_path, redact_url
+from txstore import redact_url
+
+from debkit._names import is_safe_name
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -126,24 +128,6 @@ def is_own_index_key(path: str, own_tree: str) -> bool:
 # a real dist names a directory of a flat layout; the empty string names none
 # -> [VALIDATION.md](VALIDATION.md#distribution-names)
 _REAL_DIST = re.compile(r"[A-Za-z0-9]+")
-
-
-def is_safe_name(name: str) -> bool:
-    """Report whether a relative storage subpath is safe to build a key from.
-
-    A dist, component, `Sources` `Directory`, or package `Filename`: it may hold `/`
-    (`updates/main`), but never a segment that steers the path out of its directory, nor a `.`
-    segment, which would let two names alias one key, as `bookworm/./x` and `bookworm/x`
-    -> [VALIDATION.md](VALIDATION.md#debian-source-strings),
-    [VALIDATION.md](VALIDATION.md#filename-safety).
-
-    Args:
-        name: A POSIX-normalized relative subpath.
-
-    Returns:
-        True when the name is non-empty, holds no `.` segment, and passes the unsafe-key rule.
-    """
-    return bool(name) and "." not in name.split("/") and not is_unsafe_path(name)
 
 
 def pool_path(comp: str | None, source: str, filename: str) -> str:

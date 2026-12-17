@@ -9,10 +9,11 @@ from typing import TYPE_CHECKING
 from txstore import StorageException
 
 from debkit._escape import quote_brief
+from debkit._names import is_safe_name
 from debkit.repo.compress import SizeLimitError, read_capped
 from debkit.repo.gnupg import CLEARSIGN_BEGIN, GPGVerifyException, cleartext_body
 from debkit.repo.hashes import CHECKSUMS_SHA256, ChecksumException, HexDigests, parse_hash_block
-from debkit.repo.params import SOURCE_ARCH, is_safe_name
+from debkit.repo.params import SOURCE_ARCH
 from debkit.repo.stanza import parse_stanza
 
 if TYPE_CHECKING:

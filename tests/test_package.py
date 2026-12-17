@@ -30,9 +30,10 @@ _DECLARED = {"txstore", "python-debian", "python-gnupg", "humanize", "urllib3"}
 _ALLOWED_INTERNAL = {
     "_env": set(),
     "_escape": set(),
+    "_names": set(),
     "_logging": {"_escape"},
     "_options": {"_env"},
-    "argtypes": set(),
+    "argtypes": {"_names"},
 }
 # Layers and the layers they never import.
 _FORBIDDEN_LAYERS = {

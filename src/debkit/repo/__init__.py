@@ -13,13 +13,14 @@ from typing import TYPE_CHECKING, Any, Literal
 from txstore import StorageException, compare_digests, is_unsafe_path
 
 from debkit._escape import quote_brief
+from debkit._names import is_safe_name
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.hashes import largest_recorded_size, parse_size
 from debkit.repo.index_selection import ComponentNames, select_index_entry
 from debkit.repo.log_cap import CappedLines
 from debkit.repo.package import PackageException
 from debkit.repo.packages import diff_packages
-from debkit.repo.params import RepoParams, is_own_tree_payload, is_safe_name
+from debkit.repo.params import RepoParams, is_own_tree_payload
 from debkit.repo.release import (
     ROOT_RELEASE_KEYS,
     DroppedToken,

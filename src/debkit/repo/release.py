@@ -15,6 +15,7 @@ from debian.deb822 import Deb822
 from txstore import SUPPORT_HASH_LIST, StorageNotFoundException, calc_digests
 
 from debkit._escape import quote_brief
+from debkit._names import is_safe_name
 from debkit.repo.compress import SizeLimitError, read_capped
 from debkit.repo.gnupg import canonical_text, cleartext_body
 from debkit.repo.hashes import (
@@ -32,7 +33,6 @@ from debkit.repo.params import (
     ARCH_ANY,
     DIST_RELEASE_NAMES,
     FLAT_COMPONENT,
-    is_safe_name,
     is_valid_arch,
 )
 from debkit.repo.stanza import parse_stanza
