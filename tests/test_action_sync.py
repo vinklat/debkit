@@ -2364,9 +2364,25 @@ def test_sync_brief_names_the_kept_objects_only_when_there_are_some(
 
     _fs_action(StorageFS(str(src)), tgt).sync()
 
-    out = capsys.readouterr().out
-    assert "Refused 0 index keys." in out
-    assert "Kept 1 objects another dist may claim." in out
+    assert "Kept 1 objects another dist may claim." in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("refused", [0, 1])
+def test_sync_brief_counts_the_refused_keys_under_dists(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], refused: int
+) -> None:
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    evil = {"evil": "dists/bookworm/main/binary-amd64/evil"}
+    write_dist(
+        src,
+        packages={"foo": "1", "evil": "1"} if refused else {"foo": "1"},
+        detached_signature=True,
+        filenames=evil if refused else None,
+    )
+
+    _fs_action(StorageFS(str(src)), tgt).sync()
+
+    assert f"Refused {refused} keys under dists/." in capsys.readouterr().out
 
 
 def test_sync_refuses_to_delete_past_the_run_limit_and_changes_nothing(tmp_path: Path) -> None:

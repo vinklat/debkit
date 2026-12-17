@@ -188,7 +188,7 @@ class ActionSync(Action):
         print(f"Added {diff.count_pkgs_to_copy()} packages.")
         print(f"Removed {diff.count_pkgs_to_remove()} packages.")
         print(f"Deleted {len(self._deleted)} objects.")
-        print(f"Refused {len(self.source_repo.refused_payloads())} index keys.")
+        print(f"Refused {len(self.source_repo.refused_payloads())} keys under dists/.")
         if self._withheld:
             print(f"Kept {len(self._withheld)} objects another dist may claim.")
         print(
