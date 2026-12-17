@@ -226,7 +226,7 @@ _ASCTIME_DATE = re.compile(
     r"[ \t]*(?:mon|tue|wed|thu|fri|sat|sun)"
     r"[ \t]+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)"
     r"[ \t]+[0-9]{1,2}[ \t]+[0-9]{2}:[0-9]{2}:[0-9]{2}[ \t]+[0-9]{4}[ \t]*",
-    re.IGNORECASE,
+    re.IGNORECASE | re.ASCII,
 )
 
 # a continuation line of only blanks: apt continues the value over it, but a deb822 reader

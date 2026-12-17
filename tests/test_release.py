@@ -1149,8 +1149,9 @@ def test_parse_release_date_shortens_the_value_it_refuses(value: str) -> None:
         "wed dec 9 00:36:17 2026",
         "Wed Dec 9 00:36:17 2026 \t",
         "Wed\tDec 9\t00:36:17 2026",
+        " Wed Dec 9 00:36:17 2026",
     ],
-    ids=["obs-padding", "single-space", "lowercase", "trailing-blank", "tab"],
+    ids=["obs-padding", "single-space", "lowercase", "trailing-blank", "tab", "leading-blank"],
 )
 def test_parse_release_date_reads_an_asctime_date_as_utc(value: str) -> None:
     """Regression (#29): OBS, as on pkgs.k8s.io, writes asctime with no zone, which apt reads as
@@ -1169,6 +1170,7 @@ def test_parse_release_date_reads_an_asctime_date_as_utc(value: str) -> None:
         "Wed Dec 9 00:36 2026",
         "Wed Dec 9 00:36:17 \u0662\u0660\u0662\u0666",
         "\xa0Wed Dec 9 00:36:17 2026",
+        "\u017fat Dec 9 00:36:17 2026",
     ],
     ids=[
         "named-zone",
@@ -1179,6 +1181,7 @@ def test_parse_release_date_reads_an_asctime_date_as_utc(value: str) -> None:
         "no-seconds",
         "non-ascii-digits",
         "non-ascii-blank",
+        "non-ascii-letter",
     ],
 )
 def test_parse_release_date_refuses_asctime_beyond_the_form_apt_reads(value: str) -> None:

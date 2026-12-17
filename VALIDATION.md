@@ -356,7 +356,8 @@ check maps it → [CRYPTO.md](CRYPTO.md#release-freshness).
 | Rule | Constraint | Failure |
 | -- | -- | -- |
 | Format | RFC 2822 date as `email.utils.parsedate_to_datetime` reads it, e.g. `Sat, 10 Jun 2023 08:47:46 UTC`, or an asctime date. | Rejected by the parser → [CRYPTO.md](CRYPTO.md#release-freshness) |
-| asctime | Exactly a weekday name without `,`, month name, day, `hh:mm:ss`, and four-digit year, in ASCII digits and blanks, e.g. `Wed Dec  9 00:36:17 2026` as OBS writes it; read as UTC, as apt reads it. A zone or other trailing text, or no weekday, leaves it to the RFC 2822 rules. | Rejected by the parser → [CRYPTO.md](CRYPTO.md#release-freshness) |
+| asctime | Weekday name without `,`, month name, day, `hh:mm:ss`, and four-digit year, in ASCII letters, digits, and blanks, e.g. `Wed Dec  9 00:36:17 2026` as OBS writes it; read as UTC, as apt reads it. | Rejected by the parser → [CRYPTO.md](CRYPTO.md#release-freshness) |
+| Fallback | Any other value, such as one with a zone, trailing text, or no weekday, is an RFC 2822 date and meets the Tokens and Zone rows. | Rejected by the parser → [CRYPTO.md](CRYPTO.md#release-freshness) |
 | Tokens | In an RFC 2822 date, a leading weekday, a token ending in `,` or a weekday name, is dropped; exactly day, month, year, time, and zone remain. Any other count is refused, so a named zone cannot hide before an accepted last token. | Rejected by the parser → [CRYPTO.md](CRYPTO.md#release-freshness) |
 | Zone | In an RFC 2822 date, last token `UTC`, `GMT`, `UT`, `Z`, or a numeric `+hhmm` / `-hhmm` offset; `-0000` is read as UTC. A named zone such as `CEST`, a missing zone, or trailing text is refused, since it would otherwise read silently as UTC. | Rejected by the parser → [CRYPTO.md](CRYPTO.md#release-freshness) |
 
