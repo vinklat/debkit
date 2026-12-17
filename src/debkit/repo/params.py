@@ -40,7 +40,8 @@ BINARY_DIR = rf"{re.escape(BINARY_DIR_PREFIX)}(?P<arch>[^/]+)"
 SOURCE_DIR = re.escape(SOURCE_ARCH)
 INDEX_DIR = re.compile(rf"{BINARY_DIR}|{SOURCE_DIR}")
 
-# The root Release names of a dist, whose `dists/<dist>/` keys name the dists of a root.
+# The names a dist's root Release goes by; a root's dists are found by these keys under
+# `dists/<dist>/`.
 DIST_RELEASE_NAMES = ("Release", "InRelease")
 
 # Fewest `/` segments of a dist name that reads as a component's index directory: in
@@ -339,7 +340,9 @@ class RepoParams:
         The inverse of `indices_path()`: it strips exactly the layout prefix that
         method prepends, so `release_key(indices_path(inner, comp))` is `inner`, under
         `comp/` in a componented layout, for every layout. A path that does not carry
-        the prefix is returned unchanged, so an already-relative key round-trips.
+        the prefix is returned unchanged, so an already-relative key round-trips. Only for
+        paths debkit built with `indices_path()`: a stanza or other remote path takes
+        `owned_release_key()`, which owns no path outside the prefix.
 
         Args:
             path: Full storage path of an index file.

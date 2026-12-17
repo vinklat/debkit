@@ -300,7 +300,8 @@ def _unnamed_tree(path: str, dists: ComponentNames) -> bool:
     Returns:
         True when no named dist's tree holds the path.
     """
-    # a path below no name splits at its first segment, which is then no name either
+    # under no named dist, `split` returns the path's first segment, or None for one with no `/`,
+    # and `selects` accepts neither
     return not dists.selects(dists.split(path.removeprefix("dists/"))[0] or "")
 
 

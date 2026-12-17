@@ -426,8 +426,8 @@ class Packages:
             return None
 
         # a refused stanza names no payload this dist may hold, so a rewrite leaves it out rather
-        # than sign it; no index then names its key, so a later purge no longer keeps it, and the
-        # first keys are named -> [VALIDATION.md](VALIDATION.md#filename-safety)
+        # than sign it; no index then names its key, so a later purge no longer keeps it; the
+        # warning names the first such keys -> [VALIDATION.md](VALIDATION.md#filename-safety)
         if self.refused:
             logger.warning(
                 "Stanzas naming %d refused keys left out of the rewritten index, which no longer "
