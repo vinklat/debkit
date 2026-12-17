@@ -1335,8 +1335,8 @@ def test_listed_named_keys_name_every_listed_index_whatever_the_selection() -> N
 
 @pytest.mark.parametrize(
     "key",
-    [_OWN_DEB_KEY, "main/../../escape", "main/InRelease"],
-    ids=["own-tree-payload", "unsafe", "nested-dist"],
+    [_OWN_DEB_KEY, "main/../../escape", "main/./i18n/Translation-en", "main/InRelease"],
+    ids=["own-tree-payload", "unsafe", "dot-segment", "nested-dist"],
 )
 def test_index_set_and_listed_named_keys_skip_one_listed_key_alike(key: str) -> None:
     """What a sync copies and what it may delete as an index read one rule, so neither names a

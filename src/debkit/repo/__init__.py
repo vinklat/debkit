@@ -19,7 +19,7 @@ from debkit.repo.index_selection import ComponentNames, select_index_entry
 from debkit.repo.log_cap import CappedLines
 from debkit.repo.package import PackageException
 from debkit.repo.packages import diff_packages
-from debkit.repo.params import RepoParams, is_own_tree_payload
+from debkit.repo.params import RepoParams, is_own_tree_payload, is_safe_name
 from debkit.repo.release import (
     ROOT_RELEASE_KEYS,
     DroppedToken,
@@ -748,17 +748,18 @@ class Repo:
         """Report whether a Release-listed index path stays inside the repository.
 
         The digest block is remote metadata, so a hostile or malformed Release can
-        name a key outside the storage root. The caller drops and logs a rejected entry
-        rather than failing the transfer, so one bad record cannot stop a mirror
-        -> [VALIDATION.md](VALIDATION.md#filename-safety).
+        name a key outside the storage root, or one whose `.` segment aliases another index,
+        which a sync would copy and then delete under its canonical key. The caller drops and
+        logs a rejected entry rather than failing the transfer, so one bad record cannot stop a
+        mirror -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
         Args:
             entry: candidate index from the root Release digest block.
 
         Returns:
-            True when the path is safe to mirror.
+            True when the key is a safe name and the path is safe to mirror.
         """
-        return not (is_unsafe_path(entry.key) or is_unsafe_path(entry.path))
+        return is_safe_name(entry.key) and not is_unsafe_path(entry.path)
 
     def _payload_files(self) -> set[str]:
         """Collect the parsed payload paths, dropping any the Release owns.

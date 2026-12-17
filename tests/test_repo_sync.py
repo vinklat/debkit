@@ -1143,12 +1143,16 @@ def test_build_sync_lists_excluded_index_is_deleted_from_target() -> None:
 # --- index path safety --------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    "key", ["main/../../../etc/passwd", "main/./i18n/Translation-en"], ids=["escape", "dot"]
+)
 def test_build_sync_lists_unsafe_release_listed_index_is_skipped(
-    caplog: pytest.LogCaptureFixture,
+    caplog: pytest.LogCaptureFixture, key: str
 ) -> None:
-    """A hostile Release naming a key outside the repo is dropped, not mirrored."""
+    """A hostile Release naming a key outside the repo is dropped, not mirrored; so is one with a
+    `.` segment, which would alias a held index the same sync then deletes."""
     pkg = make_package("p1.deb")
-    evil = _entry("main/../../../etc/passwd")
+    evil = _entry(key)
     safe = _entry("main/dep11/Components-amd64.yml.gz")
     src, tgt = _two_repos(
         src_components={"main": {"amd64": [pkg]}},

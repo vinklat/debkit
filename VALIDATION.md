@@ -297,7 +297,7 @@ checks below constrain both; unsafe names fail before any storage mutation.
 | -- | -- | -- |
 | Unsafe key | txstore's `is_unsafe_path()`, shared by every caller below → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#filename-safety). | — |
 | `Packages.remove()` | Matched package filename passes the unsafe-key rule. | → `PackagesException` (Read) |
-| `RepoSync` index set | Release-listed index key and path pass the unsafe-key rule. | Entry dropped from the index set and logged |
+| `RepoSync` index set | A Release-listed index key passes `is_safe_name()`: no `.` segment, which would alias a held index the sync then deletes, and the unsafe-key rule; its path passes the unsafe-key rule. | Entry dropped from the index set and logged |
 | `Packages` index parse | Stanza `Filename`, POSIX-normalized, passes `is_safe_name()`: not empty, no `.` segment, and the unsafe-key rule. | Stanza dropped from the container and logged |
 | Index tree | In a componented layout, a key whose first segment case-folds to `dists` lies in the index tree, where every dist sharing the root keeps its Release and indices; `RepoParams.in_index_tree()`. | — |
 | Own-tree payload | A stanza `Filename` in the index tree is a payload only under the exact own `dists/<dist>/` and ending `.deb`, `.udeb`, or `.ddeb` in any letter case, as Docker, MongoDB, and Proxmox place them; no index, Release, signature, or `by-hash` key ends so. `RepoParams.refuses_payload_key()`. | `Packages`: stanza refused, its key kept, logged → refused key |
