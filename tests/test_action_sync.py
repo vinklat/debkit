@@ -44,6 +44,7 @@ from debkit.action.action_sync import (
     MAX_UPDATED_REPO_RETRIES,
     ActionCheck,
     ActionSync,
+    _refuse_other_dist,
 )
 from debkit.repo import RepoReadException
 from debkit.repo.component import ComponentException, IndexLoad
@@ -2201,6 +2202,29 @@ def test_init_refuses_a_target_layout_other_than_the_source_layout(
         ActionSync(pars, create_path=True)
 
     assert not (tmp_path / "t").exists()
+
+
+@pytest.mark.parametrize(
+    ("source", "target", "refused"),
+    [
+        ("./", "/", False),
+        (".", "./", False),
+        ("stable", "bookworm", True),
+        ("stable", "./", True),
+        ("stable", "stable/", True),
+    ],
+    ids=["rootless-slash", "rootless-dot", "other-dist", "rootless-target", "trailing-slash"],
+)
+def test_refuse_other_dist_compares_flat_dists_by_their_root_release(
+    source: str, target: str, refused: bool
+) -> None:
+    """Every rootless flat spelling keeps its Release at the storage root, so they are one tree;
+    a flat dist naming a directory is another → VALIDATION.md#debian-source-strings."""
+    if refused:
+        with pytest.raises(ActionException, match="is not the source dist"):
+            _refuse_other_dist(f"fs:///src {source}", f"fs:///t {target}")
+    else:
+        _refuse_other_dist(f"fs:///src {source}", f"fs:///t {target}")
 
 
 def test_init_hands_max_delete_percent_to_the_run_budget() -> None:

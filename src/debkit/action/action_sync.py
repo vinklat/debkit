@@ -95,7 +95,8 @@ def _refuse_other_dist(source_url: str, target_url: str) -> None:
     """Refuse a sync whose target dist differs from its source dist.
 
     A sync deletes only what the target's indices named, and they name the target dist's own
-    tree, so the source and target must be one dist in one layout
+    tree, so the source and target must be one tree in one layout: their root Release lands on
+    one key, so every rootless flat spelling, as `./` and `/`, is one tree
     -> [VALIDATION.md](VALIDATION.md#debian-source-strings).
 
     Args:
@@ -104,13 +105,14 @@ def _refuse_other_dist(source_url: str, target_url: str) -> None:
 
     Raises:
         RepoParamsException: Either deb source string is invalid.
-        ActionException: The two name different dists, or one layout is flat and the other
-            componented.
+        ActionException: The two place their root Release on different keys, or one layout
+            is flat and the other componented.
     """
     source, target = RepoParams(), RepoParams()
     source.from_deb_source(source_url)
     target.from_deb_source(target_url)
-    if source.dist != target.dist or source.is_flat != target.is_flat:
+    same_root = source.indices_path("Release") == target.indices_path("Release")
+    if source.is_flat != target.is_flat or not same_root:
         raise ActionException(
             f"target dist {quote_brief(target.dist)} ({_layout(target)}) is not the "
             f"source dist {quote_brief(source.dist)} ({_layout(source)})"
