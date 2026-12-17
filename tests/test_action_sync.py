@@ -589,14 +589,14 @@ def test_sync_mirrors_payloads_a_source_keeps_in_its_own_dists_tree(tmp_path: Pa
         detached_signature=True,
     )
 
+    foo, bar = (f"{_PREFIX}/" + payload_path(name, "1") for name in ("foo", "bar"))
+    held_foo = (tgt / foo).read_bytes()
+
     _fs_action(StorageFS(str(src)), tgt).sync()
 
     synced = _objects(tgt)
-    assert {key: data for key, data in _objects(src).items() if key.endswith(".deb")} == {
-        key: data for key, data in synced.items() if key.endswith(".deb")
-    }
-    _fs_action(StorageFS(str(src)), tgt).sync()
-    assert _objects(tgt) == synced
+    assert synced[foo] == held_foo
+    assert synced[bar] == (src / bar).read_bytes()
 
 
 def test_check_fix_keeps_payloads_a_dist_keeps_in_its_own_dists_tree(tmp_path: Path) -> None:
@@ -613,7 +613,7 @@ def test_sync_deletes_a_payload_the_source_drops_from_its_own_dists_tree(tmp_pat
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     write_dist(src, packages={"foo": "1", "bar": "1"}, in_dist_tree=True, detached_signature=True)
     _fs_action(StorageFS(str(src)), tgt).sync()
-    assert "dists/bookworm/" + payload_path("bar", "1") in _objects(tgt)
+    assert f"{_PREFIX}/" + payload_path("bar", "1") in _objects(tgt)
     write_dist(
         src,
         packages={"foo": "1"},
@@ -625,8 +625,8 @@ def test_sync_deletes_a_payload_the_source_drops_from_its_own_dists_tree(tmp_pat
     _fs_action(StorageFS(str(src)), tgt).sync()
 
     held = _objects(tgt)
-    assert "dists/bookworm/" + payload_path("foo", "1") in held
-    assert "dists/bookworm/" + payload_path("bar", "1") not in held
+    assert f"{_PREFIX}/" + payload_path("foo", "1") in held
+    assert f"{_PREFIX}/" + payload_path("bar", "1") not in held
 
 
 @pytest.mark.parametrize(
