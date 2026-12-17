@@ -155,6 +155,8 @@ def test_indices_prefix_follows_the_layout_it_is_derived_from() -> None:
         ("bookworm", False, "dists/bookworm/main/binary-amd64/x.udeb", True),
         ("bookworm", False, "dists/bookworm/x.ddeb", True),
         ("bookworm/mongodb-org/8.0", False, "dists/bookworm/mongodb-org/8.0/x.deb", True),
+        # a nested dist's tree lies under the parent's prefix -> ROADMAP.md known deviations
+        ("bookworm", False, "dists/bookworm/mongodb-org/8.0/x.deb", True),
         ("bookworm", False, "dists/trixie/x.deb", False),
         ("bookworm", False, "dists/bookworm2/x.deb", False),
         ("bookworm/mongodb-org/8.0", False, "dists/bookworm/mongodb-org/7.0/x.deb", False),
