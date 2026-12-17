@@ -209,9 +209,8 @@ class Packages:
                 # a payload under `dists/` would overwrite the metadata of any dist sharing the
                 # root, except a binary package in the own tree, which names no metadata
                 # -> [VALIDATION.md](VALIDATION.md#filename-safety)
-                if self.params.is_index_tree_key(pkg_name) and not self.params.is_own_tree_payload(
-                    pkg_name
-                ):
+                in_index_tree = self.params.is_index_tree_key(pkg_name)
+                if in_index_tree and not self.params.is_own_tree_payload(pkg_name):
                     skipped.add(
                         "%s named in an index lies in the dists/ tree. Skipped.",
                         quote_brief(pkg_name),
