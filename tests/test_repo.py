@@ -188,6 +188,17 @@ def test_verify_checksum_maps_a_non_package_index_through_the_release_key() -> N
     assert repo.verify_checksum("bookworm/Packages.xz", _DIGEST) is True
 
 
+@pytest.mark.parametrize("form", ["Release", "InRelease", "Release.gpg"])
+def test_named_keys_drop_a_flat_root_form_a_stanza_names(form: str) -> None:
+    """No digest block lists a root form, so its path alone keeps it out of the payloads."""
+    repo = _repo(make_params(flat=True))
+    path = repo.params.indices_path(form)
+    _with_component_package(repo, path, _DIGEST)
+
+    assert path in repo.root_form_paths()
+    assert repo.named_keys().payloads == set()
+
+
 @pytest.mark.parametrize("flat", [False, True], ids=["componented", "flat"])
 def test_verify_checksum_of_a_path_outside_the_prefix_reads_its_stanza_not_a_shared_key(
     flat: bool,

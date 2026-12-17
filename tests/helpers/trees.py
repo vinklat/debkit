@@ -105,6 +105,7 @@ def write_flat_dist(
     *,
     date: str = DATE,
     detached_signature: bool = False,
+    filenames: dict[str, str] | None = None,
 ) -> None:
     """Write one flat dist of `packages` (name → version) under `base`, payloads included.
 
@@ -118,12 +119,15 @@ def write_flat_dist(
         packages: Package name → version.
         date: The root Release `Date`.
         detached_signature: Also write a placeholder `Release.gpg`.
+        filenames: Package name → the `Filename` its stanza names and its payload is written
+            to, overriding the default path.
     """
     prefix = f"{dist}/" if dist.isalnum() else ""
     stanzas: list[str] = []
     files: dict[str, bytes] = {}
     for name, version in packages.items():
-        deb, data = f"{prefix}{name}_{version}_amd64.deb", payload_bytes(version)
+        deb = (filenames or {}).get(name, f"{prefix}{name}_{version}_amd64.deb")
+        data = payload_bytes(version)
         files[deb] = data
         stanzas.append(
             f"Package: {name}\nVersion: {version}\nArchitecture: amd64\nFilename: {deb}\n"

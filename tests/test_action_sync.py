@@ -1385,6 +1385,40 @@ def test_sync_deletes_a_root_form_only_a_refused_stanza_names(
     assert f"{_PREFIX}/InRelease" in action._deleted
 
 
+@pytest.mark.parametrize("dist", ["stable", "./"])
+def test_sync_deletes_a_flat_root_form_a_source_stanza_names(tmp_path: Path, dist: str) -> None:
+    """A flat layout has no `dists/` tree to refuse a stanza naming its `InRelease`, so the root
+    form leaves the payload set by its path: the stale `InRelease` the source dropped goes, and
+    no copy of it is attempted → VALIDATION.md#index-selection."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    prefix = "stable/" if dist == "stable" else ""
+    write_flat_dist(tgt, dist, {"foo": "1"}, detached_signature=True)
+    stale = make_clearsigned((tgt / f"{prefix}Release").read_bytes())
+    (tgt / f"{prefix}InRelease").write_bytes(stale)
+    write_flat_dist(
+        src,
+        dist,
+        {"foo": "2", "evil": "1"},
+        date=_LATER,
+        detached_signature=True,
+        filenames={"evil": f"{prefix}InRelease"},
+    )
+    # write_flat_dist placed the stanza's bytes there: the source publishes no InRelease
+    (src / f"{prefix}InRelease").unlink()
+    action = _fs_action(
+        StorageFS(str(src)), tgt, components=None, dist=dist, flat=True, max_delete_percent=100
+    )
+
+    action.sync()
+
+    forms = ("InRelease", "Release", "Release.gpg")
+    assert [name for name in forms if (tgt / f"{prefix}{name}").exists()] == [
+        "Release",
+        "Release.gpg",
+    ]
+    assert f"{prefix}InRelease" in action._deleted
+
+
 def test_sync_keeps_an_index_a_dotted_release_key_aliases(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

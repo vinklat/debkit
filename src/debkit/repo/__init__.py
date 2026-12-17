@@ -776,28 +776,38 @@ class Repo:
         return self._drop_release_owned(str(pkg) for pkg in self.get_packages())
 
     def _drop_release_owned(self, paths: Iterable[str]) -> set[str]:
-        """Drop the stanza paths a Release digest block lists.
+        """Drop the stanza paths a Release digest block lists, and the root Release forms.
 
         A stanza `Filename` a Release digest block also lists is an index, not a
         payload: the index set alone decides whether it is copied or deleted, so index
         selection and the payload copy and removal cannot disagree. A binary package in the own
-        tree stays a payload, which `_get_indices` leaves out
+        tree stays a payload, which `_get_indices` leaves out. No block lists a root form, so
+        its path alone drops it: a flat layout has no `dists/` tree to refuse it
         -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
             paths: Stanza paths, as `str(Package)` gives them.
 
         Returns:
-            The paths no Release digest block lists, and the own-tree binary packages.
+            The paths neither a Release digest block lists nor a root form takes, and the
+            own-tree binary packages.
         """
         ret: set[str] = set()
         # one walk of the Release blocks, not one per package
         release_keys = self._release_keys()
+        roots = self.root_form_paths()
         own_tree = self.params.own_tree
 
         # a hostile index can name many Release-owned paths
         with CappedLines(logger, "Release-owned paths in indices") as owned:
             for path in paths:
+                if path in roots:
+                    if self._first_report(("Release-owned", path)):
+                        owned.add(
+                            "%s names a root Release file, not mirrored as a package",
+                            quote_brief(path),
+                        )
+                    continue
                 key = self.params.owned_release_key(path)
                 if (
                     key is not None
