@@ -205,9 +205,7 @@ class ActionPkg(Action):
             # lists the root once; a flat layout has no `dists/` tree to nest in, so it never
             # lists -> [VALIDATION.md](VALIDATION.md#index-selection)
             if not self.target_repo.params.is_flat:
-                existing = self.target_repo.held_paths()
-                if existing is not None:
-                    self.target_repo.refuse_nested_dists(existing)
+                self.target_repo.checked_listing(probe_unlisted=False)
             self.target_repo.setup(fields=DEFAULT_REPO_FIELDS)
         return self.target_repo.snapshot()
 
@@ -276,8 +274,9 @@ class ActionPkg(Action):
 
         with recorded_write(self.target_repo.storage, self.history_retention):
             target_before = self._load_target_or_setup()
-            # an insert into a dist it holds never lists the root, so a nesting dist is found
-            # by its Release -> [VALIDATION.md](VALIDATION.md#index-selection)
+            # every insert probes the trees it writes, also after creating its dist, which
+            # listed the root when it could; an insert into a dist it holds never lists
+            # -> [VALIDATION.md](VALIDATION.md#index-selection)
             self.target_repo.probe_nested_dists([self.component])
             binary_archs = self.target_repo.binary_archs()
             for filename in filenames:

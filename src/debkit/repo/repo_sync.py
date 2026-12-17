@@ -259,8 +259,7 @@ class RepoSync(Repo):
             proved the source publishes, and the deletions withheld for another dist.
         """
         _refuse_unmirrorable(self)
-        listed = target_repo.held_paths()
-        target_repo.refuse_nested_dists(listed)
+        listed = target_repo.checked_listing(probe_unlisted=True)
         can_list = listed is not None
         existing_files = listed if listed is not None else set()
 

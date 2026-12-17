@@ -243,6 +243,31 @@ def test_held_paths_is_none_only_when_the_storage_cannot_list(
     assert RepoRW(storage, make_params()).held_paths() == expected
 
 
+@pytest.mark.parametrize("probe_unlisted", [True, False])
+def test_checked_listing_refuses_a_nested_dist_its_listing_names(probe_unlisted: bool) -> None:
+    storage = make_storage_mock(list_result=["dists/bookworm/updates/Release"])
+    repo = RepoRW(storage, RepoParams("bookworm", ["main"], ["amd64"]))
+
+    with pytest.raises(RepoReadException, match="nest in one dists/ tree"):
+        repo.checked_listing(probe_unlisted=probe_unlisted)
+
+    storage.exists.assert_not_called()
+
+
+@pytest.mark.parametrize(("probe_unlisted", "probes"), [(True, 4), (False, 0)])
+def test_checked_listing_probes_an_unlisted_target_only_when_asked(
+    probe_unlisted: bool, probes: int
+) -> None:
+    """`check` reads no claim without a listing and an insert probes what it writes itself, so
+    only a sync or a `remove` asks for the probe."""
+    storage = make_storage_mock(list_raises=StorageNotSupportedException("list"))
+    storage.exists.return_value = False
+    repo = RepoRW(storage, RepoParams("bookworm/updates", ["main"], ["amd64"]))
+
+    assert repo.checked_listing(probe_unlisted=probe_unlisted) is None
+    assert storage.exists.call_count == probes
+
+
 def test_held_paths_propagates_a_programming_not_implemented_error() -> None:
     """Only txstore's capability stub means "cannot list"; a bare one is a bug, not a listing."""
     storage = make_storage_mock(list_raises=NotImplementedError())
@@ -404,8 +429,8 @@ def test_remove_pkg_keeps_every_payload_while_another_dist_does_not_load(
 
 
 def _shared_root(repo: RepoRW, *, with_digests: bool = False) -> SharedRoot:
-    """The claims against the repo's own listing, as every write reads them."""
-    return repo.shared_root(repo.held_paths(), with_digests=with_digests)
+    """The claims against the repo's own checked listing, as every write reads them."""
+    return repo.shared_root(repo.checked_listing(probe_unlisted=False), with_digests=with_digests)
 
 
 def test_shared_root_of_a_flat_layout_lists_nothing() -> None:

@@ -9,11 +9,10 @@ participant "Storage\n(target)" as TStor
 ActionSync -> Src: build_sync_lists(target, indices_only, budget)
 Src -> Src: _refuse_unmirrorable()
 note right: an index whose every stanza was refused\nor unsafe -> RepoSyncException
-Src -> Tgt: held_paths()
+Src -> Tgt: checked_listing(probe_unlisted=True)
 Tgt -> TStor: list()
-Tgt --> Src: existing objects, or None\n[StorageNotSupportedException on http]
-Src -> Tgt: refuse_nested_dists(listing)
 note right: dists named by their Release keys;\nwithout a listing, probe each nesting\ndist's Release -> RepoReadException
+Tgt --> Src: existing objects, or None\n[StorageNotSupportedException on http]
 
 Src -> Src: _get_indices()
 Src -> Src: _select()\n(select_from_release, then log drops once per repository)

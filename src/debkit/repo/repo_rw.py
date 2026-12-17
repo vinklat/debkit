@@ -145,8 +145,7 @@ class RepoRW(Repo):
             return False
 
         # a flat layout has no `dists/` tree to share, so it is never listed
-        existing = None if self.params.is_flat else self.held_paths()
-        self.refuse_nested_dists(existing)
+        existing = None if self.params.is_flat else self.checked_listing(probe_unlisted=True)
         shared = self.shared_root(existing)
         for filename in sorted(removed):
             if not shared.deletable(filename):
@@ -175,26 +174,44 @@ class RepoRW(Repo):
             if arch != SOURCE_ARCH and (arch or self.params.is_flat)
         ]
 
-    def refuse_nested_dists(self, existing: set[str] | None) -> None:
-        """Refuse a root where another dist nests in this one's `dists/` tree, or the reverse.
+    def checked_listing(self, *, probe_unlisted: bool) -> set[str] | None:
+        """List this repository's storage, refusing a nested dist before any claim is read.
 
-        The one nesting guard of every write and of a `check` that lists, run before any claim
-        is read, since a nested dist's tree would read as the own one's. A listing names every
-        other dist; without one, a dist is found by probing its root Release
-        -> [VALIDATION.md](VALIDATION.md#index-selection).
+        The one nesting guard of a sync, a `remove`, a `check`, and an insert that creates its
+        dist: a nested dist's tree would read as the own one's, so `shared_root()` takes only
+        a listing this returned. A listing names every other dist; without one, a dist is
+        found by probing its root Release -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
-            existing: Paths this repository's storage listing returned; None probes instead.
-                A flat layout, or one with no dist, has no `dists/` tree, so it neither
-                refuses nor probes.
+            probe_unlisted: Probe when the storage cannot list. A `check` reads no claim then,
+                and an insert probes the component it writes itself, so neither asks.
 
         Raises:
             RepoReadException: Another dist nests with this one.
-            StorageException: A probe fails.
+            StorageException: The listing or a probe fails.
+
+        Returns:
+            Every listed path, or None when the storage cannot list.
         """
-        if existing is None:
+        existing = self.held_paths()
+        if existing is not None:
+            self.refuse_nested_dists(existing)
+        elif probe_unlisted:
             self.probe_nested_dists()
-            return
+        return existing
+
+    def refuse_nested_dists(self, existing: set[str]) -> None:
+        """Refuse a root where another dist nests in this one's `dists/` tree, or the reverse.
+
+        A flat layout, or one with no dist, has no `dists/` tree, so it never refuses
+        -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Args:
+            existing: Paths this repository's storage listing returned.
+
+        Raises:
+            RepoReadException: Another dist nests with this one.
+        """
         refuse_overlap(self.params, listed_dists(existing))
 
     def probe_nested_dists(self, components: Iterable[str] = ()) -> None:
@@ -319,9 +336,9 @@ class RepoRW(Repo):
         -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
-            existing: Paths `held_paths()` returned, after `refuse_nested_dists()` ran on
-                them; None when the storage cannot list. A nested dist's tree would read as
-                the own one's, so there is no listing of its own here.
+            existing: Paths `checked_listing()` returned; None when the storage cannot
+                list. A nested dist's tree would read as the own one's, so there is no
+                listing of its own here.
             with_digests: Also collect the digests the other dists record, for a caller that
                 judges a payload's bytes. Defaults to False.
 
@@ -355,10 +372,9 @@ class RepoRW(Repo):
             listing; both lists empty and the claims unknown when the storage cannot list,
             which reads no claim and so probes for no nesting dist either.
         """
-        existing_files = self.held_paths()
+        existing_files = self.checked_listing(probe_unlisted=False)
         if existing_files is None:
             return ConsistencyLists([], [], unlisted_shared_root(self.params))
-        self.refuse_nested_dists(existing_files)
 
         missing = missing_payloads(named.payloads, existing_files)
         shared = self.shared_root(existing_files, with_digests=with_digests)

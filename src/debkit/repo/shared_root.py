@@ -386,7 +386,7 @@ def shared_root_claims(
             False: a caller that only deletes keeps them out of memory.
 
     A dist nested with the own one would read its tree as the own one's, so a caller refuses
-    nesting first -> `RepoRW.refuse_nested_dists`.
+    nesting first -> `RepoRW.checked_listing`.
 
     Returns:
         The claims; none for a flat layout, which has no `dists/` tree, and unknown when the
