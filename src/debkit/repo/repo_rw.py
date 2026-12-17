@@ -289,15 +289,18 @@ class RepoRW(Repo):
 
         The Release is already loaded, so its digest block costs nothing, while
         `metadata_agrees` is a round trip per key and a full Debian Release lists hundreds of
-        indices -> [VALIDATION.md](VALIDATION.md#index-selection).
+        indices -> [VALIDATION.md](VALIDATION.md#index-selection). An unloaded Release keeps a
+        digest block that failed its checksum, so it settles no index.
 
         Args:
             path: The index's storage path, identical in both repositories.
             digests: The digests another repository's Release records for it.
 
         Returns:
-            True when this Release records matching digests under its own layout's key.
+            True when this loaded Release records matching digests under its own layout's key.
         """
+        if not self.release.is_loaded:
+            return False
         held = self.release.digests.get(self.params.release_key(path))
         if not held:
             return False

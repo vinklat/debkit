@@ -1801,6 +1801,25 @@ def test_release_agrees_uses_the_target_layout_key() -> None:
     assert tgt.release_agrees(moved.path, dict(moved.digests)) is True
 
 
+def test_release_agrees_is_false_for_an_unloaded_release() -> None:
+    """An unloaded target keeps the digest block that failed its checksum, which settles
+    nothing → VALIDATION.md#index-selection."""
+    entry = _entry("Packages.xz", prefix="bookworm")
+    _, tgt = _two_repos(
+        src_components={"main": {"amd64": []}},
+        tgt_components={"main": {"amd64": []}},
+        tgt_list=[],
+        listed=[entry],
+        tgt_listed=[entry],
+        flat=True,
+    )
+    assert tgt.release_agrees(entry.path, dict(entry.digests)) is True
+
+    tgt.release.content_sha256 = None
+
+    assert tgt.release_agrees(entry.path, dict(entry.digests)) is False
+
+
 # --- source packages ----------------------------------------------------------------------------
 
 
