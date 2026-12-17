@@ -315,7 +315,7 @@ class RepoParams:
 
         Returns:
             True for a key under `dists/<dist>/` whose suffix is in `BINARY_PACKAGE_SUFFIXES`,
-            both compared in exact case; False for a flat layout.
+            both compared in exact case; False for a flat layout or a missing dist.
         """
         prefix = self.indices_prefix
         return (
