@@ -48,7 +48,7 @@ def write_dist(
             publish, recorded with the digest of empty content.
         component: The one component, which may hold `/`; defaults to `main`.
         release_components: The root Release `Components` field; defaults to `component`.
-        in_dist_tree: Place each payload under `dists/<dist>/`, as Docker and MongoDB do.
+        in_dist_tree: Place each payload under `dists/<dist>/`, as some repositories do.
     """
     stanzas: list[str] = []
     files: dict[str, bytes] = {}

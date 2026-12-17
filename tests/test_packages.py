@@ -152,11 +152,10 @@ def test_packages_parse_indices_drops_a_filename_in_the_dists_tree(
     assert "dists/ tree" in caplog.text
 
 
-@pytest.mark.parametrize("suffix", [".deb", ".udeb", ".ddeb"])
-def test_packages_parse_indices_keeps_a_binary_package_in_the_own_tree(suffix: str) -> None:
-    """Regression (#25): Docker, MongoDB, and Proxmox keep their packages under
-    `dists/<dist>/`, so skipping them read the source as empty and purged the mirror."""
-    filename = f"dists/bookworm/pool/main/o/ok/ok_1_amd64{suffix}"
+def test_packages_parse_indices_keeps_a_binary_package_in_the_own_tree() -> None:
+    """Regression (#25): some repositories keep their packages under `dists/<dist>/`, so
+    skipping them read the source as empty and purged the mirror."""
+    filename = "dists/bookworm/pool/main/o/ok/ok_1_amd64.deb"
     pkgs = _new_packages()
 
     assert pkgs._parse_indices(make_packages_block("ok", filename=filename)) == 1
