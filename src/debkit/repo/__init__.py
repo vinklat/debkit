@@ -79,7 +79,7 @@ class NamedKeys:
     payloads: frozenset[str]
     refused: frozenset[str]
 
-    def owned(self) -> frozenset[str]:
+    def indices_and_payloads(self) -> frozenset[str]:
         """The index and payload keys; on a target, the only keys a sync may delete.
 
         Returns:
@@ -93,7 +93,7 @@ class NamedKeys:
         Returns:
             The indices, the payloads, and the refused keys.
         """
-        return self.owned() | self.refused
+        return self.indices_and_payloads() | self.refused
 
 
 class RepoReadException(Exception):

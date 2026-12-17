@@ -148,7 +148,7 @@ def deletion_candidates(old: NamedKeys, new: NamedKeys, held: set[str], own_tree
         that are no own index key) ∩ held`.
     """
     refused = {key for key in new.refused if not is_own_index_key(key, own_tree)}
-    return held & (old.owned() - new.owned() - refused)
+    return held & (old.indices_and_payloads() - new.indices_and_payloads() - refused)
 
 
 def _refuse_unmirrorable(source: Repo) -> None:
@@ -290,7 +290,7 @@ class RepoSync(Repo):
                 roots = target_repo.root_form_paths()
                 budget.charge(
                     len(set(pass_plan.delete) - roots),
-                    lambda: len((old.owned() - roots) & existing_files),
+                    lambda: len((old.indices_and_payloads() - roots) & existing_files),
                 )
 
         logger.info("     indices: %d objects", len(indices))

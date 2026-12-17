@@ -29,7 +29,7 @@ note over Src: every other entry select_index_entry keeps\nand _index_path_is_sa
 
 Src -> Src: _plan_pass: repair and deletion passes\n(skipped with --indices-only)
 Src -> Tgt: listed_named_keys()
-note right: delete = (target owned - source named) & listing
+note right: delete = (target indices and payloads - source named) & listing
 Src -> Tgt: shared_root(listing): load every other dist unverified
 note right: a deletion another dist may claim is withheld;\nan unknown root deletes only own-tree non-payload keys;\na payload another dist pins is overwritten only with the bytes it holds
 Src -> Src: budget.charge(deletions)
