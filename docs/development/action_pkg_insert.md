@@ -81,7 +81,8 @@ is in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
 wiring (begin/commit on success, discard on failure, no-op on a non-transactional storage);
 `tests/test_repo_rw.py` covers the index mutations; `tests/test_debfile.py` and
 `tests/test_changes.py` cover the upload-name refusals; `tests/test_debfile.py` drops a control
-file's `Filename`, `Size`, and digests in any case; `tests/test_changes.py` reads `Architecture` and
+file's `Filename`, `Size`, and digests in any case; `tests/test_repo_package.py` reads a stanza's
+fields in any case and writes one field per name; `tests/test_changes.py` reads `Architecture` and
 `Checksums-Sha256` named in any case; `tests/test_stanza.py` covers `FieldMap`;
 `tests/test_action_pkg.py` refuses other bytes under a held pool key on a real `StorageFS` and keeps
 a peer's insert committed while the run waited for the lock; `tests/test_action_pkg.py` also refuses

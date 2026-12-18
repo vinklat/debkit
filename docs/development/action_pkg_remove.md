@@ -6,6 +6,7 @@ is applied in memory by `RepoRW.remove_pkg`, and the payload deletes and index r
 one transaction. Rules are owned by [STYLE.md](../../STYLE.md#layers) (action layer),
 [CONFIG.md](../../CONFIG.md#remove) (flags),
 [VALIDATION.md](../../VALIDATION.md#package-pattern-matching) (pattern rules),
+[VALIDATION.md](../../VALIDATION.md#field-names) (pattern key names),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which index files load),
 [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics) (no-match semantics),
 [STORAGE.md](../../STORAGE.md#construction) (redirect scope),
@@ -58,18 +59,19 @@ is in [examples.md](../guides/examples.md#remove-packages).
 `tests/test_argtypes.py` covers pattern parsing, length, and compilation; `tests/test_action_pkg.py`
 covers the no-match `ActionException`, the transaction wiring, a peer's removal committed while the
 run waited for the lock, and a removal that leaves an unlisted per-arch `Release` untouched, with
-and without digest verification; `tests/test_packages.py` covers `Packages.remove()` and its
-filename-safety check; `tests/test_repo_rw.py` removes an `all` payload from a real `StorageFS` and
-keeps a payload another dist lists; `tests/test_action.py` covers that only a target opened with a
-`GnuPG` follows redirects, the note `recorded_write` leaves for each transaction outcome, and the
-`Transaction closed.` log; `tests/test_cli_main.py` covers how the CLI reports the notes →
-[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
+and without digest verification; `tests/test_packages.py` covers `Packages.remove()`, a pattern key
+in any case, and its filename-safety check; `tests/test_repo_rw.py` removes an `all` payload from a
+real `StorageFS` and keeps a payload another dist lists; `tests/test_action.py` covers that only a
+target opened with a `GnuPG` follows redirects, the note `recorded_write` leaves for each
+transaction outcome, and the `Transaction closed.` log; `tests/test_cli_main.py` covers how the CLI
+reports the notes → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
 [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 
 - [STYLE.md](../../STYLE.md#layers), [CONFIG.md](../../CONFIG.md#remove),
   [VALIDATION.md](../../VALIDATION.md#package-pattern-matching),
+  [VALIDATION.md](../../VALIDATION.md#field-names),
   [VALIDATION.md](../../VALIDATION.md#index-loading),
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics),
   [STORAGE.md](../../STORAGE.md#construction), [STORAGE.md](../../STORAGE.md#transactions),

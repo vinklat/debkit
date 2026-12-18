@@ -254,8 +254,9 @@ Parsed by `Release.parse()` through the email parser and written by `Release.ser
 
 ## Sources stanzas
 
-Parsed by `Sources._expand_stanza()`. Each stanza names several payload files under one `Directory`;
-every file becomes one record keyed by `<directory>/<name>`.
+Parsed by `Sources._expand_stanza()`; names compared → [Field names](#field-names). Each stanza
+names several payload files under one `Directory`; every file becomes one record keyed by
+`<directory>/<name>`.
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
@@ -308,12 +309,13 @@ requires UTF-8 control data; indices → [Index decoding](#index-decoding).
 ## Repeated fields
 
 Implemented by `Changes.parse()`, `Release.parse()`, and the `Sources` stanza expansion;
-`Package.parse()` reads stanzas through `debian.deb822`, which keeps the last value.
+`Package.parse()` reads stanzas through `debian.deb822`, which keeps the last value; names compared
+→ [Field names](#field-names).
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
-| `.changes` | No field appears twice, as dpkg refuses one: its digests and architectures gate the insert; names compared → [Field names](#field-names). | → `ChangesException` (Read) |
-| `Release` and `Sources` | A repeated field keeps its last value, so a sloppy mirror still syncs; names compared → [Field names](#field-names). | — |
+| `.changes` | No field appears twice, as dpkg refuses one: its digests and architectures gate the insert. | → `ChangesException` (Read) |
+| `Release` and `Sources` | A repeated field keeps its last value, so a sloppy mirror still syncs. | — |
 
 ## Blank lines
 
@@ -386,6 +388,7 @@ before the target is read; `Packages.remove()` matches the compiled patterns; fl
 | -- | -- | -- |
 | Shape | Non-empty JSON object mapping package field names to regex strings; any field, no allow-list. | Invalid JSON, another JSON type, `{}`, or a non-string value → `ArgumentTypeError` (Usage) |
 | Match | Every supplied field pattern matches, using `re.search` without anchoring. | — |
+| Field name | A key names a field as the stanza does, names compared → [Field names](#field-names): `package` matches `Package`. | — |
 | Length | At most 500 characters per pattern; checked before compilation. | Longer → `ArgumentTypeError` (Usage) |
 | Backtracking | Patterns are trusted operator input and are not checked for catastrophic backtracking; anyone who sets the pattern can already remove every package. | — |
 | Compiles | Every pattern compiles with `re.compile`. | `re.error` → `ArgumentTypeError` (Usage) |

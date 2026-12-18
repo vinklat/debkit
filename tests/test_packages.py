@@ -718,6 +718,17 @@ def test_packages_remove_rejects_leading_slash() -> None:
         pkgs.remove({"Package": re.compile("evil")})
 
 
+def test_packages_remove_matches_a_pattern_key_in_any_case() -> None:
+    """A `package` key matched no field while field names were compared with case."""
+    pkgs = _new_packages()
+    pkgs.packages = {
+        "pool/foo.deb": make_package("pool/foo.deb", Package="foo"),
+        "pool/bar.deb": make_package("pool/bar.deb", Package="bar"),
+    }
+    assert pkgs.remove({"package": re.compile("^foo$")}) == {"pool/foo.deb"}
+    assert "pool/bar.deb" in pkgs.packages
+
+
 def test_packages_remove_no_match_returns_false() -> None:
     pkgs = _new_packages()
     pkgs.packages = {"pool/foo.deb": make_package("pool/foo.deb", Package="foo")}

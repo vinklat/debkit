@@ -6,7 +6,7 @@ rebuilt by name. Rules are owned by [CONFIG.md](../../CONFIG.md#sync) (flags),
 [VALIDATION.md](../../VALIDATION.md#repository-index-paths) (index paths),
 [VALIDATION.md](../../VALIDATION.md#index-selection) (selection and skip rules),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which listed files load),
-[VALIDATION.md](../../VALIDATION.md#field-names) (Release and Sources field names),
+[VALIDATION.md](../../VALIDATION.md#field-names) (index field names),
 [VALIDATION.md](../../VALIDATION.md#index-exclude-globs) (exclude globs),
 [VALIDATION.md](../../VALIDATION.md#filename-safety) (unsafe listed paths dropped, own-tree payloads
 kept), [STYLE.md](../../STYLE.md#logging) (capped warnings),
