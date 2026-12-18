@@ -16,7 +16,7 @@ from debkit.repo.params import SOURCE_ARCH, is_safe_name
 from debkit.repo.stanza import FieldMap, parse_stanza, repeated_names
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
 
     from txstore import Storage
 
@@ -64,7 +64,7 @@ class Changes(HexDigests):
         return self._fields
 
     @fields.setter
-    def fields(self, fields: Mapping[str, str]) -> None:
+    def fields(self, fields: Mapping[str, str] | Iterable[tuple[str, str]]) -> None:
         self._fields = FieldMap(fields)
 
     def parse(self, enc_data: bytes) -> None:
@@ -111,7 +111,7 @@ class Changes(HexDigests):
             raise ChangesException(
                 f"repeated field: {', '.join(quote_brief(name) for name in repeated)}"
             )
-        self.fields = FieldMap(parsed.items())
+        self.fields = parsed.items()
 
         if CHECKSUMS_SHA256 not in self.fields:
             raise ChangesException("No SHA256 checksums found")

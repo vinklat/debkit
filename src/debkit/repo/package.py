@@ -12,7 +12,7 @@ from debkit._escape import quote_brief
 from debkit.repo.stanza import FieldMap
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
 
 MANDATORY_FIELDS = ["Package", "Filename", "Size"]
 
@@ -52,7 +52,7 @@ class Package:
         return self._fields
 
     @fields.setter
-    def fields(self, fields: Mapping[str, str]) -> None:
+    def fields(self, fields: Mapping[str, str] | Iterable[tuple[str, str]]) -> None:
         self._fields = FieldMap(fields)
 
     def __repr__(self) -> str:

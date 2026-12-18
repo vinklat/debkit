@@ -314,7 +314,7 @@ class Release(HexDigests):
         return self._fields
 
     @fields.setter
-    def fields(self, fields: Mapping[str, str]) -> None:
+    def fields(self, fields: Mapping[str, str] | Iterable[tuple[str, str]]) -> None:
         self._fields = FieldMap(fields)
 
     def reset(self) -> None:
@@ -428,7 +428,7 @@ class Release(HexDigests):
             logger.warning("Release: more than one paragraph; reading the first, as apt does")
         # `items()` keeps every repeat, so the last value wins, as apt reads it; a hash block
         # matches whatever the case of its name -> [VALIDATION.md](VALIDATION.md#field-names)
-        self.fields = FieldMap(parsed.items())
+        self.fields = parsed.items()
 
         # a reload replaces the manifest: a key or algorithm the new file drops must
         # not survive from the previous parse
