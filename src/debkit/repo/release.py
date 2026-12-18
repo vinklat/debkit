@@ -624,8 +624,8 @@ class Release(HexDigests):
         """Dump Release object to a dict.
 
         Returns:
-            A dict representation of the Release object: the indices filenames, the fields, and
-            the digests.
+            A dict representation of the Release object: the indices filenames, the fields as a
+            plain dict copy (`RepoJSONEncoder` cannot serialize a `FieldMap`), and the digests.
         """
         return {
             "files": self.found_indices_files,

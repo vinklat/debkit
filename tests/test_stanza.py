@@ -115,15 +115,6 @@ def test_field_map_folds_only_ascii_letters() -> None:
     assert fold_name("PACK\u00c9") == "pack\u00c9"
 
 
-def test_field_map_copy_is_independent() -> None:
-    fields = FieldMap({"Package": "foo"})
-    copied = fields.copy()
-    copied["package"] = "bar"
-
-    assert fields["Package"] == "foo"
-    assert copied == {"Package": "bar"}
-
-
 def test_field_map_equals_a_dict_with_the_same_spellings() -> None:
     assert FieldMap([("a", "1"), ("A", "2")]) == {"a": "2"}
     assert FieldMap({"a": "1"}) != {"A": "1"}

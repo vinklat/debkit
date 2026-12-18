@@ -13,7 +13,6 @@ from email.message import Message
 from email.parser import Parser
 from typing import NamedTuple
 
-
 # Only ASCII letters fold, as apt's `strncasecmp` compares names: `str.lower()` also maps the
 # Kelvin sign U+212A to `k`, so a name apt keeps apart would match a policy name
 _ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
@@ -38,7 +37,9 @@ class FieldMap(MutableMapping[str, str]):
 
     The first spelling of a name is kept and a later value replaces its value, as
     `debian.deb822` merges them, so a seeded `Filename` keeps its spelling while a later
-    `filename:` can never sit beside it as a second field.
+    `filename:` can never sit beside it as a second field. Equality, inherited from
+    `Mapping`, compares the kept spellings as written, so a stanza that only renames a field's
+    case counts as changed.
     """
 
     def __init__(self, fields: Mapping[str, str] | Iterable[tuple[str, str]] = ()) -> None:
@@ -115,14 +116,6 @@ class FieldMap(MutableMapping[str, str]):
             The fields as a dict representation.
         """
         return f"FieldMap({dict(self)!r})"
-
-    def copy(self) -> FieldMap:
-        """Return an independent copy.
-
-        Returns:
-            A new map holding the same fields.
-        """
-        return FieldMap(self)
 
 
 def repeated_names(names: Iterable[str]) -> list[str]:

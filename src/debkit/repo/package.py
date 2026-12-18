@@ -162,7 +162,8 @@ class Package:
         """Return dump of package fields in dict.
 
         Returns:
-            A copy of the package fields.
+            A plain dict copy of the package fields; `RepoJSONEncoder` cannot serialize a
+            `FieldMap`.
         """
         return dict(self.fields)
 
