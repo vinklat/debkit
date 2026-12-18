@@ -38,6 +38,10 @@ _SOURCE_VERSION = re.compile(r"\s+\([^()]*\)$")
 # usable Version is one apt cannot install -> [VALIDATION.md](VALIDATION.md#filename-safety)
 _VERSION = re.compile(r"(?:[0-9]+:)?[A-Za-z0-9][A-Za-z0-9.+~-]*(?<!-)")
 
+# Fields debkit sets from the pool key and the payload; a control file naming one, in any case,
+# would publish its own value or spelling -> [VALIDATION.md](VALIDATION.md#field-names)
+_DEBKIT_FIELDS = (FILENAME_FIELD_KEY, "Size", *SUPPORT_HASH_LIST)
+
 
 class DebFileException(Exception):
     """Exception raised for errors inspecting a ``.deb`` file."""
@@ -232,7 +236,7 @@ class DebFile:
             ) from exc
         package: Package = Package()
         package.parse(control_lines, controls_only=True)
-        for name in (FILENAME_FIELD_KEY, "Size", *SUPPORT_HASH_LIST):
+        for name in _DEBKIT_FIELDS:
             package.fields.pop(name, None)
         package.fields = {FILENAME_FIELD_KEY: "", "Size": "0", **package.fields}
         pkg_name = package.fields.get("Package")

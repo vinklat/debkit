@@ -292,19 +292,18 @@ def test_get_package_drops_the_control_files_filename_size_and_digests() -> None
     payload size, pointing the stanza at another package's path.
     """
     control = _CONTROL + (
-        b"filename: pool/main/o/openssl/libssl3_3.0_amd64.deb\nsize: 1\nsha256: evil\n"
+        b"filename: pool/main/o/openssl/libssl3_3.0_amd64.deb\nsize: 1\n"
+        b"sha256: evil\nMD5sum: evil\n"
     )
     pkg = DebFile(_streaming(control), _PATH, comp="main").get_package()
-    pkg.set_digests({"Size": "99", "SHA256": "good"})
 
-    stanza = pkg.serialize()
-
-    assert stanza.lower().count("filename:") == 1
-    assert "Filename: pool/main/f/foo/foo_1.0_amd64.deb\n" in stanza
-    assert stanza.lower().count("size:") == 1
-    assert "Size: 99\n" in stanza
-    assert stanza.lower().count("sha256:") == 1
-    assert "SHA256: good\n" in stanza
+    assert list(pkg.fields.items()) == [
+        ("Filename", "pool/main/f/foo/foo_1.0_amd64.deb"),
+        ("Size", "0"),
+        ("Package", "foo"),
+        ("Version", "1.0"),
+        ("Architecture", "amd64"),
+    ]
 
 
 def test_get_package_keeps_the_other_control_fields() -> None:
