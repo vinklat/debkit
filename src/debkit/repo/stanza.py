@@ -17,6 +17,29 @@ from typing import NamedTuple
 # Kelvin sign U+212A to `k`, so a name apt keeps apart would match a policy name
 _ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
 
+# name as written -> (shared spelling, folded name): a mirror repeats a few names in every
+# stanza, so each FieldMap stores the shared strings instead of new copies per package; the
+# cache is cleared when full, so unique names from a hostile index cannot grow it
+_NAMES: dict[str, tuple[str, str]] = {}
+_NAMES_MAX = 4096
+
+
+def _shared_name(name: str) -> tuple[str, str]:
+    """Return the shared spelling of a field name and its folded form.
+
+    Args:
+        name: The field name as written.
+
+    Returns:
+        An equal spelling shared across stanzas, and the name to compare.
+    """
+    shared = _NAMES.get(name)
+    if shared is None:
+        if len(_NAMES) >= _NAMES_MAX:
+            _NAMES.clear()
+        shared = _NAMES[name] = (name, name.translate(_ASCII_LOWER))
+    return shared
+
 
 def fold_name(name: str) -> str:
     """Fold a field name for a comparison without case.
@@ -29,7 +52,7 @@ def fold_name(name: str) -> str:
     Returns:
         The name to compare.
     """
-    return name.translate(_ASCII_LOWER)
+    return _shared_name(name)[1]
 
 
 class FieldMap(MutableMapping[str, str]):
@@ -48,8 +71,9 @@ class FieldMap(MutableMapping[str, str]):
         Args:
             fields: The initial fields.
         """
-        # folded name -> (first spelling, value)
-        self._data: dict[str, tuple[str, str]] = {}
+        # folded name -> first spelling, and first spelling -> value; no per-field tuple
+        self._names: dict[str, str] = {}
+        self._values: dict[str, str] = {}
         self.update(fields)
 
     def __getitem__(self, name: str) -> str:
@@ -61,7 +85,7 @@ class FieldMap(MutableMapping[str, str]):
         Returns:
             The field value.
         """
-        return self._data[fold_name(name)][1]
+        return self._values[self._names[fold_name(name)]]
 
     def __setitem__(self, name: str, value: str) -> None:
         """Set a field value, keeping the first spelling of its name.
@@ -70,9 +94,8 @@ class FieldMap(MutableMapping[str, str]):
             name: The field name, any case.
             value: The new value.
         """
-        key = fold_name(name)
-        spelling = self._data[key][0] if key in self._data else name
-        self._data[key] = (spelling, value)
+        spelling, key = _shared_name(name)
+        self._values[self._names.setdefault(key, spelling)] = value
 
     def __delitem__(self, name: str) -> None:
         """Delete a field.
@@ -80,7 +103,7 @@ class FieldMap(MutableMapping[str, str]):
         Args:
             name: The field name, any case.
         """
-        del self._data[fold_name(name)]
+        del self._values[self._names.pop(fold_name(name))]
 
     def __contains__(self, name: object) -> bool:
         """Report whether a field is present.
@@ -91,7 +114,7 @@ class FieldMap(MutableMapping[str, str]):
         Returns:
             True when the field is present.
         """
-        return isinstance(name, str) and fold_name(name) in self._data
+        return isinstance(name, str) and fold_name(name) in self._names
 
     def __iter__(self) -> Iterator[str]:
         """Iterate the first spelling of each name, in insertion order.
@@ -99,7 +122,7 @@ class FieldMap(MutableMapping[str, str]):
         Returns:
             An iterator over the field names.
         """
-        return (spelling for spelling, _ in self._data.values())
+        return iter(self._values)
 
     def __len__(self) -> int:
         """Return the number of fields.
@@ -107,7 +130,7 @@ class FieldMap(MutableMapping[str, str]):
         Returns:
             The number of fields.
         """
-        return len(self._data)
+        return len(self._values)
 
     def __repr__(self) -> str:
         """Return a representation of the fields.

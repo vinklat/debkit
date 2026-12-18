@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from debkit.repo import stanza
 from debkit.repo.stanza import FieldMap, fold_name, parse_stanza, repeated_names
 
 
@@ -118,6 +119,24 @@ def test_field_map_folds_only_ascii_letters() -> None:
 def test_field_map_equals_a_dict_with_the_same_spellings() -> None:
     assert FieldMap([("a", "1"), ("A", "2")]) == {"a": "2"}
     assert FieldMap({"a": "1"}) != {"A": "1"}
+
+
+def test_field_maps_share_one_stored_name_across_stanzas() -> None:
+    """A mirror repeats a few names in every stanza; each map stores the shared string."""
+    first = FieldMap({"".join(["Pack", "age"]): "a"})
+    second = FieldMap({"".join(["Pack", "age"]): "b"})
+
+    assert next(iter(first)) is next(iter(second))
+
+
+def test_field_map_name_cache_stays_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unique names from a hostile index cannot grow the shared-name cache past its limit."""
+    monkeypatch.setattr(stanza, "_NAMES", {})
+    monkeypatch.setattr(stanza, "_NAMES_MAX", 4)
+    fields = FieldMap((f"X-{i}", "1") for i in range(10))
+
+    assert len(stanza._NAMES) <= 4
+    assert fields["x-9"] == "1"
 
 
 def test_repeated_names_compares_without_case() -> None:
