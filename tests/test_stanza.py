@@ -105,13 +105,14 @@ def test_field_map_misses_an_absent_name() -> None:
         fields["Version"]
 
 
-def test_field_map_folds_only_an_ascii_name() -> None:
-    """`str.lower()` maps the Kelvin sign to `k`; apt's `strncasecmp` does not."""
-    fields = FieldMap({"Package": "foo"})
+def test_field_map_folds_only_ascii_letters() -> None:
+    """apt's `strncasecmp` folds ASCII letters only; `str.lower()` maps the Kelvin sign to `k`."""
+    fields = FieldMap({"Package": "foo", "Pack\u00e9": "bar"})
 
     assert "Pac\u212aage" not in fields
-    assert fold_name("Pac\u212aage") == "Pac\u212aage"
-    assert fold_name("PacKage") == "package"
+    assert fields["PACK\u00e9"] == "bar"
+    assert fold_name("Pac\u212aage") == "pac\u212aage"
+    assert fold_name("PACK\u00c9") == "pack\u00c9"
 
 
 def test_field_map_copy_is_independent() -> None:

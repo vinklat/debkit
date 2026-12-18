@@ -223,7 +223,7 @@ Implemented by `FieldMap` in `repo/stanza.py`, which holds the fields of a `Pack
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
-| Case | Names are compared without ASCII case, as apt and dpkg read them: `filename:` is `Filename`. A non-ASCII name matches only itself, as apt's `strncasecmp` reads it. | — |
+| Case | Names are compared without ASCII case, as apt and dpkg read them: `filename:` is `Filename`. Only ASCII letters fold, as apt's `strncasecmp` compares them: the Kelvin sign is not `K`. | — |
 | Spelling | The first spelling of a name is kept and a later value replaces its value, so a stanza is written with one field per name. | — |
 | `.deb` control | `Filename`, `Size`, and every digest field the control file names, in any case, are dropped; debkit sets them from the pool key and the payload. | — |
 | Hash blocks | A `Release` hash block is matched whatever the case of its name and written in txstore's spelling, such as `SHA256`. | — |

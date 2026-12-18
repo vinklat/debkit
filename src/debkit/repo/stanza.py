@@ -6,6 +6,7 @@ Debian Policy 5.1 field names ignore case, as apt and dpkg read them
 
 from __future__ import annotations
 
+import string
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, MutableMapping
 from email.message import Message
@@ -13,11 +14,15 @@ from email.parser import Parser
 from typing import NamedTuple
 
 
+# Only ASCII letters fold, as apt's `strncasecmp` compares names: `str.lower()` also maps the
+# Kelvin sign U+212A to `k`, so a name apt keeps apart would match a policy name
+_ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
+
 def fold_name(name: str) -> str:
     """Fold a field name for a comparison without case.
 
-    Only an ASCII name folds: `str.lower()` maps the Kelvin sign U+212A to `k`, so a name
-    apt keeps apart would match a policy name here.
+    Only ASCII letters fold, as apt compares names; any other character matches only itself.
 
     Args:
         name: The field name as written.
@@ -25,7 +30,7 @@ def fold_name(name: str) -> str:
     Returns:
         The name to compare.
     """
-    return name.lower() if name.isascii() else name
+    return name.translate(_ASCII_LOWER)
 
 
 class FieldMap(MutableMapping[str, str]):
