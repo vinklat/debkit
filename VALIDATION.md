@@ -223,10 +223,11 @@ Implemented by `FieldMap` in `repo/stanza.py`, which holds the fields of a `Pack
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
-| Case | Names are compared without ASCII case, as apt and dpkg read them: `filename:` is `Filename`. Only ASCII letters fold, as apt's `strncasecmp` compares them: the Kelvin sign is not `K`. | — |
-| Spelling | The first spelling of a name is kept and a later value replaces its value, so a stanza is written with one field per name. | — |
+| Case | Names are compared without ASCII case, as apt and dpkg read them: `filename:` is `Filename`. | — |
+| Non-ASCII | Only ASCII letters fold, as apt's `strncasecmp` compares them: the Kelvin sign is not `K`. | — |
+| Spelling | The first spelling of a name is kept, so a stanza is written with one field per name; which repeated value survives → [Repeated fields](#repeated-fields). | — |
 | `.deb` control | `Filename`, `Size`, and every digest field the control file names, in any case, are dropped; debkit sets them from the pool key and the payload. | — |
-| Hash blocks | A `Release` hash block is matched whatever the case of its name and written in txstore's spelling, such as `SHA256`. | — |
+| Hash blocks | `Release`, `.changes`, and `Sources` hash block names are matched in any case → [CRYPTO.md](CRYPTO.md#checksums). | — |
 
 ## Package stanzas
 
@@ -310,8 +311,8 @@ Implemented by `Changes.parse()`, `Release.parse()`, and the `Sources` stanza ex
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
-| `.changes` | No field appears twice, names compared without case, as dpkg refuses one: its digests and architectures gate the insert. | → `ChangesException` (Read) |
-| `Release` and `Sources` | A repeated field keeps its last value, names compared without case, as apt reads it; a sloppy mirror still syncs. | — |
+| `.changes` | No field appears twice, names compared → [Field names](#field-names), as dpkg refuses one: its digests and architectures gate the insert. | → `ChangesException` (Read) |
+| `Release` and `Sources` | A repeated field keeps its last value, names compared → [Field names](#field-names); a sloppy mirror still syncs. | — |
 
 ## Blank lines
 
