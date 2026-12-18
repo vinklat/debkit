@@ -293,7 +293,7 @@ def test_get_package_drops_the_control_files_filename_size_and_digests() -> None
     """
     control = _CONTROL + (
         b"filename: pool/main/o/openssl/libssl3_3.0_amd64.deb\nsize: 1\n"
-        b"sha256: evil\nMD5sum: evil\n"
+        b"sha256: evil\nMD5sum: evil\nsha1: evil\nSHA512: evil\n"
     )
     pkg = DebFile(_streaming(control), _PATH, comp="main").get_package()
 
