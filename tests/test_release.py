@@ -1321,6 +1321,19 @@ def test_fresh_refuses_an_expired_source() -> None:
         source.check_fresh_against(OLD_DATE, NOW)
 
 
+def test_fresh_refuses_a_source_expired_under_a_lowercase_name() -> None:
+    """A `valid-until:` read as missing, so an expired Release synced."""
+    source = _dated({"Date": NEW_DATE, "valid-until": NEW_DATE})
+    with pytest.raises(ReleaseFreshnessException, match="expired"):
+        source.check_fresh_against(OLD_DATE, NOW)
+
+
+def test_fresh_compares_a_source_date_under_a_lowercase_name() -> None:
+    """A `date:` read as missing, so the source was refused for having no `Date`."""
+    with pytest.raises(ReleaseFreshnessException, match="older"):
+        _dated({"date": OLD_DATE}).check_fresh_against(NEW_DATE, NOW)
+
+
 def test_fresh_refuses_a_source_expired_in_asctime_form() -> None:
     source = _dated({"Date": NEW_DATE, "Valid-Until": "Sat Sep 07 10:00:00 2024"})
     with pytest.raises(ReleaseFreshnessException, match="expired"):

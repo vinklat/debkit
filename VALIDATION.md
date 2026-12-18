@@ -308,9 +308,9 @@ requires UTF-8 control data; indices → [Index decoding](#index-decoding).
 
 ## Repeated fields
 
-Implemented by `Changes.parse()`, `Release.parse()`, and the `Sources` stanza expansion;
-`Package.parse()` reads stanzas through `debian.deb822`, which keeps the last value; names compared
-→ [Field names](#field-names).
+Implemented by `Changes.parse()`, `Release.parse()`, and the `Sources` stanza expansion; names
+compared → [Field names](#field-names). `Package.parse()` reads stanzas through `debian.deb822`,
+which keeps the last value.
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
@@ -388,7 +388,7 @@ before the target is read; `Packages.remove()` matches the compiled patterns; fl
 | -- | -- | -- |
 | Shape | Non-empty JSON object mapping package field names to regex strings; any field, no allow-list. | Invalid JSON, another JSON type, `{}`, or a non-string value → `ArgumentTypeError` (Usage) |
 | Match | Every supplied field pattern matches, using `re.search` without anchoring. | — |
-| Field name | A key names a field as the stanza does, names compared → [Field names](#field-names): `package` matches `Package`. | — |
+| Field name | A key names its field in any case, so `package` matches `Package`; names compared → [Field names](#field-names). | — |
 | Length | At most 500 characters per pattern; checked before compilation. | Longer → `ArgumentTypeError` (Usage) |
 | Backtracking | Patterns are trusted operator input and are not checked for catastrophic backtracking; anyone who sets the pattern can already remove every package. | — |
 | Compiles | Every pattern compiles with `re.compile`. | `re.error` → `ArgumentTypeError` (Usage) |

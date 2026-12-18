@@ -6,7 +6,7 @@ is applied in memory by `RepoRW.remove_pkg`, and the payload deletes and index r
 one transaction. Rules are owned by [STYLE.md](../../STYLE.md#layers) (action layer),
 [CONFIG.md](../../CONFIG.md#remove) (flags),
 [VALIDATION.md](../../VALIDATION.md#package-pattern-matching) (pattern rules),
-[VALIDATION.md](../../VALIDATION.md#field-names) (pattern key names),
+[VALIDATION.md](../../VALIDATION.md#field-names) (field names compared),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which index files load),
 [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics) (no-match semantics),
 [STORAGE.md](../../STORAGE.md#construction) (redirect scope),
