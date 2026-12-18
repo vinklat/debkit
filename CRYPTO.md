@@ -70,7 +70,7 @@ hash-block layer over them is `repo/hashes.py`.
 | `ChecksumOpen`, `calc_digests`, `compare_digests`, `normalize_digests` | txstore; comparison semantics, including that MD5 alone never makes a match → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#digests). |
 | Non-overlapping, unknown, or mismatched digests | `verify_checksum` returns `False`; what each path raises or logs → [Verification failures](#verification-failures). |
 | Hash blocks | `parse_hash_block()` in `repo/hashes.py` splits a `Release` hash field, a `Checksums-<algorithm>` field, or a `Sources` `Files` field into `(digest, size, filename)` triples; a trailing partial run is dropped. |
-| Hash block names | A `Release` hash block, a `.changes` or `Sources` `Checksums-<algorithm>` block, and a `Sources` `Files` block are matched whatever the case of their name; a `Release` block is written in txstore's spelling, such as `SHA256`. |
+| Hash block names | A written `Release` hash block takes the `Algorithms` spelling; names compared → [VALIDATION.md](VALIDATION.md#field-names). |
 | Index skip during sync | The target `Release` digest block is compared before the stored object metadata; which entries that settles → [VALIDATION.md](VALIDATION.md#index-selection). |
 
 ## Verification order

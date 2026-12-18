@@ -227,15 +227,15 @@ Implemented by `FieldMap` in `repo/stanza.py`, which holds the fields of a `Pack
 | Non-ASCII | Only ASCII letters fold, as apt's `strncasecmp` compares them: the Kelvin sign is not `K`. | — |
 | Spelling | The first spelling of a name is kept, so a stanza is written with one field per name; which repeated value survives → [Repeated fields](#repeated-fields). | — |
 | `.deb` control | `Filename`, `Size`, and every digest field the control file names, in any case, are dropped; debkit sets them from the pool key and the payload. | — |
-| Hash blocks | `Release`, `.changes`, and `Sources` hash block names are matched in any case → [CRYPTO.md](CRYPTO.md#checksums). | — |
 
 ## Package stanzas
 
-Parsed and written by `Package.parse()` and `Package.serialize()` through `debian.deb822`.
+Parsed and written by `Package.parse()` and `Package.serialize()` through `debian.deb822`; names
+compared → [Field names](#field-names).
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
-| Mandatory | `Package`, `Filename`, and `Size` are present, names compared without case → [Field names](#field-names). | → `PackageException` (Read) |
+| Mandatory | `Package`, `Filename`, and `Size` are present. | → `PackageException` (Read) |
 | Multi-line value | Continuation lines are kept, so a rewritten index carries `Description` and `Conffiles` unchanged. | — |
 | Encoding | Values are written verbatim as UTF-8; no MIME encoding or rewrapping. | — |
 | Single-line field | `Package`, `Filename`, `Size`, and every digest field hold no line break. | → `PackageException` (Read) |
@@ -243,7 +243,8 @@ Parsed and written by `Package.parse()` and `Package.serialize()` through `debia
 ## Release fields
 
 Parsed by `Release.parse()` through the email parser and written by `Release.serialize()` through
-`debian.deb822`; the hash blocks → [CRYPTO.md](CRYPTO.md#checksums).
+`debian.deb822`; the hash blocks → [CRYPTO.md](CRYPTO.md#checksums); names compared →
+[Field names](#field-names).
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
@@ -311,8 +312,8 @@ Implemented by `Changes.parse()`, `Release.parse()`, and the `Sources` stanza ex
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
-| `.changes` | No field appears twice, names compared → [Field names](#field-names), as dpkg refuses one: its digests and architectures gate the insert. | → `ChangesException` (Read) |
-| `Release` and `Sources` | A repeated field keeps its last value, names compared → [Field names](#field-names); a sloppy mirror still syncs. | — |
+| `.changes` | No field appears twice, as dpkg refuses one: its digests and architectures gate the insert; names compared → [Field names](#field-names). | → `ChangesException` (Read) |
+| `Release` and `Sources` | A repeated field keeps its last value, so a sloppy mirror still syncs; names compared → [Field names](#field-names). | — |
 
 ## Blank lines
 
