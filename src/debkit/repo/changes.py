@@ -65,6 +65,7 @@ class Changes(HexDigests):
 
     @fields.setter
     def fields(self, fields: Mapping[str, str] | Iterable[tuple[str, str]]) -> None:
+        """Copy `fields` into a new FieldMap."""
         self._fields = FieldMap(fields)
 
     def parse(self, enc_data: bytes) -> None:
@@ -111,6 +112,7 @@ class Changes(HexDigests):
             raise ChangesException(
                 f"repeated field: {', '.join(quote_brief(name) for name in repeated)}"
             )
+        # the setter copies the pairs into a FieldMap, which compares names without case
         self.fields = parsed.items()
 
         if CHECKSUMS_SHA256 not in self.fields:

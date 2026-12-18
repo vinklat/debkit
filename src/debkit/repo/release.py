@@ -315,6 +315,7 @@ class Release(HexDigests):
 
     @fields.setter
     def fields(self, fields: Mapping[str, str] | Iterable[tuple[str, str]]) -> None:
+        """Copy `fields` into a new FieldMap."""
         self._fields = FieldMap(fields)
 
     def reset(self) -> None:
@@ -426,14 +427,16 @@ class Release(HexDigests):
         if more_paragraphs:
             # apt reads the first paragraph, so freshness and the index set read it too
             logger.warning("Release: more than one paragraph; reading the first, as apt does")
-        # `items()` keeps every repeat, so the last value wins, as apt reads it; a hash block
-        # matches whatever the case of its name -> [VALIDATION.md](VALIDATION.md#field-names)
+        # `items()` keeps every repeat, so the last value wins, as apt reads it
+        # -> [VALIDATION.md](VALIDATION.md#repeated-fields)
         self.fields = parsed.items()
 
         # a reload replaces the manifest: a key or algorithm the new file drops must
         # not survive from the previous parse
         self.digests = {}
         self.hashfuns = []
+        # `fields` compares names without case, so a hash block matches whatever the case of
+        # its name -> [VALIDATION.md](VALIDATION.md#field-names)
         for hashfun in SUPPORT_HASH_LIST:
             if hashfun in self.fields:
                 self.hashfuns.append(hashfun)
@@ -567,7 +570,7 @@ class Release(HexDigests):
         Returns:
             The serialized Release file fields.
         """
-        # one spelling per name: a plain dict holding two would let Deb822 merge them
+        # a FieldMap holds one spelling per name, so Deb822 has none to merge
         fields = {
             field: _BLANK_CONTINUATION.sub(" .", value) for field, value in self.fields.items()
         }
@@ -625,7 +628,7 @@ class Release(HexDigests):
 
         Returns:
             A dict representation of the Release object: the indices filenames, the fields as a
-            plain dict copy (`RepoJSONEncoder` cannot serialize a `FieldMap`), and the digests.
+            plain dict copy (JSON output cannot serialize a `FieldMap`), and the digests.
         """
         return {
             "files": self.found_indices_files,

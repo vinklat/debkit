@@ -238,6 +238,8 @@ class DebFile:
         package.parse(control_lines, controls_only=True)
         for name in _DEBKIT_FIELDS:
             package.fields.pop(name, None)
+        # placeholders that keep Filename and Size first, in debkit's spelling; set_filename
+        # below and the caller's set_digests fill them
         package.fields = {FILENAME_FIELD_KEY: "", "Size": "0", **package.fields}
         pkg_name = package.fields.get("Package")
         if not isinstance(pkg_name, str) or not _PACKAGE_NAME.fullmatch(pkg_name):

@@ -53,6 +53,7 @@ class Package:
 
     @fields.setter
     def fields(self, fields: Mapping[str, str] | Iterable[tuple[str, str]]) -> None:
+        """Copy `fields` into a new FieldMap."""
         self._fields = FieldMap(fields)
 
     def __repr__(self) -> str:
@@ -155,15 +156,15 @@ class Package:
         Returns:
             The serialized stanza, ending with the blank line that separates stanzas.
         """
-        # one spelling per name: a plain dict holding two would let Deb822 merge them
+        # a FieldMap holds one spelling per name, so Deb822 has none to merge
         return Deb822(dict(self.fields)).dump() + "\n"
 
     def dump(self) -> dict[str, str]:
         """Return dump of package fields in dict.
 
         Returns:
-            A plain dict copy of the package fields; `RepoJSONEncoder` cannot serialize a
-            `FieldMap`.
+            A plain dict copy of the package fields, which JSON output can serialize; a
+            `FieldMap` cannot be.
         """
         return dict(self.fields)
 
