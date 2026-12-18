@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from debkit.repo.stanza import parse_stanza
+from debkit.repo.stanza import FieldMap, fold_name, parse_stanza, repeated_names
 
 
 @pytest.mark.parametrize(
@@ -67,3 +67,67 @@ def test_parse_stanza_reads_empty_input_as_no_fields() -> None:
     assert dict(parsed.items()) == {}
     assert not more_paragraphs
     assert not unreadable
+
+
+def test_field_map_reads_a_name_in_any_case() -> None:
+    """apt and dpkg read `filename:` as `Filename:`, Debian Policy 5.1."""
+    fields = FieldMap({"Filename": "pool/a.deb"})
+
+    assert fields["filename"] == "pool/a.deb"
+    assert fields.get("FILENAME") == "pool/a.deb"
+    assert "fileName" in fields
+
+
+def test_field_map_keeps_the_first_spelling_and_the_last_value() -> None:
+    """A later spelling replaces the value: a stanza never holds two fields for one name."""
+    fields = FieldMap([("Filename", "safe"), ("Size", "9")])
+    fields["filename"] = "evil"
+    fields.update({"SIZE": "1"})
+
+    assert list(fields.items()) == [("Filename", "evil"), ("Size", "1")]
+
+
+def test_field_map_deletes_a_name_in_any_case() -> None:
+    fields = FieldMap({"Components": "main"})
+    del fields["components"]
+
+    assert "Components" not in fields
+    with pytest.raises(KeyError):
+        del fields["Components"]
+
+
+def test_field_map_misses_an_absent_name() -> None:
+    fields = FieldMap({"Package": "foo"})
+
+    assert "Version" not in fields
+    assert 1 not in fields  # type: ignore[comparison-overlap]
+    with pytest.raises(KeyError):
+        fields["Version"]
+
+
+def test_field_map_folds_only_an_ascii_name() -> None:
+    """`str.lower()` maps the Kelvin sign to `k`; apt's `strncasecmp` does not."""
+    fields = FieldMap({"Package": "foo"})
+
+    assert "Pac\u212aage" not in fields
+    assert fold_name("Pac\u212aage") == "Pac\u212aage"
+    assert fold_name("PacKage") == "package"
+
+
+def test_field_map_copy_is_independent() -> None:
+    fields = FieldMap({"Package": "foo"})
+    copied = fields.copy()
+    copied["package"] = "bar"
+
+    assert fields["Package"] == "foo"
+    assert copied == {"Package": "bar"}
+
+
+def test_field_map_equals_a_dict_with_the_same_spellings() -> None:
+    assert FieldMap([("a", "1"), ("A", "2")]) == {"a": "2"}
+    assert FieldMap({"a": "1"}) != {"A": "1"}
+
+
+def test_repeated_names_compares_without_case() -> None:
+    assert repeated_names(["B", "a", "A", "b", "c"]) == ["a", "b"]
+    assert repeated_names(["Package", "Pac\u212aage"]) == []

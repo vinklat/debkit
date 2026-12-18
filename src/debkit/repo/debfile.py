@@ -13,11 +13,11 @@ from typing import IO, TYPE_CHECKING
 
 from debian import debfile
 from debian.arfile import ArError
-from txstore import StorageException, StorageTooLargeException, is_unsafe_path
+from txstore import SUPPORT_HASH_LIST, StorageException, StorageTooLargeException, is_unsafe_path
 
 from debkit._escape import quote_brief
 from debkit.repo.compress import CODECS, CorruptStreamError, SizeLimitError, zstd_decompress
-from debkit.repo.package import Package
+from debkit.repo.package import FILENAME_FIELD_KEY, Package
 from debkit.repo.params import pool_path
 
 if TYPE_CHECKING:
@@ -203,7 +203,8 @@ class DebFile:
 
         The control file comes from the upload, so its `Package`, `Source`, and `Version` fields
         and the upload path are checked before they are published; nothing has been transferred
-        yet.
+        yet. Its `Filename`, `Size`, and digest fields, in any case, are dropped: debkit sets
+        those from the pool key and the payload -> [VALIDATION.md](VALIDATION.md#field-names).
 
         Raises:
             DebFileException: If the control file is not a bytes object.
@@ -229,8 +230,11 @@ class DebFile:
             raise DebFileException(
                 f"control file of {quote_brief(self.path)} is not UTF-8: {exc}"
             ) from exc
-        package: Package = Package(fields={"Filename": "", "Size": "0"})
+        package: Package = Package()
         package.parse(control_lines, controls_only=True)
+        for name in (FILENAME_FIELD_KEY, "Size", *SUPPORT_HASH_LIST):
+            package.fields.pop(name, None)
+        package.fields = {FILENAME_FIELD_KEY: "", "Size": "0", **package.fields}
         pkg_name = package.fields.get("Package")
         if not isinstance(pkg_name, str) or not _PACKAGE_NAME.fullmatch(pkg_name):
             raise DebFileException(

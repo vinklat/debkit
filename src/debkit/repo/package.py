@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import posixpath
-from typing import Any
+from typing import TYPE_CHECKING
 
 from debian.deb822 import Deb822
 from txstore import SUPPORT_HASH_LIST
 
 from debkit._escape import quote_brief
+from debkit.repo.stanza import FieldMap
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 MANDATORY_FIELDS = ["Package", "Filename", "Size"]
 
@@ -30,16 +34,26 @@ class Package:
     """Object containing fields data from Debian package.
 
     Attributes:
-        fields: The package fields.
+        fields: The package fields, names compared without case
+            -> [VALIDATION.md](VALIDATION.md#field-names).
     """
 
-    def __init__(self, fields: dict[str, Any] | None = None) -> None:
+    def __init__(self, fields: Mapping[str, str] | None = None) -> None:
         """Initialize Package with optional pre-populated fields.
 
         Args:
-            fields: Initial field values. Defaults to None.
+            fields: Initial field values, copied. Defaults to None.
         """
-        self.fields: dict[str, Any] = fields if fields else {}
+        self.fields = fields or {}
+
+    @property
+    def fields(self) -> FieldMap:
+        """The package fields, names compared without case."""
+        return self._fields
+
+    @fields.setter
+    def fields(self, fields: Mapping[str, str]) -> None:
+        self._fields = FieldMap(fields)
 
     def __repr__(self) -> str:
         """Return a string representation of the Package.
@@ -141,15 +155,16 @@ class Package:
         Returns:
             The serialized stanza, ending with the blank line that separates stanzas.
         """
-        return Deb822({field: str(data) for field, data in self.fields.items()}).dump() + "\n"
+        # one spelling per name: a plain dict holding two would let Deb822 merge them
+        return Deb822(dict(self.fields)).dump() + "\n"
 
-    def dump(self) -> dict[str, Any]:
+    def dump(self) -> dict[str, str]:
         """Return dump of package fields in dict.
 
         Returns:
-            The package fields.
+            A copy of the package fields.
         """
-        return self.fields
+        return dict(self.fields)
 
     def get_digests(self) -> dict[str, str]:
         """Return all hexdigests from fields.

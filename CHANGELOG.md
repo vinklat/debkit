@@ -5,6 +5,12 @@ release steps → [SETUP.md](SETUP.md#release).
 
 ## Unreleased
 
+| Change | Migration |
+| -- | -- |
+| `.deb` control `Filename` and `Size` | A `.deb` whose control file names `filename:`, `size:`, or a digest field in another case can no longer set the published `Filename`, `Size`, or digests; 0.1.0 to 0.1.5 published its values, so an uploader to the incoming storage could point a stanza at another package's pool path (#11) → [VALIDATION.md](VALIDATION.md#field-names). |
+| `.changes` source upload | `insert` refuses a `.changes` whose `architecture:` names `source` in any case; 0.1.0 to 0.1.5 read only `Architecture` and inserted its `.deb` (#11) → [VALIDATION.md](VALIDATION.md#field-names). |
+| Field names without case | Field names are compared without case, as apt reads them, so a lowercase `checksums-sha256:` in a `.changes`, a `sha256:` block or `components:` in a Release, and an upstream stanza with `filename:` or `directory:` now load; a Release `sha256:` block now produces digests and listed indices (#11) → [VALIDATION.md](VALIDATION.md#field-names). |
+
 ## 0.1.5 - 2026-12-17
 
 Own-tree payloads and asctime Release dates. Release →

@@ -216,13 +216,25 @@ Implemented by `Component.load()` in `repo/component.py`, called through `Repo.l
 | Sources index | A mirrored `Sources` index is never written, so every non-strict load skips an unreadable one. | Logged |
 | Index digest | A digest mismatch is never skipped; the `sync` target resets instead → [Index selection](#index-selection). | → `ChecksumException` (Distrustful) |
 
+## Field names
+
+Implemented by `FieldMap` in `repo/stanza.py`, which holds the fields of a `Package`, `Changes`,
+`Release`, and `Sources` stanza. Debian Policy 5.1 field names ignore case.
+
+| Rule | Constraint | Failure |
+| -- | -- | -- |
+| Case | Names are compared without ASCII case, as apt and dpkg read them: `filename:` is `Filename`. A non-ASCII name matches only itself, as apt's `strncasecmp` reads it. | — |
+| Spelling | The first spelling of a name is kept and a later value replaces its value, so a stanza is written with one field per name. | — |
+| `.deb` control | `Filename`, `Size`, and every digest field the control file names, in any case, are dropped; debkit sets them from the pool key and the payload. | — |
+| Hash blocks | A `Release` hash block is matched whatever the case of its name and written in txstore's spelling, such as `SHA256`. | — |
+
 ## Package stanzas
 
 Parsed and written by `Package.parse()` and `Package.serialize()` through `debian.deb822`.
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
-| Mandatory | `Package`, `Filename`, and `Size` are present. | → `PackageException` (Read) |
+| Mandatory | `Package`, `Filename`, and `Size` are present, names compared without case → [Field names](#field-names). | → `PackageException` (Read) |
 | Multi-line value | Continuation lines are kept, so a rewritten index carries `Description` and `Conffiles` unchanged. | — |
 | Encoding | Values are written verbatim as UTF-8; no MIME encoding or rewrapping. | — |
 | Single-line field | `Package`, `Filename`, `Size`, and every digest field hold no line break. | → `PackageException` (Read) |
@@ -299,7 +311,7 @@ Implemented by `Changes.parse()`, `Release.parse()`, and the `Sources` stanza ex
 | Rule | Constraint | Failure |
 | -- | -- | -- |
 | `.changes` | No field appears twice, names compared without case, as dpkg refuses one: its digests and architectures gate the insert. | → `ChangesException` (Read) |
-| `Release` and `Sources` | A repeated field keeps its last value, so a sloppy mirror still syncs. | — |
+| `Release` and `Sources` | A repeated field keeps its last value, names compared without case, as apt reads it; a sloppy mirror still syncs. | — |
 
 ## Blank lines
 

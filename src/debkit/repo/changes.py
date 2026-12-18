@@ -13,9 +13,11 @@ from debkit.repo.compress import SizeLimitError, read_capped
 from debkit.repo.gnupg import CLEARSIGN_BEGIN, GPGVerifyException, cleartext_body
 from debkit.repo.hashes import CHECKSUMS_SHA256, ChecksumException, HexDigests, parse_hash_block
 from debkit.repo.params import SOURCE_ARCH, is_safe_name
-from debkit.repo.stanza import parse_stanza
+from debkit.repo.stanza import FieldMap, parse_stanza, repeated_names
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from txstore import Storage
 
 logger = logging.getLogger(__name__)
@@ -42,7 +44,8 @@ class Changes(HexDigests):
 
     Attributes:
         storage: Storage backend used to read the file.
-        fields: Parsed header fields from the changes file.
+        fields: Parsed header fields from the changes file, names compared without case
+            -> [VALIDATION.md](VALIDATION.md#field-names).
     """
 
     def __init__(self, storage: Storage) -> None:
@@ -52,8 +55,17 @@ class Changes(HexDigests):
             storage: Storage object
         """
         self.storage = storage
-        self.fields: dict[str, str] = {}
+        self.fields = {}
         super().__init__()
+
+    @property
+    def fields(self) -> FieldMap:
+        """The parsed fields, names compared without case."""
+        return self._fields
+
+    @fields.setter
+    def fields(self, fields: Mapping[str, str]) -> None:
+        self._fields = FieldMap(fields)
 
     def parse(self, enc_data: bytes) -> None:
         """Parse Changes file fields from headers format.
@@ -95,12 +107,11 @@ class Changes(HexDigests):
         # Debian Policy 5.1 field names ignore case, and dpkg refuses a repeated one: a reader
         # keeping another copy would see other digests and architectures than debkit checks
         # -> [VALIDATION.md](VALIDATION.md#repeated-fields)
-        names = [name.lower() for name in parsed]
-        if repeated := sorted({name for name in names if names.count(name) > 1}):
+        if repeated := repeated_names(parsed):
             raise ChangesException(
                 f"repeated field: {', '.join(quote_brief(name) for name in repeated)}"
             )
-        self.fields = dict(parsed.items())
+        self.fields = FieldMap(parsed.items())
 
         if CHECKSUMS_SHA256 not in self.fields:
             raise ChangesException("No SHA256 checksums found")
