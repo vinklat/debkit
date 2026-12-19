@@ -388,7 +388,7 @@ before the target is read; `Packages.remove()` matches the compiled patterns; fl
 | -- | -- | -- |
 | Shape | Non-empty JSON object mapping package field names to regex strings; any field, no allow-list. | Invalid JSON, another JSON type, `{}`, or a non-string value → `ArgumentTypeError` (Usage) |
 | Match | Every supplied field pattern matches, using `re.search` without anchoring. | — |
-| Field name | A key names its field in any case, so `package` matches `Package`; names compared → [Field names](#field-names). | — |
+| Field name | A key names a package field; names compared → [Field names](#field-names). | — |
 | Length | At most 500 characters per pattern; checked before compilation. | Longer → `ArgumentTypeError` (Usage) |
 | Backtracking | Patterns are trusted operator input and are not checked for catastrophic backtracking; anyone who sets the pattern can already remove every package. | — |
 | Compiles | Every pattern compiles with `re.compile`. | `re.error` → `ArgumentTypeError` (Usage) |

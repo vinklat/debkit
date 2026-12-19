@@ -154,27 +154,28 @@ filtered by selection rules and by what the source actually publishes.
 
 ## Testing notes
 
-`tests/test_release.py` covers `listed_indices` across the three layouts, and reads `Components`,
-`Architectures`, and a hash block named in any case and writes the block in the `Algorithms`
-spelling; `tests/test_params.py` covers the `indices_path` / `release_key` round trip;
-`is_unsafe_path` is txstore's and tested there →
+`tests/test_release.py` covers `listed_indices` across the three layouts, keeps the last of a field
+repeated in another case, and reads `Components`, `Architectures`, and a hash block named in any
+case and writes the block in the `Algorithms` spelling; `tests/test_params.py` covers the
+`indices_path` / `release_key` round trip; `is_unsafe_path` is txstore's and tested there →
 [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#filename-safety);
-`tests/test_sources.py` covers the `Sources` expansion and reads its field names in any case;
-`tests/test_index_selection.py` covers `select_index_entry`, `ComponentNames`, and the head rules
-(`parse_listed_index`, `listed_index_heads`, `ends_in_index_dir`); `tests/test_repo_rw.py` covers
-`shared_root_claims` and the `SharedRoot` keep and replace decisions, nested and capped heads
-included; `tests/test_repo.py` covers the index set leaving out a component nested below a selected
-one, the pinned index-directory deviation, and the dropped index-directory and too-deep `Components`
-tokens, and `tests/test_action_sync.py` the sync that neither mirrors nor keeps its indices and the
-check that reads one as an orphan; `tests/test_repo_sync.py` covers the index set, skip, purge, and
-flat-layout behavior in `build_sync_lists`, its capped, once-per-repository, and quoted unsafe-path
-warnings, and the transfer skip in `sync`; `tests/test_argparser.py` and `tests/test_action_sync.py`
-cover the flag and its hand-off to both repo params; `tests/test_repo.py` covers `max_recorded_size`
-across Release blocks; `tests/test_repo_sync.py` covers the transfer cap and its refusal without
-retry; `tests/test_action_sync.py` refuses a loaded index past its recorded `Size` at the source
-load, before any copy; `tests/test_release.py` covers the `load_component` skip of an unlisted
-per-arch `Release`, and `tests/test_action_sync.py` covers the sync that neither mirrors one nor
-keeps one the target holds, and the check that reads one as an orphan; `tests/test_params.py` covers
+`tests/test_sources.py` covers the `Sources` expansion, reads its field names in any case, and keeps
+the last of a field repeated in another case; `tests/test_index_selection.py` covers
+`select_index_entry`, `ComponentNames`, and the head rules (`parse_listed_index`,
+`listed_index_heads`, `ends_in_index_dir`); `tests/test_repo_rw.py` covers `shared_root_claims` and
+the `SharedRoot` keep and replace decisions, nested and capped heads included; `tests/test_repo.py`
+covers the index set leaving out a component nested below a selected one, the pinned index-directory
+deviation, and the dropped index-directory and too-deep `Components` tokens, and
+`tests/test_action_sync.py` the sync that neither mirrors nor keeps its indices and the check that
+reads one as an orphan; `tests/test_repo_sync.py` covers the index set, skip, purge, and flat-layout
+behavior in `build_sync_lists`, its capped, once-per-repository, and quoted unsafe-path warnings,
+and the transfer skip in `sync`; `tests/test_argparser.py` and `tests/test_action_sync.py` cover the
+flag and its hand-off to both repo params; `tests/test_repo.py` covers `max_recorded_size` across
+Release blocks; `tests/test_repo_sync.py` covers the transfer cap and its refusal without retry;
+`tests/test_action_sync.py` refuses a loaded index past its recorded `Size` at the source load,
+before any copy; `tests/test_release.py` covers the `load_component` skip of an unlisted per-arch
+`Release`, and `tests/test_action_sync.py` covers the sync that neither mirrors one nor keeps one
+the target holds, and the check that reads one as an orphan; `tests/test_params.py` covers
 `is_own_tree_payload` and pins the nested-dist deviation, `tests/test_packages.py` and
 `tests/test_sources.py` the own-tree exemption and its `Sources` refusal, and
 `tests/test_action_sync.py` mirroring, keeping, and deleting own-tree payloads →
