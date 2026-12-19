@@ -44,8 +44,8 @@ logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
 
 # Fields whose bare unindented continuation tokens are folded onto the previous line; why hash
-# blocks are excluded -> `Release._fix_unindented_continuations`; folded, as the parse reads names
-# -> [VALIDATION.md](VALIDATION.md#field-names)
+# blocks are excluded -> `Release._fix_unindented_continuations`; names compared without case,
+# as the parse reads them -> [VALIDATION.md](VALIDATION.md#field-names)
 _CONTINUATION_FIELDS = frozenset(fold_name(name) for name in ("Architectures", "Components"))
 
 # Largest Release file read when no signed Release records its size; it is read before its
@@ -571,6 +571,7 @@ class Release(HexDigests):
             The serialized Release file fields.
         """
         # a FieldMap holds one spelling per name, so Deb822 has none to merge
+        # -> [VALIDATION.md](VALIDATION.md#field-names)
         fields = {
             field: _BLANK_CONTINUATION.sub(" .", value) for field, value in self.fields.items()
         }

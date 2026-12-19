@@ -157,6 +157,7 @@ class Package:
             The serialized stanza, ending with the blank line that separates stanzas.
         """
         # a FieldMap holds one spelling per name, so Deb822 has none to merge
+        # -> [VALIDATION.md](VALIDATION.md#field-names)
         return Deb822(dict(self.fields)).dump() + "\n"
 
     def dump(self) -> dict[str, str]:

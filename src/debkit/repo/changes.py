@@ -112,7 +112,8 @@ class Changes(HexDigests):
             raise ChangesException(
                 f"repeated field: {', '.join(quote_brief(name) for name in repeated)}"
             )
-        # the setter copies the pairs into a FieldMap, which compares names without case
+        # the setter copies the pairs into a FieldMap, which compares names without case and
+        # merges repeats, so the repeat check above runs first
         self.fields = parsed.items()
 
         if CHECKSUMS_SHA256 not in self.fields:
