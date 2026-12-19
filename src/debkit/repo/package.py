@@ -193,7 +193,8 @@ class Package:
 
         Returns:
             True if the fields of the two Packages are equal, False otherwise; NotImplemented for an
-            object that is not a Package.
+            object that is not a Package. Names compare as written, so a field renamed only in case
+            makes the Packages unequal -> `stanza.FieldMap`.
         """
         if not isinstance(other, Package):
             return NotImplemented

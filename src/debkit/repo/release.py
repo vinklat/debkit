@@ -59,6 +59,7 @@ ROOT_RELEASE_KEYS = frozenset({"Release", "InRelease", "Release.gpg"})
 # gpg creating no signature most often means the passphrase is wrong
 _GPG_ERR_MSG = "GnuPG sign error (maybe wrong passphrase?)"
 
+# names compared without case, as the parse reads them -> [VALIDATION.md](VALIDATION.md#field-names)
 _HASH_BLOCK_FIELDS = frozenset(fold_name(name) for name in SUPPORT_HASH_LIST)
 
 # Fields a load logs: what identifies the Release, dates its freshness, and declares its selection.

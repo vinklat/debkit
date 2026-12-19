@@ -75,7 +75,7 @@ class FieldMap(MutableMapping[str, str]):
         Args:
             fields: The initial fields.
         """
-        # folded name -> first spelling, and first spelling -> value; no per-field tuple
+        # folded name -> first spelling, and first spelling -> value
         self._names: dict[str, str] = {}
         self._values: dict[str, str] = {}
         self.update(fields)
