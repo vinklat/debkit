@@ -139,6 +139,25 @@ def test_field_map_name_cache_stays_bounded(monkeypatch: pytest.MonkeyPatch) -> 
     assert fields["x-9"] == "1"
 
 
+def test_field_map_name_cache_keeps_only_stored_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A lookup or a repeat check on remote names leaves the shared-name cache as it was."""
+    monkeypatch.setattr(stanza, "_NAMES", {})
+    fields = FieldMap({"Package": "foo"})
+    _ = "Version" in fields, fields.get("Homepage"), repeated_names(["X-1", "x-1"])
+
+    assert list(stanza._NAMES) == ["Package"]
+
+
+def test_field_map_name_cache_skips_a_long_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A long hostile name is stored and read, but not kept after its stanza is gone."""
+    monkeypatch.setattr(stanza, "_NAMES", {})
+    name = "X" * (stanza._SHARED_NAME_MAX + 1)
+    fields = FieldMap({name: "1"})
+
+    assert fields[name.lower()] == "1"
+    assert name not in stanza._NAMES
+
+
 def test_repeated_names_compares_without_case() -> None:
     assert repeated_names(["B", "a", "A", "b", "c"]) == ["a", "b"]
     assert repeated_names(["Package", "Pac\u212aage"]) == []

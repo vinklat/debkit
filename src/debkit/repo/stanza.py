@@ -18,27 +18,12 @@ from typing import NamedTuple
 _ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
 
 # name as written -> (shared spelling, folded name): a mirror repeats a few names in every
-# stanza, so each FieldMap stores the shared strings instead of new copies per package; the
-# cache is cleared when full, so unique names from a hostile index cannot grow it
+# stanza, so each FieldMap stores the shared strings instead of new copies per package. Only
+# stored names enter it, never a long one (Debian's longest is about 24 characters), and it is
+# cleared when full, so names from a hostile index cannot grow it in count or in bytes
 _NAMES: dict[str, tuple[str, str]] = {}
 _NAMES_MAX = 4096
-
-
-def _shared_name(name: str) -> tuple[str, str]:
-    """Return the shared spelling of a field name and its folded form.
-
-    Args:
-        name: The field name as written.
-
-    Returns:
-        An equal spelling shared across stanzas, and the name to compare.
-    """
-    shared = _NAMES.get(name)
-    if shared is None:
-        if len(_NAMES) >= _NAMES_MAX:
-            _NAMES.clear()
-        shared = _NAMES[name] = (name, name.translate(_ASCII_LOWER))
-    return shared
+_SHARED_NAME_MAX = 64
 
 
 def fold_name(name: str) -> str:
@@ -52,17 +37,36 @@ def fold_name(name: str) -> str:
     Returns:
         The name to compare.
     """
-    return _shared_name(name)[1]
+    # on an ASCII name `lower()` folds exactly the ASCII letters, and faster than `translate`
+    return name.lower() if name.isascii() else name.translate(_ASCII_LOWER)
+
+
+def _shared_name(name: str) -> tuple[str, str]:
+    """Return the spelling of a field name to store, shared across stanzas, and its folded form.
+
+    Args:
+        name: The field name as written.
+
+    Returns:
+        An equal spelling, shared unless the name is long, and the name to compare.
+    """
+    if len(name) > _SHARED_NAME_MAX:
+        return name, fold_name(name)
+    shared = _NAMES.get(name)
+    if shared is None:
+        if len(_NAMES) >= _NAMES_MAX:
+            _NAMES.clear()
+        shared = _NAMES[name] = (name, fold_name(name))
+    return shared
 
 
 class FieldMap(MutableMapping[str, str]):
     """Control-file fields keyed by name without case.
 
     The first spelling of a name is kept and a later value replaces its value, as
-    `debian.deb822` merges them, so a seeded `Filename` keeps its spelling while a later
-    `filename:` can never sit beside it as a second field. Equality, inherited from
-    `Mapping`, compares the kept spellings as written, so a stanza that only renames a field's
-    case counts as changed.
+    `debian.deb822` merges them, so a name never appears twice in different cases. Equality,
+    inherited from `Mapping`, compares the kept spellings as written, so a stanza that only
+    renames a field's case counts as changed.
     """
 
     def __init__(self, fields: Mapping[str, str] | Iterable[tuple[str, str]] = ()) -> None:
