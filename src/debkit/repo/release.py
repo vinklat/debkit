@@ -379,10 +379,13 @@ class Release(HexDigests):
         current_field: str | None = None
         for line in lines:
             stripped = line.rstrip("\n\r")
-            if stripped and not stripped[0].isspace() and ":" in stripped:
+            if not stripped:
+                # an empty line ends the paragraph: a token after it must not join the two
+                current_field = None
+            elif not stripped[0].isspace() and ":" in stripped:
                 # normal header line — track which field we are in
                 current_field = fold_name(stripped.split(":", 1)[0].strip())
-            elif stripped and not stripped[0].isspace() and ":" not in stripped:
+            elif not stripped[0].isspace() and ":" not in stripped:
                 # bare continuation token — fold only for known safe simple-value fields
                 if fixed and current_field in _CONTINUATION_FIELDS:
                     fixed[-1] = fixed[-1].rstrip("\n\r") + " " + stripped + "\n"

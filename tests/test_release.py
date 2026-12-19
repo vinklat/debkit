@@ -550,6 +550,27 @@ def test_parse_reads_the_first_paragraph_as_apt_does(
     assert "more than one paragraph" in caplog.text
 
 
+@pytest.mark.parametrize("name", [b"Architectures", b"architectures"])
+def test_parse_does_not_repair_a_continuation_across_an_empty_line(
+    name: bytes, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A bare token after the empty line joined the second paragraph to the first, so its
+    `Valid-Until` and digest block overrode the ones apt reads."""
+    blob = (
+        b"Origin: x\nValid-Until: Fri, 01 Oct 2100 00:00:00 UTC\n"
+        b"SHA256:\n cccc 16 main/binary-amd64/Packages\n" + name + b": amd64\n\narm64\n"
+        b"Valid-Until: Thu, 01 Jan 1970 00:00:00 UTC\nSHA256:\n dddd 9 evil/Packages\n"
+    )
+    r = Release(make_storage_mock(), _params())
+
+    r.parse(blob)
+
+    assert r.fields["Valid-Until"] == "Fri, 01 Oct 2100 00:00:00 UTC"
+    assert r.fields["Architectures"] == "amd64"
+    assert r.digests == {"main/binary-amd64/Packages": {"Size": "16", "SHA256": "cccc"}}
+    assert "more than one paragraph" in caplog.text
+
+
 @pytest.mark.parametrize(
     "line", [b"Label: x\nnocolon\n", b"Label: x\r\r"], ids=["no-colon", "bare-cr-blank"]
 )
