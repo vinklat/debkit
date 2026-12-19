@@ -5,6 +5,17 @@ release steps → [SETUP.md](SETUP.md#release).
 
 ## Unreleased
 
+| Change | Migration |
+| -- | -- |
+| `.deb` control `Filename` and `Size` | A `.deb` whose control file names `filename:`, `size:`, or a digest field in another case can no longer set the published `Filename`, `Size`, or digests; 0.1.0 to 0.1.5 published its values, so an uploader to the incoming storage could point a stanza at another package's pool path (#11) → [VALIDATION.md](VALIDATION.md#field-names). |
+| `.deb` control `Architecture` | An inserted `.deb`, bare or listed in a `.changes`, reads its control `Architecture` named in any case, so `architecture: amd64` now targets only `amd64`, where 0.1.0 to 0.1.5 inserted it into every arch, and `architecture: source` is refused (#11) → [VALIDATION.md](VALIDATION.md#architectures), names → [VALIDATION.md](VALIDATION.md#field-names). |
+| `.deb` control `Source` | A `.deb` control's `Package`, `Source`, and `Version` are read in any case, so a lowercase `source:` now names the pool path, which 0.1.0 to 0.1.5 took from the package name, and a lowercase `package:` or `version:` no longer refuses the upload (#11) → [VALIDATION.md](VALIDATION.md#filename-safety), names → [VALIDATION.md](VALIDATION.md#field-names). |
+| `.changes` source upload | `insert` refuses a `.changes` whose `Architecture` field, named in any case, lists `source`; 0.1.0 to 0.1.5 read only `Architecture` and inserted its `.deb` (#11) → [VALIDATION.md](VALIDATION.md#sources-stanzas), names → [VALIDATION.md](VALIDATION.md#field-names). |
+| `--pkg-pattern` keys without case | A `--pkg-pattern` key matches its field in any case, so `remove` with `{"package": …}` now removes the packages it names; 0.1.0 to 0.1.5 matched none (#11) → [VALIDATION.md](VALIDATION.md#package-pattern-matching). |
+| Release freshness without case | `sync` reads `Date` and `Valid-Until` named in any case, so an expired `valid-until:` that 0.1.0 to 0.1.5 ignored is now refused, a `date:` source is compared instead of refused for having no `Date`, and a target's `date:` now sets the floor (#11) → [CRYPTO.md](CRYPTO.md#release-freshness), names → [VALIDATION.md](VALIDATION.md#field-names). |
+| Release continuation across paragraphs | A bare token after an empty line no longer joins a Release's second paragraph to its first, so the first paragraph's `Valid-Until` and digests stay in force, as apt reads them; 0.1.0 to 0.1.5 let the second paragraph's override them after `Architectures:` or `Components:` → [VALIDATION.md](VALIDATION.md#blank-lines). |
+| Field names without case | Field names are compared without case, as apt reads them, so a lowercase `checksums-sha256:` in a `.changes`, a `sha256:` block, `components:`, or `architectures:` in a Release, `architecture:` in a per-arch Release, and an upstream stanza with `filename:` or `directory:` now load; a Release `sha256:` block now produces digests and listed indices, and a flat index's `architecture:` now splits `dump` and `stats` slots (#11) → [VALIDATION.md](VALIDATION.md#field-names). |
+
 ## 0.1.5 - 2026-12-17
 
 Own-tree payloads and asctime Release dates. Release →

@@ -53,8 +53,9 @@ def test_parse_without_sha256_raises() -> None:
         b"Checksums-Sha256:\n bbbb 2 foo_1.0_amd64.deb\n",
         b"checksums-sha256:\n bbbb 2 foo_1.0_amd64.deb\n",
         b"Architecture: source\n",
+        b"ARCHITECTURE: source\n",
     ],
-    ids=["checksums", "checksums-other-case", "architecture"],
+    ids=["checksums", "checksums-other-case", "architecture", "architecture-other-case"],
 )
 def test_parse_refuses_a_repeated_field(repeat: bytes) -> None:
     """dpkg refuses a repeated field; another reader keeping another copy sees other digests."""
@@ -133,6 +134,27 @@ def test_names_source_arch_reads_every_token(field: bytes, expected: bool) -> No
     changes = Changes(_storage_with(blob))
     changes.parse(blob)
     assert changes.names_source_arch() is expected
+
+
+@pytest.mark.parametrize("name", [b"architecture", b"ARCHITECTURE"])
+def test_names_source_arch_reads_the_field_in_any_case(name: bytes) -> None:
+    """dpkg reads `architecture:` as `Architecture:`; reading one spelling let a source
+    upload past the source-upload refusal.
+    """
+    blob = b"Format: 1.8\n" + name + b": source amd64\nChecksums-Sha256:\n deadbeef 1 x.deb\n"
+    changes = Changes(_storage_with(blob))
+    changes.parse(blob)
+
+    assert changes.get_archs() == ["source", "amd64"]
+    assert changes.names_source_arch()
+
+
+def test_parse_reads_checksums_named_in_any_case() -> None:
+    blob = _CHANGES_BLOB.replace(b"Checksums-Sha256:", b"checksums-sha256:")
+    changes = Changes(_storage_with(blob))
+    changes.parse(blob)
+
+    assert changes.get_deb_files() == ["foo_1.0_amd64.deb", "bar_1.0_all.deb"]
 
 
 def test_get_deb_files_filters_extension() -> None:

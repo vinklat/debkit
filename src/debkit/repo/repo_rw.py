@@ -28,8 +28,11 @@ from debkit.repo.shared_root import (
     shared_root_claims,
     unlisted_shared_root,
 )
+from debkit.repo.stanza import FieldMap
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from txstore import Storage
 
     from debkit.repo.package import Package
@@ -61,7 +64,7 @@ class RepoRW(Repo):
     containers that changed, then the root Release that lists them.
     """
 
-    def setup(self, fields: dict[str, str] | None = None) -> None:
+    def setup(self, fields: Mapping[str, str] | None = None) -> None:
         """Setup the repository.
 
         A flat layout has one component slot and its Release lists no components, so a
@@ -72,7 +75,9 @@ class RepoRW(Repo):
         """
         logger.info("Setting up a new repository.")
         if fields is not None and self.params.is_flat:
-            fields = {key: value for key, value in fields.items() if key != "Components"}
+            # whatever the case of its name -> [VALIDATION.md](VALIDATION.md#field-names)
+            fields = FieldMap(fields)
+            fields.pop("Components", None)
         self.release.setup(fields=fields)
 
     def save(self) -> bool:

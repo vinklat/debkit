@@ -6,6 +6,7 @@ rebuilt by name. Rules are owned by [CONFIG.md](../../CONFIG.md#sync) (flags),
 [VALIDATION.md](../../VALIDATION.md#repository-index-paths) (index paths),
 [VALIDATION.md](../../VALIDATION.md#index-selection) (selection and skip rules),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which listed files load),
+[VALIDATION.md](../../VALIDATION.md#field-names) (index field names),
 [VALIDATION.md](../../VALIDATION.md#index-exclude-globs) (exclude globs),
 [VALIDATION.md](../../VALIDATION.md#filename-safety) (unsafe listed paths dropped, own-tree payloads
 kept), [STYLE.md](../../STYLE.md#logging) (capped warnings),
@@ -153,11 +154,14 @@ filtered by selection rules and by what the source actually publishes.
 
 ## Testing notes
 
-`tests/test_release.py` covers `listed_indices` across the three layouts; `tests/test_params.py`
-covers the `indices_path` / `release_key` round trip; `is_unsafe_path` is txstore's and tested there
-→
+`tests/test_release.py` covers `listed_indices` across the three layouts, keeps the last of a field
+repeated in another case, does not repair a continuation across an empty line, and reads
+`Components`, `Architectures`, and a hash block named in any case and writes the block in the
+`Algorithms` spelling; `tests/test_params.py` covers the `indices_path` / `release_key` round trip;
+`is_unsafe_path` is txstore's and tested there →
 [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#filename-safety);
-`tests/test_sources.py` covers the `Sources` expansion; `tests/test_index_selection.py` covers
+`tests/test_sources.py` covers the `Sources` expansion, reads its field names in any case, and keeps
+the last of a field repeated in another case; `tests/test_index_selection.py` covers
 `select_index_entry`, `ComponentNames`, and the head rules (`parse_listed_index`,
 `listed_index_heads`, `ends_in_index_dir`); `tests/test_repo_rw.py` covers `shared_root_claims` and
 the `SharedRoot` keep and replace decisions, nested and capped heads included; `tests/test_repo.py`
@@ -185,6 +189,7 @@ the target holds, and the check that reads one as an orphan; `tests/test_params.
   [VALIDATION.md](../../VALIDATION.md#filename-safety),
   [VALIDATION.md](../../VALIDATION.md#index-selection),
   [VALIDATION.md](../../VALIDATION.md#index-loading),
+  [VALIDATION.md](../../VALIDATION.md#field-names),
   [VALIDATION.md](../../VALIDATION.md#index-exclude-globs),
   [CRYPTO.md](../../CRYPTO.md#verification-order),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),

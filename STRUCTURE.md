@@ -35,7 +35,7 @@ Owns: directories, module ownership, internal import directions, and the txstore
 | `src/debkit/repo/sources.py` | `Sources` index expanded into one read-only record per payload file. |
 | `src/debkit/repo/component.py` | Component (suite/component) helpers. |
 | `src/debkit/repo/changes.py` | `.changes` parsing. |
-| `src/debkit/repo/stanza.py` | `parse_stanza()`: a single-paragraph control file read through the email parser → [VALIDATION.md](VALIDATION.md#blank-lines). |
+| `src/debkit/repo/stanza.py` | `parse_stanza()`: a single-paragraph control file read through the email parser → [VALIDATION.md](VALIDATION.md#blank-lines); `FieldMap`, `fold_name()`, `repeated_names()`: field-name folding → [VALIDATION.md](VALIDATION.md#field-names). |
 | `src/debkit/repo/debfile.py` | `.deb` introspection. |
 | `src/debkit/repo/compress.py` | Index codecs that stop at a size limit → [VALIDATION.md](VALIDATION.md#index-decoding); `codec_for()` picks one by suffix → [VALIDATION.md](VALIDATION.md#repository-index-paths); `read_capped()` and `zstd_decompress()` cap a read or decode → [VALIDATION.md](VALIDATION.md#object-sizes). |
 | `src/debkit/repo/gnupg.py` | GPG sign/verify wrapper → [CRYPTO.md](CRYPTO.md#gpg). |

@@ -216,9 +216,22 @@ Implemented by `Component.load()` in `repo/component.py`, called through `Repo.l
 | Sources index | A mirrored `Sources` index is never written, so every non-strict load skips an unreadable one. | Logged |
 | Index digest | A digest mismatch is never skipped; the `sync` target resets instead → [Index selection](#index-selection). | → `ChecksumException` (Distrustful) |
 
+## Field names
+
+Implemented by `FieldMap` in `repo/stanza.py`, which holds the fields of a `Package`, `Changes`,
+`Release`, and `Sources` stanza. Debian Policy 5.1 field names ignore case.
+
+| Rule | Constraint | Failure |
+| -- | -- | -- |
+| Case | Names are compared without ASCII case, as apt and dpkg read them: `filename:` is `Filename`. | — |
+| Non-ASCII | Only ASCII letters fold, as apt's `strncasecmp` compares them: the Kelvin sign is not `K`. | — |
+| Spelling | The first spelling of a name is kept, so a stanza is written with one field per name; which repeated value survives → [Repeated fields](#repeated-fields). | — |
+| `.deb` control | `Filename`, `Size`, and every digest field the control file names, in any case, are dropped; debkit sets them from the pool key and the payload. | — |
+
 ## Package stanzas
 
-Parsed and written by `Package.parse()` and `Package.serialize()` through `debian.deb822`.
+Parsed and written by `Package.parse()` and `Package.serialize()` through `debian.deb822`; names
+compared → [Field names](#field-names).
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
@@ -230,7 +243,8 @@ Parsed and written by `Package.parse()` and `Package.serialize()` through `debia
 ## Release fields
 
 Parsed by `Release.parse()` through the email parser and written by `Release.serialize()` through
-`debian.deb822`; the hash blocks → [CRYPTO.md](CRYPTO.md#checksums).
+`debian.deb822`; the hash blocks → [CRYPTO.md](CRYPTO.md#checksums); names compared →
+[Field names](#field-names).
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
@@ -240,8 +254,9 @@ Parsed by `Release.parse()` through the email parser and written by `Release.ser
 
 ## Sources stanzas
 
-Parsed by `Sources._expand_stanza()`. Each stanza names several payload files under one `Directory`;
-every file becomes one record keyed by `<directory>/<name>`.
+Parsed by `Sources._expand_stanza()`; names compared → [Field names](#field-names). Each stanza
+names several payload files under one `Directory`; every file becomes one record keyed by
+`<directory>/<name>`.
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
@@ -293,12 +308,13 @@ requires UTF-8 control data; indices → [Index decoding](#index-decoding).
 
 ## Repeated fields
 
-Implemented by `Changes.parse()`, `Release.parse()`, and the `Sources` stanza expansion;
-`Package.parse()` reads stanzas through `debian.deb822`, which keeps the last value.
+Implemented by `Changes.parse()`, `Release.parse()`, and the `Sources` stanza expansion; names
+compared → [Field names](#field-names). `Package.parse()` reads stanzas through `debian.deb822`,
+which keeps the last value.
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
-| `.changes` | No field appears twice, names compared without case, as dpkg refuses one: its digests and architectures gate the insert. | → `ChangesException` (Read) |
+| `.changes` | No field appears twice, as dpkg refuses one: its digests and architectures gate the insert. | → `ChangesException` (Read) |
 | `Release` and `Sources` | A repeated field keeps its last value, so a sloppy mirror still syncs. | — |
 
 ## Blank lines
@@ -312,7 +328,7 @@ and a `Release` hold one, and a `Sources` index is split into stanzas first.
 | Line ends | CRLF is read as LF. | — |
 | Leading and trailing empty lines | Ignored. | — |
 | Whitespace line | A line of only spaces or tabs continues the field before it, as apt reads it. | — |
-| Unreadable line | A line that is neither a field, a continuation, nor empty, such as one with no colon, a space before the colon, or a bare CR, would end the fields and hide the rest. A `Release` is checked after its unindented-continuation repair. | `.changes` → `ChangesException` (Read); `Release` → `ReleaseReadException` (Read); `Sources` stanza → `PackagesException` (Read) |
+| Unreadable line | A line that is neither a field, a continuation, nor empty, such as one with no colon, a space before the colon, or a bare CR, would end the fields and hide the rest. A `Release` is checked after its unindented-continuation repair, which does not cross an empty line. | `.changes` → `ChangesException` (Read); `Release` → `ReleaseReadException` (Read); `Sources` stanza → `PackagesException` (Read) |
 | `.changes` | One paragraph: no empty line between two fields, as its digests and architectures gate the insert. | → `ChangesException` (Read) |
 | `Release` | The first paragraph is read, as apt reads it, so freshness and the index set agree with its clients; a later one is ignored. | Logged as a warning |
 
@@ -372,6 +388,7 @@ before the target is read; `Packages.remove()` matches the compiled patterns; fl
 | -- | -- | -- |
 | Shape | Non-empty JSON object mapping package field names to regex strings; any field, no allow-list. | Invalid JSON, another JSON type, `{}`, or a non-string value → `ArgumentTypeError` (Usage) |
 | Match | Every supplied field pattern matches, using `re.search` without anchoring. | — |
+| Field name | A key names a package field; names compared → [Field names](#field-names). | — |
 | Length | At most 500 characters per pattern; checked before compilation. | Longer → `ArgumentTypeError` (Usage) |
 | Backtracking | Patterns are trusted operator input and are not checked for catastrophic backtracking; anyone who sets the pattern can already remove every package. | — |
 | Compiles | Every pattern compiles with `re.compile`. | `re.error` → `ArgumentTypeError` (Usage) |

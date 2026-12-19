@@ -14,7 +14,7 @@ from debkit.repo.hashes import CHECKSUM_FIELDS, has_sha, parse_hash_block
 from debkit.repo.package import FILENAME_FIELD_KEY, Package
 from debkit.repo.packages import Packages, PackagesException
 from debkit.repo.params import is_safe_name
-from debkit.repo.stanza import parse_stanza
+from debkit.repo.stanza import FieldMap, parse_stanza
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -85,7 +85,9 @@ class Sources(Packages):
         # the sync would neither copy nor keep -> [VALIDATION.md](VALIDATION.md#blank-lines)
         if unreadable:
             raise PackagesException("unreadable line in Sources stanza: a field line needs a colon")
-        fields = dict(parsed.items())
+        # names compared without case, as apt reads them
+        # -> [VALIDATION.md](VALIDATION.md#field-names)
+        fields = FieldMap(parsed.items())
 
         directory = posixpath.normpath(fields.get("Directory", "").strip())
         if not is_safe_name(directory):

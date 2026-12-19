@@ -287,6 +287,40 @@ def test_get_package_names_the_pool_path_with_component() -> None:
     assert pkg.get_filename() == "pool/main/f/foo/foo_1.0_amd64.deb"
 
 
+def test_get_package_drops_the_control_files_filename_size_and_digests() -> None:
+    """A control file's `filename:` and `size:` were published over the pool key and the
+    payload size, pointing the stanza at another package's path.
+    """
+    control = _CONTROL + (
+        b"filename: pool/main/o/openssl/libssl3_3.0_amd64.deb\nsize: 1\n"
+        b"sha256: evil\nMD5sum: evil\nsha1: evil\nSHA512: evil\n"
+    )
+    pkg = DebFile(_streaming(control), _PATH, comp="main").get_package()
+
+    assert list(pkg.fields.items()) == [
+        ("Filename", "pool/main/f/foo/foo_1.0_amd64.deb"),
+        ("Size", "0"),
+        ("Package", "foo"),
+        ("Version", "1.0"),
+        ("Architecture", "amd64"),
+    ]
+
+
+def test_get_package_keeps_the_other_control_fields() -> None:
+    pkg = DebFile(_streaming(_CONTROL + b"Depends: libc6\n"), _PATH, comp="main").get_package()
+
+    assert pkg.fields["depends"] == "libc6"
+    assert pkg.fields["Size"] == "0"
+
+
+def test_get_package_files_the_pool_path_under_a_lowercase_source() -> None:
+    """A lowercase `source:` was ignored, so the pool path took the package name."""
+    control = b"Package: foo\nVersion: 1.0\nsource: bar (1.0)\n"
+    pkg = DebFile(_streaming(control), _PATH, comp="main").get_package()
+
+    assert pkg.get_filename() == "pool/main/b/bar/foo_1.0_amd64.deb"
+
+
 def test_get_package_without_component_uses_flat_pool_path() -> None:
     deb = DebFile(_streaming(b"Package: bar\nVersion: 1.0\n"), "bar_1.0_amd64.deb")
     assert deb.get_package().get_filename() == "pool/b/bar/bar_1.0_amd64.deb"

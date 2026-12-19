@@ -109,6 +109,26 @@ def test_sources_parse_keeps_the_last_of_a_repeated_field() -> None:
     assert {path.rsplit("/", 1)[0] for path in src.packages} == {_DIR}
 
 
+def test_sources_parse_reads_field_names_in_any_case() -> None:
+    """apt reads `directory:` as `Directory:` -> VALIDATION.md#field-names."""
+    stanza = _STANZA_4.replace("Directory:", "directory:").replace(
+        "Checksums-Sha256:", "checksums-sha256:"
+    )
+    src = _new_sources()
+
+    assert src._parse_indices(stanza.replace("Version:", "VERSION:")) == 3
+    dsc = src.packages[f"{_DIR}/hello_2.10-4.dsc"]
+    assert dsc.fields["Version"] == "2.10-4"
+    assert dsc.get_digests() == {"SHA256": "dddd"}
+
+
+def test_sources_parse_keeps_the_last_of_a_repeated_field_in_another_case() -> None:
+    src = _new_sources()
+    src._parse_indices("directory: pool/main/x/elsewhere\n" + _STANZA_4)
+
+    assert {path.rsplit("/", 1)[0] for path in src.packages} == {_DIR}
+
+
 def test_sources_parse_keys_a_shared_payload_once_and_counts_files() -> None:
     """Two versions sharing one orig tarball yield one record, and `len()` counts files."""
     src = _new_sources()

@@ -1282,6 +1282,20 @@ def test_sync_floors_against_the_date_of_a_target_reset_as_corrupt(tmp_path: Pat
     assert (tmp_path / "tgt" / "pool/main/f/foo/foo_3_amd64.deb").exists()
 
 
+def test_sync_floors_against_a_target_date_named_in_lowercase(tmp_path: Path) -> None:
+    """A target `date:` read as missing, so an older source rolled the target back."""
+    from debkit.repo.release import ReleaseFreshnessException
+
+    _write_tree(tmp_path / "src", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
+    _write_tree(tmp_path / "tgt", "Thu, 01 Oct 2026 00:00:00 UTC", "3")
+    release = tmp_path / "tgt" / _PREFIX / "Release"
+    release.write_bytes(release.read_bytes().replace(b"\nDate:", b"\ndate:"))
+    action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt")
+
+    with pytest.raises(ReleaseFreshnessException, match="older than the target"):
+        action.sync()
+
+
 def test_sync_floors_against_a_peer_commit_that_lands_before_the_lock(tmp_path: Path) -> None:
     """A peer holding `history_lock` commits a newer Release; this run must floor on it."""
     from contextlib import contextmanager

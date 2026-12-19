@@ -483,20 +483,25 @@ def test_insert_pkg_into_flat_repo_joins_its_single_component(tmp_path: Path) ->
     assert reloaded.stats()["/"]["amd64"]["packages_total"] == 2
 
 
-def test_setup_of_a_flat_repo_drops_the_components_field(tmp_path: Path) -> None:
-    """Regression: a new flat repo kept `Components: main` from the insert defaults."""
+@pytest.mark.parametrize("name", ["Components", "components"])
+def test_setup_of_a_flat_repo_drops_the_components_field(tmp_path: Path, name: str) -> None:
+    """Regression: a new flat repo kept `Components: main` from the insert defaults; the name
+    is compared without case -> VALIDATION.md#field-names.
+    """
     params = RepoParams(verify_gpg=False, verify_digests=False)
     params.from_deb_source(f"fs://{tmp_path} /")
     repo = RepoRW(StorageFS(str(tmp_path)), params)
-    repo.setup(fields={"Architectures": "amd64", "Components": "main"})
+    fields = {"Architectures": "amd64", name: "main"}
+    repo.setup(fields=fields)
 
     repo.insert_pkg("main", "amd64", make_package("pool/n/new/new_1_amd64.deb", Package="new"))
     repo.save()
 
     release = (tmp_path / "Release").read_text()
     assert "Architectures: amd64" in release
-    assert "Components" not in release
+    assert "components" not in release.lower()
     assert list(_flat_repo(tmp_path).components) == ["/"]
+    assert fields == {"Architectures": "amd64", name: "main"}
 
 
 def _flat_packages(root: Path) -> list[str]:

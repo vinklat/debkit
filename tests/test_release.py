@@ -142,7 +142,53 @@ def test_parse_again_replaces_the_digest_block() -> None:
 def test_parse_keeps_the_last_of_duplicate_fields() -> None:
     r = Release(make_storage_mock(), _params())
     r.parse(b"Origin: first\nCodename: bookworm\nOrigin: last\n")
-    assert r.fields == {"Origin": "last", "Codename": "bookworm"}
+    assert dict(r.fields) == {"Origin": "last", "Codename": "bookworm"}
+
+
+def test_parse_keeps_the_last_of_duplicate_fields_in_another_case() -> None:
+    """apt compares names without case and keeps the last -> VALIDATION.md#repeated-fields."""
+    r = Release(make_storage_mock(), _params())
+    r.parse(b"Origin: first\nCodename: bookworm\norigin: last\n")
+    assert dict(r.fields) == {"Origin": "last", "Codename": "bookworm"}
+    assert r.serialize() == "Origin: last\nCodename: bookworm"
+
+
+def test_parse_reads_lowercase_selection_fields() -> None:
+    """A lowercase `components:` was ignored, so the root fell back to the flat slot."""
+    r = RootRelease(make_storage_mock(), _params())
+    r.parse(b"Origin: example\ncomponents: main contrib\narchitectures: amd64\narm64\n")
+
+    assert r.component_tokens() == ReleaseTokens("Components", ["main", "contrib"], [])
+    assert r.arch_tokens().kept == ["amd64", "arm64"]
+
+
+def test_parse_reads_a_lowercase_hash_block_and_writes_it_in_txstore_spelling() -> None:
+    """A `sha256:` block stayed an opaque field: no digests and no listed indices."""
+    blob = (
+        b"Origin: example\n"
+        b"Components: main\n"
+        b"sha256:\n"
+        b"stray\n"  # a bare token inside the block is dropped, whatever the name's case
+        b" aaaa             8 main/binary-amd64/Packages\n"
+    )
+    r = Release(make_storage_mock(), _params())
+    r.parse(blob)
+
+    assert r.hashfuns == ["SHA256"]
+    assert r.digests == {"main/binary-amd64/Packages": {"Size": "8", "SHA256": "aaaa"}}
+    assert "sha256" not in r.fields
+    assert "\nSHA256:\n aaaa " in r.serialize()
+    assert "sha256:" not in r.serialize()
+
+
+def test_dump_returns_a_copy_of_the_fields() -> None:
+    r = Release(make_storage_mock(), _params())
+    r.parse(_release_blob())
+    data = r.dump()["data"]
+    data["Origin"] = "changed"
+
+    assert type(data) is dict
+    assert r.fields["Origin"] == "example"
 
 
 def test_reset_clears_the_digest_block() -> None:
@@ -500,6 +546,27 @@ def test_parse_reads_the_first_paragraph_as_apt_does(
     r.parse(blob)
 
     assert r.fields["Valid-Until"] == "Fri, 01 Oct 2100 00:00:00 UTC"
+    assert r.digests == {"main/binary-amd64/Packages": {"Size": "16", "SHA256": "cccc"}}
+    assert "more than one paragraph" in caplog.text
+
+
+@pytest.mark.parametrize("name", [b"Architectures", b"architectures"])
+def test_parse_does_not_repair_a_continuation_across_an_empty_line(
+    name: bytes, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A bare token after the empty line joined the second paragraph to the first, so its
+    `Valid-Until` and digest block overrode the ones apt reads."""
+    blob = (
+        b"Origin: x\nValid-Until: Fri, 01 Oct 2100 00:00:00 UTC\n"
+        b"SHA256:\n cccc 16 main/binary-amd64/Packages\n" + name + b": amd64\n\narm64\n"
+        b"Valid-Until: Thu, 01 Jan 1970 00:00:00 UTC\nSHA256:\n dddd 9 evil/Packages\n"
+    )
+    r = Release(make_storage_mock(), _params())
+
+    r.parse(blob)
+
+    assert r.fields["Valid-Until"] == "Fri, 01 Oct 2100 00:00:00 UTC"
+    assert r.fields["Architectures"] == "amd64"
     assert r.digests == {"main/binary-amd64/Packages": {"Size": "16", "SHA256": "cccc"}}
     assert "more than one paragraph" in caplog.text
 
@@ -966,7 +1033,7 @@ def test_load_root_without_a_keyring_parses_the_inrelease_body(files: dict[str, 
     r.load()
 
     assert r.filename == "dists/bookworm/InRelease"
-    assert r.fields == {"Origin": "inline", "Date": "Sat, 07 Sep 2024 10:00:00 UTC"}
+    assert dict(r.fields) == {"Origin": "inline", "Date": "Sat, 07 Sep 2024 10:00:00 UTC"}
     assert r.root_digests["InRelease"] == calc_digests(_INRELEASE)
 
     older = _dated({"Date": OLD_DATE})
@@ -1275,6 +1342,19 @@ def test_fresh_refuses_an_expired_source() -> None:
         source.check_fresh_against(OLD_DATE, NOW)
 
 
+def test_fresh_refuses_a_source_expired_under_a_lowercase_name() -> None:
+    """A `valid-until:` read as missing, so an expired Release synced."""
+    source = _dated({"Date": NEW_DATE, "valid-until": NEW_DATE})
+    with pytest.raises(ReleaseFreshnessException, match="expired"):
+        source.check_fresh_against(OLD_DATE, NOW)
+
+
+def test_fresh_compares_a_source_date_under_a_lowercase_name() -> None:
+    """A `date:` read as missing, so the source was refused for having no `Date`."""
+    with pytest.raises(ReleaseFreshnessException, match="older"):
+        _dated({"date": OLD_DATE}).check_fresh_against(NEW_DATE, NOW)
+
+
 def test_fresh_refuses_a_source_expired_in_asctime_form() -> None:
     source = _dated({"Date": NEW_DATE, "Valid-Until": "Sat Sep 07 10:00:00 2024"})
     with pytest.raises(ReleaseFreshnessException, match="expired"):
@@ -1351,7 +1431,7 @@ def test_release_reload_of_an_empty_file_drops_the_previous_parse() -> None:
     r._parse_loaded(b"")
 
     assert not r.is_loaded
-    assert r.fields == {}
+    assert dict(r.fields) == {}
     assert r.digests == {}
     assert r.hashfuns == []
     # found before the parse, so it outlives the reload

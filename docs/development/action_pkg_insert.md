@@ -7,6 +7,7 @@ together. Rules are owned by [STYLE.md](../../STYLE.md#layers) (action layer),
 [CONFIG.md](../../CONFIG.md#insert) (flags),
 [VALIDATION.md](../../VALIDATION.md#debian-source-strings) (deb source and file rules),
 [VALIDATION.md](../../VALIDATION.md#filename-safety) (upload names),
+[VALIDATION.md](../../VALIDATION.md#field-names) (control and `.changes` field names),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which index files load),
 [CRYPTO.md](../../CRYPTO.md#verification-failures) (`.changes` and payload digests),
 [VALIDATION.md](../../VALIDATION.md#object-sizes) (payload size caps),
@@ -78,18 +79,24 @@ is in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
 
 `tests/test_action_pkg.py` covers argument combinations, error propagation, and the transaction
 wiring (begin/commit on success, discard on failure, no-op on a non-transactional storage);
-`tests/test_repo_rw.py` covers the index mutations; `tests/test_debfile.py` and
-`tests/test_changes.py` cover the upload-name refusals; `tests/test_action_pkg.py` refuses other
-bytes under a held pool key on a real `StorageFS` and keeps a peer's insert committed while the run
-waited for the lock; `tests/test_action_pkg.py` also refuses a `.deb` past the `Size` its checked
-`.changes` lists, takes one at that size, and leaves an unchecked `.changes` or a bare `.deb`
-uncapped; `tests/test_action_pkg.py` leaves an unlisted per-arch `Release` untouched and replaces
-one when the insert starts the arch's index; `tests/test_debfile.py` covers the capped whole-file
-read of a backend that cannot seek; `tests/test_repo_rw.py` covers `transfer_from` forwarding the
-cap; `tests/test_action_pkg.py` covers that the target follows redirects and the incoming upload
-never does; `tests/test_action.py` covers the note `recorded_write` leaves for each transaction
-outcome and the `Transaction closed.` log; `tests/test_cli_main.py` covers how the CLI reports the
-notes → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
+`tests/test_repo_rw.py` covers the index mutations and a new flat repo dropping `Components` named
+in any case; `tests/test_debfile.py` and `tests/test_changes.py` cover the upload-name refusals;
+`tests/test_debfile.py` drops a control file's `Filename`, `Size`, and digests in any case;
+`tests/test_repo_package.py` reads a stanza's fields in any case and writes one field per name;
+`tests/test_changes.py` reads `Architecture` and `Checksums-Sha256` named in any case;
+`tests/test_action_pkg.py` targets the arch a control file's `architecture:` names in any case and
+refuses a lowercase `architecture: source`; `tests/test_debfile.py` files the pool path under a
+lowercase `source:`; `tests/test_stanza.py` covers `FieldMap`; `tests/test_action_pkg.py` refuses
+other bytes under a held pool key on a real `StorageFS` and keeps a peer's insert committed while
+the run waited for the lock; `tests/test_action_pkg.py` also refuses a `.deb` past the `Size` its
+checked `.changes` lists, takes one at that size, and leaves an unchecked `.changes` or a bare
+`.deb` uncapped; `tests/test_action_pkg.py` leaves an unlisted per-arch `Release` untouched and
+replaces one when the insert starts the arch's index; `tests/test_debfile.py` covers the capped
+whole-file read of a backend that cannot seek; `tests/test_repo_rw.py` covers `transfer_from`
+forwarding the cap; `tests/test_action_pkg.py` covers that the target follows redirects and the
+incoming upload never does; `tests/test_action.py` covers the note `recorded_write` leaves for each
+transaction outcome and the `Transaction closed.` log; `tests/test_cli_main.py` covers how the CLI
+reports the notes → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
 [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
@@ -97,6 +104,7 @@ notes → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverag
 - [STYLE.md](../../STYLE.md#layers), [CONFIG.md](../../CONFIG.md#insert),
   [VALIDATION.md](../../VALIDATION.md#debian-source-strings),
   [VALIDATION.md](../../VALIDATION.md#filename-safety),
+  [VALIDATION.md](../../VALIDATION.md#field-names),
   [VALIDATION.md](../../VALIDATION.md#index-loading),
   [CRYPTO.md](../../CRYPTO.md#verification-failures),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),

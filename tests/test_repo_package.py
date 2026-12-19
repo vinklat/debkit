@@ -112,3 +112,41 @@ def test_package_parse_quotes_a_newline_field_cut_to_the_brief_limit() -> None:
         pkg.parse(f"Package: foo\nFilename: pool/main/foo.deb\nSize:{value}\n")
     assert f"...(+{len(value) - BRIEF_MAX} chars)" in str(excinfo.value)
     assert tail not in str(excinfo.value)
+
+
+def test_package_parse_reads_mandatory_fields_in_any_case() -> None:
+    """apt reads `filename:` as `Filename:` -> VALIDATION.md#field-names."""
+    pkg = Package()
+
+    assert (
+        pkg.parse("package: foo\nfilename: pool/main/./foo.deb\nSIZE: 1\n") == "pool/main/foo.deb"
+    )
+    assert pkg.get_filename() == "pool/main/foo.deb"
+    assert pkg.serialize() == "package: foo\nfilename: pool/main/foo.deb\nSIZE: 1\n\n"
+
+
+def test_package_serialize_writes_one_field_per_name() -> None:
+    """Two spellings in a plain dict let Deb822 publish the later one's value."""
+    pkg = Package(fields={"Filename": "", "Size": "0"})
+    pkg.parse("Package: foo\nfilename: pool/evil.deb\nsize: 1\n", controls_only=True)
+    pkg.set_filename("pool/main/f/foo/foo_1.deb")
+    pkg.set_digests({"Size": "99"})
+
+    assert pkg.serialize() == "Filename: pool/main/f/foo/foo_1.deb\nSize: 99\nPackage: foo\n\n"
+
+
+def test_package_copies_the_callers_fields() -> None:
+    seed = {"Package": "foo"}
+    pkg = Package(fields=seed)
+    pkg.fields["Version"] = "1"
+
+    assert seed == {"Package": "foo"}
+
+
+def test_package_dump_is_a_copy() -> None:
+    pkg = Package(fields={"Package": "foo"})
+    dumped = pkg.dump()
+    dumped["Package"] = "bar"
+
+    assert type(dumped) is dict
+    assert pkg.fields["Package"] == "foo"

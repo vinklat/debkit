@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import posixpath
-from typing import Any
+from typing import TYPE_CHECKING
 
 from debian.deb822 import Deb822
 from txstore import SUPPORT_HASH_LIST
 
 from debkit._escape import quote_brief
+from debkit.repo.stanza import FieldMap
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
 
 MANDATORY_FIELDS = ["Package", "Filename", "Size"]
 
@@ -30,16 +34,27 @@ class Package:
     """Object containing fields data from Debian package.
 
     Attributes:
-        fields: The package fields.
+        fields: The package fields, names compared without case
+            -> [VALIDATION.md](VALIDATION.md#field-names).
     """
 
-    def __init__(self, fields: dict[str, Any] | None = None) -> None:
+    def __init__(self, fields: Mapping[str, str] | None = None) -> None:
         """Initialize Package with optional pre-populated fields.
 
         Args:
-            fields: Initial field values. Defaults to None.
+            fields: Initial field values, copied. Defaults to None.
         """
-        self.fields: dict[str, Any] = fields if fields else {}
+        self.fields = fields or {}
+
+    @property
+    def fields(self) -> FieldMap:
+        """The package fields, names compared without case."""
+        return self._fields
+
+    @fields.setter
+    def fields(self, fields: Mapping[str, str] | Iterable[tuple[str, str]]) -> None:
+        """Copy `fields` into a new FieldMap."""
+        self._fields = FieldMap(fields)
 
     def __repr__(self) -> str:
         """Return a string representation of the Package.
@@ -89,12 +104,12 @@ class Package:
         self.fields[FILENAME_FIELD_KEY] = posixpath.normpath(self.fields[FILENAME_FIELD_KEY])
 
         for key in SINGLE_LINE_FIELDS:
-            value = str(self.fields.get(key, ""))
+            value = self.fields.get(key, "")
             if "\n" in value:
                 raise PackageException(f"newline in field: {key}: {quote_brief(value)}")
 
         # return package name
-        filename: str | None = self.fields[FILENAME_FIELD_KEY]
+        filename = self.fields[FILENAME_FIELD_KEY]
         return filename
 
     def get_filename(self) -> str:
@@ -109,7 +124,7 @@ class Package:
         filename = self.fields.get(FILENAME_FIELD_KEY)
         if not filename:
             raise PackageException("filename is empty")
-        return str(filename)
+        return filename
 
     def set_filename(self, filename: str) -> None:
         """Set the Filename field.
@@ -141,15 +156,18 @@ class Package:
         Returns:
             The serialized stanza, ending with the blank line that separates stanzas.
         """
-        return Deb822({field: str(data) for field, data in self.fields.items()}).dump() + "\n"
+        # a FieldMap holds one spelling per name, so Deb822 has none to merge
+        # -> [VALIDATION.md](VALIDATION.md#field-names)
+        return Deb822(dict(self.fields)).dump() + "\n"
 
-    def dump(self) -> dict[str, Any]:
+    def dump(self) -> dict[str, str]:
         """Return dump of package fields in dict.
 
         Returns:
-            The package fields.
+            A plain dict copy of the package fields, which JSON output can serialize; a
+            `FieldMap` cannot be.
         """
-        return self.fields
+        return dict(self.fields)
 
     def get_digests(self) -> dict[str, str]:
         """Return all hexdigests from fields.
@@ -175,7 +193,8 @@ class Package:
 
         Returns:
             True if the fields of the two Packages are equal, False otherwise; NotImplemented for an
-            object that is not a Package.
+            object that is not a Package. Names compare as written, so a field renamed only in case
+            makes the Packages unequal -> `stanza.FieldMap`.
         """
         if not isinstance(other, Package):
             return NotImplemented

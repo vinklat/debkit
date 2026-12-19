@@ -1143,6 +1143,21 @@ def test_target_archs_follows_the_control_architecture(
     assert ActionPkg._target_archs("foo.deb", package, ["amd64", "arm64"]) == expected
 
 
+@pytest.mark.parametrize("name", ["architecture", "ARCHITECTURE"])
+def test_target_archs_reads_the_control_architecture_in_any_case(name: str) -> None:
+    """A lowercase `architecture:` read as missing, so the `.deb` went into every arch."""
+    package = make_package("pool/main/f/foo/foo.deb", Package="foo", **{name: "amd64"})
+
+    assert ActionPkg._target_archs("foo.deb", package, ["amd64", "arm64"]) == ["amd64"]
+
+
+def test_target_archs_refuses_a_source_architecture_named_in_lowercase() -> None:
+    package = make_package("pool/main/f/foo/foo.deb", Package="foo", architecture="source")
+
+    with pytest.raises(ActionException, match="Source packages are not supported"):
+        ActionPkg._target_archs("foo.deb", package, ["amd64"])
+
+
 @pytest.mark.parametrize(
     ("arch", "binary_archs", "message"),
     [

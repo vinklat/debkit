@@ -29,10 +29,10 @@ from debkit.repo.index_selection import (
     parse_listed_index,
 )
 from debkit.repo.params import ARCH_ANY, FLAT_COMPONENT, is_safe_name, is_valid_arch
-from debkit.repo.stanza import parse_stanza
+from debkit.repo.stanza import FieldMap, fold_name, parse_stanza
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from txstore import Storage
 
@@ -44,8 +44,9 @@ logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
 
 # Fields whose bare unindented continuation tokens are folded onto the previous line; why hash
-# blocks are excluded -> `Release._fix_unindented_continuations`
-_CONTINUATION_FIELDS = frozenset({"Architectures", "Components"})
+# blocks are excluded -> `Release._fix_unindented_continuations`; names compared without case,
+# as the parse reads them -> [VALIDATION.md](VALIDATION.md#field-names)
+_CONTINUATION_FIELDS = frozenset(fold_name(name) for name in ("Architectures", "Components"))
 
 # Largest Release file read when no signed Release records its size; it is read before its
 # signature is checked -> [VALIDATION.md](VALIDATION.md#object-sizes)
@@ -58,7 +59,8 @@ ROOT_RELEASE_KEYS = frozenset({"Release", "InRelease", "Release.gpg"})
 # gpg creating no signature most often means the passphrase is wrong
 _GPG_ERR_MSG = "GnuPG sign error (maybe wrong passphrase?)"
 
-_HASH_BLOCK_FIELDS = frozenset(SUPPORT_HASH_LIST)
+# names compared without case, as the parse reads them -> [VALIDATION.md](VALIDATION.md#field-names)
+_HASH_BLOCK_FIELDS = frozenset(fold_name(name) for name in SUPPORT_HASH_LIST)
 
 # Fields a load logs: what identifies the Release, dates its freshness, and declares its selection.
 # Hash blocks are parsed out first; a Release may hold any number of other fields, so a line
@@ -78,7 +80,7 @@ _LOGGED_FIELDS = (
 )
 
 
-def _brief_fields(fields: dict[str, str]) -> str:
+def _brief_fields(fields: Mapping[str, str]) -> str:
     """Render the identifying fields of a Release for a log line.
 
     Args:
@@ -284,7 +286,8 @@ class Release(HexDigests):
     Attributes:
         storage: The storage class of the repo.
         params: The input parameters of the repo.
-        fields: The fields of the release.
+        fields: The fields of the release, names compared without case
+            -> [VALIDATION.md](VALIDATION.md#field-names).
         filename: The filename of the release.
         found_indices_files: List of all found Release files.
         hashfuns: Available hexdigest algorithms in data.
@@ -306,6 +309,16 @@ class Release(HexDigests):
         super().__init__()
         self.reset()
 
+    @property
+    def fields(self) -> FieldMap:
+        """The fields of the release, names compared without case."""
+        return self._fields
+
+    @fields.setter
+    def fields(self, fields: Mapping[str, str] | Iterable[tuple[str, str]]) -> None:
+        """Copy `fields` into a new FieldMap."""
+        self._fields = FieldMap(fields)
+
     def reset(self) -> None:
         """Set everything a load or a setup fills to its empty value.
 
@@ -323,7 +336,7 @@ class Release(HexDigests):
         A load finds the file and, for the root Release, fetches its root digests before it
         parses, so those survive; a reload replaces the rest.
         """
-        self.fields: dict[str, str] = {}
+        self.fields = {}
         self.digests = {}
         self.hashfuns: list[str] = []
         self.content_sha256: str | None = None
@@ -367,10 +380,13 @@ class Release(HexDigests):
         current_field: str | None = None
         for line in lines:
             stripped = line.rstrip("\n\r")
-            if stripped and not stripped[0].isspace() and ":" in stripped:
+            if not stripped:
+                # an empty line ends the paragraph: a token after it must not join the two
+                current_field = None
+            elif not stripped[0].isspace() and ":" in stripped:
                 # normal header line — track which field we are in
-                current_field = stripped.split(":", 1)[0].strip()
-            elif stripped and not stripped[0].isspace() and ":" not in stripped:
+                current_field = fold_name(stripped.split(":", 1)[0].strip())
+            elif not stripped[0].isspace() and ":" not in stripped:
                 # bare continuation token — fold only for known safe simple-value fields
                 if fixed and current_field in _CONTINUATION_FIELDS:
                     fixed[-1] = fixed[-1].rstrip("\n\r") + " " + stripped + "\n"
@@ -415,13 +431,16 @@ class Release(HexDigests):
         if more_paragraphs:
             # apt reads the first paragraph, so freshness and the index set read it too
             logger.warning("Release: more than one paragraph; reading the first, as apt does")
-        # `dict(parsed)` would keep the first of duplicate fields; `items()` lets the last win
-        self.fields = dict(parsed.items())
+        # `items()` keeps every repeat, so the last value wins, as apt reads it
+        # -> [VALIDATION.md](VALIDATION.md#repeated-fields)
+        self.fields = parsed.items()
 
         # a reload replaces the manifest: a key or algorithm the new file drops must
         # not survive from the previous parse
         self.digests = {}
         self.hashfuns = []
+        # `fields` compares names without case, so a hash block matches whatever the case of
+        # its name -> [VALIDATION.md](VALIDATION.md#field-names)
         for hashfun in SUPPORT_HASH_LIST:
             if hashfun in self.fields:
                 self.hashfuns.append(hashfun)
@@ -555,6 +574,8 @@ class Release(HexDigests):
         Returns:
             The serialized Release file fields.
         """
+        # a FieldMap holds one spelling per name, so Deb822 has none to merge
+        # -> [VALIDATION.md](VALIDATION.md#field-names)
         fields = {
             field: _BLANK_CONTINUATION.sub(" .", value) for field, value in self.fields.items()
         }
@@ -611,12 +632,12 @@ class Release(HexDigests):
         """Dump Release object to a dict.
 
         Returns:
-            A dict representation of the Release object: the indices filenames, the fields, and
-            the digests.
+            A dict representation of the Release object: the indices filenames, the fields as a
+            plain dict copy (JSON output cannot serialize a `FieldMap`), and the digests.
         """
         return {
             "files": self.found_indices_files,
-            "data": self.fields,
+            "data": dict(self.fields),
             "digests": self.digests,
         }
 
@@ -981,7 +1002,7 @@ class RootRelease(Release):
             "Repo: Storage=%s Release: %s", self.storage.get_type(), _brief_fields(self.fields)
         )
 
-    def setup(self, fields: dict[str, str] | None = None) -> None:
+    def setup(self, fields: Mapping[str, str] | None = None) -> None:
         """Start a new root Release.
 
         Args:
@@ -992,7 +1013,7 @@ class RootRelease(Release):
         dist = self.params.dist
         assert dist is not None
         if fields is not None:
-            self.fields = dict(fields)
+            self.fields = fields
         self.fields.update(
             {
                 "Origin": dist,
