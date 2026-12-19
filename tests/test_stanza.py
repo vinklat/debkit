@@ -136,7 +136,8 @@ def test_field_map_name_cache_stays_bounded(monkeypatch: pytest.MonkeyPatch) -> 
     fields = FieldMap((f"X-{i}", "1") for i in range(10))
 
     assert len(stanza._NAMES) <= 4
-    assert fields["x-9"] == "1"
+    assert len(fields) == 10
+    assert fields["x-0"] == fields["x-9"] == "1"
 
 
 def test_field_map_name_cache_keeps_only_stored_names(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -148,14 +149,17 @@ def test_field_map_name_cache_keeps_only_stored_names(monkeypatch: pytest.Monkey
     assert list(stanza._NAMES) == ["Package"]
 
 
-def test_field_map_name_cache_skips_a_long_name(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("extra", "kept"), [(0, True), (1, False)], ids=["at-limit", "over"])
+def test_field_map_name_cache_skips_a_long_name(
+    extra: int, kept: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A long hostile name is stored and read, but not kept after its stanza is gone."""
     monkeypatch.setattr(stanza, "_NAMES", {})
-    name = "X" * (stanza._SHARED_NAME_MAX + 1)
+    name = "X" * (stanza._SHARED_NAME_MAX + extra)
     fields = FieldMap({name: "1"})
 
     assert fields[name.lower()] == "1"
-    assert name not in stanza._NAMES
+    assert (name in stanza._NAMES) is kept
 
 
 def test_repeated_names_compares_without_case() -> None:
