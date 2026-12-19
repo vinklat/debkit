@@ -246,7 +246,7 @@ class DebFile:
             raise DebFileException(
                 f"{quote_brief(self.path)} names no valid Package: {quote_brief(pkg_name)}"
             )
-        source = _SOURCE_VERSION.sub("", str(package.fields.get("Source", pkg_name)))
+        source = _SOURCE_VERSION.sub("", package.fields.get("Source", pkg_name))
         if not _PACKAGE_NAME.fullmatch(source):
             raise DebFileException(
                 f"{quote_brief(self.path)} names no valid Source: {quote_brief(source)}"

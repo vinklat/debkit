@@ -534,7 +534,7 @@ class Packages:
         package = self.packages.get(filename)
         if package is None:
             return None
-        return {**package.get_digests(), "Size": str(package.fields.get("Size", ""))}
+        return {**package.get_digests(), "Size": package.fields.get("Size", "")}
 
     def __len__(self) -> int:
         """Return the number of packages.

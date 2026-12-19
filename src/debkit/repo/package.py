@@ -104,12 +104,12 @@ class Package:
         self.fields[FILENAME_FIELD_KEY] = posixpath.normpath(self.fields[FILENAME_FIELD_KEY])
 
         for key in SINGLE_LINE_FIELDS:
-            value = str(self.fields.get(key, ""))
+            value = self.fields.get(key, "")
             if "\n" in value:
                 raise PackageException(f"newline in field: {key}: {quote_brief(value)}")
 
         # return package name
-        filename: str | None = self.fields[FILENAME_FIELD_KEY]
+        filename = self.fields[FILENAME_FIELD_KEY]
         return filename
 
     def get_filename(self) -> str:
@@ -124,7 +124,7 @@ class Package:
         filename = self.fields.get(FILENAME_FIELD_KEY)
         if not filename:
             raise PackageException("filename is empty")
-        return str(filename)
+        return filename
 
     def set_filename(self, filename: str) -> None:
         """Set the Filename field.
