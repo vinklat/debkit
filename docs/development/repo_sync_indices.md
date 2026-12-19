@@ -155,9 +155,10 @@ filtered by selection rules and by what the source actually publishes.
 ## Testing notes
 
 `tests/test_release.py` covers `listed_indices` across the three layouts, keeps the last of a field
-repeated in another case, and reads `Components`, `Architectures`, and a hash block named in any
-case and writes the block in the `Algorithms` spelling; `tests/test_params.py` covers the
-`indices_path` / `release_key` round trip; `is_unsafe_path` is txstore's and tested there →
+repeated in another case, does not repair a continuation across an empty line, and reads
+`Components`, `Architectures`, and a hash block named in any case and writes the block in the
+`Algorithms` spelling; `tests/test_params.py` covers the `indices_path` / `release_key` round trip;
+`is_unsafe_path` is txstore's and tested there →
 [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#filename-safety);
 `tests/test_sources.py` covers the `Sources` expansion, reads its field names in any case, and keeps
 the last of a field repeated in another case; `tests/test_index_selection.py` covers

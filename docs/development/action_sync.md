@@ -5,6 +5,7 @@ from a `RepoSync` source into a `RepoRW` target inside one transaction, so a tra
 target commits every change or discards them all. Rules are owned by
 [STYLE.md](../../STYLE.md#layers) (action layer), [CONFIG.md](../../CONFIG.md#sync) (flags),
 [CRYPTO.md](../../CRYPTO.md#release-freshness) (source Release freshness),
+[VALIDATION.md](../../VALIDATION.md#field-names) (`Date` and `Valid-Until` names compared),
 [CRYPTO.md](../../CRYPTO.md#verification-failures) (checksum abort),
 [VALIDATION.md](../../VALIDATION.md#object-sizes) (transfer size caps),
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) (exit groups),
@@ -100,7 +101,7 @@ source follows redirects and the sync target never does; `tests/test_action.py` 
 ## Related contracts
 
 - [STYLE.md](../../STYLE.md#layers), [CONFIG.md](../../CONFIG.md#sync),
-  [CRYPTO.md](../../CRYPTO.md#release-freshness),
+  [CRYPTO.md](../../CRYPTO.md#release-freshness), [VALIDATION.md](../../VALIDATION.md#field-names),
   [CRYPTO.md](../../CRYPTO.md#verification-failures),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),
   [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STYLE.md](../../STYLE.md#logging),
