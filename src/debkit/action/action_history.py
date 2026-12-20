@@ -22,17 +22,41 @@ from debkit.action import (
     ActionException,
     OutputType,
     attach_storage_root,
-    dump_json,
+    emit,
     history_retention,
 )
 
 if TYPE_CHECKING:
     from argparse import ArgumentParser, Namespace
 
+    from txstore import PruneResult
+
 
 def _record(model: TransactionModel) -> dict[str, object]:
     """Return the history-file form of `model`: ``{"id", "timestamp"}``."""
     return {"id": model.id, "timestamp": model.timestamp.to_json()}
+
+
+def _print_log_brief(records: list[TransactionModel]) -> None:
+    """Print one line per recorded transaction, or that none is recorded."""
+    if not records:
+        print("No transactions recorded.")
+        return
+    for rec in records:
+        print(f"  {rec.id:>4}  {rec.timestamp.to_json()}")
+
+
+def _print_prune_brief(result: PruneResult, *, dry_run: bool) -> None:
+    """Print what prune removed, or with `dry_run` would remove."""
+    verb = "Would remove" if dry_run else "Removed"
+    for rec in result.records:
+        print(f"  {verb} transaction {rec.id}  {rec.timestamp.to_json()}")
+    for path in result.footmark_paths:
+        print(f"  {verb} footmark {escape_control(path)}")
+    for path in result.orphans:
+        print(f"  {verb} orphaned footmark {escape_control(path)}")
+    if not result.records and not result.orphans:
+        print("Nothing to prune.")
 
 
 class ActionHistory:
@@ -83,14 +107,7 @@ class ActionHistory:
         with self._translate_storage_errors():
             records = history.load()
 
-        if self.output == OutputType.json:
-            print(dump_json([_record(rec) for rec in records]))
-        else:
-            if not records:
-                print("No transactions recorded.")
-                return
-            for rec in records:
-                print(f"  {rec.id:>4}  {rec.timestamp.to_json()}")
+        emit(self.output, lambda: _print_log_brief(records), lambda: [_record(r) for r in records])
 
     def revert(self) -> None:
         """Revert the latest committed transaction.
@@ -144,27 +161,15 @@ class ActionHistory:
                 dry_run=self.dry_run,
             )
 
-        if self.output == OutputType.json:
-            print(
-                dump_json(
-                    {
-                        "transactions": [_record(rec) for rec in result.records],
-                        "footmarks": result.footmark_paths,
-                        "orphans": result.orphans,
-                    }
-                )
-            )
-            return
-
-        verb = "Would remove" if self.dry_run else "Removed"
-        for rec in result.records:
-            print(f"  {verb} transaction {rec.id}  {rec.timestamp.to_json()}")
-        for path in result.footmark_paths:
-            print(f"  {verb} footmark {escape_control(path)}")
-        for path in result.orphans:
-            print(f"  {verb} orphaned footmark {escape_control(path)}")
-        if not result.records and not result.orphans:
-            print("Nothing to prune.")
+        emit(
+            self.output,
+            lambda: _print_prune_brief(result, dry_run=self.dry_run),
+            lambda: {
+                "transactions": [_record(rec) for rec in result.records],
+                "footmarks": result.footmark_paths,
+                "orphans": result.orphans,
+            },
+        )
 
     def _assert_transactional(self) -> None:
         """Guard: raise if backend lacks transaction support."""

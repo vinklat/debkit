@@ -6,7 +6,7 @@ import logging
 from argparse import BooleanOptionalAction
 from contextlib import nullcontext
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from humanize import naturalsize
 from txstore import get_supported_schemes, redact_url
@@ -15,8 +15,7 @@ from debkit._escape import quote_brief
 from debkit.action import (
     Action,
     ActionException,
-    OutputType,
-    dump_json,
+    emit,
     open_repo,
     open_target_repo,
     recorded_write,
@@ -146,22 +145,6 @@ class ActionSync(Action):
             f"({naturalsize(self._target_metrics.write_bytes)}) transferred."
         )
 
-    def _print_sync_json(self, diff: RepoDiff, source: RepoSync) -> None:
-        """Print sync json output.
-
-        Args:
-            diff: Repository diff object.
-            source: The source repository the sync read.
-        """
-        json_dict: dict[str, Any] = {
-            "packages": diff.dump(),
-            "transfer": {"metrics": {}},
-        }
-        json_dict["transfer"]["metrics"]["source_storage"] = source.storage.metrics.dump()
-        json_dict["transfer"]["metrics"]["target_storage"] = self._target_metrics.dump()
-
-        print(dump_json(json_dict))
-
     def sync(self) -> None:
         """Sync debian repo from source storage to target storage."""
         if self.allow_release_rollback:
@@ -183,10 +166,19 @@ class ActionSync(Action):
             self._sync_until_settled(run_floor)
 
         ret_diff = self.source_repo.diff(target_before)
-        if self.output == OutputType.json:
-            self._print_sync_json(ret_diff, self.source_repo)
-        else:
-            self._print_sync_brief(ret_diff)
+        emit(
+            self.output,
+            lambda: self._print_sync_brief(ret_diff),
+            lambda: {
+                "packages": ret_diff.dump(),
+                "transfer": {
+                    "metrics": {
+                        "source_storage": self.source_repo.storage.metrics.dump(),
+                        "target_storage": self._target_metrics.dump(),
+                    }
+                },
+            },
+        )
 
     def _sync_until_settled(self, run_floor: str | None) -> None:
         """Run sync passes until the source Release holds across one.
@@ -429,10 +421,14 @@ class ActionCheck(Action):
                 return False
             status = self._check_target(self.target_repo)
 
-        if self.output == OutputType.json:
-            self._print_check_json(status)
-        else:
-            self._print_check_brief(status)
+        emit(
+            self.output,
+            lambda: self._print_check_brief(status),
+            lambda: {
+                "status": status._asdict(),
+                "metrics": {"target_storage": self._target_metrics.dump()},
+            },
+        )
 
         return status.errors_total == status.errors_fixed_total
 
@@ -472,17 +468,6 @@ class ActionCheck(Action):
         """
         print(f"Errors total: {status.errors_total} files")
         print(f"Errors fixed: {status.errors_fixed_total} files")
-
-    def _print_check_json(self, status: CheckStatus) -> None:
-        """Print check json output.
-
-        Args:
-            status: The error and fixed-error totals.
-        """
-        json_dict: dict[str, dict[str, Any]] = {"status": status._asdict(), "metrics": {}}
-        json_dict["metrics"]["target_storage"] = self._target_metrics.dump()
-
-        print(dump_json(json_dict))
 
     @staticmethod
     def add_check_cli_args(parser: EnvArgumentParser) -> None:

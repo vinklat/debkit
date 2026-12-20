@@ -26,7 +26,7 @@ from debkit.repo.repo_rw import RepoRW
 
 if TYPE_CHECKING:
     from argparse import Namespace
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from txstore import Storage, StorageMetrics
 
@@ -398,6 +398,20 @@ class RepoJSONEncoder(json.JSONEncoder):
 def dump_json(obj: object) -> str:
     """Serialize *obj* via RepoJSONEncoder, two-space indented, so dump()-bearing objects work."""
     return json.dumps(obj, cls=RepoJSONEncoder, indent=2)
+
+
+def emit(output: OutputType, brief: Callable[[], None], payload: Callable[[], object]) -> None:
+    """Print a command's report in the selected `--output` format.
+
+    Args:
+        output: The selected format.
+        brief: Prints the brief report.
+        payload: Builds the JSON report, called only for JSON output.
+    """
+    if output == OutputType.json:
+        print(dump_json(payload()))
+    else:
+        brief()
 
 
 def add_output_cli_args(parser: EnvArgumentParser) -> None:

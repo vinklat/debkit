@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from humanize import naturalsize
 from txstore import compare_digests
@@ -13,8 +13,7 @@ from debkit._escape import escape_control, quote_brief
 from debkit.action import (
     Action,
     ActionException,
-    OutputType,
-    dump_json,
+    emit,
     open_storage,
     open_target_repo,
     recorded_write,
@@ -95,10 +94,7 @@ class ActionPkg(Action):
         """Dump repository to stdout."""
         self.target_repo.load(IndexLoad.READ_ONLY)
         logger.debug("%s", str(self._target_metrics))
-        if self.output == OutputType.brief:
-            self._print_brief_dump()
-        else:
-            print(dump_json(self.target_repo.dump()))
+        emit(self.output, self._print_brief_dump, self.target_repo.dump)
 
     def _print_brief_dump(self) -> None:
         """Print the target's Release fields and each arch's Release and package count."""
@@ -126,11 +122,17 @@ class ActionPkg(Action):
         """Print repository statistics to stdout."""
         self.target_repo.load(IndexLoad.READ_ONLY)
         stats = self.target_repo.stats()
-
-        if self.output == OutputType.brief:
-            self._print_brief_stats(stats)
-        else:
-            self._print_json_stats(stats)
+        emit(
+            self.output,
+            lambda: self._print_brief_stats(stats),
+            lambda: {
+                "packages": stats,
+                "indices": {
+                    "files_total": self._target_metrics.read_objects_total,
+                    "files_bytes": self._target_metrics.read_bytes,
+                },
+            },
+        )
 
     def _print_brief_stats(self, stats: dict[str, dict[str, dict[str, int]]]) -> None:
         """Print brief naturalized statistics to stdout.
@@ -154,32 +156,16 @@ class ActionPkg(Action):
             f"{self._target_metrics.read_objects_total} files"
         )
 
-    def _print_json_stats(self, stats: dict[str, dict[str, dict[str, int]]]) -> None:
-        """Print JSON statistics to stdout.
-
-        Args:
-            stats: A dictionary containing the stats data.
-        """
-        ret = {
-            "packages": stats,
-            "indices": {
-                "files_total": self._target_metrics.read_objects_total,
-                "files_bytes": self._target_metrics.read_bytes,
-            },
-        }
-
-        json_formatted_str = dump_json(ret)
-        print(json_formatted_str)
-
     def list_packages(self) -> None:
         """List packages in repository to stdout."""
         self.target_repo.load(IndexLoad.READ_ONLY)
-
-        if self.output == OutputType.brief:
-            print("\n".join(escape_control(str(pkg)) for pkg in self.target_repo.get_packages()))
-        else:
-            json_formatted_str = dump_json(list(self.target_repo.get_packages()))
-            print(json_formatted_str)
+        emit(
+            self.output,
+            lambda: print(
+                "\n".join(escape_control(str(pkg)) for pkg in self.target_repo.get_packages())
+            ),
+            lambda: list(self.target_repo.get_packages()),
+        )
 
     def _load_target_or_setup(self) -> RepoSnapshot:
         """Load the target, or set up a new one where it has no Release.
@@ -370,10 +356,17 @@ class ActionPkg(Action):
         Args:
             diff: Repository diff object.
         """
-        if self.output == OutputType.brief:
-            self._print_pkg_brief(diff)
-        else:
-            self._print_pkg_json(diff)
+        emit(
+            self.output,
+            lambda: self._print_pkg_brief(diff),
+            lambda: {
+                "packages": diff.dump(),
+                "transfer": {
+                    "metrics": {"target_storage": self._target_metrics.dump()},
+                    "errors": {},
+                },
+            },
+        )
 
     def remove(self) -> None:
         """Remove the packages matching the parsed ``--pkg-pattern`` from the repository.
@@ -410,20 +403,6 @@ class ActionPkg(Action):
                 f"{self._target_metrics.write_objects_total} objects "
                 f"({naturalsize(self._target_metrics.write_bytes)}) transferred."
             )
-
-    def _print_pkg_json(self, diff: RepoDiff) -> None:
-        """Print package operation json output.
-
-        Args:
-            diff: Repository diff object.
-        """
-        json_dict: dict[str, Any] = {
-            "packages": diff.dump(),
-            "transfer": {"metrics": {}, "errors": {}},
-        }
-        json_dict["transfer"]["metrics"]["target_storage"] = self._target_metrics.dump()
-
-        print(dump_json(json_dict))
 
     @staticmethod
     def add_insert_cli_args(parser: EnvArgumentParser) -> None:
