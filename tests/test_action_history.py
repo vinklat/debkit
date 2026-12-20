@@ -6,7 +6,7 @@ import json
 from argparse import Namespace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from helpers.factories import make_action_namespace
@@ -14,6 +14,7 @@ from helpers.storage import commit_transaction, footmarks_of, seed_history, tran
 from txstore import (
     HISTORY_KEEP_DEFAULT,
     HISTORY_MAX_AGE_DAYS_DEFAULT,
+    PruneResult,
     StorageException,
     StorageFS,
     StorageLockTimeoutException,
@@ -369,7 +370,7 @@ def test_prune_json_output_is_byte_identical(
 ) -> None:
     """Pins the JSON bytes, key order and indent included, across refactors."""
     record = TransactionHistory.record_to_model({"id": 1, "timestamp": "2026-06-08T10:00:00Z"})
-    result = MagicMock(records=[record], footmark_paths=["a/.x.t1"], orphans=["b/.y.t9"])
+    result = PruneResult(records=[record], footmark_paths=["a/.x.t1"], orphans=["b/.y.t9"])
     pars.output = OutputType.json
 
     with patch.object(TransactionHistory, "prune", return_value=result):

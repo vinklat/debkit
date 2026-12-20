@@ -914,8 +914,8 @@ _GOLDEN_JSON = {
     }
   },
   "indices": {
-    "files_total": 1,
-    "files_bytes": 2
+    "files_total": 10,
+    "files_bytes": 11
   }
 }
 """,
@@ -936,13 +936,13 @@ _GOLDEN_JSON = {
   "transfer": {
     "metrics": {
       "target_storage": {
-        "read_objects_total": 1,
-        "read_bytes": 2,
-        "read_errors_total": 3,
-        "write_objects_total": 4,
-        "write_bytes": 5,
-        "write_errors_total": 6,
-        "delete_objects_total": 7
+        "read_objects_total": 10,
+        "read_bytes": 11,
+        "read_errors_total": 12,
+        "write_objects_total": 13,
+        "write_bytes": 14,
+        "write_errors_total": 15,
+        "delete_objects_total": 16
       }
     },
     "errors": {}
@@ -966,7 +966,8 @@ def test_json_output_is_byte_identical(
         action = _make_view_action()
     action.output = OutputType.json
     target = _target(action)
-    target.storage.metrics = counted_metrics(1)
+    # counters start at 10 so none collides with a package count -> a swapped source fails
+    target.storage.metrics = counted_metrics(10)
     target.get_packages.return_value = [
         make_package(_HELLO, size=1000, Version="1.0", Architecture="amd64")
     ]
