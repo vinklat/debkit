@@ -181,20 +181,12 @@ class ActionPkgWrite(Action):
         )
 
     def _print_pkg_brief(self, diff: RepoDiff) -> None:
-        """Print package operation brief output.
+        """Print the command's brief report of its diff; each command words its own.
 
         Args:
             diff: Repository diff object.
         """
-        if diff.count_pkgs_to_copy() > 0:
-            print(f"Inserted {diff.count_pkgs_to_copy()} packages.")
-        if diff.count_pkgs_to_remove() > 0:
-            print(f"Removed {diff.count_pkgs_to_remove()} packages.")
-        if diff.count_pkgs_to_copy() > 0:
-            print(
-                f"{self._target_metrics.write_objects_total} objects "
-                f"({naturalsize(self._target_metrics.write_bytes)}) transferred."
-            )
+        raise NotImplementedError
 
 
 class ActionInsert(ActionPkgWrite):
@@ -360,6 +352,19 @@ class ActionInsert(ActionPkgWrite):
 
         self._print_pkg(ret_diff)
 
+    def _print_pkg_brief(self, diff: RepoDiff) -> None:
+        """Print the inserted count and the bytes written; an insert never removes.
+
+        Args:
+            diff: Repository diff object.
+        """
+        if diff.count_pkgs_to_copy() > 0:
+            print(f"Inserted {diff.count_pkgs_to_copy()} packages.")
+            print(
+                f"{self._target_metrics.write_objects_total} objects "
+                f"({naturalsize(self._target_metrics.write_bytes)}) transferred."
+            )
+
     @staticmethod
     def _target_archs(filename: str, package: Package, binary_archs: list[str]) -> list[str]:
         """Get the repository architectures one uploaded package is inserted into.
@@ -470,6 +475,15 @@ class ActionRemove(ActionPkgWrite):
             ret_diff = self._save_if_changed(target_before)
 
         self._print_pkg(ret_diff)
+
+    def _print_pkg_brief(self, diff: RepoDiff) -> None:
+        """Print the removed count; a remove never copies.
+
+        Args:
+            diff: Repository diff object.
+        """
+        if diff.count_pkgs_to_remove() > 0:
+            print(f"Removed {diff.count_pkgs_to_remove()} packages.")
 
     @staticmethod
     def add_remove_cli_args(parser: EnvArgumentParser) -> None:

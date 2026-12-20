@@ -33,7 +33,7 @@ endif
 if (output == brief?) then (yes)
   :_print_pkg_brief(ret_diff);
 else (json)
-  :_print_pkg_json(ret_diff);
+  :print the JSON payload;
 endif
 stop
 @enduml
