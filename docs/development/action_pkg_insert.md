@@ -41,8 +41,9 @@ is in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics).
 - `maybe_transaction` holds `history_lock` for the whole body, bulk transfers included, so a
   concurrent writer on the same root waits and — on S3 — fails after txstore's lock acquire timeout
-  → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#locking). A
-  malformed `.transactions.json` aborts the run before `transaction_begin` →
+  → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.6/STORAGE.md#locking), exiting
+  through the Lock group → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups). A malformed
+  `.transactions.json` aborts the run before `transaction_begin` →
   [STORAGE.md](../../STORAGE.md#transactions).
 - The target is loaded and copied for the diff only after `history_lock` is granted, so a peer that
   commits while this run waits is read, not saved over →
@@ -112,4 +113,4 @@ reports the notes → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); requ
   [STORAGE.md](../../STORAGE.md#transactions), [STORAGE.md](../../STORAGE.md#transaction-outcome).
 - Sibling pages: [action_pkg_remove.md](action_pkg_remove.md), [action_sync.md](action_sync.md),
   [repo_sync_indices.md](repo_sync_indices.md),
-  [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.5/docs/development/class.md).
+  [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.6/docs/development/class.md).

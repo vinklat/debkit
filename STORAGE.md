@@ -6,7 +6,7 @@ commands. Routing → [AGENTS.md](AGENTS.md#canonical-sources).
 Storage is the [txstore](https://github.com/vinklat/txstore) package; its contracts own the
 `Storage` interface, backends, transactions, footmarks, history files, retention rules, locking, S3
 ACL handling, and digests →
-[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md). This file states
+[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.6/STORAGE.md). This file states
 only what debkit chooses.
 
 ## Construction
@@ -27,12 +27,12 @@ storage → [STYLE.md](STYLE.md#layers).
 | Redirect scope | Passed only for a repository opened with a `GnuPG`: `--source-url`, and the `--target-url` of `check`, `dump`, `list`, `stats`, `insert`, and `remove`. |
 | Redirect scope, excluded | A `sync` target, `--incoming-url`, and a `log`, `revert`, or `prune` target follow none. |
 | Redirect scope reads | Every body a decision rests on is checked by GPG or a digest before use → [CRYPTO.md](CRYPTO.md#verification-order). |
-| Redirect scope, other dists | A root's other dists load unverified only from a storage that lists → [VALIDATION.md](VALIDATION.md#index-selection); `http(s)` cannot → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#storage-abi). |
-| Redirect rules | Which redirects a policy follows → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#http-redirects). |
-| Redirect risks | What the rules leave open → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#redirect-residual-risks). |
+| Redirect scope, other dists | A root's other dists load unverified only from a storage that lists → [VALIDATION.md](VALIDATION.md#index-selection); `http(s)` cannot → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.6/STORAGE.md#storage-abi). |
+| Redirect rules | Which redirects a policy follows → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.6/VALIDATION.md#http-redirects). |
+| Redirect risks | What the rules leave open → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.6/VALIDATION.md#redirect-residual-risks). |
 | Rejected URL | → [VALIDATION.md](VALIDATION.md#storage-urls) |
 | Construction failure | `make_storage` raising `StorageException` (empty URL, no host, unresolved S3 key, uncreatable path, refused AWS environment, an empty S3 CA bundle with TLS verification on, an unresolvable S3 CA bundle path on a created target): `--target-url` or `--source-url` → `RepoReadException` (Read). |
-| Construction refusals | Which AWS settings txstore or botocore refuse → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#construction). |
+| Construction refusals | Which AWS settings txstore or botocore refuse → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.6/STORAGE.md#construction). |
 | Construction failure, plain URL | The same on `--incoming-url` or a `log`, `revert`, or `prune` target → `StorageException` (Generic). |
 
 ## Storage errors
@@ -46,7 +46,7 @@ storage → [STYLE.md](STYLE.md#layers).
 | Redirect refused, unskippable per-arch `Release` | → `ComponentException` (Read); which loads cannot skip → [VALIDATION.md](VALIDATION.md#index-loading) |
 | Redirect refused, `sync` transfer | Logged and retried, then → `RepoSyncException` (Sync) |
 | Redirect refused, `check` payload | Logged and counted as failed; `check` then reports the repository inconsistent → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups) |
-| Redirect refused, logging | A skipped architecture logs it as its cause → [VALIDATION.md](VALIDATION.md#index-loading); txstore's message, warning, and remedy → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#http-redirects) |
+| Redirect refused, logging | A skipped architecture logs it as its cause → [VALIDATION.md](VALIDATION.md#index-loading); txstore's message, warning, and remedy → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.6/VALIDATION.md#http-redirects) |
 | Object missing on `get` or `get_stream` | → `StorageNotFoundException` (Generic), unless debkit re-raises it; a construction failure on `--target-url` or `--source-url` is re-raised → [Construction](#construction) |
 
 ## Transactions
@@ -70,7 +70,7 @@ exit group.
 | Where the write ended | Note |
 | -- | -- |
 | Before the body: lock, history load, or begin | none; nothing was staged |
-| Body, transactional target | `The transaction was rolled back; the target is unchanged.` Also when the discard fails → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#failure-semantics); footmarks left → [History commands](#history-commands) `prune --orphans`. |
+| Body, transactional target | `The transaction was rolled back; the target is unchanged.` Also when the discard fails → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.6/STORAGE.md#failure-semantics); footmarks left → [History commands](#history-commands) `prune --orphans`. |
 | Commit or history record | `` The commit or its history record failed; the target may be partially updated, and `revert` may not undo it. `` Repair → [Transactions](#transactions) `Failure`. |
 | Body, non-transactional target | none |
 | Write committed, command still fails | `check --fix` that still finds the repository inconsistent: `Transaction closed.` at INFO, then its exit → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups); no note. |
@@ -85,7 +85,8 @@ exit group.
 | `log` | Lists `{id, timestamp}` records in file order; `-o json` prints the array as the history file stores it. |
 | `revert` | Reverts the latest recorded transaction; empty history → `ActionException` (Generic). `--dry-run` names it without reverting. |
 | `prune` | Applies the retention policy above; `--orphans` also reclaims footmarks of no recorded transaction; `--dry-run` reports the same paths without deleting. |
-| Storage failure | `StorageException`, including a malformed history file → `ActionException` (Generic). |
+| Lock timeout | `revert` or `prune` that cannot acquire the S3 history lock → `StorageLockTimeoutException` (Lock), unwrapped. |
+| Storage failure | Any other `StorageException`, including a malformed history file → `ActionException` (Generic). |
 
 ## Maintenance
 

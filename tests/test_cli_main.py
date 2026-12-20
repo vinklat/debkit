@@ -17,7 +17,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-from txstore import StorageException, StorageNotSupportedException
+from txstore import StorageException, StorageLockTimeoutException, StorageNotSupportedException
 
 import debkit.cli as cli
 from debkit._logging import _log_uncaught, _log_uncaught_in_thread, _log_unraisable
@@ -188,6 +188,11 @@ def test_main_maps_storage_url_error_to_read_exit(
 
 # --- Exception groups ---
 
+LOCK_HINT = (
+    "Another writer holds the history lock. Wait for the other debkit run to finish; "
+    "a lock left by a crashed run expires on its own or can be deleted."
+)
+
 
 @pytest.mark.parametrize(
     ("exc", "exit_message"),
@@ -204,6 +209,14 @@ def test_main_maps_storage_url_error_to_read_exit(
         (ReleaseFreshnessException("x"), "Distrustful object."),
         (ReleaseWriteException("x"), "Can't write repository."),
         (RepoSyncException("x"), "Sync failed."),
+        # caught before its base `StorageException`, whose Generic group adds no hint
+        (
+            StorageLockTimeoutException(
+                "Timed out acquiring history lock .transactions.lock after 300s",
+                key=".transactions.lock",
+            ),
+            LOCK_HINT,
+        ),
     ],
 )
 def test_main_exception_group_maps_to_exit(

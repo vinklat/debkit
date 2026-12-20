@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from txstore import (
     HistoryRetention,
     StorageException,
+    StorageLockTimeoutException,
     TransactionHistory,
     TransactionModel,
     is_transactional,
@@ -58,9 +59,15 @@ class ActionHistory:
 
     @contextmanager
     def _translate_storage_errors(self) -> Iterator[None]:
-        """Map ``StorageException`` to ``ActionException`` for this command."""
+        """Map ``StorageException`` to ``ActionException`` for this command.
+
+        A lock timeout passes unwrapped to its own exit group
+        → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups).
+        """
         try:
             yield
+        except StorageLockTimeoutException:
+            raise
         except StorageException as exc:
             raise ActionException(str(exc)) from exc
 

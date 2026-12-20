@@ -36,6 +36,7 @@ statuses. Routing → [AGENTS.md](AGENTS.md#canonical-sources).
 | `StorageException` | `txstore` | Backend failure; its remapping at construction → [STORAGE.md](STORAGE.md#construction) |
 | `StorageNotFoundException` | `txstore` | Object missing on `get` / `get_stream`; subclass of `StorageException` |
 | `StorageNotSupportedException` | `txstore` | Operation a read-only, write-only, or non-transactional backend lacks; subclass of `StorageException` and `NotImplementedError` |
+| `StorageLockTimeoutException` | `txstore` | S3 history lock not acquired within txstore's acquire timeout → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.6/STORAGE.md#locking); subclass of `StorageException` |
 
 ## CLI exit groups
 
@@ -50,6 +51,7 @@ carries at WARNING, and exits 1. A write's notes state its transaction outcome �
 | Distrustful | `ChecksumException`, `ReleaseFreshnessException` | `Distrustful object.` |
 | Write | `ReleaseWriteException` | `Can't write repository.` |
 | Sync | `RepoSyncException` | `Sync failed.` |
+| Lock | `StorageLockTimeoutException` | `Another writer holds the history lock. Wait for the other debkit run to finish; a lock left by a crashed run expires on its own or can be deleted.` |
 | Generic | `ActionException`, `RepoParamsException`, `StorageException` | original message |
 
 Exits outside the groups:

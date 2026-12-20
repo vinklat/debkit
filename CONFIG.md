@@ -19,7 +19,7 @@ in `argparser.py`, subcommand flags in the owning `Action*` module.
 | Lazy read | A variable is read only when its flag is absent, after argparse parses the command line. |
 | Reader | Only `src/debkit/_env.py` reads the environment. |
 | txstore | debkit passes every storage setting resolved, except S3 credentials left unset: txstore then reads `TXSTORE_S3_ACCESS` / `TXSTORE_S3_SECRET` → [STORAGE.md](STORAGE.md#construction). |
-| TLS trust | debkit adds no CA setting: with verification on, each backend keeps its library's CA lookup → [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.5/CONFIG.md#tls-trust). |
+| TLS trust | debkit adds no CA setting: with verification on, each backend keeps its library's CA lookup → [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.6/CONFIG.md#tls-trust). |
 
 ## Global flags
 
@@ -154,10 +154,10 @@ Uses `--target-url`, whose dist and component fields are optional and ignored; a
   secret, but is never logged next to the secret.
 - Userinfo and query of a repository or storage URL are secrets: debkit logs and raises a URL only
   through txstore's `redact_url` →
-  [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.5/CONFIG.md#secrets).
+  [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.6/CONFIG.md#secrets).
 - A credentialed URL goes in its variable (`DEBKIT_TARGET_URL`, `DEBKIT_SOURCE_URL`,
   `DEBKIT_INCOMING_URL`) or, for `http(s)://`, in `~/.netrc` →
-  [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.5/CONFIG.md#secrets); the
+  [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.6/CONFIG.md#secrets); the
   `--*-url` flags take the same value but expose it on the command line like any flag.
 
 ## Maintenance
