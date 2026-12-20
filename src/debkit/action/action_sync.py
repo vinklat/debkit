@@ -378,12 +378,11 @@ class ActionCheck(Action):
         fix: Delete corrupt payloads and orphans if True.
     """
 
-    def __init__(self, pars: Namespace, create_path: bool = False):
-        """Initialize ActionCheck.
+    def __init__(self, pars: Namespace):
+        """Initialize ActionCheck; a check never creates the target path or bucket.
 
         Args:
             pars: Command line arguments from argparser.
-            create_path: Create path or bucket if True.
 
         Raises:
             ActionException: An `--architectures` token is not an architecture name; refused
@@ -395,7 +394,6 @@ class ActionCheck(Action):
         self.target_repo = open_target_repo(
             pars,
             gpg=self.gpg,
-            create_path=create_path,
             archs=archs,
             indices_exclude=indices_exclude,
         )
