@@ -97,6 +97,8 @@ class ActionHistory:
 
         Raises:
             ActionException: If history is empty or backend is non-transactional.
+            StorageLockTimeoutException: If the history lock is not acquired; not wrapped
+                → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups).
         """
         self._assert_transactional()
         history = TransactionHistory(self._storage)
