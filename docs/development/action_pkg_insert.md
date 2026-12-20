@@ -111,7 +111,8 @@ reports the notes and the Lock group a lock timeout exits through →
   [CRYPTO.md](../../CRYPTO.md#verification-failures),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),
   [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STORAGE.md](../../STORAGE.md#construction),
-  [STORAGE.md](../../STORAGE.md#transactions), [STORAGE.md](../../STORAGE.md#transaction-outcome).
+  [STORAGE.md](../../STORAGE.md#transactions), [STORAGE.md](../../STORAGE.md#transaction-outcome),
+  [STORAGE.md](../../STORAGE.md#storage-errors).
 - Sibling pages: [action_pkg_remove.md](action_pkg_remove.md), [action_sync.md](action_sync.md),
   [repo_sync_indices.md](repo_sync_indices.md),
   [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.6/docs/development/class.md).

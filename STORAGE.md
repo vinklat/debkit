@@ -39,7 +39,7 @@ storage → [STYLE.md](STYLE.md#layers).
 
 | Condition | Result |
 | -- | -- |
-| History lock timeout on a write, `revert`, or `prune`; S3 only | → `StorageLockTimeoutException` (Lock) |
+| History lock timeout on a write, `revert` without `--dry-run`, or `prune`; S3 only | → `StorageLockTimeoutException` (Lock) |
 | Backend failure | Any other → `StorageException` (Generic) |
 | Redirect refused, `--incoming-url` `.changes` read or `.deb` control read | → `ChangesException` or `DebFileException` (Read) |
 | Redirect refused, any other read | → `StorageException` (Generic) |

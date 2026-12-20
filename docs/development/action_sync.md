@@ -107,7 +107,7 @@ exits through → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required
   [VALIDATION.md](../../VALIDATION.md#object-sizes),
   [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STYLE.md](../../STYLE.md#logging),
   [STORAGE.md](../../STORAGE.md#construction), [STORAGE.md](../../STORAGE.md#transactions),
-  [STORAGE.md](../../STORAGE.md#transaction-outcome).
+  [STORAGE.md](../../STORAGE.md#transaction-outcome), [STORAGE.md](../../STORAGE.md#storage-errors).
 - Sibling pages: [repo_sync_indices.md](repo_sync_indices.md),
   [action_pkg_insert.md](action_pkg_insert.md), [action_pkg_remove.md](action_pkg_remove.md),
   [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.6/docs/development/class.md).
