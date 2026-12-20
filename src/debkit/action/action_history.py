@@ -128,6 +128,8 @@ class ActionHistory:
         Raises:
             ActionException: If the storage backend does not support
                 transactions, or the history cannot be read or rewritten.
+            StorageLockTimeoutException: If the history lock is not acquired; not wrapped
+                → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups).
         """
         self._assert_transactional()
         history = TransactionHistory(self._storage)
