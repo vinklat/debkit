@@ -50,9 +50,9 @@ debkit list
 
 If the endpoint's certificate is signed by a private CA, keep TLS verification on and name the CA in
 `AWS_CA_BUNDLE` or the AWS profile's `ca_bundle` →
-[txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.5/CONFIG.md#tls-trust). An empty
+[txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.6/CONFIG.md#tls-trust). An empty
 value or an unknown AWS profile stops the run →
-[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#construction).
+[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.6/STORAGE.md#construction).
 `DEBKIT_SKIP_VERIFY_SSL=1` turns TLS verification off for every URL of the run, source and target
 alike, and is a last resort → [CRYPTO.md](../../CRYPTO.md#verification-switches).
 
@@ -250,7 +250,7 @@ debkit sync
 ```
 
 Private-CA endpoints →
-[txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.5/CONFIG.md#tls-trust); the full
+[txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.6/CONFIG.md#tls-trust); the full
 note follows the S3 example under [List packages](#list-packages).
 
 ### From a repository that redirects
@@ -273,7 +273,7 @@ debkit --allow-redirects --redirect-targets https://cdn.example.net/debian sync
 
 A redirect to the `https` form of the same URL, or to an `https` URL under the repository URL, needs
 no target →
-[txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#http-redirects).
+[txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.6/VALIDATION.md#http-redirects).
 From an `http://` repository the first hop is followed only to the same URL over `https`, so a
 server that redirects plain `http` straight to a CDN is refused; use the repository's `https://` URL
 then. Keep each target as narrow as possible: the repository's server chooses any path under it.
@@ -281,7 +281,7 @@ then. Keep each target as narrow as possible: the repository's server chooses an
 Why the checks are strict: a redirect lets whoever controls the repository's server send debkit to
 another host. Unchecked, it could name an internal IP address, hand the repository's credentials to
 that host, or fall back to plain `http`; txstore prevents each of these →
-[txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#http-redirects).
+[txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.6/VALIDATION.md#http-redirects).
 A CDN is a third party, so its files are trusted only because the `Release` signature and the
 digests check them against the trusted keyring. That is why `--allow-redirects` refuses every
 `--skip-verify*` switch → [CRYPTO.md](../../CRYPTO.md#verification-switches), and why only
@@ -291,7 +291,7 @@ target holds a dated `Release`, the freshness check keeps a replayed older one o
 `--allow-release-rollback` gives up; other commands do not check `Release` freshness →
 [CRYPTO.md](../../CRYPTO.md#release-freshness). Allow only hosts whose DNS you trust: txstore never
 checks what a name resolves to, so an allowed host pointing inside your network is followed; more →
-[txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#redirect-residual-risks).
+[txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.6/VALIDATION.md#redirect-residual-risks).
 
 ## Check consistency
 
@@ -367,7 +367,7 @@ A pruned transaction stays applied and stops being revertable; nothing in the re
 changes. `--orphans` additionally removes hidden footmark objects that belong to no recorded
 transaction, which is how residue of an interrupted write is reclaimed. Use `--history-max-age=0` to
 switch pruning off → [CONFIG.md](../../CONFIG.md#global-flags). The full rule →
-[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#retention).
+[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.6/STORAGE.md#retention).
 
 ## Further reading
 
@@ -378,8 +378,8 @@ switch pruning off → [CONFIG.md](../../CONFIG.md#global-flags). The full rule 
   redirects.
 - [CRYPTO.md](../../CRYPTO.md) for GPG verification, signing, and checksum policy.
 - [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) for the exit messages you will see.
-- [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.5/CONFIG.md#tls-trust) for S3 and
+- [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.6/CONFIG.md#tls-trust) for S3 and
   HTTP CA trust.
-- [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#http-redirects)
+- [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.6/VALIDATION.md#http-redirects)
   for which redirects are followed, and its
-  [residual risks](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#redirect-residual-risks).
+  [residual risks](https://github.com/vinklat/txstore/blob/v0.1.6/VALIDATION.md#redirect-residual-risks).

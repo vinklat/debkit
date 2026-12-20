@@ -12,7 +12,7 @@ rebuilt by name. Rules are owned by [CONFIG.md](../../CONFIG.md#sync) (flags),
 kept), [STYLE.md](../../STYLE.md#logging) (capped warnings),
 [CRYPTO.md](../../CRYPTO.md#verification-order) (checksum sources),
 [VALIDATION.md](../../VALIDATION.md#object-sizes) (index copy caps), and
-[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#storage-abi)
+[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.6/STORAGE.md#storage-abi)
 (`exists` and `get_metadata`). The surrounding subcommand flow is in
 [action_sync.md](action_sync.md); the user-facing walkthrough is in
 [examples.md](../guides/examples.md#mirror-a-repository).
@@ -159,7 +159,7 @@ repeated in another case, does not repair a continuation across an empty line, a
 `Components`, `Architectures`, and a hash block named in any case and writes the block in the
 `Algorithms` spelling; `tests/test_params.py` covers the `indices_path` / `release_key` round trip;
 `is_unsafe_path` is txstore's and tested there →
-[txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.5/VALIDATION.md#filename-safety);
+[txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.6/VALIDATION.md#filename-safety);
 `tests/test_sources.py` covers the `Sources` expansion, reads its field names in any case, and keeps
 the last of a field repeated in another case; `tests/test_index_selection.py` covers
 `select_index_entry`, `ComponentNames`, and the head rules (`parse_listed_index`,
@@ -193,7 +193,7 @@ the target holds, and the check that reads one as an orphan; `tests/test_params.
   [VALIDATION.md](../../VALIDATION.md#index-exclude-globs),
   [CRYPTO.md](../../CRYPTO.md#verification-order),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),
-  [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#storage-abi).
+  [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.6/STORAGE.md#storage-abi).
 - Sibling pages: [action_sync.md](action_sync.md), [action_pkg_insert.md](action_pkg_insert.md),
   [action_pkg_remove.md](action_pkg_remove.md),
-  [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.5/docs/development/class.md).
+  [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.6/docs/development/class.md).

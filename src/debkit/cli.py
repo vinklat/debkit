@@ -14,7 +14,7 @@ import sys
 from typing import NoReturn
 
 import urllib3
-from txstore import StorageException
+from txstore import StorageException, StorageLockTimeoutException
 
 from debkit import __version__
 from debkit._logging import configure_logging
@@ -124,6 +124,12 @@ def main(argv: list[str] | None = None) -> None:
 
     except RepoSyncException as exc:
         err_exit("Sync failed.", exc)
+
+    except StorageLockTimeoutException as exc:
+        err_exit(
+            "History lock not acquired; wait for any other writer to finish, then retry.",
+            exc,
+        )
 
     except (
         ActionException,

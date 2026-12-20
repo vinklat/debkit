@@ -34,6 +34,7 @@ ENV_ONLY_CALL = "add_env_variable"
 # txstore exception classes `cli.py` groups, with their bases → EXCEPTIONS.md#domain-exceptions.
 EXTERNAL_EXCEPTIONS: dict[str, tuple[str, ...]] = {
     "StorageException": ("Exception",),
+    "StorageLockTimeoutException": ("StorageException",),
     "StorageNotFoundException": ("StorageException",),
     "StorageNotSupportedException": ("StorageException", "NotImplementedError"),
 }

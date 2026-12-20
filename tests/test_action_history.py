@@ -16,6 +16,7 @@ from txstore import (
     HISTORY_MAX_AGE_DAYS_DEFAULT,
     StorageException,
     StorageFS,
+    StorageLockTimeoutException,
     Timestamp,
     TransactionHistory,
     TransactionModel,
@@ -306,3 +307,16 @@ def test_prune_wraps_storage_failures(pars: Namespace) -> None:
         pytest.raises(ActionException, match="listing unavailable"),
     ):
         ActionHistory(pars).prune()
+
+
+@pytest.mark.parametrize(("method", "command"), [("revert_last", "revert"), ("prune", "prune")])
+def test_history_command_lets_a_lock_timeout_through(
+    pars: Namespace, method: str, command: str
+) -> None:
+    """A lock timeout keeps its type, so the CLI reports it in its own exit group."""
+    timeout = StorageLockTimeoutException("Timed out acquiring history lock", key=".lock")
+    with (
+        patch.object(TransactionHistory, method, side_effect=timeout),
+        pytest.raises(StorageLockTimeoutException),
+    ):
+        getattr(ActionHistory(pars), command)()

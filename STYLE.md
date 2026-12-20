@@ -52,7 +52,7 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   string) needs no quote: the handler escapes it.
 - A per-item log line shows a caught error through `_escape.brief_error`, which cuts its message at
   `ERROR_MAX` (256) characters: a storage error names its whole key →
-  [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.5/CONFIG.md#secrets).
+  [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.6/CONFIG.md#secrets).
 - A cut in a message is counted after the kept text as `...(+N chars)`.
 - The CLI handler (`_logging.configure_logging`) cuts each message at `_logging.MESSAGE_MAX` (4096)
   characters, then escapes it (`_escape.escape_control`), in `plain` and `json` alike, bounding text

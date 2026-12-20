@@ -17,7 +17,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-from txstore import StorageException, StorageNotSupportedException
+from txstore import StorageException, StorageLockTimeoutException, StorageNotSupportedException
 
 import debkit.cli as cli
 from debkit._logging import _log_uncaught, _log_uncaught_in_thread, _log_unraisable
@@ -204,6 +204,14 @@ def test_main_maps_storage_url_error_to_read_exit(
         (ReleaseFreshnessException("x"), "Distrustful object."),
         (ReleaseWriteException("x"), "Can't write repository."),
         (RepoSyncException("x"), "Sync failed."),
+        # caught before its base `StorageException`, whose Generic group adds no hint
+        (
+            StorageLockTimeoutException(
+                "Timed out acquiring history lock .transactions.lock after 300s",
+                key=".transactions.lock",
+            ),
+            "History lock not acquired; wait for any other writer to finish, then retry.",
+        ),
     ],
 )
 def test_main_exception_group_maps_to_exit(

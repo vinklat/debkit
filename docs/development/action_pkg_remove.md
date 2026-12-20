@@ -26,8 +26,9 @@ is in [examples.md](../guides/examples.md#remove-packages).
 
 - `maybe_transaction` holds `history_lock` for the whole body, bulk transfers included, so a
   concurrent writer on the same root waits and — on S3 — fails after txstore's lock acquire timeout
-  → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.5/STORAGE.md#locking). A
-  malformed `.transactions.json` aborts the run before `transaction_begin` →
+  → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.6/STORAGE.md#locking), exiting
+  through the Lock group → [STORAGE.md](../../STORAGE.md#storage-errors). A malformed
+  `.transactions.json` aborts the run before `transaction_begin` →
   [STORAGE.md](../../STORAGE.md#transactions).
 - The target is loaded and copied for the diff only after `history_lock` is granted, so a peer that
   commits while this run waits is read, not saved over →
@@ -64,7 +65,8 @@ in any case, and its filename-safety check; `tests/test_repo_rw.py` removes an `
 real `StorageFS` and keeps a payload another dist lists; `tests/test_action.py` covers that only a
 target opened with a `GnuPG` follows redirects, the note `recorded_write` leaves for each
 transaction outcome, and the `Transaction closed.` log; `tests/test_cli_main.py` covers how the CLI
-reports the notes → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
+reports the notes and the Lock group a lock timeout exits through →
+[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
 [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
@@ -75,7 +77,7 @@ reports the notes → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); requ
   [VALIDATION.md](../../VALIDATION.md#index-loading),
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics),
   [STORAGE.md](../../STORAGE.md#construction), [STORAGE.md](../../STORAGE.md#transactions),
-  [STORAGE.md](../../STORAGE.md#transaction-outcome).
+  [STORAGE.md](../../STORAGE.md#transaction-outcome), [STORAGE.md](../../STORAGE.md#storage-errors).
 - Sibling pages: [action_pkg_insert.md](action_pkg_insert.md), [action_sync.md](action_sync.md),
   [repo_sync_indices.md](repo_sync_indices.md),
-  [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.5/docs/development/class.md).
+  [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.6/docs/development/class.md).

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from txstore import (
     HistoryRetention,
     StorageException,
+    StorageLockTimeoutException,
     TransactionHistory,
     TransactionModel,
     is_transactional,
@@ -58,9 +59,15 @@ class ActionHistory:
 
     @contextmanager
     def _translate_storage_errors(self) -> Iterator[None]:
-        """Map ``StorageException`` to ``ActionException`` for this command."""
+        """Map ``StorageException`` to ``ActionException`` for this command.
+
+        A lock timeout passes unwrapped to its own exit group
+        → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups).
+        """
         try:
             yield
+        except StorageLockTimeoutException:
+            raise
         except StorageException as exc:
             raise ActionException(str(exc)) from exc
 
@@ -90,6 +97,8 @@ class ActionHistory:
 
         Raises:
             ActionException: If history is empty or backend is non-transactional.
+            StorageLockTimeoutException: If the history lock is not acquired; not wrapped
+                → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups).
         """
         self._assert_transactional()
         history = TransactionHistory(self._storage)
@@ -121,6 +130,8 @@ class ActionHistory:
         Raises:
             ActionException: If the storage backend does not support
                 transactions, or the history cannot be read or rewritten.
+            StorageLockTimeoutException: If the history lock is not acquired; not wrapped
+                → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups).
         """
         self._assert_transactional()
         history = TransactionHistory(self._storage)
