@@ -9,7 +9,7 @@ inside one transaction. Rules are owned by [STYLE.md](../../STYLE.md#layers) (ac
 [VALIDATION.md](../../VALIDATION.md#field-names) (field names compared),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which index files load),
 [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics) (no-match semantics),
-[STORAGE.md](../../STORAGE.md#construction) (redirect scope),
+[STORAGE.md](../../STORAGE.md#construction) (redirect scope, missing target),
 [STORAGE.md](../../STORAGE.md#transactions) (transaction behavior), and
 [STORAGE.md](../../STORAGE.md#transaction-outcome) (failed-write notes). The user-facing walkthrough
 is in [examples.md](../guides/examples.md#remove-packages).
@@ -30,6 +30,8 @@ is in [examples.md](../guides/examples.md#remove-packages).
   through the Lock group → [STORAGE.md](../../STORAGE.md#storage-errors). A malformed
   `.transactions.json` aborts the run before `transaction_begin` →
   [STORAGE.md](../../STORAGE.md#transactions).
+- The target is opened without `create_path`, so a missing directory or bucket is never created and
+  fails at the history lock → [STORAGE.md](../../STORAGE.md#construction).
 - The target is loaded and copied for the diff only after `history_lock` is granted, so a peer that
   commits while this run waits is read, not saved over →
   [STORAGE.md](../../STORAGE.md#transactions).
@@ -58,14 +60,15 @@ is in [examples.md](../guides/examples.md#remove-packages).
 ## Testing notes
 
 `tests/test_argtypes.py` covers pattern parsing, length, and compilation; `tests/test_action_pkg.py`
-covers the no-match `ActionException`, the transaction wiring, a peer's removal committed while the
-run waited for the lock, and a removal that leaves an unlisted per-arch `Release` untouched, with
-and without digest verification; `tests/test_packages.py` covers `Packages.remove()`, a pattern key
-in any case, and its filename-safety check; `tests/test_repo_rw.py` removes an `all` payload from a
-real `StorageFS` and keeps a payload another dist lists; `tests/test_action.py` covers that only a
-target opened with a `GnuPG` follows redirects, the note `recorded_write` leaves for each
-transaction outcome, and the `Transaction closed.` log; `tests/test_cli_main.py` covers how the CLI
-reports the notes and the Lock group a lock timeout exits through →
+covers the no-match `ActionException`, a missing target left uncreated, the transaction wiring, a
+peer's removal committed while the run waited for the lock, and a removal that leaves an unlisted
+per-arch `Release` untouched, with and without digest verification; `tests/test_packages.py` covers
+`Packages.remove()`, a pattern key in any case, and its filename-safety check;
+`tests/test_repo_rw.py` removes an `all` payload from a real `StorageFS` and keeps a payload another
+dist lists; `tests/test_action.py` covers that only a target opened with a `GnuPG` follows
+redirects, the note `recorded_write` leaves for each transaction outcome, and the
+`Transaction closed.` log; `tests/test_cli_main.py` covers the dispatch without `create_path`, how
+the CLI reports the notes and the Lock group a lock timeout exits through →
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
 [TESTING.md](../../TESTING.md#required-coverage).
 

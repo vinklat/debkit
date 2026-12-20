@@ -17,7 +17,8 @@ storage → [STYLE.md](STYLE.md#layers).
 | Input | Rule |
 | -- | -- |
 | URL | `open_storage()` passes `storage_url()` of the value to `make_storage` → [VALIDATION.md](VALIDATION.md#storage-urls). |
-| `create_path` | Set only on the write target of `insert`, `remove`, and `sync`: creates the S3 bucket or FS directory when missing. |
+| `create_path` | Set only on the write target of `insert` and `sync`: creates the S3 bucket or FS directory when missing. |
+| `remove` target | Opened without `create_path`: a removal cannot set up a repository; a missing FS directory or S3 bucket fails at txstore's history lock → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.6/STORAGE.md#locking), → `StorageException` (Generic). |
 | `--incoming-url` | Opened without `create_path`; a missing upload → `DebFileException` or `ChangesException` (Read). |
 | `verify_ssl` | `not (skip_verify or skip_verify_ssl)` → [CRYPTO.md](CRYPTO.md#verification-switches). |
 | `s3_access`, `s3_secret` | The resolved `--s3-access` and `DEBKIT_S3_SECRET` values, unset ones left to txstore → [CONFIG.md](CONFIG.md#resolution); an `s3://` URL missing either key is a construction failure below. |

@@ -91,7 +91,7 @@ def main(argv: list[str] | None = None) -> None:
             case "insert":
                 ActionInsert(pars, create_path=True).insert()
             case "remove":
-                ActionRemove(pars, create_path=True).remove()
+                ActionRemove(pars).remove()
             case "sync":
                 ActionSync(pars, create_path=True).sync()
             case "check":

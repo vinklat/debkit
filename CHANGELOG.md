@@ -8,6 +8,7 @@ release steps → [SETUP.md](SETUP.md#release).
 | Change | Migration |
 | -- | -- |
 | txstore | Requires txstore 0.1.6 or later, for `StorageLockTimeoutException` → [Dependency policy](SETUP.md#dependency-policy). |
+| `remove` on a missing target | `remove` no longer creates a missing target directory, with its `.transactions.lock`, or an empty S3 bucket; 0.1.0 to 0.1.5 created them before failing in the Read group; now a missing one fails at the history lock (Generic) → [STORAGE.md](STORAGE.md#construction). |
 | Lock timeout | A write, `revert` without `--dry-run`, or `prune` that times out on the S3 history lock logs txstore's message, then a hint to wait for any other writer and retry, instead of the bare timeout (#24) → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups). |
 | `.deb` control `Filename` and `Size` | A `.deb` whose control file names `filename:`, `size:`, or a digest field in another case can no longer set the published `Filename`, `Size`, or digests; 0.1.0 to 0.1.5 published its values, so an uploader to the incoming storage could point a stanza at another package's pool path (#11) → [VALIDATION.md](VALIDATION.md#field-names). |
 | `.deb` control `Architecture` | An inserted `.deb`, bare or listed in a `.changes`, reads its control `Architecture` named in any case, so `architecture: amd64` now targets only `amd64`, where 0.1.0 to 0.1.5 inserted it into every arch, and `architecture: source` is refused (#11) → [VALIDATION.md](VALIDATION.md#architectures), names → [VALIDATION.md](VALIDATION.md#field-names). |

@@ -81,7 +81,7 @@ def _install_pars(monkeypatch: pytest.MonkeyPatch, pars: Namespace) -> None:
         ("dump", "ActionPkgView", "dump", False),
         ("stats", "ActionPkgView", "stats", False),
         ("insert", "ActionInsert", "insert", True),
-        ("remove", "ActionRemove", "remove", True),
+        ("remove", "ActionRemove", "remove", False),
         ("sync", "ActionSync", "sync", True),
         ("log", "ActionLog", "log", False),
         ("revert", "ActionRevert", "revert", False),
