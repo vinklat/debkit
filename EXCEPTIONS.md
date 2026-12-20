@@ -51,7 +51,7 @@ carries at WARNING, and exits 1. A write's notes state its transaction outcome â
 | Distrustful | `ChecksumException`, `ReleaseFreshnessException` | `Distrustful object.` |
 | Write | `ReleaseWriteException` | `Can't write repository.` |
 | Sync | `RepoSyncException` | `Sync failed.` |
-| Lock | `StorageLockTimeoutException` | `The history lock is busy or unreadable; wait for any other writer to finish, then retry.` |
+| Lock | `StorageLockTimeoutException` | `History lock not acquired; wait for any other writer to finish, then retry.` |
 | Generic | `ActionException`, `RepoParamsException`, `StorageException` | original message |
 
 Exits outside the groups:

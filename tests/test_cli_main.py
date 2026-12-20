@@ -210,8 +210,7 @@ def test_main_maps_storage_url_error_to_read_exit(
                 "Timed out acquiring history lock .transactions.lock after 300s",
                 key=".transactions.lock",
             ),
-            "The history lock is busy or unreadable; "
-            "wait for any other writer to finish, then retry.",
+            "History lock not acquired; wait for any other writer to finish, then retry.",
         ),
     ],
 )

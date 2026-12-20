@@ -127,8 +127,7 @@ def main(argv: list[str] | None = None) -> None:
 
     except StorageLockTimeoutException as exc:
         err_exit(
-            "The history lock is busy or unreadable; "
-            "wait for any other writer to finish, then retry.",
+            "History lock not acquired; wait for any other writer to finish, then retry.",
             exc,
         )
 
