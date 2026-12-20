@@ -188,11 +188,6 @@ def test_main_maps_storage_url_error_to_read_exit(
 
 # --- Exception groups ---
 
-LOCK_HINT = (
-    "Another writer holds the history lock. Wait for the other debkit run to finish; "
-    "a lock left by a crashed run expires on its own or can be deleted."
-)
-
 
 @pytest.mark.parametrize(
     ("exc", "exit_message"),
@@ -215,7 +210,8 @@ LOCK_HINT = (
                 "Timed out acquiring history lock .transactions.lock after 300s",
                 key=".transactions.lock",
             ),
-            LOCK_HINT,
+            "The history lock is busy or unreadable; "
+            "wait for any other writer to finish, then retry.",
         ),
     ],
 )

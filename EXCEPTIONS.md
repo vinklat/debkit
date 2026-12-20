@@ -51,7 +51,7 @@ carries at WARNING, and exits 1. A write's notes state its transaction outcome â
 | Distrustful | `ChecksumException`, `ReleaseFreshnessException` | `Distrustful object.` |
 | Write | `ReleaseWriteException` | `Can't write repository.` |
 | Sync | `RepoSyncException` | `Sync failed.` |
-| Lock | `StorageLockTimeoutException` | `Another writer holds the history lock. Wait for the other debkit run to finish; a lock left by a crashed run expires on its own or can be deleted.` |
+| Lock | `StorageLockTimeoutException` | `The history lock is busy or unreadable; wait for any other writer to finish, then retry.` |
 | Generic | `ActionException`, `RepoParamsException`, `StorageException` | original message |
 
 Exits outside the groups:

@@ -127,8 +127,8 @@ def main(argv: list[str] | None = None) -> None:
 
     except StorageLockTimeoutException as exc:
         err_exit(
-            "Another writer holds the history lock. Wait for the other debkit run to finish; "
-            "a lock left by a crashed run expires on its own or can be deleted.",
+            "The history lock is busy or unreadable; "
+            "wait for any other writer to finish, then retry.",
             exc,
         )
 
