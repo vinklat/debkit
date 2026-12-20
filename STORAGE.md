@@ -39,7 +39,8 @@ storage → [STYLE.md](STYLE.md#layers).
 
 | Condition | Result |
 | -- | -- |
-| Backend failure | → `StorageException` (Generic) |
+| History lock timeout | A write, `revert`, or `prune` that cannot acquire the S3 history lock → `StorageLockTimeoutException` (Lock); no note → [Transaction outcome](#transaction-outcome) |
+| Backend failure | Any other → `StorageException` (Generic) |
 | Redirect refused, `--incoming-url` `.changes` read or `.deb` control read | → `ChangesException` or `DebFileException` (Read) |
 | Redirect refused, any other read | → `StorageException` (Generic) |
 | Redirect refused, root `Release` | → `RepoReadException` (Read) |
@@ -85,7 +86,7 @@ exit group.
 | `log` | Lists `{id, timestamp}` records in file order; `-o json` prints the array as the history file stores it. |
 | `revert` | Reverts the latest recorded transaction; empty history → `ActionException` (Generic). `--dry-run` names it without reverting. |
 | `prune` | Applies the retention policy above; `--orphans` also reclaims footmarks of no recorded transaction; `--dry-run` reports the same paths without deleting. |
-| Lock timeout | `revert` or `prune` that cannot acquire the S3 history lock → `StorageLockTimeoutException` (Lock), unwrapped. |
+| Lock timeout | Not wrapped into `ActionException`; stays `StorageLockTimeoutException` (Lock) → [Storage errors](#storage-errors). |
 | Storage failure | Any other `StorageException`, including a malformed history file → `ActionException` (Generic). |
 
 ## Maintenance

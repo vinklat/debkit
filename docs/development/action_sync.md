@@ -35,8 +35,9 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
 
 - `maybe_transaction` holds `history_lock` for the whole body, bulk transfers included, so a
   concurrent writer on the same root waits and — on S3 — fails after txstore's lock acquire timeout
-  → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.6/STORAGE.md#locking). A
-  malformed `.transactions.json` aborts the run before `transaction_begin` →
+  → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.6/STORAGE.md#locking), exiting
+  through the Lock group → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups). A malformed
+  `.transactions.json` aborts the run before `transaction_begin` →
   [STORAGE.md](../../STORAGE.md#transactions).
 - The target is loaded inside that body, so a peer that commits while this run waits for the lock is
   what every pass plans, floors, and reports against. `--verify-existing` checks that same load
