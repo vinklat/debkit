@@ -19,8 +19,8 @@ from txstore import StorageException, StorageLockTimeoutException
 from debkit import __version__
 from debkit._logging import configure_logging
 from debkit.action import ActionException, verify_policy
-from debkit.action.action_history import ActionHistory
-from debkit.action.action_pkg import ActionPkg
+from debkit.action.action_history import ActionLog, ActionPrune, ActionRevert
+from debkit.action.action_pkg import ActionInsert, ActionPkgView, ActionRemove
 from debkit.action.action_sync import ActionCheck, ActionSync
 from debkit.argparser import parse_cli
 from debkit.repo import RepoReadException
@@ -83,26 +83,26 @@ def main(argv: list[str] | None = None) -> None:
     try:
         match pars.command:
             case "list":
-                ActionPkg(pars).list_packages()
+                ActionPkgView(pars).list_packages()
             case "dump":
-                ActionPkg(pars).dump()
+                ActionPkgView(pars).dump()
             case "stats":
-                ActionPkg(pars).stats()
+                ActionPkgView(pars).stats()
             case "insert":
-                ActionPkg(pars, create_path=True).insert()
+                ActionInsert(pars, create_path=True).insert()
             case "remove":
-                ActionPkg(pars, create_path=True).remove()
+                ActionRemove(pars, create_path=True).remove()
             case "sync":
                 ActionSync(pars, create_path=True).sync()
             case "check":
                 if not ActionCheck(pars).check():
                     err_exit("Repository is not consistent.")
             case "log":
-                ActionHistory(pars).log()
+                ActionLog(pars).log()
             case "revert":
-                ActionHistory(pars).revert()
+                ActionRevert(pars).revert()
             case "prune":
-                ActionHistory(pars).prune()
+                ActionPrune(pars).prune()
 
     except (
         RepoReadException,

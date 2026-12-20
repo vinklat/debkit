@@ -156,6 +156,17 @@ def make_packages(storage: Storage, params: RepoParams, pkgs: Iterable[Package])
     return container
 
 
+def counted_metrics(first: int) -> StorageMetrics:
+    """Build `StorageMetrics` whose counters run `first`, `first + 1`, ... in `dump()` order.
+
+    Distinct values pin which counter, and which storage, a report prints in each place.
+    """
+    metrics = StorageMetrics()
+    for value, name in enumerate(metrics.dump(), start=first):
+        setattr(metrics, name, value)
+    return metrics
+
+
 def capped_get(content: Callable[[str], bytes]) -> Callable[..., bytes]:
     """Build a `Storage.get` side effect that honors `max_size` as txstore 0.1.3 does.
 

@@ -1,8 +1,8 @@
-# ActionPkg.insert behavior
+# ActionInsert.insert behavior
 
-Explains how [`ActionPkg.insert`](../../src/debkit/action/action_pkg.py) copies one or more `.deb`
-packages from the incoming storage into the target repository: either a `.changes` upload or a
-single `.deb`, never both, inside one transaction so pool objects and rewritten indices commit
+Explains how [`ActionInsert.insert`](../../src/debkit/action/action_pkg.py) copies one or more
+`.deb` packages from the incoming storage into the target repository: either a `.changes` upload or
+a single `.deb`, never both, inside one transaction so pool objects and rewritten indices commit
 together. Rules are owned by [STYLE.md](../../STYLE.md#layers) (action layer),
 [CONFIG.md](../../CONFIG.md#insert) (flags),
 [VALIDATION.md](../../VALIDATION.md#debian-source-strings) (deb source and file rules),
@@ -21,7 +21,7 @@ is in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
 
 | Concern | Module | Notes |
 | -- | -- | -- |
-| Orchestration | `action/action_pkg.py` | `ActionPkg.insert` takes each `.deb`'s `max_size` from the pinned `.changes` (`recorded_size()`) and checks the transferred digests |
+| Orchestration | `action/action_pkg.py` | `ActionInsert.insert` takes each `.deb`'s `max_size` from the pinned `.changes` (`recorded_size()`) and checks the transferred digests |
 | Payload cap | `repo/hashes.py` | `refuse_past_recorded_size()` names a capped read or transfer as `ChecksumException` → [VALIDATION.md](../../VALIDATION.md#object-sizes) |
 | Control read | `repo/debfile.py` | `DebFile._read_control()` reads a backend that cannot seek whole, capped at `max_size` |
 | Pool transfer | `repo/repo_rw.py` | `RepoRW.held_digests()` checks the pool key; `RepoRW.transfer_from()` passes `max_size` to the copy |

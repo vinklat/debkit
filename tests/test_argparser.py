@@ -170,6 +170,14 @@ def test_parse_cli_check_carries_the_selection_defaults() -> None:
     assert ns.indices_exclude == ""
 
 
+@pytest.mark.parametrize(("argv", "fix"), [([], False), (["--fix"], True)])
+def test_parse_cli_check_fix_flag(argv: list[str], fix: bool) -> None:
+    """`ActionCheck` reads `fix` directly, so the namespace always carries it."""
+    ns = parse_cli(["--target-url", "fs:///tmp dist main", "check", *argv])
+
+    assert ns.fix is fix
+
+
 def test_parse_cli_check_selection_flags() -> None:
     """Without these a check disagrees with the sync that wrote the mirror."""
     ns = parse_cli(

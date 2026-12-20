@@ -17,7 +17,7 @@ from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
 from helpers import trees
-from helpers.factories import make_params
+from helpers.factories import counted_metrics, make_params
 from helpers.storage import (
     CDN_POLICY,
     TxnStorageStub,
@@ -1658,6 +1658,87 @@ def test_check_prints_json_status(tmp_path: Path, capsys: pytest.CaptureFixture[
 
 def test_check_reports_an_empty_target_inconsistent(tmp_path: Path) -> None:
     assert _check_action(StorageFS(str(tmp_path))).check() is False
+
+
+# exact bytes: a change here changes the JSON the CLI prints
+_SYNC_GOLDEN = """\
+{
+  "packages": {
+    "added": {},
+    "removed": {}
+  },
+  "transfer": {
+    "metrics": {
+      "source_storage": {
+        "read_objects_total": 1,
+        "read_bytes": 2,
+        "read_errors_total": 3,
+        "write_objects_total": 4,
+        "write_bytes": 5,
+        "write_errors_total": 6,
+        "delete_objects_total": 7
+      },
+      "target_storage": {
+        "read_objects_total": 11,
+        "read_bytes": 12,
+        "read_errors_total": 13,
+        "write_objects_total": 14,
+        "write_bytes": 15,
+        "write_errors_total": 16,
+        "delete_objects_total": 17
+      }
+    }
+  }
+}
+"""
+_CHECK_GOLDEN = """\
+{
+  "status": {
+    "errors_total": 2,
+    "errors_fixed_total": 0
+  },
+  "metrics": {
+    "target_storage": {
+      "read_objects_total": 1,
+      "read_bytes": 2,
+      "read_errors_total": 3,
+      "write_objects_total": 4,
+      "write_bytes": 5,
+      "write_errors_total": 6,
+      "delete_objects_total": 7
+    }
+  }
+}
+"""
+
+
+def test_sync_json_output_is_byte_identical(capsys: pytest.CaptureFixture[str]) -> None:
+    """Pins the JSON bytes, key order and indent included, across refactors."""
+    action = _make_action(storage=TxnStorageStub())
+    action.output = OutputType.json
+    _source(action).storage.metrics = counted_metrics(1)
+    _target(action).storage.metrics = counted_metrics(11)
+    _source(action).diff.return_value.dump.return_value = {"added": {}, "removed": {}}
+
+    action.sync()
+
+    assert capsys.readouterr().out == _SYNC_GOLDEN
+
+
+def test_check_json_output_is_byte_identical(capsys: pytest.CaptureFixture[str]) -> None:
+    """Pins the JSON bytes, key order and indent included, across refactors."""
+    action = ActionCheck.__new__(ActionCheck)
+    action.output = OutputType.json
+    action.fix = False
+    target = create_autospec(RepoRW, instance=True)
+    target.storage = MagicMock()
+    target.storage.metrics = counted_metrics(1)
+    target.check.return_value = CheckReport(["missing.deb"], ["junk"], 0, 0)
+    action.target_repo = target
+
+    action.check()
+
+    assert capsys.readouterr().out == _CHECK_GOLDEN
 
 
 # ---------------------------------------------------------------------------

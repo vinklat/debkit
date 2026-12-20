@@ -1,6 +1,6 @@
 @startuml
 start
-partition "ActionPkg(pars) — before any storage opens" {
+partition "ActionInsert(pars) — before any storage opens" {
   if (XOR of changes_filename / deb_filename?) then (no)
     :raise ActionException
      ("insert needs exactly one of ~--changes-filename or ~--deb-filename");
@@ -112,10 +112,7 @@ else (no)
   :transaction_commit();
 endif
 
-if (output == brief?) then (yes)
-  :_print_pkg_brief(ret_diff);
-else (json)
-  :_print_pkg_json(ret_diff);
-endif
+:_print_pkg(ret_diff)
+ emit(): the brief report or the JSON payload;
 stop
 @enduml

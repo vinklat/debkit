@@ -52,6 +52,7 @@ not copied here.
 | Logging | Plain and JSON lines; the DEBUG format, the quiet third-party loggers, the message and traceback caps, control- and format-character escaping of messages and tracebacks, the exception hooks, and the per-walk line cap → [STYLE.md](STYLE.md#logging). |
 | Escape table | A scan of every code point fails when the running Python's Unicode adds or retires a format (Cf) or separator (Zl, Zp) character → [STYLE.md](STYLE.md#logging). |
 | Actions | Orchestration, argument combinations, and error propagation. |
+| Action output | `emit()` builds only the selected report; each command's JSON report is pinned byte for byte → [CONFIG.md](CONFIG.md#output-flag). |
 | Action transactions | Begin and commit on success, discard on failure, and no-op on a non-transactional storage. |
 | Action retention | The retention policy built by `Action.__init__` reaches `maybe_transaction` through `recorded_write()`. |
 | Transaction outcome | Each row of [STORAGE.md](STORAGE.md#transaction-outcome) leaves its note, or none, and the CLI reports it → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups). |
