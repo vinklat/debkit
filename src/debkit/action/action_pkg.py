@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
 from humanize import naturalsize
@@ -133,7 +134,7 @@ class ActionView(Action):
         print("\n".join(escape_control(str(pkg)) for pkg in self.target_repo.get_packages()))
 
 
-class ActionPkgWrite(Action):
+class ActionPkgWrite(Action, ABC):
     """Base of `insert` and `remove`: a recorded write to the target, reported as its diff."""
 
     def __init__(self, pars: Namespace, create_path: bool = False):
@@ -180,13 +181,13 @@ class ActionPkgWrite(Action):
             },
         )
 
+    @abstractmethod
     def _print_pkg_brief(self, diff: RepoDiff) -> None:
         """Print the command's brief report of its diff; each command words its own.
 
         Args:
             diff: Repository diff object.
         """
-        raise NotImplementedError
 
 
 class ActionInsert(ActionPkgWrite):
