@@ -49,7 +49,7 @@ class ActionView(Action):
     """The read-only package commands: list, dump, and stats."""
 
     def __init__(self, pars: Namespace):
-        """Open the target, read only.
+        """Open the target; each view loads it `READ_ONLY` and never saves it.
 
         Args:
             pars: Command line arguments from argparser.
@@ -126,13 +126,11 @@ class ActionView(Action):
     def list_packages(self) -> None:
         """List packages in repository to stdout."""
         self.target_repo.load(IndexLoad.READ_ONLY)
-        emit(
-            self.output,
-            lambda: print(
-                "\n".join(escape_control(str(pkg)) for pkg in self.target_repo.get_packages())
-            ),
-            lambda: list(self.target_repo.get_packages()),
-        )
+        emit(self.output, self._print_list_brief, lambda: list(self.target_repo.get_packages()))
+
+    def _print_list_brief(self) -> None:
+        """Print each package's line, escaped as the Release fields are."""
+        print("\n".join(escape_control(str(pkg)) for pkg in self.target_repo.get_packages()))
 
 
 class ActionPkgWrite(Action):
