@@ -6,7 +6,7 @@ import json
 from argparse import Namespace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from helpers.factories import make_action_namespace
@@ -320,3 +320,56 @@ def test_history_command_lets_a_lock_timeout_through(
         pytest.raises(StorageLockTimeoutException),
     ):
         getattr(ActionHistory(pars), command)()
+
+
+# exact bytes: a change here changes the JSON the CLI prints
+_LOG_GOLDEN = """\
+[
+  {
+    "id": 1,
+    "timestamp": "2026-06-08T10:00:00Z"
+  }
+]
+"""
+_PRUNE_GOLDEN = """\
+{
+  "transactions": [
+    {
+      "id": 1,
+      "timestamp": "2026-06-08T10:00:00Z"
+    }
+  ],
+  "footmarks": [
+    "a/.x.t1"
+  ],
+  "orphans": [
+    "b/.y.t9"
+  ]
+}
+"""
+
+
+def test_log_json_output_is_byte_identical(
+    pars: Namespace, storage: StorageFS, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Pins the JSON bytes, key order and indent included, across refactors."""
+    seed_history(storage, [{"id": 1, "timestamp": "2026-06-08T10:00:00Z"}])
+    pars.output = OutputType.json
+
+    ActionHistory(pars).log()
+
+    assert capsys.readouterr().out == _LOG_GOLDEN
+
+
+def test_prune_json_output_is_byte_identical(
+    pars: Namespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Pins the JSON bytes, key order and indent included, across refactors."""
+    record = TransactionHistory.record_to_model({"id": 1, "timestamp": "2026-06-08T10:00:00Z"})
+    result = MagicMock(records=[record], footmark_paths=["a/.x.t1"], orphans=["b/.y.t9"])
+    pars.output = OutputType.json
+
+    with patch.object(TransactionHistory, "prune", return_value=result):
+        ActionHistory(pars).prune()
+
+    assert capsys.readouterr().out == _PRUNE_GOLDEN

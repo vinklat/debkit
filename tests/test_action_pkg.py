@@ -11,7 +11,7 @@ from typing import cast
 from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
-from helpers.factories import make_deb, make_package, make_params
+from helpers.factories import counted_metrics, make_deb, make_package, make_params
 from helpers.storage import (
     CDN_POLICY,
     TxnStorageStub,
@@ -865,6 +865,105 @@ def test_list_of_a_repository_without_packages_prints_nothing(
     _view_action(tmp_path, output, empty=True).list_packages()
 
     assert capsys.readouterr().out == expected
+
+
+_GOLDEN_DIFF = {"added": {"main": {"amd64": [{"Package": "hello"}]}}, "removed": {}}
+# exact bytes: a change here changes the JSON the CLI prints
+_GOLDEN_JSON = {
+    "list": """\
+[
+  {
+    "Package": "hello",
+    "Filename": "pool/main/h/hello/hello_1.0_amd64.deb",
+    "Size": "1000",
+    "Version": "1.0",
+    "Architecture": "amd64"
+  }
+]
+""",
+    "dump": """\
+{
+  "release": {
+    "data": {
+      "Origin": "bookworm"
+    }
+  },
+  "components": {}
+}
+""",
+    "stats": """\
+{
+  "packages": {
+    "main": {
+      "amd64": {
+        "packages_total": 1,
+        "packages_bytes": 1000
+      }
+    }
+  },
+  "indices": {
+    "files_total": 1,
+    "files_bytes": 2
+  }
+}
+""",
+    "insert": """\
+{
+  "packages": {
+    "added": {
+      "main": {
+        "amd64": [
+          {
+            "Package": "hello"
+          }
+        ]
+      }
+    },
+    "removed": {}
+  },
+  "transfer": {
+    "metrics": {
+      "target_storage": {
+        "read_objects_total": 1,
+        "read_bytes": 2,
+        "read_errors_total": 3,
+        "write_objects_total": 4,
+        "write_bytes": 5,
+        "write_errors_total": 6,
+        "delete_objects_total": 7
+      }
+    },
+    "errors": {}
+  }
+}
+""",
+}
+_GOLDEN_JSON["remove"] = _GOLDEN_JSON["insert"]
+
+
+@pytest.mark.parametrize("command", list(_GOLDEN_JSON))
+@patch("debkit.action.action_pkg.DebFile")
+def test_json_output_is_byte_identical(
+    mock_debfile_cls: MagicMock, command: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Pins each command's JSON bytes, key order and indent included, across refactors."""
+    if command in {"insert", "remove"}:
+        action = _txn_action(command, StorageNull(), mock_debfile_cls)
+    else:
+        action = _make_pkg_action()
+    action.output = OutputType.json
+    target = _target(action)
+    target.storage.metrics = counted_metrics(1)
+    target.get_packages.return_value = [
+        make_package(_HELLO, size=1000, Version="1.0", Architecture="amd64")
+    ]
+    target.dump.return_value = {"release": {"data": {"Origin": "bookworm"}}, "components": {}}
+    target.stats.return_value = {"main": {"amd64": {"packages_total": 1, "packages_bytes": 1000}}}
+    target.diff.return_value.dump.return_value = _GOLDEN_DIFF
+
+    getattr(action, "list_packages" if command == "list" else command)()
+
+    assert capsys.readouterr().out == _GOLDEN_JSON[command]
 
 
 @pytest.mark.parametrize(
