@@ -5,6 +5,12 @@ release steps → [SETUP.md](SETUP.md#release).
 
 ## Unreleased
 
+## 0.1.6 - 2026-12-21
+
+Field names compared without case as apt reads them, a hint on a history lock timeout, and `remove`
+that no longer creates a missing target. Release →
+[v0.1.6](https://github.com/vinklat/debkit/releases/tag/v0.1.6).
+
 | Change | Migration |
 | -- | -- |
 | txstore | Requires txstore 0.1.6 or later, for `StorageLockTimeoutException` → [Dependency policy](SETUP.md#dependency-policy). |
