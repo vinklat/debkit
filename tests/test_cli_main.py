@@ -47,7 +47,7 @@ def _install_prelude(monkeypatch: pytest.MonkeyPatch) -> None:
 
 # every action class `cli.main` dispatches to
 _ACTION_CLASSES = (
-    "ActionView",
+    "ActionPkgView",
     "ActionInsert",
     "ActionRemove",
     "ActionSync",
@@ -77,9 +77,9 @@ def _install_pars(monkeypatch: pytest.MonkeyPatch, pars: Namespace) -> None:
 @pytest.mark.parametrize(
     ("command", "cls", "method", "expects_create_path"),
     [
-        ("list", "ActionView", "list_packages", False),
-        ("dump", "ActionView", "dump", False),
-        ("stats", "ActionView", "stats", False),
+        ("list", "ActionPkgView", "list_packages", False),
+        ("dump", "ActionPkgView", "dump", False),
+        ("stats", "ActionPkgView", "stats", False),
         ("insert", "ActionInsert", "insert", True),
         ("remove", "ActionRemove", "remove", True),
         ("sync", "ActionSync", "sync", True),
@@ -220,7 +220,7 @@ def test_main_exception_group_maps_to_exit(
     exit_message: str,
 ) -> None:
     _install_prelude(monkeypatch)
-    _install_actions(monkeypatch)["ActionView"].return_value.list_packages.side_effect = exc
+    _install_actions(monkeypatch)["ActionPkgView"].return_value.list_packages.side_effect = exc
     fake_pars.command = "list"
     _install_pars(monkeypatch, fake_pars)
 
@@ -285,7 +285,7 @@ def test_main_generic_group_exits_with_original_message(
     exc: Exception,
 ) -> None:
     _install_prelude(monkeypatch)
-    _install_actions(monkeypatch)["ActionView"].return_value.list_packages.side_effect = exc
+    _install_actions(monkeypatch)["ActionPkgView"].return_value.list_packages.side_effect = exc
     fake_pars.command = "list"
     _install_pars(monkeypatch, fake_pars)
 
@@ -331,7 +331,7 @@ def test_main_generic_group_logs_original_payload(
     exc: Exception,
 ) -> None:
     _install_prelude(monkeypatch)
-    _install_actions(monkeypatch)["ActionView"].return_value.list_packages.side_effect = exc
+    _install_actions(monkeypatch)["ActionPkgView"].return_value.list_packages.side_effect = exc
     fake_pars.command = "list"
     _install_pars(monkeypatch, fake_pars)
 
@@ -351,7 +351,7 @@ def test_main_installs_the_escaping_excepthooks(
     What each hook logs → `test_logging`.
     """
     monkeypatch.setattr(cli, "urllib3", MagicMock())
-    view = _install_actions(monkeypatch)["ActionView"]
+    view = _install_actions(monkeypatch)["ActionPkgView"]
     view.return_value.list_packages.side_effect = ValueError("boom-value")
     fake_pars.command = "list"
     _install_pars(monkeypatch, fake_pars)
@@ -370,7 +370,7 @@ def test_main_lets_a_stray_value_error_surface(
 ) -> None:
     """A builtin `ValueError` is a bug, not bad input: it is in no exit group."""
     _install_prelude(monkeypatch)
-    view = _install_actions(monkeypatch)["ActionView"]
+    view = _install_actions(monkeypatch)["ActionPkgView"]
     view.return_value.list_packages.side_effect = ValueError("boom-value")
     fake_pars.command = "list"
     _install_pars(monkeypatch, fake_pars)

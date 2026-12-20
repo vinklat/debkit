@@ -46,7 +46,7 @@ DEFAULT_COMPONENT = "main"
 DEFAULT_REPO_FIELDS = {"Architectures": "amd64 arm64 all", "Components": DEFAULT_COMPONENT}
 
 
-class ActionView(Action):
+class ActionPkgView(Action):
     """The read-only package commands: list, dump, and stats."""
 
     def __init__(self, pars: Namespace):

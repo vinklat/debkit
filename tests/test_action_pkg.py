@@ -30,7 +30,7 @@ from txstore import (
 
 from debkit._escape import quote_brief
 from debkit.action import ROLLED_BACK_NOTE, Action, ActionException, OutputType, recorded_write
-from debkit.action.action_pkg import ActionInsert, ActionPkgWrite, ActionRemove, ActionView
+from debkit.action.action_pkg import ActionInsert, ActionPkgView, ActionPkgWrite, ActionRemove
 from debkit.argparser import parse_cli
 from debkit.repo.component import ComponentException
 from debkit.repo.debfile import DebFileException
@@ -96,9 +96,9 @@ def _make_remove_action(pattern: str, *, storage: object = None) -> ActionRemove
     return _attach_target(action, storage)
 
 
-def _make_view_action() -> ActionView:
-    """Build an `ActionView` without `__init__`."""
-    return _attach_target(ActionView.__new__(ActionView))
+def _make_pkg_view_action() -> ActionPkgView:
+    """Build an `ActionPkgView` without `__init__`."""
+    return _attach_target(ActionPkgView.__new__(ActionPkgView))
 
 
 def _target(action: Action) -> MagicMock:
@@ -690,7 +690,7 @@ _HELLO = "pool/main/h/hello/hello_1.0_amd64.deb"
 _WORLD = "pool/main/w/world/world_1.0_arm64.deb"
 
 
-def _view_action(tmp_path: Path, output: OutputType, *, empty: bool = False) -> ActionView:
+def _view_action(tmp_path: Path, output: OutputType, *, empty: bool = False) -> ActionPkgView:
     """Action over an `fs` repository holding hello (amd64) and world (arm64) unless *empty*."""
     storage = StorageFS(str(tmp_path))
     built = RepoRW(storage, make_params())
@@ -702,7 +702,7 @@ def _view_action(tmp_path: Path, output: OutputType, *, empty: bool = False) -> 
         built.remove_pkg({"Package": re.compile(".")})
     built.save()
 
-    action = _make_view_action()
+    action = _make_pkg_view_action()
     action.output = output
     action.target_repo = RepoRW(storage, make_params())
     return action
@@ -730,7 +730,7 @@ def test_dump_brief_escapes_control_characters_in_release_fields(
     built.setup({"Architectures": "amd64", "Components": "main", "X-Note": "ok\x1b]0;pwned\x07"})
     built.insert_pkg("main", "amd64", make_package(_HELLO, Version="1.0"))
     built.save()
-    action = _make_view_action()
+    action = _make_pkg_view_action()
     action.target_repo = RepoRW(storage, make_params())
 
     action.dump()
@@ -752,7 +752,7 @@ def test_brief_output_escapes_remote_component_and_file_names(
     built.setup({"Architectures": "amd64", "Components": component})
     built.insert_pkg(component, "amd64", make_package(filename, Version="1.0"))
     built.save()
-    action = _make_view_action()
+    action = _make_pkg_view_action()
     action.target_repo = RepoRW(storage, params)
 
     action.list_packages()
@@ -844,7 +844,7 @@ def test_list_prints_a_payload_held_by_several_arch_slots_once(
     for arch in ("amd64", "arm64"):
         built.insert_pkg("main", arch, make_package(payload, Version="1.0", Architecture="all"))
     built.save()
-    action = _make_view_action()
+    action = _make_pkg_view_action()
     action.output = OutputType.brief
     action.target_repo = RepoRW(
         storage, make_params(flat=True, dist="stable") if flat else make_params()
@@ -963,7 +963,7 @@ def test_json_output_is_byte_identical(
     if command in {"insert", "remove"}:
         action = _txn_action(command, StorageNull(), mock_debfile_cls)
     else:
-        action = _make_view_action()
+        action = _make_pkg_view_action()
     action.output = OutputType.json
     target = _target(action)
     # counters start at 10 so none collides with a package count -> a swapped source fails

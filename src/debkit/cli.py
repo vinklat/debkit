@@ -20,7 +20,7 @@ from debkit import __version__
 from debkit._logging import configure_logging
 from debkit.action import ActionException, verify_policy
 from debkit.action.action_history import ActionLog, ActionPrune, ActionRevert
-from debkit.action.action_pkg import ActionInsert, ActionRemove, ActionView
+from debkit.action.action_pkg import ActionInsert, ActionPkgView, ActionRemove
 from debkit.action.action_sync import ActionCheck, ActionSync
 from debkit.argparser import parse_cli
 from debkit.repo import RepoReadException
@@ -83,11 +83,11 @@ def main(argv: list[str] | None = None) -> None:
     try:
         match pars.command:
             case "list":
-                ActionView(pars).list_packages()
+                ActionPkgView(pars).list_packages()
             case "dump":
-                ActionView(pars).dump()
+                ActionPkgView(pars).dump()
             case "stats":
-                ActionView(pars).stats()
+                ActionPkgView(pars).stats()
             case "insert":
                 ActionInsert(pars, create_path=True).insert()
             case "remove":
