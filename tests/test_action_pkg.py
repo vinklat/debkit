@@ -108,6 +108,13 @@ def _target(action: Action) -> MagicMock:
     return cast(MagicMock, action.target_repo)
 
 
+def _fs_pars(tmp_path: Path, *argv: str, dist: str = "bookworm") -> Namespace:
+    """Parse *argv* against *dist* `main` of an `fs` root under *tmp_path*."""
+    return parse_cli(
+        [*("--target-url", f"fs://{tmp_path / 'repo'} {dist} main", "--skip-verify-gpg"), *argv]
+    )
+
+
 def _debfile_mock(mock_debfile_cls: MagicMock, *, arch: str = "amd64") -> MagicMock:
     """Wire up a DebFile mock and return it."""
     instance = MagicMock()
@@ -1010,10 +1017,10 @@ def test_insert_refuses_its_flags_before_creating_the_target(
 
 
 def test_remove_leaves_a_missing_target_uncreated(tmp_path: Path) -> None:
-    """Regression: `remove` created the missing target path and its history lock, then failed."""
+    """`ActionRemove` never creates its target; the CLI dispatch is pinned in `test_cli_main.py`."""
     pars = _fs_pars(tmp_path, "remove", "--pkg-pattern", '{"Package": "^foo$"}')
 
-    with pytest.raises(StorageException):
+    with pytest.raises(StorageException, match="history lock"):
         ActionRemove(pars).remove()
 
     assert not (tmp_path / "repo").exists()
@@ -1305,13 +1312,6 @@ def test_target_archs_refuses_an_unusable_architecture(
 
 _FOO_V1 = make_deb(b"Package: foo\nVersion: 1.0\nArchitecture: amd64\n")
 _FOO_REBUILT = make_deb(b"Package: foo\nVersion: 1.0\nArchitecture: amd64\nDescription: rebuilt\n")
-
-
-def _fs_pars(tmp_path: Path, *argv: str, dist: str = "bookworm") -> Namespace:
-    """Parse *argv* against *dist* `main` of an `fs` root under *tmp_path*."""
-    return parse_cli(
-        [*("--target-url", f"fs://{tmp_path / 'repo'} {dist} main", "--skip-verify-gpg"), *argv]
-    )
 
 
 def _staged_insert(tmp_path: Path, deb: str, data: bytes, dist: str = "bookworm") -> ActionInsert:
