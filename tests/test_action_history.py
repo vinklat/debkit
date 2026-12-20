@@ -112,15 +112,6 @@ def test_log_rejects_ansi_injection(pars: Namespace, repo_dir: Path) -> None:
         ActionLog(pars).log()
 
 
-def test_log_json(pars: Namespace, storage: StorageFS, capsys: pytest.CaptureFixture[str]) -> None:
-    records = [{"id": 1, "timestamp": "2026-06-08T10:00:00Z"}]
-    seed_history(storage, records)
-    pars.output = OutputType.json
-    ActionLog(pars).log()
-    out = capsys.readouterr().out
-    assert json.loads(out) == records
-
-
 # --------------------------------------------------------------------------- #
 # revert
 # --------------------------------------------------------------------------- #
@@ -368,7 +359,11 @@ def test_log_json_output_is_byte_identical(
 def test_prune_json_output_is_byte_identical(
     pars: Namespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Pins the JSON bytes, key order and indent included, across refactors."""
+    """Pins how a `PruneResult` serialises, bytes, key order and indent included.
+
+    The prune itself is stubbed, as real footmark names carry timestamps; the real path is
+    `test_prune_json_output`.
+    """
     record = TransactionHistory.record_to_model({"id": 1, "timestamp": "2026-06-08T10:00:00Z"})
     result = PruneResult(records=[record], footmark_paths=["a/.x.t1"], orphans=["b/.y.t9"])
     pars.output = OutputType.json
