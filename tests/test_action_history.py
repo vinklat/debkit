@@ -279,10 +279,10 @@ def test_prune_brief_output_lists_reclaimed_footmarks(
     assert footmarks_of(lines, old_model) == sorted(lines)
 
 
-def test_prune_defaults_when_the_namespace_lacks_the_flags(
+def test_prune_applies_the_default_retention(
     pars: Namespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Retention falls back to the built-in defaults, not to a crash."""
+    """Without retention flags the built-in defaults apply; an empty history prunes nothing."""
     action = ActionPrune(pars)
     assert (action.history_retention.keep, action.history_retention.max_age_days) == (
         HISTORY_KEEP_DEFAULT,
