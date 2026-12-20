@@ -450,15 +450,14 @@ class ActionInsert(ActionPkgWrite):
 class ActionRemove(ActionPkgWrite):
     """Remove the packages matching `--pkg-pattern` from the target."""
 
-    def __init__(self, pars: Namespace, create_path: bool = False):
-        """Read the pattern, then open the target.
+    def __init__(self, pars: Namespace):
+        """Read the pattern, then open the target; a missing target is never created.
 
         Args:
             pars: Command line arguments from argparser.
-            create_path: Create path or bucket if True.
         """
         self.pkg_pattern: dict[str, re.Pattern[str]] = pars.pkg_pattern
-        super().__init__(pars, create_path=create_path)
+        super().__init__(pars)
 
     def remove(self) -> None:
         """Remove the packages matching the parsed ``--pkg-pattern`` from the repository.

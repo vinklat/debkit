@@ -6,6 +6,7 @@ import gzip
 import hashlib
 import json
 import re
+from argparse import Namespace
 from pathlib import Path
 from typing import cast
 from unittest.mock import MagicMock, create_autospec, patch
@@ -21,6 +22,7 @@ from helpers.storage import (
 )
 from txstore import (
     HistoryRetention,
+    StorageException,
     StorageFS,
     StorageNull,
     StorageTooLargeException,
@@ -1007,6 +1009,16 @@ def test_insert_refuses_its_flags_before_creating_the_target(
     assert not (tmp_path / "repo").exists()
 
 
+def test_remove_leaves_a_missing_target_uncreated(tmp_path: Path) -> None:
+    """Regression: `remove` created the missing target path and its history lock, then failed."""
+    pars = _fs_pars(tmp_path, "remove", "--pkg-pattern", '{"Package": "^foo$"}')
+
+    with pytest.raises(StorageException):
+        ActionRemove(pars).remove()
+
+    assert not (tmp_path / "repo").exists()
+
+
 def test_remove_refuses_a_pattern_no_package_matches(tmp_path: Path) -> None:
     """Nothing is written: the transaction the miss aborts is discarded."""
     storage = StorageFS(str(tmp_path))
@@ -1295,14 +1307,11 @@ _FOO_V1 = make_deb(b"Package: foo\nVersion: 1.0\nArchitecture: amd64\n")
 _FOO_REBUILT = make_deb(b"Package: foo\nVersion: 1.0\nArchitecture: amd64\nDescription: rebuilt\n")
 
 
-def _fs_action[A: ActionPkgWrite](
-    cls: type[A], tmp_path: Path, *argv: str, dist: str = "bookworm"
-) -> A:
-    """Build a *cls* on *dist* `main` of an `fs` root under *tmp_path*, via `parse_cli`."""
-    pars = parse_cli(
+def _fs_pars(tmp_path: Path, *argv: str, dist: str = "bookworm") -> Namespace:
+    """Parse *argv* against *dist* `main` of an `fs` root under *tmp_path*."""
+    return parse_cli(
         [*("--target-url", f"fs://{tmp_path / 'repo'} {dist} main", "--skip-verify-gpg"), *argv]
     )
-    return cls(pars, create_path=True)
 
 
 def _staged_insert(tmp_path: Path, deb: str, data: bytes, dist: str = "bookworm") -> ActionInsert:
@@ -1310,16 +1319,10 @@ def _staged_insert(tmp_path: Path, deb: str, data: bytes, dist: str = "bookworm"
     incoming = tmp_path / "in"
     incoming.mkdir(exist_ok=True)
     (incoming / deb).write_bytes(data)
-    return _fs_action(
-        ActionInsert,
-        tmp_path,
-        "insert",
-        "--deb-filename",
-        deb,
-        "--incoming-url",
-        f"fs://{incoming}",
-        dist=dist,
+    pars = _fs_pars(
+        tmp_path, "insert", "--deb-filename", deb, "--incoming-url", f"fs://{incoming}", dist=dist
     )
+    return ActionInsert(pars, create_path=True)
 
 
 def _insert_deb(tmp_path: Path, dist: str, deb: str, data: bytes) -> None:
@@ -1442,8 +1445,8 @@ def test_remove_keeps_a_removal_a_peer_committed_while_it_waited_for_the_lock(
 ) -> None:
     for name in ("base", "foo", "bar"):
         _fs_insert(tmp_path, name).insert()
-    removing = _fs_action(ActionRemove, tmp_path, "remove", "--pkg-pattern", '{"Package": "^foo$"}')
-    peer = _fs_action(ActionRemove, tmp_path, "remove", "--pkg-pattern", '{"Package": "^bar$"}')
+    removing = ActionRemove(_fs_pars(tmp_path, "remove", "--pkg-pattern", '{"Package": "^foo$"}'))
+    peer = ActionRemove(_fs_pars(tmp_path, "remove", "--pkg-pattern", '{"Package": "^bar$"}'))
     _peer_commits_before_the_lock(monkeypatch, peer.remove)
 
     removing.remove()
