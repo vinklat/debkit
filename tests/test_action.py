@@ -1,4 +1,4 @@
-"""Tests for action/__init__.py: the output enum, JSON encoder, shared CLI args, and the
+"""Tests for action/__init__.py: the output enum, JSON encoder, `emit()`, shared CLI args, and the
 `attach_storage_*` helpers that turn the target URL into a storage.
 
 `make_storage()` URL dispatch itself is txstore's; its tests cover it.
@@ -43,6 +43,7 @@ from debkit.action import (
     attach_storage_repo,
     attach_storage_root,
     dump_json,
+    emit,
     history_retention,
     open_storage,
     open_target_repo,
@@ -106,6 +107,23 @@ def test_dump_json_indents_by_two_by_default() -> None:
 def test_the_encoder_still_rejects_an_unserialisable_object() -> None:
     with pytest.raises(TypeError):
         json.dumps(object(), cls=RepoJSONEncoder)
+
+
+def _never() -> NoReturn:
+    raise AssertionError("the unselected report was built")
+
+
+def test_emit_prints_only_the_brief_report(capsys: pytest.CaptureFixture[str]) -> None:
+    """The payload stays unbuilt: a `dump` or `list` payload walks the whole repo."""
+    emit(OutputType.brief, lambda: print("brief"), _never)
+
+    assert capsys.readouterr().out == "brief\n"
+
+
+def test_emit_prints_only_the_json_payload(capsys: pytest.CaptureFixture[str]) -> None:
+    emit(OutputType.json, _never, lambda: {"id": 1})
+
+    assert capsys.readouterr().out == '{\n  "id": 1\n}\n'
 
 
 # --- shared CLI args ----------------------------------------------------------------------------
