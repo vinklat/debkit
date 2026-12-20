@@ -1,4 +1,4 @@
-"""Debian repo operations commands."""
+"""Package commands: the read-only views, insert, and remove."""
 
 from __future__ import annotations
 
@@ -45,50 +45,17 @@ DEFAULT_COMPONENT = "main"
 DEFAULT_REPO_FIELDS = {"Architectures": "amd64 arm64 all", "Components": DEFAULT_COMPONENT}
 
 
-class ActionPkg(Action):
-    """Actions with debian packages in repository."""
+class ActionView(Action):
+    """The read-only package commands: list, dump, and stats."""
 
-    def __init__(self, pars: Namespace, create_path: bool = False):
-        """Initialize ActionPkg.
+    def __init__(self, pars: Namespace):
+        """Open the target, read only.
 
         Args:
             pars: Command line arguments from argparser.
-            create_path: Create path or bucket if True.
-
-        Raises:
-            ActionException: An `insert` names neither or both of `--changes-filename` and
-                `--deb-filename`, or a `.deb` file name without the suffix; refused before
-                any storage is opened, so no target path or bucket is created.
         """
-        # one action serves five subcommands, each registering only its own flags
-        self.pkg_pattern: dict[str, re.Pattern[str]] | None = getattr(pars, "pkg_pattern", None)
-        self.changes_filename: str | None = getattr(pars, "changes_filename", None)
-        self.changes_sha256: str | None = getattr(pars, "changes_sha256", None)
-        self.deb_filename: str | None = getattr(pars, "deb_filename", None)
-        self.component: str = getattr(pars, "component", DEFAULT_COMPONENT)
-        is_insert = pars.command == "insert"
-        if is_insert:
-            self._check_insert_source()
-
         super().__init__(pars)
-        self.target_repo = open_target_repo(pars, gpg=self.gpg, create_path=create_path)
-        self.incoming_storage: Storage | None = (
-            open_storage(pars, pars.incoming_url) if is_insert else None
-        )
-
-    def _check_insert_source(self) -> None:
-        """Check the `insert` upload flags -> [CONFIG.md](CONFIG.md#insert).
-
-        Raises:
-            ActionException: Neither or both of `--changes-filename` and `--deb-filename`.
-            ActionException: A `--deb-filename` that does not end with `.deb`.
-        """
-        if (self.changes_filename is None) == (self.deb_filename is None):
-            raise ActionException(
-                "insert needs exactly one of --changes-filename or --deb-filename"
-            )
-        if self.deb_filename is not None and not self.deb_filename.endswith(".deb"):
-            raise ActionException(f"Invalid .deb filename: {self.deb_filename}")
+        self.target_repo = open_target_repo(pars, gpg=self.gpg)
 
     def dump(self) -> None:
         """Dump repository to stdout."""
@@ -167,6 +134,109 @@ class ActionPkg(Action):
             lambda: list(self.target_repo.get_packages()),
         )
 
+
+class ActionPkgWrite(Action):
+    """Base of `insert` and `remove`: a recorded write to the target, reported as its diff."""
+
+    def __init__(self, pars: Namespace, create_path: bool = False):
+        """Open the target.
+
+        Args:
+            pars: Command line arguments from argparser.
+            create_path: Create path or bucket if True.
+        """
+        super().__init__(pars)
+        self.target_repo = open_target_repo(pars, gpg=self.gpg, create_path=create_path)
+
+    def _save_if_changed(self, target_before: RepoSnapshot) -> RepoDiff:
+        """Diff the target against its state before the command and save it if it changed.
+
+        Called inside the command's transaction, so the save is staged with the payloads.
+
+        Args:
+            target_before: The target as loaded before the command, as `snapshot` took it.
+
+        Returns:
+            The diff, for the command's output.
+        """
+        ret_diff = self.target_repo.diff(target_before)
+        if not ret_diff.is_empty():
+            self.target_repo.save()
+        return ret_diff
+
+    def _print_pkg(self, diff: RepoDiff) -> None:
+        """Print an insert or remove diff in the selected output format.
+
+        Args:
+            diff: Repository diff object.
+        """
+        emit(
+            self.output,
+            lambda: self._print_pkg_brief(diff),
+            lambda: {
+                "packages": diff.dump(),
+                "transfer": {
+                    "metrics": {"target_storage": self._target_metrics.dump()},
+                    "errors": {},
+                },
+            },
+        )
+
+    def _print_pkg_brief(self, diff: RepoDiff) -> None:
+        """Print package operation brief output.
+
+        Args:
+            diff: Repository diff object.
+        """
+        if diff.count_pkgs_to_copy() > 0:
+            print(f"Inserted {diff.count_pkgs_to_copy()} packages.")
+        if diff.count_pkgs_to_remove() > 0:
+            print(f"Removed {diff.count_pkgs_to_remove()} packages.")
+        if diff.count_pkgs_to_copy() > 0:
+            print(
+                f"{self._target_metrics.write_objects_total} objects "
+                f"({naturalsize(self._target_metrics.write_bytes)}) transferred."
+            )
+
+
+class ActionInsert(ActionPkgWrite):
+    """Insert `.deb` packages from the incoming storage into the target."""
+
+    def __init__(self, pars: Namespace, create_path: bool = False):
+        """Read and check the upload flags, then open the target and incoming storages.
+
+        Args:
+            pars: Command line arguments from argparser.
+            create_path: Create path or bucket if True.
+
+        Raises:
+            ActionException: Neither or both of `--changes-filename` and `--deb-filename`, or a
+                `.deb` file name without the suffix; refused before any storage is opened, so
+                no target path or bucket is created.
+        """
+        self.changes_filename: str | None = pars.changes_filename
+        self.changes_sha256: str | None = pars.changes_sha256
+        self.deb_filename: str | None = pars.deb_filename
+        self.component: str = pars.component
+        self._check_insert_source()
+
+        super().__init__(pars, create_path=create_path)
+        self.incoming_storage: Storage = open_storage(pars, pars.incoming_url)
+
+    def _check_insert_source(self) -> None:
+        """Check the `insert` upload flags -> [CONFIG.md](CONFIG.md#insert).
+
+        Raises:
+            ActionException: Neither or both of `--changes-filename` and `--deb-filename`.
+            ActionException: A `--deb-filename` that does not end with `.deb`.
+        """
+        if (self.changes_filename is None) == (self.deb_filename is None):
+            raise ActionException(
+                "insert needs exactly one of --changes-filename or --deb-filename"
+            )
+        if self.deb_filename is not None and not self.deb_filename.endswith(".deb"):
+            raise ActionException(f"Invalid .deb filename: {self.deb_filename}")
+
     def _load_target_or_setup(self) -> RepoSnapshot:
         """Load the target, or set up a new one where it has no Release.
 
@@ -232,9 +302,6 @@ class ActionPkg(Action):
             ChecksumException: If a transferred `.deb` does not match its `.changes` digest,
                 or is larger than the `Size` it lists.
         """
-        # `--incoming-url` is required for `insert`, so argparse already refused a missing one
-        assert self.incoming_storage is not None, "insert without --incoming-url"
-
         # process deb files
         changes: Changes | None = None
         if self.changes_filename is not None:
@@ -334,76 +401,6 @@ class ActionPkg(Action):
             )
         return archs
 
-    def _save_if_changed(self, target_before: RepoSnapshot) -> RepoDiff:
-        """Diff the target against its state before the command and save it if it changed.
-
-        Called inside the command's transaction, so the save is staged with the payloads.
-
-        Args:
-            target_before: The target as loaded before the command, as `snapshot` took it.
-
-        Returns:
-            The diff, for the command's output.
-        """
-        ret_diff = self.target_repo.diff(target_before)
-        if not ret_diff.is_empty():
-            self.target_repo.save()
-        return ret_diff
-
-    def _print_pkg(self, diff: RepoDiff) -> None:
-        """Print an insert or remove diff in the selected output format.
-
-        Args:
-            diff: Repository diff object.
-        """
-        emit(
-            self.output,
-            lambda: self._print_pkg_brief(diff),
-            lambda: {
-                "packages": diff.dump(),
-                "transfer": {
-                    "metrics": {"target_storage": self._target_metrics.dump()},
-                    "errors": {},
-                },
-            },
-        )
-
-    def remove(self) -> None:
-        """Remove the packages matching the parsed ``--pkg-pattern`` from the repository.
-
-        Raises:
-            ActionException: If no package matched.
-        """
-        # `--pkg-pattern` is required for `remove`, so argparse already refused a missing one
-        assert self.pkg_pattern is not None, "remove without --pkg-pattern"
-
-        with recorded_write(self.target_repo.storage, self.history_retention):
-            # a peer may commit before `history_lock` is granted, so the target is read
-            # under it -> [STORAGE.md](STORAGE.md#transactions)
-            self.target_repo.load()
-            target_before = self.target_repo.snapshot()
-            if not self.target_repo.remove_pkg(self.pkg_pattern):
-                raise ActionException("No removable packages matched the pattern.")
-            ret_diff = self._save_if_changed(target_before)
-
-        self._print_pkg(ret_diff)
-
-    def _print_pkg_brief(self, diff: RepoDiff) -> None:
-        """Print package operation brief output.
-
-        Args:
-            diff: Repository diff object.
-        """
-        if diff.count_pkgs_to_copy() > 0:
-            print(f"Inserted {diff.count_pkgs_to_copy()} packages.")
-        if diff.count_pkgs_to_remove() > 0:
-            print(f"Removed {diff.count_pkgs_to_remove()} packages.")
-        if diff.count_pkgs_to_copy() > 0:
-            print(
-                f"{self._target_metrics.write_objects_total} objects "
-                f"({naturalsize(self._target_metrics.write_bytes)}) transferred."
-            )
-
     @staticmethod
     def add_insert_cli_args(parser: EnvArgumentParser) -> None:
         """Add arguments for insert.
@@ -444,6 +441,37 @@ class ActionPkg(Action):
             default=DEFAULT_COMPONENT,
             type=component_type,
         )
+
+
+class ActionRemove(ActionPkgWrite):
+    """Remove the packages matching `--pkg-pattern` from the target."""
+
+    def __init__(self, pars: Namespace, create_path: bool = False):
+        """Read the pattern, then open the target.
+
+        Args:
+            pars: Command line arguments from argparser.
+            create_path: Create path or bucket if True.
+        """
+        self.pkg_pattern: dict[str, re.Pattern[str]] = pars.pkg_pattern
+        super().__init__(pars, create_path=create_path)
+
+    def remove(self) -> None:
+        """Remove the packages matching the parsed ``--pkg-pattern`` from the repository.
+
+        Raises:
+            ActionException: If no package matched.
+        """
+        with recorded_write(self.target_repo.storage, self.history_retention):
+            # a peer may commit before `history_lock` is granted, so the target is read
+            # under it -> [STORAGE.md](STORAGE.md#transactions)
+            self.target_repo.load()
+            target_before = self.target_repo.snapshot()
+            if not self.target_repo.remove_pkg(self.pkg_pattern):
+                raise ActionException("No removable packages matched the pattern.")
+            ret_diff = self._save_if_changed(target_before)
+
+        self._print_pkg(ret_diff)
 
     @staticmethod
     def add_remove_cli_args(parser: EnvArgumentParser) -> None:

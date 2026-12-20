@@ -1,4 +1,4 @@
-"""Unit tests for ActionPkg transaction lifecycle (insert / remove)."""
+"""Unit tests for the package actions: the read-only views, insert, and remove."""
 
 from __future__ import annotations
 
@@ -29,8 +29,8 @@ from txstore import (
 )
 
 from debkit._escape import quote_brief
-from debkit.action import ROLLED_BACK_NOTE, ActionException, OutputType, recorded_write
-from debkit.action.action_pkg import ActionPkg
+from debkit.action import ROLLED_BACK_NOTE, Action, ActionException, OutputType, recorded_write
+from debkit.action.action_pkg import ActionInsert, ActionPkgWrite, ActionRemove, ActionView
 from debkit.argparser import parse_cli
 from debkit.repo.component import ComponentException
 from debkit.repo.debfile import DebFileException
@@ -45,23 +45,17 @@ from debkit.repo.repo_rw import RepoRW
 # ---------------------------------------------------------------------------
 
 
-def _make_pkg_action(*, storage: object = None) -> ActionPkg:
-    """Build a minimally-patched ActionPkg instance (bypasses __init__).
+def _attach_target[A: Action](action: A, storage: object = None) -> A:
+    """Set the shared attributes `__init__` would on an action built with `__new__`.
 
     Args:
+        action: The bare action.
         storage: The storage object attached to the target repo.  Pass a
             ``TxnStorageStub`` for transactional tests, txstore's ``StorageNull``
             for a backend that refuses transactions, or ``None`` to get a plain
             ``MagicMock``.
     """
-    action = ActionPkg.__new__(ActionPkg)
     action.output = OutputType.brief
-    action.pkg_pattern = None
-    action.changes_filename = None
-    action.changes_sha256 = None
-    action.deb_filename = "hello_1.0_amd64.deb"
-    action.component = "main"
-    action.incoming_storage = MagicMock()
     action.history_retention = HistoryRetention(max_age_days=0)
 
     # autospecced, so a renamed `RepoRW` method or a changed signature fails here as well;
@@ -84,8 +78,31 @@ def _make_pkg_action(*, storage: object = None) -> ActionPkg:
     return action
 
 
-def _target(action: ActionPkg) -> MagicMock:
-    """Return the mocked target repo that `_make_pkg_action` attached."""
+def _make_insert_action(*, storage: object = None) -> ActionInsert:
+    """Build an `ActionInsert` of one `.deb` without `__init__`; *storage* → `_attach_target`."""
+    action = ActionInsert.__new__(ActionInsert)
+    action.changes_filename = None
+    action.changes_sha256 = None
+    action.deb_filename = "hello_1.0_amd64.deb"
+    action.component = "main"
+    action.incoming_storage = MagicMock()
+    return _attach_target(action, storage)
+
+
+def _make_remove_action(pattern: str, *, storage: object = None) -> ActionRemove:
+    """Build an `ActionRemove` of the `Package` *pattern* without `__init__`."""
+    action = ActionRemove.__new__(ActionRemove)
+    action.pkg_pattern = {"Package": re.compile(pattern)}
+    return _attach_target(action, storage)
+
+
+def _make_view_action() -> ActionView:
+    """Build an `ActionView` without `__init__`."""
+    return _attach_target(ActionView.__new__(ActionView))
+
+
+def _target(action: Action) -> MagicMock:
+    """Return the mocked target repo that `_attach_target` attached."""
     return cast(MagicMock, action.target_repo)
 
 
@@ -107,15 +124,12 @@ def _debfile_mock(mock_debfile_cls: MagicMock, *, arch: str = "amd64") -> MagicM
 _OPS = ["insert", "remove"]
 
 
-def _txn_action(op: str, storage: object, mock_debfile_cls: MagicMock) -> ActionPkg:
+def _txn_action(op: str, storage: object, mock_debfile_cls: MagicMock) -> ActionPkgWrite:
     """Build an action set up to run `op`: a .deb to insert, or a pattern to remove."""
-    action = _make_pkg_action(storage=storage)
     if op == "insert":
         _debfile_mock(mock_debfile_cls)
-    else:
-        action.deb_filename = None
-        action.pkg_pattern = {"Package": re.compile("hello")}
-    return action
+        return _make_insert_action(storage=storage)
+    return _make_remove_action("hello", storage=storage)
 
 
 @pytest.mark.parametrize("op", _OPS)
@@ -167,7 +181,7 @@ def test_txn_skipped_on_non_txn_storage(mock_debfile_cls: MagicMock, op: str) ->
     if op == "insert":
         target.transfer_from.assert_called_once()
     else:
-        target.remove_pkg.assert_called_once_with(action.pkg_pattern)
+        target.remove_pkg.assert_called_once_with({"Package": re.compile("hello")})
     target.save.assert_called_once_with()
 
 
@@ -194,7 +208,7 @@ def test_insert_prunes_expired_history_on_a_real_storage(
         storage,
         [{"id": 1, "timestamp": iso_timestamp(400)}, {"id": 2, "timestamp": iso_timestamp(390)}],
     )
-    action = _make_pkg_action(storage=storage)
+    action = _make_insert_action(storage=storage)
     _debfile_mock(mock_debfile_cls)
     action.history_retention = HistoryRetention(keep=1, max_age_days=90)
 
@@ -232,13 +246,13 @@ def _insert_into_real_repo(
     output: OutputType = OutputType.brief,
     arch: str = "amd64",
     verify_digests: bool = False,
-) -> ActionPkg:
+) -> ActionInsert:
     """Insert one *arch* deb into an `fs` repository under *tmp_path*, signed only with *gpg*."""
     deb = f"{name}_1.0_{arch}.deb"
     incoming = StorageFS(str(tmp_path / "in"))
     incoming.put(deb, name.encode())
 
-    action = _make_pkg_action()
+    action = _make_insert_action()
     action.output = output
     action.incoming_storage = incoming
     action.deb_filename = deb
@@ -342,8 +356,7 @@ def test_remove_leaves_an_unlisted_per_arch_release_untouched(
         _insert_into_real_repo(tmp_path, mock_debfile_cls, "bar")
     root, per_arch = _unlist_amd64_release(tmp_path)
     per_arch.write_bytes(soft_404)
-    action = _make_pkg_action()
-    action.pkg_pattern = {"Package": re.compile("^foo$")}
+    action = _make_remove_action("^foo$")
     action.target_repo = RepoRW(storage, make_params(verify_digests=verify_digests))
 
     action.remove()
@@ -401,8 +414,7 @@ def test_insert_stops_on_a_target_index_that_does_not_decode(
 def test_remove_stops_on_a_target_index_that_does_not_decode(tmp_path: Path) -> None:
     with patch("debkit.action.action_pkg.DebFile") as mock_debfile_cls:
         storage, damaged = _damage_amd64_index(tmp_path, mock_debfile_cls)
-    action = _make_pkg_action()
-    action.pkg_pattern = {"Package": re.compile("foo")}
+    action = _make_remove_action("foo")
     action.target_repo = RepoRW(storage, make_params())
 
     with pytest.raises(ComponentException, match="Cannot decode indices"):
@@ -477,7 +489,7 @@ def test_insert_of_an_arch_all_deb_fans_out_over_the_binary_arches(
 ) -> None:
     """An `Architecture: all` deb goes to every arch `RepoRW.binary_archs` names, and only
     those: a mirrored `Sources` index is read-only."""
-    action = _make_pkg_action(storage=TxnStorageStub())
+    action = _make_insert_action(storage=TxnStorageStub())
     _target(action).binary_archs.return_value = ["amd64", "arm64"]
     _debfile_mock(mock_debfile_cls, arch="all")
 
@@ -494,9 +506,9 @@ def test_insert_of_an_arch_all_deb_fans_out_over_the_binary_arches(
 
 def _changes_upload(
     mock_changes_cls: MagicMock, mock_debfile_cls: MagicMock, field: str, files: list[str]
-) -> ActionPkg:
-    """An `ActionPkg` inserting a mocked `.changes` whose debs carry the arch in their name."""
-    action = _make_pkg_action(storage=TxnStorageStub())
+) -> ActionInsert:
+    """An `ActionInsert` inserting a mocked `.changes` whose debs carry the arch in their name."""
+    action = _make_insert_action(storage=TxnStorageStub())
     action.deb_filename = None
     action.changes_filename = "hello_1.0_amd64.changes"
     changes = mock_changes_cls.return_value
@@ -518,7 +530,7 @@ def _changes_upload(
     return action
 
 
-def _inserted(action: ActionPkg) -> dict[str, list[str]]:
+def _inserted(action: ActionInsert) -> dict[str, list[str]]:
     """Arches each inserted package went to, keyed by its file name."""
     ret: dict[str, list[str]] = {}
     for call in _target(action).insert_pkg.call_args_list:
@@ -574,7 +586,7 @@ def test_insert_refuses_a_changes_naming_the_source_arch_in_any_position(
     """`dpkg-genchanges` writes every built arch into one field, so reading the first
     token alone let the field order decide whether the upload was refused.
     """
-    action = _make_pkg_action(storage=TxnStorageStub())
+    action = _make_insert_action(storage=TxnStorageStub())
     action.deb_filename = None
     action.changes_filename = "hello_1.0_amd64.changes"
 
@@ -598,7 +610,7 @@ def test_insert_refuses_a_deb_whose_control_names_the_source_arch(
     the binary set `RepoRW.binary_archs` picked and reach the read-only source index.
     """
     txn = TxnStorageStub()
-    action = _make_pkg_action(storage=txn)
+    action = _make_insert_action(storage=txn)
     _debfile_mock(mock_debfile_cls, arch="source")
 
     with pytest.raises(ActionException, match="Source packages are not supported"):
@@ -640,7 +652,7 @@ def test_insert_refuses_a_deb_whose_control_arch_is_not_an_architecture(
 ) -> None:
     """The control arch names the `binary-<arch>/` directory, so `../x` would steer the write and
     a megabyte-long name would become a storage directory."""
-    action = _make_pkg_action(storage=TxnStorageStub())
+    action = _make_insert_action(storage=TxnStorageStub())
     _debfile_mock(mock_debfile_cls, arch=arch)
 
     with pytest.raises(ActionException, match="Invalid architecture") as excinfo:
@@ -656,7 +668,7 @@ def test_insert_refuses_a_changes_whose_arch_is_not_an_architecture(
     mock_changes_cls: MagicMock, arch: str
 ) -> None:
     """Every `.changes` token is checked, not only the first."""
-    action = _make_pkg_action(storage=TxnStorageStub())
+    action = _make_insert_action(storage=TxnStorageStub())
     action.deb_filename = None
     action.changes_filename = "hello_1.0_amd64.changes"
     changes = mock_changes_cls.return_value
@@ -678,7 +690,7 @@ _HELLO = "pool/main/h/hello/hello_1.0_amd64.deb"
 _WORLD = "pool/main/w/world/world_1.0_arm64.deb"
 
 
-def _view_action(tmp_path: Path, output: OutputType, *, empty: bool = False) -> ActionPkg:
+def _view_action(tmp_path: Path, output: OutputType, *, empty: bool = False) -> ActionView:
     """Action over an `fs` repository holding hello (amd64) and world (arm64) unless *empty*."""
     storage = StorageFS(str(tmp_path))
     built = RepoRW(storage, make_params())
@@ -690,7 +702,7 @@ def _view_action(tmp_path: Path, output: OutputType, *, empty: bool = False) -> 
         built.remove_pkg({"Package": re.compile(".")})
     built.save()
 
-    action = _make_pkg_action()
+    action = _make_view_action()
     action.output = output
     action.target_repo = RepoRW(storage, make_params())
     return action
@@ -718,7 +730,7 @@ def test_dump_brief_escapes_control_characters_in_release_fields(
     built.setup({"Architectures": "amd64", "Components": "main", "X-Note": "ok\x1b]0;pwned\x07"})
     built.insert_pkg("main", "amd64", make_package(_HELLO, Version="1.0"))
     built.save()
-    action = _make_pkg_action()
+    action = _make_view_action()
     action.target_repo = RepoRW(storage, make_params())
 
     action.dump()
@@ -740,7 +752,7 @@ def test_brief_output_escapes_remote_component_and_file_names(
     built.setup({"Architectures": "amd64", "Components": component})
     built.insert_pkg(component, "amd64", make_package(filename, Version="1.0"))
     built.save()
-    action = _make_pkg_action()
+    action = _make_view_action()
     action.target_repo = RepoRW(storage, params)
 
     action.list_packages()
@@ -832,7 +844,7 @@ def test_list_prints_a_payload_held_by_several_arch_slots_once(
     for arch in ("amd64", "arm64"):
         built.insert_pkg("main", arch, make_package(payload, Version="1.0", Architecture="all"))
     built.save()
-    action = _make_pkg_action()
+    action = _make_view_action()
     action.output = OutputType.brief
     action.target_repo = RepoRW(
         storage, make_params(flat=True, dist="stable") if flat else make_params()
@@ -947,10 +959,11 @@ def test_json_output_is_byte_identical(
     mock_debfile_cls: MagicMock, command: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Pins each command's JSON bytes, key order and indent included, across refactors."""
+    action: Action
     if command in {"insert", "remove"}:
         action = _txn_action(command, StorageNull(), mock_debfile_cls)
     else:
-        action = _make_pkg_action()
+        action = _make_view_action()
     action.output = OutputType.json
     target = _target(action)
     target.storage.metrics = counted_metrics(1)
@@ -988,7 +1001,7 @@ def test_insert_refuses_its_flags_before_creating_the_target(
     )
 
     with pytest.raises(ActionException, match=message):
-        ActionPkg(pars, create_path=True)
+        ActionInsert(pars, create_path=True)
 
     assert not (tmp_path / "repo").exists()
 
@@ -1000,8 +1013,7 @@ def test_remove_refuses_a_pattern_no_package_matches(tmp_path: Path) -> None:
     built.setup({"Architectures": "amd64", "Components": "main"})
     built.insert_pkg("main", "amd64", make_package(_HELLO, Version="1.0"))
     built.save()
-    action = _make_pkg_action()
-    action.pkg_pattern = {"Package": re.compile("^nomatch$")}
+    action = _make_remove_action("^nomatch$")
     action.target_repo = RepoRW(storage, make_params())
 
     with pytest.raises(ActionException, match="No removable packages matched the pattern"):
@@ -1014,7 +1026,7 @@ def test_remove_refuses_a_pattern_no_package_matches(tmp_path: Path) -> None:
 def test_insert_built_by_its_constructor_hands_the_retention_to_the_transaction(
     mock_debfile_cls: MagicMock, tmp_path: Path
 ) -> None:
-    """The real `parse_cli` → `ActionPkg.__init__` → `maybe_transaction` chain."""
+    """The real `parse_cli` → `ActionInsert.__init__` → `maybe_transaction` chain."""
     (tmp_path / "in").mkdir()
     (tmp_path / "in" / "foo_1.0_amd64.deb").write_bytes(b"foo")
     pars = parse_cli(
@@ -1033,7 +1045,7 @@ def test_insert_built_by_its_constructor_hands_the_retention_to_the_transaction(
     mock_debfile_cls.return_value = instance
 
     with patch("debkit.action.maybe_transaction", wraps=maybe_transaction) as wiring:
-        ActionPkg(pars, create_path=True).insert()
+        ActionInsert(pars, create_path=True).insert()
 
     assert wiring.call_args.args[1] == HistoryRetention(keep=2, max_age_days=30)
     assert (tmp_path / "repo" / pool).read_bytes() == b"foo"
@@ -1052,7 +1064,7 @@ def test_insert_from_a_missing_incoming_directory_fails_without_creating_it(
     )
 
     with pytest.raises(DebFileException, match="foo_1.0_amd64.deb"):
-        ActionPkg(pars, create_path=True).insert()
+        ActionInsert(pars, create_path=True).insert()
 
     assert not (tmp_path / "in").exists()
 
@@ -1079,7 +1091,7 @@ def test_insert_checks_each_deb_against_its_changes_digest(
         f"Format: 1.8\nArchitecture: amd64\nChecksums-Sha256:\n"
         f" {hashlib.sha256(listed).hexdigest()} {len(listed)} {deb}\n".encode(),
     )
-    action = _make_pkg_action()
+    action = _make_insert_action()
     action.incoming_storage = incoming
     action.deb_filename = None
     action.changes_filename = "foo_1.0_amd64.changes"
@@ -1111,7 +1123,7 @@ _TAIL = b" and an endless tail"
 
 def _capped_insert(
     tmp_path: Path, mock_debfile_cls: MagicMock, *, verify_digests: bool, tail: bytes = _TAIL
-) -> tuple[ActionPkg, Path]:
+) -> tuple[ActionInsert, Path]:
     """An insert whose upload is `tail` past the `Size` its `.changes` lists; returns the pool
     path."""
     deb = "foo_1.0_amd64.deb"
@@ -1122,7 +1134,7 @@ def _capped_insert(
         f"Format: 1.8\nArchitecture: amd64\nChecksums-Sha256:\n"
         f" {hashlib.sha256(_LISTED).hexdigest()} {len(_LISTED)} {deb}\n".encode(),
     )
-    action = _make_pkg_action()
+    action = _make_insert_action()
     action.incoming_storage = incoming
     action.deb_filename = None
     action.changes_filename = "foo_1.0_amd64.changes"
@@ -1208,10 +1220,9 @@ def test_insert_and_remove_print_their_diff(
     """Pins the stdout of both commands in both formats."""
     _insert_into_real_repo(tmp_path, mock_debfile_cls, "foo", output=output)
     inserted_out = capsys.readouterr().out
-    removing = _make_pkg_action()
+    removing = _make_remove_action("^foo$")
     removing.output = output
     removing.target_repo = RepoRW(StorageFS(str(tmp_path / "repo")), make_params())
-    removing.pkg_pattern = {"Package": re.compile("^foo$")}
 
     removing.remove()
     removed_out = capsys.readouterr().out
@@ -1239,7 +1250,7 @@ def test_target_archs_follows_the_control_architecture(
     fields = {"Architecture": arch} if arch is not None else {}
     package = make_package("pool/main/f/foo/foo.deb", Package="foo", **fields)
 
-    assert ActionPkg._target_archs("foo.deb", package, ["amd64", "arm64"]) == expected
+    assert ActionInsert._target_archs("foo.deb", package, ["amd64", "arm64"]) == expected
 
 
 @pytest.mark.parametrize("name", ["architecture", "ARCHITECTURE"])
@@ -1247,14 +1258,14 @@ def test_target_archs_reads_the_control_architecture_in_any_case(name: str) -> N
     """A lowercase `architecture:` read as missing, so the `.deb` went into every arch."""
     package = make_package("pool/main/f/foo/foo.deb", Package="foo", **{name: "amd64"})
 
-    assert ActionPkg._target_archs("foo.deb", package, ["amd64", "arm64"]) == ["amd64"]
+    assert ActionInsert._target_archs("foo.deb", package, ["amd64", "arm64"]) == ["amd64"]
 
 
 def test_target_archs_refuses_a_source_architecture_named_in_lowercase() -> None:
     package = make_package("pool/main/f/foo/foo.deb", Package="foo", architecture="source")
 
     with pytest.raises(ActionException, match="Source packages are not supported"):
-        ActionPkg._target_archs("foo.deb", package, ["amd64"])
+        ActionInsert._target_archs("foo.deb", package, ["amd64"])
 
 
 @pytest.mark.parametrize(
@@ -1272,7 +1283,7 @@ def test_target_archs_refuses_an_unusable_architecture(
     package = make_package("pool/main/f/foo/foo.deb", Package="foo", Architecture=arch)
 
     with pytest.raises(ActionException, match=message):
-        ActionPkg._target_archs("foo.deb", package, binary_archs)
+        ActionInsert._target_archs("foo.deb", package, binary_archs)
 
 
 # ---------------------------------------------------------------------------
@@ -1283,21 +1294,30 @@ _FOO_V1 = make_deb(b"Package: foo\nVersion: 1.0\nArchitecture: amd64\n")
 _FOO_REBUILT = make_deb(b"Package: foo\nVersion: 1.0\nArchitecture: amd64\nDescription: rebuilt\n")
 
 
-def _fs_action(tmp_path: Path, *argv: str, dist: str = "bookworm") -> ActionPkg:
-    """Build an `ActionPkg` on *dist* `main` of an `fs` root under *tmp_path*, via `parse_cli`."""
+def _fs_action[A: ActionPkgWrite](
+    cls: type[A], tmp_path: Path, *argv: str, dist: str = "bookworm"
+) -> A:
+    """Build a *cls* on *dist* `main` of an `fs` root under *tmp_path*, via `parse_cli`."""
     pars = parse_cli(
         [*("--target-url", f"fs://{tmp_path / 'repo'} {dist} main", "--skip-verify-gpg"), *argv]
     )
-    return ActionPkg(pars, create_path=True)
+    return cls(pars, create_path=True)
 
 
-def _staged_insert(tmp_path: Path, deb: str, data: bytes, dist: str = "bookworm") -> ActionPkg:
+def _staged_insert(tmp_path: Path, deb: str, data: bytes, dist: str = "bookworm") -> ActionInsert:
     """Stage *data* as the *deb* upload and build the insert that would place it in *dist*."""
     incoming = tmp_path / "in"
     incoming.mkdir(exist_ok=True)
     (incoming / deb).write_bytes(data)
     return _fs_action(
-        tmp_path, "insert", "--deb-filename", deb, "--incoming-url", f"fs://{incoming}", dist=dist
+        ActionInsert,
+        tmp_path,
+        "insert",
+        "--deb-filename",
+        deb,
+        "--incoming-url",
+        f"fs://{incoming}",
+        dist=dist,
     )
 
 
@@ -1380,7 +1400,7 @@ def test_insert_real_deb_indexes_its_control_fields_and_payload_digest(tmp_path:
 # ---------------------------------------------------------------------------
 
 
-def _fs_insert(tmp_path: Path, name: str) -> ActionPkg:
+def _fs_insert(tmp_path: Path, name: str) -> ActionInsert:
     """Stage a `<name>_1.0_amd64.deb` upload and build the insert that would place it."""
     control = f"Package: {name}\nVersion: 1.0\nArchitecture: amd64\n"
     return _staged_insert(tmp_path, f"{name}_1.0_amd64.deb", make_deb(control.encode()))
@@ -1421,8 +1441,8 @@ def test_remove_keeps_a_removal_a_peer_committed_while_it_waited_for_the_lock(
 ) -> None:
     for name in ("base", "foo", "bar"):
         _fs_insert(tmp_path, name).insert()
-    removing = _fs_action(tmp_path, "remove", "--pkg-pattern", '{"Package": "^foo$"}')
-    peer = _fs_action(tmp_path, "remove", "--pkg-pattern", '{"Package": "^bar$"}')
+    removing = _fs_action(ActionRemove, tmp_path, "remove", "--pkg-pattern", '{"Package": "^foo$"}')
+    peer = _fs_action(ActionRemove, tmp_path, "remove", "--pkg-pattern", '{"Package": "^bar$"}')
     _peer_commits_before_the_lock(monkeypatch, peer.remove)
 
     removing.remove()
@@ -1448,7 +1468,7 @@ def test_insert_follows_redirects_for_the_target_and_never_for_the_incoming_uplo
         ]
     )
     with patch("debkit.action.GnuPG"):
-        ActionPkg(pars, create_path=True)
+        ActionInsert(pars, create_path=True)
     assert seen == {
         f"fs://{tmp_path / 'repo'}": CDN_POLICY,
         f"fs://{tmp_path / 'in'}": None,

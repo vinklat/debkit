@@ -210,15 +210,15 @@ def test_action_init_does_not_warn_with_verification_on(
     assert "verification skipped" not in caplog.text
 
 
-def test_action_pkg_never_builds_a_source_repo(tmp_path: Path) -> None:
+def test_action_view_never_builds_a_source_repo(tmp_path: Path) -> None:
     """Only `ActionSync` opens `--source-url`, even when a namespace carries one."""
-    from debkit.action.action_pkg import ActionPkg
+    from debkit.action.action_pkg import ActionView
     from debkit.repo.repo_sync import RepoSync
 
     pars = _pars(tmp_path, source_url="fs:///tmp/src bookworm main")
 
     with patch.object(RepoSync, "__init__") as sync_init:
-        action = ActionPkg(pars)
+        action = ActionView(pars)
 
     sync_init.assert_not_called()
     assert not hasattr(action, "source_repo")

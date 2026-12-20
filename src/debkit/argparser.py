@@ -15,7 +15,7 @@ from debkit._logging import LOG_LEVELS, LogFormat
 from debkit._options import EnvArgumentParser
 from debkit.action import add_output_cli_args, verify_policy
 from debkit.action.action_history import ActionHistory
-from debkit.action.action_pkg import ActionPkg
+from debkit.action.action_pkg import ActionInsert, ActionRemove
 from debkit.action.action_sync import ActionCheck, ActionSync
 from debkit.argtypes import (
     bucket_acl_type,
@@ -221,11 +221,11 @@ def build_parser() -> EnvArgumentParser:
     add_output_cli_args(stats_parser)
 
     insert_parser = subparsers.add_parser("insert", help="insert packages to repository")
-    ActionPkg.add_insert_cli_args(insert_parser)
+    ActionInsert.add_insert_cli_args(insert_parser)
     add_output_cli_args(insert_parser)
 
     remove_parser = subparsers.add_parser("remove", help="remove packages from repository")
-    ActionPkg.add_remove_cli_args(remove_parser)
+    ActionRemove.add_remove_cli_args(remove_parser)
     add_output_cli_args(remove_parser)
 
     sync_parser = subparsers.add_parser("sync", help="sync data from other repository")
