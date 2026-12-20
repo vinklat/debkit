@@ -19,7 +19,7 @@ from txstore import StorageException, StorageLockTimeoutException
 from debkit import __version__
 from debkit._logging import configure_logging
 from debkit.action import ActionException, verify_policy
-from debkit.action.action_history import ActionHistory
+from debkit.action.action_history import ActionLog, ActionPrune, ActionRevert
 from debkit.action.action_pkg import ActionInsert, ActionRemove, ActionView
 from debkit.action.action_sync import ActionCheck, ActionSync
 from debkit.argparser import parse_cli
@@ -98,11 +98,11 @@ def main(argv: list[str] | None = None) -> None:
                 if not ActionCheck(pars).check():
                     err_exit("Repository is not consistent.")
             case "log":
-                ActionHistory(pars).log()
+                ActionLog(pars).log()
             case "revert":
-                ActionHistory(pars).revert()
+                ActionRevert(pars).revert()
             case "prune":
-                ActionHistory(pars).prune()
+                ActionPrune(pars).prune()
 
     except (
         RepoReadException,

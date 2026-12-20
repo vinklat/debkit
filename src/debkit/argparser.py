@@ -14,7 +14,7 @@ from debkit import __version__
 from debkit._logging import LOG_LEVELS, LogFormat
 from debkit._options import EnvArgumentParser
 from debkit.action import add_output_cli_args, verify_policy
-from debkit.action.action_history import ActionHistory
+from debkit.action.action_history import ActionHistory, ActionPrune
 from debkit.action.action_pkg import ActionInsert, ActionRemove
 from debkit.action.action_sync import ActionCheck, ActionSync
 from debkit.argtypes import (
@@ -246,7 +246,7 @@ def build_parser() -> EnvArgumentParser:
 
     prune_parser = subparsers.add_parser("prune", help="prune old transactions from the history")
     ActionHistory.add_dry_run_cli_arg(prune_parser)
-    ActionHistory.add_prune_cli_args(prune_parser)
+    ActionPrune.add_prune_cli_args(prune_parser)
     add_output_cli_args(prune_parser)
 
     return root_parser

@@ -18,7 +18,6 @@ from txstore import (
 
 from debkit._escape import escape_control
 from debkit.action import (
-    OUTPUT_DEFAULT,
     ActionException,
     OutputType,
     attach_storage_root,
@@ -60,25 +59,18 @@ def _print_prune_brief(result: PruneResult, *, dry_run: bool) -> None:
 
 
 class ActionHistory:
-    """Actions for transaction history: log, revert, and prune.
+    """Base of the history commands: the storage root, its guard, and its error mapping.
 
-    Attributes:
-        output: Output format.
-        dry_run: If True, revert and prune print what would happen without applying.
-        orphans: If True, prune also sweeps footmark objects that belong to no recorded transaction.
-        history_retention: Policy prune applies.
+    Not an `Action`: the history commands address the storage root only, so they build no
+    repository and no `GnuPG`.
     """
 
     def __init__(self, pars: Namespace) -> None:
-        """Initialize ActionHistory.
+        """Open the storage root of `--target-url`.
 
         Args:
             pars: Parsed CLI namespace.
         """
-        self.output: OutputType = getattr(pars, "output", OUTPUT_DEFAULT)
-        self.dry_run: bool = getattr(pars, "dry_run", False)
-        self.orphans: bool = getattr(pars, "orphans", False)
-        self.history_retention: HistoryRetention = history_retention(pars)
         self._storage = attach_storage_root(pars, pars.target_url)
 
     @contextmanager
@@ -95,6 +87,39 @@ class ActionHistory:
         except StorageException as exc:
             raise ActionException(str(exc)) from exc
 
+    def _assert_transactional(self) -> None:
+        """Guard: raise if backend lacks transaction support."""
+        if not is_transactional(self._storage):
+            raise ActionException("Storage backend does not support transactions.")
+
+    @staticmethod
+    def add_dry_run_cli_arg(parser: ArgumentParser) -> None:
+        """Register `--dry-run`, shared by the revert and prune subcommands.
+
+        Args:
+            parser: The argument parser for a history subcommand.
+        """
+        parser.add_argument(
+            "--dry-run",
+            action="store_true",
+            dest="dry_run",
+            default=False,
+            help="show what would be changed without applying",
+        )
+
+
+class ActionLog(ActionHistory):
+    """Print the transaction history."""
+
+    def __init__(self, pars: Namespace) -> None:
+        """Read the output format, then open the storage root.
+
+        Args:
+            pars: Parsed CLI namespace.
+        """
+        self.output: OutputType = pars.output
+        super().__init__(pars)
+
     def log(self) -> None:
         """Print transaction history.
 
@@ -108,6 +133,19 @@ class ActionHistory:
             records = history.load()
 
         emit(self.output, lambda: _print_log_brief(records), lambda: [_record(r) for r in records])
+
+
+class ActionRevert(ActionHistory):
+    """Revert the latest committed transaction."""
+
+    def __init__(self, pars: Namespace) -> None:
+        """Read `--dry-run`, then open the storage root.
+
+        Args:
+            pars: Parsed CLI namespace.
+        """
+        self.dry_run: bool = pars.dry_run
+        super().__init__(pars)
 
     def revert(self) -> None:
         """Revert the latest committed transaction.
@@ -134,6 +172,29 @@ class ActionHistory:
         if removed is None:
             raise ActionException("No transactions to revert.")
         print(f"Reverted transaction {removed.id}")
+
+
+class ActionPrune(ActionHistory):
+    """Prune expired transactions, and orphaned footmarks when asked.
+
+    Attributes:
+        output: Output format.
+        dry_run: If True, print what would be removed without removing it.
+        orphans: If True, also sweep footmark objects that belong to no recorded transaction.
+        history_retention: Policy prune applies.
+    """
+
+    def __init__(self, pars: Namespace) -> None:
+        """Read the prune flags and the retention policy, then open the storage root.
+
+        Args:
+            pars: Parsed CLI namespace.
+        """
+        self.output: OutputType = pars.output
+        self.dry_run: bool = pars.dry_run
+        self.orphans: bool = pars.orphans
+        self.history_retention: HistoryRetention = history_retention(pars)
+        super().__init__(pars)
 
     def prune(self, now: datetime | None = None) -> None:
         """Prune expired transactions, and orphaned footmarks when asked.
@@ -169,26 +230,6 @@ class ActionHistory:
                 "footmarks": result.footmark_paths,
                 "orphans": result.orphans,
             },
-        )
-
-    def _assert_transactional(self) -> None:
-        """Guard: raise if backend lacks transaction support."""
-        if not is_transactional(self._storage):
-            raise ActionException("Storage backend does not support transactions.")
-
-    @staticmethod
-    def add_dry_run_cli_arg(parser: ArgumentParser) -> None:
-        """Register `--dry-run`, shared by the revert and prune subcommands.
-
-        Args:
-            parser: The argument parser for a history subcommand.
-        """
-        parser.add_argument(
-            "--dry-run",
-            action="store_true",
-            dest="dry_run",
-            default=False,
-            help="show what would be changed without applying",
         )
 
     @staticmethod

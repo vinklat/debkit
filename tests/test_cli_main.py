@@ -52,7 +52,9 @@ _ACTION_CLASSES = (
     "ActionRemove",
     "ActionSync",
     "ActionCheck",
-    "ActionHistory",
+    "ActionLog",
+    "ActionRevert",
+    "ActionPrune",
 )
 
 
@@ -81,9 +83,9 @@ def _install_pars(monkeypatch: pytest.MonkeyPatch, pars: Namespace) -> None:
         ("insert", "ActionInsert", "insert", True),
         ("remove", "ActionRemove", "remove", True),
         ("sync", "ActionSync", "sync", True),
-        ("log", "ActionHistory", "log", False),
-        ("revert", "ActionHistory", "revert", False),
-        ("prune", "ActionHistory", "prune", False),
+        ("log", "ActionLog", "log", False),
+        ("revert", "ActionRevert", "revert", False),
+        ("prune", "ActionPrune", "prune", False),
     ],
 )
 def test_main_dispatches_command_to_action(
