@@ -76,10 +76,7 @@ else (no)
 endif
 
 :ret_diff = source.diff(target_before);
-if (output == json?) then (yes)
-  :print the JSON payload;
-else (no)
-  :_print_sync_brief(ret_diff);
-endif
+:emit(output, _print_sync_brief, payload)
+ the brief report or the JSON payload;
 stop
 @enduml
