@@ -18,9 +18,9 @@ Owns: directories, module ownership, internal import directions, and the txstore
 | `src/debkit/_escape.py` | `escape_control()`, `escape_traceback()`, `quote_brief()`, `brief_error()`, `cut_text()`: untrusted text escaped, quoted, and cut → [STYLE.md](STYLE.md#logging). |
 | `src/debkit/action/__init__.py` | `ActionException`, `open_storage()`, `storage_url()`, `history_retention()`, `verify_policy()`, `redirect_policy()`, the `attach_storage_*` helpers, `open_repo()`, `open_target_repo()`, `Action` base → [STORAGE.md](STORAGE.md#construction); `emit()`, the brief or JSON report → [CONFIG.md](CONFIG.md#output-flag). |
 | `src/debkit/action/__init__.py` writes | `recorded_write()` and its outcome notes → [STORAGE.md](STORAGE.md#transaction-outcome). |
-| `src/debkit/action/action_pkg.py` | `ActionPkg`: list (`list_packages()`), dump, stats, insert, remove. |
+| `src/debkit/action/action_pkg.py` | `ActionView`: list (`list_packages()`), dump, stats; `ActionInsert`: insert; `ActionRemove`: remove; `ActionPkgWrite`: the write base of both. |
 | `src/debkit/action/action_sync.py` | `ActionSync`: sync; `ActionCheck`: check; the selection both read → [CONFIG.md](CONFIG.md#check). |
-| `src/debkit/action/action_history.py` | `ActionHistory`: log, revert, prune → [STORAGE.md](STORAGE.md#history-commands). |
+| `src/debkit/action/action_history.py` | `ActionLog`: log; `ActionRevert`: revert; `ActionPrune`: prune; `ActionHistory`: their storage-root base → [STORAGE.md](STORAGE.md#history-commands). |
 | `src/debkit/repo/__init__.py` | `Repo` base: index loading and checksum verification → [CRYPTO.md](CRYPTO.md#verification-order); the mirror index set → [VALIDATION.md](VALIDATION.md#index-selection); logging what a root Release selection drops, once per repository (`Repo._select`) → [STYLE.md](STYLE.md#logging). |
 | `src/debkit/repo/params.py` | `RepoParams` value object → [VALIDATION.md](VALIDATION.md#debian-source-strings); index-path layout → [VALIDATION.md](VALIDATION.md#repository-index-paths); pseudo-architectures and `is_valid_arch()` → [VALIDATION.md](VALIDATION.md#architectures). |
 | `src/debkit/repo/repo_rw.py` | `RepoRW`: read/write repository mutations, and `check()` of its own storage against its indices → [CONFIG.md](CONFIG.md#check). |

@@ -1,6 +1,6 @@
 @startuml
 actor Caller
-participant ActionPkg
+participant ActionInsert
 participant "IncomingStorage" as Inc
 participant "Changes" as Chg
 participant "DebFile" as Df
@@ -8,71 +8,71 @@ participant "RepoRW\n(target)" as Tgt
 participant "Storage\n(target)" as TStor
 participant "maybe_transaction" as CM
 
-Caller -> ActionPkg: insert()
+Caller -> ActionInsert: insert()
 
 opt --changes-filename
-  ActionPkg -> Chg: load(changes_filename, sha256)
-  Chg --> ActionPkg: archs, deb_files[]
+  ActionInsert -> Chg: load(changes_filename, sha256)
+  Chg --> ActionInsert: archs, deb_files[]
   opt invalid token or names_source_arch()
-    ActionPkg -> ActionPkg: raise ActionException
+    ActionInsert -> ActionInsert: raise ActionException
   end
 end
-ActionPkg -> CM: __enter__(TStor, history_retention)\n[non-transactional TStor: the body runs alone, nothing below]
+ActionInsert -> CM: __enter__(TStor, history_retention)\n[non-transactional TStor: the body runs alone, nothing below]
 CM -> TStor: history_lock acquire\n[blocks; S3 times out → txstore locking]
 CM -> TStor: history.load() / next_id()
 CM -> TStor: transaction_begin(id)\n[only if isinstance(TStor, FootmarkMixin)]
 
-ActionPkg -> Tgt: load()\n[under the lock: a peer may have committed]
-Tgt --> ActionPkg: ok / ReleaseNotFoundException
+ActionInsert -> Tgt: load()\n[under the lock: a peer may have committed]
+Tgt --> ActionInsert: ok / ReleaseNotFoundException
 opt ReleaseNotFoundException
-  ActionPkg -> Tgt: setup(DEFAULT_REPO_FIELDS)
+  ActionInsert -> Tgt: setup(DEFAULT_REPO_FIELDS)
 end
-ActionPkg -> Tgt: snapshot()
-Tgt --> ActionPkg: target_before
-ActionPkg -> Tgt: binary_archs()\n[get_archs() minus "source"]
-Tgt --> ActionPkg: binary_archs
+ActionInsert -> Tgt: snapshot()
+Tgt --> ActionInsert: target_before
+ActionInsert -> Tgt: binary_archs()\n[get_archs() minus "source"]
+Tgt --> ActionInsert: binary_archs
 
 loop for filename in filenames
-  ActionPkg -> ActionPkg: max_size = the Size a checked .changes lists, else None
-  ActionPkg -> Df: DebFile(Inc, filename, comp, max_size)
+  ActionInsert -> ActionInsert: max_size = the Size a checked .changes lists, else None
+  ActionInsert -> Df: DebFile(Inc, filename, comp, max_size)
   opt a backend that cannot seek reads past max_size
-    ActionPkg -> ActionPkg: raise ChecksumException\n[before any transfer]
+    ActionInsert -> ActionInsert: raise ChecksumException\n[before any transfer]
   end
-  ActionPkg -> Df: get_package()
-  Df --> ActionPkg: package
-  ActionPkg -> ActionPkg: pkg_arch = package.get_arch()
+  ActionInsert -> Df: get_package()
+  Df --> ActionInsert: package
+  ActionInsert -> ActionInsert: pkg_arch = package.get_arch()
   opt pkg_arch invalid or "source"
-    ActionPkg -> ActionPkg: raise ActionException\n[before any transfer]
+    ActionInsert -> ActionInsert: raise ActionException\n[before any transfer]
   end
-  ActionPkg -> ActionPkg: archs = [pkg_arch], or binary_archs\nfor "all" or no Architecture
+  ActionInsert -> ActionInsert: archs = [pkg_arch], or binary_archs\nfor "all" or no Architecture
   opt archs empty
-    ActionPkg -> ActionPkg: raise ActionException\n[before any transfer]
+    ActionInsert -> ActionInsert: raise ActionException\n[before any transfer]
   end
-  ActionPkg -> Tgt: held_digests(pool_key)
+  ActionInsert -> Tgt: held_digests(pool_key)
   Tgt -> TStor: exists / read through [only if held]
-  Tgt --> ActionPkg: held digests or None
-  ActionPkg -> Tgt: transfer_from(Inc, filename, pool_key, max_size)
+  Tgt --> ActionInsert: held digests or None
+  ActionInsert -> Tgt: transfer_from(Inc, filename, pool_key, max_size)
   Tgt -> TStor: put / add_metadata (staged via footmarks)
-  Tgt --> ActionPkg: digests
+  Tgt --> ActionInsert: digests
   opt the copy passes max_size
-    ActionPkg -> ActionPkg: raise ChecksumException\n[copy stopped at the cap; staged transfer discarded]
+    ActionInsert -> ActionInsert: raise ChecksumException\n[copy stopped at the cap; staged transfer discarded]
   end
   opt .changes upload, not --skip-verify, and digests differ from its entry
-    ActionPkg -> ActionPkg: raise ChecksumException\n[staged transfer discarded]
+    ActionInsert -> ActionInsert: raise ChecksumException\n[staged transfer discarded]
   end
   opt pool key held with other digests
-    ActionPkg -> ActionPkg: raise ActionException\n[staged transfer discarded]
+    ActionInsert -> ActionInsert: raise ActionException\n[staged transfer discarded]
   end
-  ActionPkg -> ActionPkg: package.set_digests(digests)
+  ActionInsert -> ActionInsert: package.set_digests(digests)
   loop for arch in archs
-    ActionPkg -> Tgt: insert_pkg(component, arch, package)
+    ActionInsert -> Tgt: insert_pkg(component, arch, package)
   end
 end
 
-ActionPkg -> Tgt: diff(target_before)
-Tgt --> ActionPkg: ret_diff
+ActionInsert -> Tgt: diff(target_before)
+Tgt --> ActionInsert: ret_diff
 opt ret_diff non-empty
-  ActionPkg -> Tgt: save()
+  ActionInsert -> Tgt: save()
   Tgt -> TStor: put Packages / Release (staged)
   alt GPG verification on
     Tgt -> TStor: put InRelease / Release.gpg (staged)
@@ -81,20 +81,20 @@ opt ret_diff non-empty
   end
 end
 
-ActionPkg -> CM: __exit__(None)
+ActionInsert -> CM: __exit__(None)
 CM -> TStor: transaction_commit()
 CM -> TStor: history.append(model)\n[only if the commit had changes]
 CM -> TStor: prune expired history under the lock\n[retention set; a failure is logged, not raised]
 CM -> TStor: history_lock release
 
-ActionPkg --> Caller: brief / json output
+ActionInsert --> Caller: brief / json output
 
 alt exception inside the loop or save
-  ActionPkg -> CM: __exit__(exc)
+  ActionInsert -> CM: __exit__(exc)
   CM -> TStor: transaction_discard()
   CM -> TStor: history_lock release\n[no history record written]
   note right: failure during discard\nis logged but does not\nmask the original exc
-  CM --> ActionPkg: re-raise
-  ActionPkg --> Caller: propagate (handled by cli.py)
+  CM --> ActionInsert: re-raise
+  ActionInsert --> Caller: propagate (handled by cli.py)
 end
 @enduml

@@ -1,6 +1,6 @@
 @startuml
 start
-partition "ActionPkg(pars) — before any storage opens" {
+partition "ActionInsert(pars) — before any storage opens" {
   if (XOR of changes_filename / deb_filename?) then (no)
     :raise ActionException
      ("insert needs exactly one of ~--changes-filename or ~--deb-filename");

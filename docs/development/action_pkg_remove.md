@@ -1,9 +1,9 @@
-# ActionPkg.remove behavior
+# ActionRemove.remove behavior
 
-Explains how [`ActionPkg.remove`](../../src/debkit/action/action_pkg.py) removes the packages whose
-fields match a JSON regex map such as `{"Package": "hello", "Version": "1.0"}`: the parsed pattern
-is applied in memory by `RepoRW.remove_pkg`, and the payload deletes and index rewrite run inside
-one transaction. Rules are owned by [STYLE.md](../../STYLE.md#layers) (action layer),
+Explains how [`ActionRemove.remove`](../../src/debkit/action/action_pkg.py) removes the packages
+whose fields match a JSON regex map such as `{"Package": "hello", "Version": "1.0"}`: the parsed
+pattern is applied in memory by `RepoRW.remove_pkg`, and the payload deletes and index rewrite run
+inside one transaction. Rules are owned by [STYLE.md](../../STYLE.md#layers) (action layer),
 [CONFIG.md](../../CONFIG.md#remove) (flags),
 [VALIDATION.md](../../VALIDATION.md#package-pattern-matching) (pattern rules),
 [VALIDATION.md](../../VALIDATION.md#field-names) (field names compared),
