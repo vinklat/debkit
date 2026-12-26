@@ -62,7 +62,7 @@ not copied here.
 | History commands | `log`, `revert`, and `prune` output in brief and JSON, dry run, the guards → [STORAGE.md](STORAGE.md#history-commands). |
 | Repo classes | Parse and serialize round-trips, mutation invariants, checksum decisions, sync/diff behavior; the `Sources` expansion into one record per payload file and its refusal to write. |
 | Sync index set | A Release-listed index present at the source is copied, one absent there is skipped, and one already in the target is not purged. |
-| Sync index filters | The component, architecture, and exclude-glob filters each drop an entry; the exclude glob reaches a component-discovered index while the root Release files survive it. |
+| Sync index filters | The component, architecture, invalid-architecture-directory, and exclude-glob filters each drop an entry; the exclude glob reaches a component-discovered index while the root Release files survive it. |
 | Sync source indices | Source indices follow the `source` selection, and an index directory nothing parses is dropped. |
 | Sync index safety | An unsafe Release-listed path is dropped and logged; the source is never listed or probed. |
 | Sync index publication | An unproven index the source lacks is skipped at transfer while a proven one fails the run → [VALIDATION.md](VALIDATION.md#index-selection). |
@@ -76,7 +76,7 @@ not copied here.
 | Sync shared root keep | On a real target root holding another dist, a sync and `check --fix` keep its tree and the payloads it lists → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync own-tree payloads | On a real target root, a sync mirrors the payloads a source keeps under its own `dists/<dist>/` and keeps the target's, `check --fix` deletes none, and a sync deletes a dropped package's payload → [VALIDATION.md](VALIDATION.md#filename-safety), [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync shared root rules | The shared-root corrupt-payload, payload-replace (each refusal cause), held-bytes, and unknown rules → [VALIDATION.md](VALIDATION.md#index-selection) are each asserted on a real target root, success and failure. |
-| Sync shared root purge | Only the own tree is purged while another dist's index is corrupt or missing, its only Release form is malformed, or its name is not safe → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync shared root purge | Only the own tree is purged while another dist's index is corrupt or missing, its only Release form is malformed, or its name is not safe; an absent index under an invalid architecture directory holds nothing back, a held one still claims → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Insert pool object refusal | On a real root, an insert whose pool key another dist, or another arch's upload of the same file name, holds with different bytes is refused and leaves the held bytes → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Insert pool object pass | Identical bytes into another dist pass, and so does a re-insert after `check --fix` deleted a corrupt object no index records → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Remove shared root | On a real root holding another dist, `remove` keeps a payload it lists, deletes one only the own dist lists, and keeps every payload while its index is missing → [VALIDATION.md](VALIDATION.md#index-selection). |

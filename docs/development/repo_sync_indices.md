@@ -95,7 +95,9 @@ filtered by selection rules and by what the source actually publishes.
 - A Release token such as `x86_64` fails the token rule, so it is never a known architecture and the
   token match cannot see `binary-x86_64/`. Before, its indices were mirrored whatever
   `--architectures` selected, and one that did not match its Release failed the sync. The directory
-  name is therefore checked on its own, and an existing target purges those indices on its next sync
+  name is therefore checked on its own, and an existing target purges those indices on its next
+  sync. The mirrored Release still lists them, so `shared_root_claims()` passes over one the target
+  does not hold; otherwise the dist would read as damaged and hold back every other dist of its root
   → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - Source indices follow the `source` architecture: `<component>/source/` keys, flat `Sources*`
   files, and `-source` tokens are mirrored only when it is selected, so a mirror never carries a

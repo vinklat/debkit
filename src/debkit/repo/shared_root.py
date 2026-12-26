@@ -22,7 +22,7 @@ from debkit.repo.index_selection import parse_listed_index
 from debkit.repo.log_cap import CappedLines, named_first
 from debkit.repo.package import PackageException
 from debkit.repo.packages import PackagesException
-from debkit.repo.params import SOURCE_ARCH, RepoParams, is_safe_name
+from debkit.repo.params import SOURCE_ARCH, RepoParams, is_safe_name, is_valid_arch
 from debkit.repo.release import Release, ReleaseReadException, RootRelease
 
 if TYPE_CHECKING:
@@ -194,16 +194,20 @@ def _listed_slots(release: Release) -> dict[str, set[str]]:
     return slots
 
 
-def _claims_of(storage: Storage, dist: str) -> dict[str, list[dict[str, str]]]:
+def _claims_of(
+    storage: Storage, dist: str, held_dirs: Collection[str]
+) -> dict[str, list[dict[str, str]]]:
     """Load another dist of the root and return the payloads its indices list.
 
     Exactly the indices its root Release lists are loaded, and each must load: one skipped
-    would leave its payloads unclaimed, so they would read as orphans
-    -> [VALIDATION.md](VALIDATION.md#index-selection).
+    would leave its payloads unclaimed, so they would read as orphans. Only an index under an
+    invalid architecture directory the root does not hold is passed over: a sync leaves it
+    out, so its absence is no damage -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
         storage: The target storage.
         dist: The other dist.
+        held_dirs: Directories the target listing holds a file directly in.
 
     Raises:
         RepoReadException: A listed component is not a safe name.
@@ -221,10 +225,18 @@ def _claims_of(storage: Storage, dist: str) -> dict[str, list[dict[str, str]]]:
     for head, archs in sorted(_listed_slots(release).items()):
         if not is_safe_name(head):
             raise RepoReadException(f"dist {dist} lists an unsafe component {quote_brief(head)}")
+        held_archs = sorted(
+            arch
+            for arch in archs
+            if is_valid_arch(arch)
+            or f"{release.params.indices_prefix}/{head}/{RepoParams.arch_dir(arch)}" in held_dirs
+        )
+        if not held_archs:
+            continue
         params = RepoParams(
             dist=dist,
             components=[head],
-            archs=sorted(archs),
+            archs=held_archs,
             verify_gpg=False,
             verify_digests=False,
         )
@@ -278,6 +290,7 @@ def shared_root_claims(
         path for path in existing if path.startswith("dists/") and not path.startswith(prefix)
     }
     dists = sorted({path.split("/")[1] for path in foreign if path.count("/") >= 2})
+    held_dirs = {path.rpartition("/")[0] for path in foreign}
     claimed = set(foreign)
     recorded: dict[str, list[dict[str, str]]] = {}
     unsafe = failed = 0
@@ -290,7 +303,7 @@ def shared_root_claims(
                 unsafe += 1
                 continue
             try:
-                claims = _claims_of(storage, dist)
+                claims = _claims_of(storage, dist, held_dirs)
             except _NOT_LOADED as exc:
                 lines.add(
                     "Dist %s shares the target root but did not load (%s).",
