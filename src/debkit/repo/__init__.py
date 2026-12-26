@@ -15,7 +15,7 @@ from txstore import StorageException, compare_digests, is_unsafe_path
 from debkit._escape import quote_brief
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.hashes import largest_recorded_size, parse_size
-from debkit.repo.index_selection import ComponentNames, select_index_entry
+from debkit.repo.index_selection import ComponentNames, IndexSelection
 from debkit.repo.log_cap import CappedLines
 from debkit.repo.package import PackageException
 from debkit.repo.packages import diff_packages
@@ -381,7 +381,7 @@ class Repo:
     def _release_blocks(self) -> Generator[Release]:
         """Yield every Release whose digest block is authoritative for this repo.
 
-        The ownership gate and the digest check read the same blocks, so both walk
+        The ownership test and the digest check read the same blocks, so both walk
         this one iterator -> [CRYPTO.md](CRYPTO.md#verification-order).
 
         Yields:
@@ -393,27 +393,13 @@ class Repo:
             for packages in component.containers():
                 yield packages.release
 
-    def _release_owns(self, release_key: str) -> bool:
-        """Report whether a signed Release digest block covers this key.
+    def _release_keys(self) -> set[str]:
+        """Collect every key a signed Release digest block covers.
 
         The root Release is GPG-verified and every component Release is chained to it
         by digest, so a key either Release lists is authoritative for that path. A
         package stanza naming the same key must not outrank it
         -> [CRYPTO.md](CRYPTO.md#verification-order).
-
-        Args:
-            release_key: Path as the Release lists it, from `release_key()`.
-
-        Returns:
-            True when a Release digest block names the key.
-        """
-        return any(release_key in release.digests for release in self._release_blocks())
-
-    def _release_keys(self) -> set[str]:
-        """Collect every key a signed Release digest block covers.
-
-        The set form of `_release_owns` for a caller testing many keys at once: it walks
-        the same blocks, so both answer alike -> [CRYPTO.md](CRYPTO.md#verification-order).
 
         Returns:
             Every key a Release digest block lists.
@@ -446,12 +432,13 @@ class Repo:
         # The Release owns every key inside its digest block, keyed by the path it lists, and
         # is checked against exactly the blocks that granted it that ownership
         # -> [CRYPTO.md](CRYPTO.md#verification-order)
-        if self._release_owns(release_key):
-            return [
-                release.digests[release_key]
-                for release in self._release_blocks()
-                if release_key in release.digests
-            ]
+        owned = [
+            release.digests[release_key]
+            for release in self._release_blocks()
+            if release_key in release.digests
+        ]
+        if owned:
+            return owned
 
         # only paths outside every block fall to the containers, each keyed by the `Filename`
         # field it parsed, so this is one dict lookup and a path no index names simply misses.
@@ -509,19 +496,13 @@ class Repo:
 
         # one selection: the root Release tokens join the selected archs to name the known ones
         selection = self._select()
-        names = self._component_names(selection.components)
-        archs = set(selection.archs)
-        arch_universe = archs | set(selection.declared.kept)
-        excludes = self.params.indices_exclude or []
-
-        def selected(key: str) -> bool:
-            return select_index_entry(
-                key,
-                components=names,
-                archs=archs,
-                arch_universe=arch_universe,
-                excludes=excludes,
-            )
+        archs = frozenset(selection.archs)
+        index_selection = IndexSelection(
+            components=self._component_names(selection.components),
+            archs=archs,
+            arch_universe=archs | frozenset(selection.declared.kept),
+            excludes=tuple(self.params.indices_exclude or ()),
+        )
 
         # root Release files: the manifest itself, never filtered and never listed
         # in their own digest block
@@ -534,7 +515,7 @@ class Repo:
         for component in self.components.values():
             for path in component.get_indices_paths():
                 key = self.params.release_key(path)
-                if not selected(key):
+                if not index_selection.selects(key):
                     continue
                 ret[path] = IndexTarget(self.release.digests.get(key), known_published=True)
 
@@ -544,7 +525,7 @@ class Repo:
                 if entry.path in ret:
                     continue
 
-                if not selected(entry.key):
+                if not index_selection.selects(entry.key):
                     continue
 
                 if not self._index_path_is_safe(entry):
