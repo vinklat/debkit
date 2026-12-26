@@ -1,6 +1,6 @@
 """Coverage for debkit.repo.index_selection.
 
-The selection rules are pure functions over Release keys, so each case calls
+Selection is a pure rule over Release keys, so each selection case calls
 `IndexSelection.selects` directly -> VALIDATION.md#index-selection.
 """
 
@@ -52,7 +52,15 @@ def test_index_selection_component_and_arch_rules(key: str, expected: bool) -> N
     )
 
 
-def test_index_selection_flat_repo_keeps_component_less_paths() -> None:
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        ("Packages.xz", True),
+        # the structural rules still read the whole key
+        ("binary-x86_64/Packages.xz", False),
+    ],
+)
+def test_index_selection_flat_repo_skips_only_the_component_rule(key: str, expected: bool) -> None:
     """A flat repo has no component segment, so the component rule does not apply."""
     assert (
         IndexSelection(
@@ -60,8 +68,8 @@ def test_index_selection_flat_repo_keeps_component_less_paths() -> None:
             archs=frozenset({"amd64"}),
             arch_universe=frozenset({"amd64"}),
             excludes=(),
-        ).selects("Packages.xz")
-        is True
+        ).selects(key)
+        is expected
     )
 
 
@@ -686,3 +694,21 @@ def test_index_selection_logs_a_skipped_key_cut_to_the_brief_limit(
         ).selects(key)
     assert "chars) carries unselected architecture 'i386'" in caplog.text
     assert key not in caplog.text
+
+
+def test_index_selection_logs_an_invalid_architecture_directory_as_its_own_rule(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Regression: the line called `x86_64` an unselected architecture, though
+    `--architectures` refuses it."""
+    with caplog.at_level(logging.DEBUG, logger="debkit.repo.index_selection"):
+        assert not IndexSelection(
+            components=ComponentNames(frozenset({"main"})),
+            archs=frozenset({"amd64"}),
+            arch_universe=frozenset({"amd64"}),
+            excludes=(),
+        ).selects("main/binary-x86_64/Packages.gz")
+    assert caplog.messages == [
+        "'main/binary-x86_64/Packages.gz' is below a binary directory naming no valid "
+        "architecture. Skipped."
+    ]

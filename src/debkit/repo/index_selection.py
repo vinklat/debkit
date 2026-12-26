@@ -61,6 +61,9 @@ _INDEX_TAIL = (
 # `updates/main` and arch `amd64`
 _LISTED_INDEX = re.compile(rf"(?P<head>.+)/{_INDEX_TAIL}")
 
+# the directory of one binary architecture, whether or not its name is a valid one
+_BINARY_INDEX_DIR = re.compile(_BINARY_DIR)
+
 # a component name ending in one of these would claim the indices of the component above it
 _INDEX_DIR = re.compile(rf"{_BINARY_DIR}|{_SOURCE_DIR}")
 
@@ -295,6 +298,23 @@ def _is_source_index(key: str) -> bool:
     return any(stem in SOURCE_INDEX_NAMES or stem.endswith(f"-{SOURCE_ARCH}") for stem in stems)
 
 
+def _is_below_invalid_arch_dir(key: str) -> bool:
+    """Report whether a Release key is below a `binary-<name>/` no architecture can name.
+
+    `--architectures` can never select such a name, and the token rule keeps it out of the
+    known architectures, so the architecture token rule never sees it
+    -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+    Args:
+        key: Release key below its component segment -> `ComponentNames.split`.
+
+    Returns:
+        True when a directory of the key is `binary-<name>` with an invalid architecture name.
+    """
+    dirs = (_BINARY_INDEX_DIR.fullmatch(part) for part in key.split("/")[:-1])
+    return any(found is not None and not is_valid_arch(found["arch"]) for found in dirs)
+
+
 @dataclass(frozen=True, kw_only=True)
 class IndexSelection:
     """Which Release-listed indices a mirror carries.
@@ -374,6 +394,13 @@ class IndexSelection:
             logger.debug("%s is an index nothing parses. Skipped.", quote_brief(key))
             return False
 
+        if _is_below_invalid_arch_dir(below):
+            logger.debug(
+                "%s is below a binary directory naming no valid architecture. Skipped.",
+                quote_brief(key),
+            )
+            return False
+
         unselected = self._unselected_arch(below)
         if unselected is not None:
             logger.debug(
@@ -412,10 +439,7 @@ class IndexSelection:
         )
 
     def _unselected_arch(self, key: str) -> str | None:
-        """Find an architecture in `key` that is not selected.
-
-        A `binary-<name>/` directory whose name is no architecture name is never selected, though
-        the token rule keeps that name out of the known architectures.
+        """Find an architecture token in `key` the repository knows but has not selected.
 
         A token is a `-<arch>` run ending at a `.`, a `/`, or the end of the key. Several
         known architectures can end at the same position, as `amd64` does inside
@@ -427,15 +451,9 @@ class IndexSelection:
             key: Release key below its component segment -> `ComponentNames.split`.
 
         Returns:
-            The invalid name of a binary directory, else the unselected architecture owning a
-            token, or `None` when the key carries neither.
+            The unselected architecture owning a token, or `None` when every token in the key
+            belongs to a selected architecture.
         """
-        for part in key.split("/")[:-1]:
-            index_dir = _INDEX_DIR.fullmatch(part)
-            name = None if index_dir is None else index_dir["arch"]
-            if name is not None and not is_valid_arch(name):
-                return name
-
         if self._arch_token is None:
             return None
 
