@@ -61,9 +61,6 @@ _INDEX_TAIL = (
 # `updates/main` and arch `amd64`
 _LISTED_INDEX = re.compile(rf"(?P<head>.+)/{_INDEX_TAIL}")
 
-# the directory of one binary architecture, whether or not its name is a valid one
-_BINARY_INDEX_DIR = re.compile(_BINARY_DIR)
-
 # a component name ending in one of these would claim the indices of the component above it
 _INDEX_DIR = re.compile(rf"{_BINARY_DIR}|{_SOURCE_DIR}")
 
@@ -311,8 +308,11 @@ def _is_below_invalid_arch_dir(key: str) -> bool:
     Returns:
         True when a directory of the key is `binary-<name>` with an invalid architecture name.
     """
-    dirs = (_BINARY_INDEX_DIR.fullmatch(part) for part in key.split("/")[:-1])
-    return any(found is not None and not is_valid_arch(found["arch"]) for found in dirs)
+    return any(
+        part.startswith(BINARY_DIR_PREFIX)
+        and not is_valid_arch(part.removeprefix(BINARY_DIR_PREFIX))
+        for part in key.split("/")[:-1]
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

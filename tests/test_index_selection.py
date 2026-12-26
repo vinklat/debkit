@@ -154,6 +154,8 @@ def test_index_selection_component_name_is_not_read_as_a_token(key: str, wanted:
         ("main/binary-x86_64/Packages.gz", False),
         ("main/binary-x86_64/Release", False),
         ("main/binary-x86_64/Packages.diff/Index", False),
+        # an empty name is no architecture name either
+        ("main/binary-/Packages.gz", False),
         ("main/binary-amd64/Packages.gz", True),
         ("main/binary-all/Packages.gz", True),
         # an architecture name the Release does not declare is not known, so no rule reads it
