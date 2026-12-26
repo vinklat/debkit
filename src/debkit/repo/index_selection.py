@@ -20,6 +20,7 @@ from debkit.repo.params import (
     SOURCE_ARCH,
     SOURCE_INDEX_NAME,
     RepoParams,
+    is_valid_arch,
 )
 
 logger = logging.getLogger(__name__)
@@ -340,7 +341,8 @@ class IndexSelection:
 
         An entry is dropped when an exclude glob matches it, when its component is not selected,
         when it is a source index and `source` is not selected, when nothing parses the index it
-        names, or when its name carries an architecture token the repository knows but has not
+        names, when it is below a `binary-<name>/` directory whose name is no architecture name,
+        or when its name carries an architecture token the repository knows but has not
         selected. A nested component below a selected one is not selected, so `main/debug` stays
         out when only `main` is. A key with no `/` belongs to no component and passes. Within
         this selection one split feeds both the component membership test and the structural
@@ -410,7 +412,10 @@ class IndexSelection:
         )
 
     def _unselected_arch(self, key: str) -> str | None:
-        """Find an architecture token in `key` the repository knows but has not selected.
+        """Find an architecture in `key` that is not selected.
+
+        A `binary-<name>/` directory whose name is no architecture name is never selected, though
+        the token rule keeps that name out of the known architectures.
 
         A token is a `-<arch>` run ending at a `.`, a `/`, or the end of the key. Several
         known architectures can end at the same position, as `amd64` does inside
@@ -422,9 +427,15 @@ class IndexSelection:
             key: Release key below its component segment -> `ComponentNames.split`.
 
         Returns:
-            The unselected architecture owning a token, or `None` when every token in the key
-            belongs to a selected architecture.
+            The invalid name of a binary directory, else the unselected architecture owning a
+            token, or `None` when the key carries neither.
         """
+        for part in key.split("/")[:-1]:
+            index_dir = _INDEX_DIR.fullmatch(part)
+            name = None if index_dir is None else index_dir["arch"]
+            if name is not None and not is_valid_arch(name):
+                return name
+
         if self._arch_token is None:
             return None
 

@@ -92,6 +92,11 @@ filtered by selection rules and by what the source actually publishes.
   architectures end at one token the longest owns it, so selecting `kfreebsd-amd64` keeps its
   indices even while plain `amd64` is unselected →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
+- A Release token such as `x86_64` fails the token rule, so it is never a known architecture and the
+  token match cannot see `binary-x86_64/`. Before, its indices were mirrored whatever
+  `--architectures` selected, and one that did not match its Release failed the sync. The directory
+  name is therefore checked on its own, and an existing target purges those indices on its next sync
+  → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - Source indices follow the `source` architecture: `<component>/source/` keys, flat `Sources*`
   files, and `-source` tokens are mirrored only when it is selected, so a mirror never carries a
   `Sources` index whose payloads it lacks. An existing target purges them when the selection drops →

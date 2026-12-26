@@ -119,7 +119,8 @@ probed.
 | No component | A key with no `/`, or any key of a flat repository, belongs to no component and passes | — |
 | Known architectures | The selected architectures plus every root Release token the Release token rule keeps, whatever `--architectures` selects → [Architectures](#architectures) | — |
 | Architecture token | A `-<arch>` run ending at `.`, `/`, or the key end, matched only against the known architectures; where several end at one token the longest owns it | — |
-| Structural rule scope | The architecture-token, source, and unparsed rules read the key below its component segment, so a component name such as `extra-armhf` or `installer-extras` never trips them | — |
+| Invalid architecture directory | A key under a `binary-<name>/` directory whose `<name>` fails the token rule, as `binary-x86_64/`, is dropped, since `--architectures` can never select it → [Architectures](#architectures) | — |
+| Structural rule scope | The architecture-token, invalid-directory, source, and unparsed rules read the key below its component segment, so a component name such as `extra-armhf` or `installer-extras` never trips them | — |
 | Source indices | A key under `<component>/source/`, a `Sources*` file name, or a `-source` token is selected only when `source` is a selected architecture | — |
 | Unparsed index | A key under `debian-installer/` or an `installer-<arch>/` image tree whose `<arch>` is a known architecture, or one with a segment starting `Contents-udeb`, is dropped: nothing parses these, so a mirror would carry metadata for `.udeb` payloads it lacks | — |
 | Unparsed index scope | The unparsed-index rule is structural, so an exclude glob cannot switch it off | — |

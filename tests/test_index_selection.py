@@ -143,6 +143,37 @@ def test_index_selection_component_name_is_not_read_as_a_token(key: str, wanted:
 @pytest.mark.parametrize(
     ("key", "wanted"),
     [
+        ("main/binary-x86_64/Packages.gz", False),
+        ("main/binary-x86_64/Release", False),
+        ("main/binary-x86_64/Packages.diff/Index", False),
+        ("main/binary-amd64/Packages.gz", True),
+        ("main/binary-all/Packages.gz", True),
+        # an architecture name the Release does not declare is not known, so no rule reads it
+        ("main/binary-armhf/Packages.gz", True),
+        # only a directory below the component names an architecture
+        ("main/binary-x86_64", True),
+        ("binary-x86_64/binary-amd64/Packages.gz", True),
+    ],
+)
+def test_index_selection_drops_a_binary_directory_no_architecture_can_name(
+    key: str, wanted: bool
+) -> None:
+    """Regression: the token rule keeps `x86_64` out of the known architectures, so no rule
+    dropped its indices, though `--architectures` can never select it (#50)."""
+    assert (
+        IndexSelection(
+            components=ComponentNames(frozenset({"main", "binary-x86_64"})),
+            archs=frozenset({"amd64"}),
+            arch_universe=frozenset({"amd64", "i386"}),
+            excludes=(),
+        ).selects(key)
+        is wanted
+    )
+
+
+@pytest.mark.parametrize(
+    ("key", "wanted"),
+    [
         ("updates/main/binary-amd64/Packages.xz", True),
         ("updates/main/binary-i386/Packages.xz", False),
         ("updates/contrib/binary-amd64/Packages.xz", False),

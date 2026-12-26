@@ -954,6 +954,33 @@ def test_sync_does_not_mirror_a_nested_component_index(
     assert not (tmp_path / "tgt" / _PREFIX / nested_index).exists()
 
 
+@pytest.mark.parametrize("held", [False, True], ids=["absent", "held"])
+def test_sync_leaves_out_an_index_below_an_invalid_architecture_directory(
+    tmp_path: Path, held: bool
+) -> None:
+    """Regression: `binary-x86_64/` was mirrored whatever `--architectures` selected, so an
+    index there that no longer matched its Release failed the sync; a held copy is purged (#50)."""
+    key = f"{_PREFIX}/main/binary-x86_64/Packages.gz"
+    write_dist(
+        tmp_path / "src",
+        packages={"foo": "3"},
+        detached_signature=True,
+        indices={"main/binary-x86_64/Packages.gz": b"listed"},
+    )
+    (tmp_path / "src" / key).write_bytes(b"served")
+    target_copy = tmp_path / "tgt" / key
+    if held:
+        target_copy.parent.mkdir(parents=True)
+        target_copy.write_bytes(b"listed")
+    source = _RecordingFS(str(tmp_path / "src"))
+
+    _fs_action(source, tmp_path / "tgt").sync()
+
+    assert (tmp_path / "tgt" / _PREFIX / "main/binary-amd64/Packages.gz").exists()
+    assert key not in source.transferred
+    assert not target_copy.exists()
+
+
 @pytest.mark.parametrize(
     ("release_components", "mirrored"), [("main main/debug", True), ("main", False)]
 )
