@@ -780,6 +780,55 @@ def test_shared_root_claims_keep_digests_only_when_asked(tmp_path: Path) -> None
     assert recorded[_FOO][0]["SHA256"] == hashlib.sha256(b"deb 1").hexdigest()
 
 
+@pytest.mark.parametrize("extra_arch", ["x86_64", "arm64"])
+def test_shared_root_is_known_without_an_index_only_a_valid_architecture_needs(
+    tmp_path: Path, extra_arch: str
+) -> None:
+    """Regression: a sync leaves out `binary-x86_64/`, so the mirrored dist read as damaged and
+    held back every other dist of its root (#50); a missing `arm64` index still does."""
+    write_dist(tmp_path, "bookworm", {"bar": "1"})
+    write_dist(
+        tmp_path, "trixie", {"foo": "1"}, indices={f"main/binary-{extra_arch}/Packages.gz": None}
+    )
+
+    shared = shared_root_claims(StorageFS(str(tmp_path)), make_params())
+
+    assert shared.complete is (extra_arch == "x86_64")
+    assert (_FOO in shared.claimed) is shared.complete
+
+
+def test_shared_root_passes_over_a_component_with_only_an_absent_invalid_index(
+    tmp_path: Path,
+) -> None:
+    write_dist(tmp_path, "bookworm", {"bar": "1"})
+    write_dist(
+        tmp_path, "trixie", {"foo": "1"}, indices={"contrib/binary-x86_64/Packages.gz": None}
+    )
+
+    shared = shared_root_claims(StorageFS(str(tmp_path)), make_params())
+
+    assert shared.complete
+    assert _FOO in shared.claimed
+
+
+@pytest.mark.parametrize("readable", [True, False], ids=["loads", "corrupt"])
+def test_shared_root_loads_a_held_index_below_an_invalid_architecture_directory(
+    tmp_path: Path, readable: bool
+) -> None:
+    """Another tool may have published it, so its payloads stay claimed, and one that does not
+    load leaves them unknown."""
+    payload = "pool/main/b/baz/baz_1_x86_64.deb"
+    stanza = f"Package: baz\nVersion: 1\nFilename: {payload}\nSize: 1\n".encode()
+    index = gzip.compress(stanza, mtime=0) if readable else b"not gzip"
+    write_dist(tmp_path, "bookworm", {"bar": "1"})
+    write_dist(tmp_path, "trixie", {"foo": "1"}, indices={"main/binary-x86_64/Packages.gz": index})
+
+    shared = shared_root_claims(StorageFS(str(tmp_path)), make_params())
+
+    assert shared.complete is readable
+    assert not shared.deletable(payload)
+
+
 @pytest.mark.parametrize("component", ["main", "updates/main"])
 def test_check_fix_keeps_a_payload_another_dist_lists_under_any_component(
     tmp_path: Path, component: str

@@ -1,6 +1,6 @@
 """Index selection rules: which Release-listed indices a mirror carries.
 
-Pure functions over Release keys -> [VALIDATION.md](VALIDATION.md#index-selection).
+Pure rules over Release keys -> [VALIDATION.md](VALIDATION.md#index-selection).
 """
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ import fnmatch
 import logging
 import re
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from debkit._escape import quote_brief
@@ -19,6 +20,7 @@ from debkit.repo.params import (
     SOURCE_ARCH,
     SOURCE_INDEX_NAME,
     RepoParams,
+    is_valid_arch,
 )
 
 logger = logging.getLogger(__name__)
@@ -275,68 +277,6 @@ class ComponentNames:
         return component in self._selected
 
 
-def _unselected_arch_token(key: str, archs: set[str], arch_universe: set[str]) -> str | None:
-    """Find an architecture token in `key` the repository knows but has not selected.
-
-    A token is a `-<arch>` run ending at a `.`, a `/`, or the end of the key. Several
-    known architectures can end at the same position, as `amd64` does inside
-    `kfreebsd-amd64`; the longest one owns the token, because that is the name the
-    repository publishes the file under. Matching the shorter one would drop
-    `binary-kfreebsd-amd64/Packages.xz` whenever `amd64` itself was unselected.
-    Alternatives are ordered longest first, so the leftmost-first match `re` returns
-    is also the longest at each token.
-
-    Args:
-        key: Release key below its component segment -> `ComponentNames.split`.
-        archs: Selected architectures.
-        arch_universe: Every architecture this repository knows about.
-
-    Returns:
-        The unselected architecture owning a token, or `None` when every token in the key belongs to
-        a selected architecture.
-    """
-    if not arch_universe:
-        return None
-
-    alternatives = "|".join(
-        re.escape(arch) for arch in sorted(arch_universe, key=len, reverse=True)
-    )
-    wanted = archs | {ARCH_ANY}
-
-    for match in re.finditer(rf"-({alternatives})(?=[./]|$)", key):
-        if match.group(1) not in wanted:
-            return match.group(1)
-
-    return None
-
-
-def _is_unparsed_index(key: str, arch_universe: set[str]) -> bool:
-    """Report whether a Release key names an index nothing parses.
-
-    A `debian-installer` index names `.udeb` payloads that never reach the package
-    set, so mirroring it would copy the index, leave the payloads behind, and purge
-    any the target already held as orphans: apt would read an index whose objects
-    404. This is the rule `Sources` already follows, for the same reason.
-
-    Two shapes carry the same content from outside that directory, and each needs its
-    own test: `installer-<arch>/` image trees are a directory segment naming an
-    architecture the repository knows, and the `Contents-udeb-<arch>` listing is a
-    file name -> [VALIDATION.md](VALIDATION.md#index-selection).
-
-    Args:
-        key: Release key below its component segment -> `ComponentNames.split`.
-        arch_universe: Every architecture this repository knows about.
-
-    Returns:
-        True when the key names an index nothing parses.
-    """
-    parts = key.split("/")
-    installer_dirs = {f"{UNPARSED_INDEX_DIR_PREFIX}{arch}" for arch in arch_universe}
-    if any(part in UNPARSED_INDEX_DIRS or part in installer_dirs for part in parts[:-1]):
-        return True
-    return any(part.partition(".")[0].startswith(UNPARSED_INDEX_NAME_PREFIXES) for part in parts)
-
-
 def _is_source_index(key: str) -> bool:
     """Report whether a Release key names a source index.
 
@@ -355,61 +295,171 @@ def _is_source_index(key: str) -> bool:
     return any(stem in SOURCE_INDEX_NAMES or stem.endswith(f"-{SOURCE_ARCH}") for stem in stems)
 
 
-def select_index_entry(
-    key: str,
-    *,
-    components: ComponentNames | None,
-    archs: set[str],
-    arch_universe: set[str],
-    excludes: list[str],
-) -> bool:
-    """Decide whether a Release-listed index belongs in the sync set.
+def _is_below_invalid_arch_dir(key: str) -> bool:
+    """Report whether a Release key is below a `binary-<name>/` no architecture can name.
 
-    An entry is dropped when an exclude glob matches it, when its component is not selected,
-    when it is a source index and `source` is not selected, when nothing parses the index it
-    names, or when its name carries an architecture token the repository knows but has not
-    selected. A nested component below a selected one is not selected, so `main/debug` stays
-    out when only `main` is. A key with no `/` belongs to no component and passes. Within this
-    selection one split feeds both the component membership test and the structural rules, so
-    they never judge different tails of the key.
-    Rules -> [VALIDATION.md](VALIDATION.md#index-selection).
+    `--architectures` can never select such a name, and the token rule keeps it out of the
+    known architectures, so the architecture token rule never sees it
+    -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
-        key: Path as the Release lists it, relative to the layout prefix.
+        key: Release key below its component segment -> `ComponentNames.split`.
+
+    Returns:
+        True when a directory of the key is `binary-<name>` with an invalid architecture name.
+    """
+    return any(
+        part.startswith(BINARY_DIR_PREFIX)
+        and not is_valid_arch(part.removeprefix(BINARY_DIR_PREFIX))
+        for part in key.split("/")[:-1]
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class IndexSelection:
+    """Which Release-listed indices a mirror carries.
+
+    One selection judges every key of a Release, so what the rules match against is prepared
+    once -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+    Attributes:
         components: The components a key splits against and those selected, or `None` for a
             flat repo where paths carry no component segment.
         archs: Selected architectures.
         arch_universe: Every architecture this repository knows about.
-        excludes: fnmatch globs matched against `key`.
-
-    Returns:
-        True when the entry belongs in the sync set.
+        excludes: fnmatch globs matched against a whole key.
     """
-    for pattern in excludes:
-        if fnmatch.fnmatchcase(key, pattern):
-            return False
 
-    below = key
-    if components is not None:
-        component, below = components.split(key)
-        if component is not None and not components.selects(component):
-            return False
+    components: ComponentNames | None
+    archs: frozenset[str]
+    arch_universe: frozenset[str]
+    excludes: tuple[str, ...]
+    # a `-<arch>` token of a known architecture, or None when none is known
+    _arch_token: re.Pattern[str] | None = field(init=False, repr=False, compare=False)
+    # the `installer-<arch>` image tree of each known architecture
+    _installer_dirs: frozenset[str] = field(init=False, repr=False, compare=False)
 
-    if _is_source_index(below) and SOURCE_ARCH not in archs:
-        logger.debug("%s is a source index and source is not selected. Skipped.", quote_brief(key))
-        return False
+    def __post_init__(self) -> None:
+        """Prepare the token pattern and the installer directories.
 
-    if _is_unparsed_index(below, arch_universe):
-        logger.debug("%s is an index nothing parses. Skipped.", quote_brief(key))
-        return False
-
-    unselected = _unselected_arch_token(below, archs, arch_universe)
-    if unselected is not None:
-        logger.debug(
-            "%s carries unselected architecture %s. Skipped.",
-            quote_brief(key),
-            quote_brief(unselected),
+        Alternatives are ordered longest first, so the leftmost-first match `re` returns is
+        also the longest at each token.
+        """
+        alternatives = "|".join(
+            re.escape(arch) for arch in sorted(self.arch_universe, key=len, reverse=True)
         )
-        return False
+        pattern = re.compile(rf"-({alternatives})(?=[./]|$)") if self.arch_universe else None
+        installer_dirs = frozenset(
+            f"{UNPARSED_INDEX_DIR_PREFIX}{arch}" for arch in self.arch_universe
+        )
+        # a frozen dataclass sets its derived fields this way
+        object.__setattr__(self, "_arch_token", pattern)
+        object.__setattr__(self, "_installer_dirs", installer_dirs)
 
-    return True
+    def selects(self, key: str) -> bool:
+        """Decide whether a Release-listed index belongs in the sync set.
+
+        An entry is dropped when an exclude glob matches it, when its component is not selected,
+        when it is a source index and `source` is not selected, when nothing parses the index it
+        names, when it is below a `binary-<name>/` directory whose name is no architecture name,
+        or when its name carries an architecture token the repository knows but has not
+        selected. A nested component below a selected one is not selected, so `main/debug` stays
+        out when only `main` is. A key with no `/` belongs to no component and passes. Within
+        this selection one split feeds both the component membership test and the structural
+        rules, so they never judge different tails of the key.
+        Rules -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Args:
+            key: Path as the Release lists it, relative to the layout prefix.
+
+        Returns:
+            True when the entry belongs in the sync set.
+        """
+        if any(fnmatch.fnmatchcase(key, pattern) for pattern in self.excludes):
+            return False
+
+        below = key
+        if self.components is not None:
+            component, below = self.components.split(key)
+            if component is not None and not self.components.selects(component):
+                return False
+
+        if _is_source_index(below) and SOURCE_ARCH not in self.archs:
+            logger.debug(
+                "%s is a source index and source is not selected. Skipped.", quote_brief(key)
+            )
+            return False
+
+        if self._is_unparsed_index(below):
+            logger.debug("%s is an index nothing parses. Skipped.", quote_brief(key))
+            return False
+
+        if _is_below_invalid_arch_dir(below):
+            logger.debug(
+                "%s is below a binary directory naming no valid architecture. Skipped.",
+                quote_brief(key),
+            )
+            return False
+
+        unselected = self._unselected_arch(below)
+        if unselected is not None:
+            logger.debug(
+                "%s carries unselected architecture %s. Skipped.",
+                quote_brief(key),
+                quote_brief(unselected),
+            )
+            return False
+
+        return True
+
+    def _is_unparsed_index(self, key: str) -> bool:
+        """Report whether a Release key names an index nothing parses.
+
+        A `debian-installer` index names `.udeb` payloads that never reach the package
+        set, so mirroring it would copy the index, leave the payloads behind, and purge
+        any the target already held as orphans: apt would read an index whose objects
+        404. This is the rule `Sources` already follows, for the same reason.
+
+        Two shapes carry the same content from outside that directory, and each needs its
+        own test: `installer-<arch>/` image trees are a directory segment naming an
+        architecture the repository knows, and the `Contents-udeb-<arch>` listing is a
+        file name -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Args:
+            key: Release key below its component segment -> `ComponentNames.split`.
+
+        Returns:
+            True when the key names an index nothing parses.
+        """
+        parts = key.split("/")
+        if any(part in UNPARSED_INDEX_DIRS or part in self._installer_dirs for part in parts[:-1]):
+            return True
+        return any(
+            part.partition(".")[0].startswith(UNPARSED_INDEX_NAME_PREFIXES) for part in parts
+        )
+
+    def _unselected_arch(self, key: str) -> str | None:
+        """Find an architecture token in `key` the repository knows but has not selected.
+
+        A token is a `-<arch>` run ending at a `.`, a `/`, or the end of the key. Several
+        known architectures can end at the same position, as `amd64` does inside
+        `kfreebsd-amd64`; the longest one owns the token, because that is the name the
+        repository publishes the file under. Matching the shorter one would drop
+        `binary-kfreebsd-amd64/Packages.xz` whenever `amd64` itself was unselected.
+
+        Args:
+            key: Release key below its component segment -> `ComponentNames.split`.
+
+        Returns:
+            The unselected architecture owning a token, or `None` when every token in the key
+            belongs to a selected architecture.
+        """
+        if self._arch_token is None:
+            return None
+
+        for match in self._arch_token.finditer(key):
+            arch = match.group(1)
+            if arch != ARCH_ANY and arch not in self.archs:
+                return arch
+
+        return None

@@ -240,7 +240,7 @@ def _attach_state(
             `Component.get_indices_paths()`; a component absent from the mapping
             reports none, as a repo whose parse discovered no index would.
     """
-    # `spec=RootRelease` so the ownership gate's isinstance check sees a Release
+    # `spec=RootRelease` so reading a member the class lacks raises instead of returning a mock
     release = MagicMock(spec=RootRelease, name="Release")
     release.content_sha256 = release_hash or None
     # derived, as the real property is, so a test that unloads it sets content_sha256 alone

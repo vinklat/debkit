@@ -1,7 +1,7 @@
 """Coverage for debkit.repo.index_selection.
 
-The selection rules are pure functions over Release keys, so each case calls
-`select_index_entry` directly -> VALIDATION.md#index-selection.
+Selection is a pure rule over Release keys, so each selection case calls
+`IndexSelection.selects` directly -> VALIDATION.md#index-selection.
 """
 
 from __future__ import annotations
@@ -15,11 +15,11 @@ import pytest
 from debkit.repo.index_selection import (
     MAX_COMPONENT_SEGMENTS,
     ComponentNames,
+    IndexSelection,
     ListedIndex,
     ends_in_index_dir,
     listed_index_heads,
     parse_listed_index,
-    select_index_entry,
 )
 
 
@@ -40,42 +40,47 @@ from debkit.repo.index_selection import (
         ("Contents-i386.gz", False),
     ],
 )
-def test_select_index_entry_component_and_arch_rules(key: str, expected: bool) -> None:
+def test_index_selection_component_and_arch_rules(key: str, expected: bool) -> None:
     assert (
-        select_index_entry(
-            key,
+        IndexSelection(
             components=ComponentNames(frozenset({"main"})),
-            archs={"amd64"},
-            arch_universe={"amd64", "i386"},
-            excludes=[],
-        )
+            archs=frozenset({"amd64"}),
+            arch_universe=frozenset({"amd64", "i386"}),
+            excludes=(),
+        ).selects(key)
         is expected
     )
 
 
-def test_select_index_entry_flat_repo_keeps_component_less_paths() -> None:
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        ("Packages.xz", True),
+        # the structural rules still read the whole key
+        ("binary-x86_64/Packages.xz", False),
+    ],
+)
+def test_index_selection_flat_repo_skips_only_the_component_rule(key: str, expected: bool) -> None:
     """A flat repo has no component segment, so the component rule does not apply."""
     assert (
-        select_index_entry(
-            "Packages.xz",
+        IndexSelection(
             components=None,
-            archs={"amd64"},
-            arch_universe={"amd64"},
-            excludes=[],
-        )
-        is True
+            archs=frozenset({"amd64"}),
+            arch_universe=frozenset({"amd64"}),
+            excludes=(),
+        ).selects(key)
+        is expected
     )
 
 
-def test_select_index_entry_exclude_glob_wins_over_selection() -> None:
+def test_index_selection_exclude_glob_wins_over_selection() -> None:
     assert (
-        select_index_entry(
-            "main/i18n/Translation-en.bz2",
+        IndexSelection(
             components=ComponentNames(frozenset({"main"})),
-            archs={"amd64"},
-            arch_universe={"amd64"},
-            excludes=["*/i18n/*"],
-        )
+            archs=frozenset({"amd64"}),
+            arch_universe=frozenset({"amd64"}),
+            excludes=("*/i18n/*",),
+        ).selects("main/i18n/Translation-en.bz2")
         is False
     )
 
@@ -91,32 +96,30 @@ def test_select_index_entry_exclude_glob_wins_over_selection() -> None:
         ("main/binary-i386/Packages.xz", False),
     ],
 )
-def test_select_index_entry_longest_architecture_token_owns_the_match(
+def test_index_selection_longest_architecture_token_owns_the_match(
     key: str, expected: bool
 ) -> None:
     """A hyphenated arch owns its token, so an unselected suffix cannot drop it."""
     assert (
-        select_index_entry(
-            key,
+        IndexSelection(
             components=ComponentNames(frozenset({"main"})),
-            archs={"kfreebsd-amd64"},
-            arch_universe={"kfreebsd-amd64", "amd64", "i386", "hurd-i386"},
-            excludes=[],
-        )
+            archs=frozenset({"kfreebsd-amd64"}),
+            arch_universe=frozenset({"kfreebsd-amd64", "amd64", "i386", "hurd-i386"}),
+            excludes=(),
+        ).selects(key)
         is expected
     )
 
 
-def test_select_index_entry_keeps_every_key_when_no_architecture_is_known() -> None:
+def test_index_selection_keeps_every_key_when_no_architecture_is_known() -> None:
     """With an empty universe no name part can be an architecture token."""
     assert (
-        select_index_entry(
-            "main/binary-amd64/Packages.xz",
+        IndexSelection(
             components=ComponentNames(frozenset({"main"})),
-            archs=set(),
-            arch_universe=set(),
-            excludes=[],
-        )
+            archs=frozenset(),
+            arch_universe=frozenset(),
+            excludes=(),
+        ).selects("main/binary-amd64/Packages.xz")
         is True
     )
 
@@ -132,16 +135,48 @@ def test_select_index_entry_keeps_every_key_when_no_architecture_is_known() -> N
         ("extra-amd64/binary-amd64/Packages.xz", False),
     ],
 )
-def test_select_index_entry_component_name_is_not_read_as_a_token(key: str, wanted: bool) -> None:
+def test_index_selection_component_name_is_not_read_as_a_token(key: str, wanted: bool) -> None:
     """A component is a chosen name, so only the path below it can trip a structural rule."""
     assert (
-        select_index_entry(
-            key,
+        IndexSelection(
             components=ComponentNames(frozenset({key.partition("/")[0]})),
-            archs={"arm64"},
-            arch_universe={"amd64", "arm64"},
-            excludes=[],
-        )
+            archs=frozenset({"arm64"}),
+            arch_universe=frozenset({"amd64", "arm64"}),
+            excludes=(),
+        ).selects(key)
+        is wanted
+    )
+
+
+@pytest.mark.parametrize(
+    ("key", "wanted"),
+    [
+        ("main/binary-x86_64/Packages.gz", False),
+        ("main/binary-x86_64/Release", False),
+        ("main/binary-x86_64/Packages.diff/Index", False),
+        # an empty name is no architecture name either
+        ("main/binary-/Packages.gz", False),
+        ("main/binary-amd64/Packages.gz", True),
+        ("main/binary-all/Packages.gz", True),
+        # an architecture name the Release does not declare is not known, so no rule reads it
+        ("main/binary-armhf/Packages.gz", True),
+        # only a directory below the component names an architecture
+        ("main/binary-x86_64", True),
+        ("binary-x86_64/binary-amd64/Packages.gz", True),
+    ],
+)
+def test_index_selection_drops_a_binary_directory_no_architecture_can_name(
+    key: str, wanted: bool
+) -> None:
+    """Regression: the token rule keeps `x86_64` out of the known architectures, so no rule
+    dropped its indices, though `--architectures` can never select it (#50)."""
+    assert (
+        IndexSelection(
+            components=ComponentNames(frozenset({"main", "binary-x86_64"})),
+            archs=frozenset({"amd64"}),
+            arch_universe=frozenset({"amd64", "i386"}),
+            excludes=(),
+        ).selects(key)
         is wanted
     )
 
@@ -163,19 +198,18 @@ def test_select_index_entry_component_name_is_not_read_as_a_token(key: str, want
     [frozenset(), frozenset({"updates", "updates/main", "main", "main/debug"})],
     ids=["not-nested", "nested"],
 )
-def test_select_index_entry_component_with_slash_is_matched_whole(
+def test_index_selection_component_with_slash_is_matched_whole(
     key: str, wanted: bool, nested: frozenset[str]
 ) -> None:
     """A component holding `/` is read whole, the longest selected one first; nesting the
     selected ones too changes nothing."""
     assert (
-        select_index_entry(
-            key,
+        IndexSelection(
             components=ComponentNames(frozenset({"updates/main", "main", "main/debug"}), nested),
-            archs={"amd64"},
-            arch_universe={"amd64", "i386"},
-            excludes=[],
-        )
+            archs=frozenset({"amd64"}),
+            arch_universe=frozenset({"amd64", "i386"}),
+            excludes=(),
+        ).selects(key)
         is wanted
     )
 
@@ -192,17 +226,16 @@ def test_select_index_entry_component_with_slash_is_matched_whole(
         ("main/i18n/Translation-en.xz", True),
     ],
 )
-def test_select_index_entry_nested_component_is_not_selected(key: str, wanted: bool) -> None:
+def test_index_selection_nested_component_is_not_selected(key: str, wanted: bool) -> None:
     """Regression: `main/debug` split at the selected `main`, so its indices were mirrored
     while no `Component` loaded their payloads."""
     assert (
-        select_index_entry(
-            key,
+        IndexSelection(
             components=ComponentNames(frozenset({"main"}), frozenset({"main", "main/debug"})),
-            archs={"amd64", "source"},
-            arch_universe={"amd64", "i386"},
-            excludes=[],
-        )
+            archs=frozenset({"amd64", "source"}),
+            arch_universe=frozenset({"amd64", "i386"}),
+            excludes=(),
+        ).selects(key)
         is wanted
     )
 
@@ -215,20 +248,19 @@ def test_select_index_entry_nested_component_is_not_selected(key: str, wanted: b
     ],
     ids=["kept", "dropped"],
 )
-def test_select_index_entry_nested_name_off_the_key_changes_nothing(
+def test_index_selection_nested_name_off_the_key_changes_nothing(
     key: str, nested: frozenset[str]
 ) -> None:
     """Nested names come from a remote Release, so one the key is not below can neither drop it
     nor select it."""
 
     def selected(nested_names: frozenset[str]) -> bool:
-        return select_index_entry(
-            key,
+        return IndexSelection(
             components=ComponentNames(frozenset({"main"}), nested_names),
-            archs={"amd64"},
-            arch_universe={"amd64"},
-            excludes=[],
-        )
+            archs=frozenset({"amd64"}),
+            arch_universe=frozenset({"amd64"}),
+            excludes=(),
+        ).selects(key)
 
     assert selected(nested) is selected(frozenset())
 
@@ -245,7 +277,7 @@ def test_select_index_entry_nested_name_off_the_key_changes_nothing(
     ],
 )
 @pytest.mark.parametrize("selected", [False, True])
-def test_select_index_entry_source_indices_follow_the_source_selection(
+def test_index_selection_source_indices_follow_the_source_selection(
     key: str, selected: bool
 ) -> None:
     """An unselected source architecture drops its indices, as any other would.
@@ -256,13 +288,12 @@ def test_select_index_entry_source_indices_follow_the_source_selection(
     archs = {"amd64", "source"} if selected else {"amd64"}
 
     assert (
-        select_index_entry(
-            key,
+        IndexSelection(
             components=ComponentNames(frozenset({"main"})),
-            archs=archs,
-            arch_universe={"amd64", "i386"},
-            excludes=[],
-        )
+            archs=frozenset(archs),
+            arch_universe=frozenset({"amd64", "i386"}),
+            excludes=(),
+        ).selects(key)
         is selected
     )
 
@@ -283,53 +314,50 @@ def test_select_index_entry_source_indices_follow_the_source_selection(
         ("main/installer-extras/binary-amd64/Packages.gz", True),
     ],
 )
-def test_select_index_entry_unparsed_index_directory_is_dropped(key: str, wanted: bool) -> None:
+def test_index_selection_unparsed_index_directory_is_dropped(key: str, wanted: bool) -> None:
     """Nothing parses these, so mirroring one would advertise udebs the mirror lacks.
 
     The selected architecture is the point: `-amd64` is wanted everywhere else, so
     only the unparsed rule can drop an installer tree or a udeb listing named for it.
     """
     assert (
-        select_index_entry(
-            key,
+        IndexSelection(
             components=ComponentNames(frozenset({"main"})),
-            archs={"amd64"},
-            arch_universe={"amd64", "i386"},
-            excludes=[],
-        )
+            archs=frozenset({"amd64"}),
+            arch_universe=frozenset({"amd64", "i386"}),
+            excludes=(),
+        ).selects(key)
         is wanted
     )
 
 
-def test_select_index_entry_unparsed_directory_is_independent_of_user_excludes() -> None:
+def test_index_selection_unparsed_directory_is_independent_of_user_excludes() -> None:
     """The rule is structural: a user glob replaces the exclude list, not this."""
     assert (
-        select_index_entry(
-            "main/debian-installer/binary-amd64/Packages.gz",
+        IndexSelection(
             components=ComponentNames(frozenset({"main"})),
-            archs={"amd64"},
-            arch_universe={"amd64"},
-            excludes=["*/i18n/*"],
-        )
+            archs=frozenset({"amd64"}),
+            arch_universe=frozenset({"amd64"}),
+            excludes=("*/i18n/*",),
+        ).selects("main/debian-installer/binary-amd64/Packages.gz")
         is False
     )
 
 
 @pytest.mark.parametrize("selected", [False, True])
-def test_select_index_entry_flat_sources_index_follows_the_source_selection(
+def test_index_selection_flat_sources_index_follows_the_source_selection(
     selected: bool,
 ) -> None:
     """A flat repo keeps its `Sources` index at the root, with no component segment."""
     archs = {"amd64", "source"} if selected else {"amd64"}
 
     assert (
-        select_index_entry(
-            "Sources.xz",
+        IndexSelection(
             components=None,
-            archs=archs,
-            arch_universe={"amd64"},
-            excludes=[],
-        )
+            archs=frozenset(archs),
+            arch_universe=frozenset({"amd64"}),
+            excludes=(),
+        ).selects("Sources.xz")
         is selected
     )
 
@@ -420,13 +448,12 @@ def test_component_names_from_release_cuts_a_deep_head_back_past_an_index_direct
     names = ComponentNames.from_release(frozenset({"main"}), [key])
 
     assert names.split(key)[0] == above
-    assert not select_index_entry(
-        key,
+    assert not IndexSelection(
         components=names,
-        archs={"amd64", "source"},
-        arch_universe={"amd64"},
-        excludes=[],
-    )
+        archs=frozenset({"amd64", "source"}),
+        arch_universe=frozenset({"amd64"}),
+        excludes=(),
+    ).selects(key)
 
 
 def _segments(count: int) -> str:
@@ -468,13 +495,12 @@ def test_component_names_from_release_trims_a_head_whatever_its_depth(
     names = ComponentNames.from_release(frozenset({"main"}), [key])
 
     assert names.split(f"{nested}/binary-amd64/Packages")[0] == nested
-    assert not select_index_entry(
-        key,
+    assert not IndexSelection(
         components=names,
-        archs={"amd64"},
-        arch_universe={"amd64"},
-        excludes=[],
-    )
+        archs=frozenset({"amd64"}),
+        arch_universe=frozenset({"amd64"}),
+        excludes=(),
+    ).selects(key)
 
 
 @pytest.mark.parametrize("depth", [MAX_COMPONENT_SEGMENTS - 1, MAX_COMPONENT_SEGMENTS, 9])
@@ -489,13 +515,12 @@ def test_component_names_from_release_nests_below_a_selected_name_of_any_depth(
     names = ComponentNames.from_release(frozenset({selected}), [key])
 
     assert names.split(key)[0] == f"{selected}/{below}"
-    assert not select_index_entry(
-        key,
+    assert not IndexSelection(
         components=names,
-        archs={"amd64", "source"},
-        arch_universe={"amd64"},
-        excludes=[],
-    )
+        archs=frozenset({"amd64", "source"}),
+        arch_universe=frozenset({"amd64"}),
+        excludes=(),
+    ).selects(key)
 
 
 def test_component_names_from_release_nests_a_directory_a_listed_index_sits_below() -> None:
@@ -507,13 +532,12 @@ def test_component_names_from_release_nests_a_directory_a_listed_index_sits_belo
     )
 
     assert names.split(translations) == ("main/i18n", "Translation-en.xz")
-    assert not select_index_entry(
-        translations,
+    assert not IndexSelection(
         components=names,
-        archs={"amd64", "source"},
-        arch_universe={"amd64"},
-        excludes=[],
-    )
+        archs=frozenset({"amd64", "source"}),
+        arch_universe=frozenset({"amd64"}),
+        excludes=(),
+    ).selects(translations)
 
 
 def test_component_names_from_release_nests_no_name_above_a_selected_one() -> None:
@@ -658,18 +682,35 @@ def test_listed_index_heads_collect_each_binary_and_source_head() -> None:
     assert listed_index_heads(keys) == frozenset({"main", "main/debug"})
 
 
-def test_select_index_entry_logs_a_skipped_key_cut_to_the_brief_limit(
+def test_index_selection_logs_a_skipped_key_cut_to_the_brief_limit(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A Release key is remote metadata, so the skip line quotes it cut → STYLE.md#logging."""
     key = "main/" + "d" * 200 + "/Contents-i386.gz"
     with caplog.at_level(logging.DEBUG, logger="debkit.repo.index_selection"):
-        assert not select_index_entry(
-            key,
+        assert not IndexSelection(
             components=ComponentNames(frozenset({"main"})),
-            archs={"amd64"},
-            arch_universe={"amd64", "i386"},
-            excludes=[],
-        )
+            archs=frozenset({"amd64"}),
+            arch_universe=frozenset({"amd64", "i386"}),
+            excludes=(),
+        ).selects(key)
     assert "chars) carries unselected architecture 'i386'" in caplog.text
     assert key not in caplog.text
+
+
+def test_index_selection_logs_an_invalid_architecture_directory_as_its_own_rule(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Regression: the line called `x86_64` an unselected architecture, though
+    `--architectures` refuses it."""
+    with caplog.at_level(logging.DEBUG, logger="debkit.repo.index_selection"):
+        assert not IndexSelection(
+            components=ComponentNames(frozenset({"main"})),
+            archs=frozenset({"amd64"}),
+            arch_universe=frozenset({"amd64"}),
+            excludes=(),
+        ).selects("main/binary-x86_64/Packages.gz")
+    assert caplog.messages == [
+        "'main/binary-x86_64/Packages.gz' is below a binary directory naming no valid "
+        "architecture. Skipped."
+    ]

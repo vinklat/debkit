@@ -30,8 +30,8 @@ partition "release.listed_indices()" {
       elseif (source index and source not selected?) then (yes)
         :skip;
         note right
-          this rule, the unparsed rule, and
-          the token rule read the key below
+          this rule and the three below
+          it read the key below
           its component, so a component
           named extra-armhf trips none
         end note
@@ -40,6 +40,12 @@ partition "release.listed_indices()" {
         note right
           debian-installer/, installer-<arch>/
           for a known arch, Contents-udeb*
+        end note
+      elseif (below binary-<name>/ with an invalid name?) then (yes)
+        :skip;
+        note right
+          --architectures can never select
+          it, as binary-x86_64/
         end note
       elseif (architecture token not selected?) then (yes)
         :skip;

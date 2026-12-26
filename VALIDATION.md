@@ -93,10 +93,11 @@ its Release-listed path rather than a built one.
 
 ## Index selection
 
-Implemented by `select_index_entry()` in `repo/index_selection.py`; `RootRelease.component_tokens()`
-applies the index directory and depth token rules to the `Components` field. The sync index set is
-the Release-listed paths, filtered by these rules and by the exclude globs below. Publication is
-settled per entry by its transfer; the source is never probed.
+Implemented by `IndexSelection.selects()` in `repo/index_selection.py`;
+`RootRelease.component_tokens()` applies the index directory and depth token rules to the
+`Components` field. The sync index set is the Release-listed paths, filtered by these rules and by
+the exclude globs below. Publication is settled per entry by its transfer; the source is never
+probed.
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
@@ -118,7 +119,8 @@ settled per entry by its transfer; the source is never probed.
 | No component | A key with no `/`, or any key of a flat repository, belongs to no component and passes | — |
 | Known architectures | The selected architectures plus every root Release token the Release token rule keeps, whatever `--architectures` selects → [Architectures](#architectures) | — |
 | Architecture token | A `-<arch>` run ending at `.`, `/`, or the key end, matched only against the known architectures; where several end at one token the longest owns it | — |
-| Structural rule scope | The architecture-token, source, and unparsed rules read the key below its component segment, so a component name such as `extra-armhf` or `installer-extras` never trips them | — |
+| Invalid architecture directory | A key under a `binary-<name>/` directory whose `<name>` is empty or fails the token rule, as `binary-x86_64/`, is dropped, since `--architectures` can never select it → [Architectures](#architectures) | — |
+| Structural rule scope | The architecture-token, invalid-directory, source, and unparsed rules read the key below its component segment, so a component name such as `extra-armhf` or `installer-extras` never trips them | — |
 | Source indices | A key under `<component>/source/`, a `Sources*` file name, or a `-source` token is selected only when `source` is a selected architecture | — |
 | Unparsed index | A key under `debian-installer/` or an `installer-<arch>/` image tree whose `<arch>` is a known architecture, or one with a segment starting `Contents-udeb`, is dropped: nothing parses these, so a mirror would carry metadata for `.udeb` payloads it lacks | — |
 | Unparsed index scope | The unparsed-index rule is structural, so an exclude glob cannot switch it off | — |
@@ -132,9 +134,10 @@ settled per entry by its transfer; the source is never probed.
 | Shared root held bytes | A held payload the replace rule refuses is read back first: bytes that are already the source's have their digests recorded and are kept without a copy, so a neighbour that does not load blocks only a real change | — |
 | Shared root corrupt payload | `check --fix` deletes a payload whose bytes fail the own indices unless a record of it in any index of another dist matches those bytes or carries no SHA digest, which cannot tell; bytes no index records serve no dist, so a later sync or insert places the payload again | — |
 | Shared root claims | Each other dist loads exactly the binary and source indices its root Release lists, without signature or digest checks, since its claims and the digests each of its indices records only keep paths; a flat layout has no `dists/` tree, so the shared root rules do not apply | — |
+| Shared root invalid directory | An index another dist lists under an invalid architecture directory claims nothing while the target holds no file directly in that directory, since a sync leaves it out; a held one must load like any other | — |
 | Shared root components | An index key claims with its head before `binary-<arch>/` or `source/` as the component, so a component may hold `/`, as `updates/main`; the `Components` field is not read | — |
 | Shared root unselected heads | Every listed head of another dist claims, selected or not | — |
-| Shared root unknown | Another dist whose name is not safe, or whose Release or a listed index does not load or is missing, leaves its payloads unknown; so does a storage that cannot list | → nothing outside the own `dists/<dist>/` is deleted, logged as a warning |
+| Shared root unknown | Another dist whose name is not safe, or whose Release or a listed index does not load or is missing, save under the invalid-directory row, leaves its payloads unknown; so does a storage that cannot list | → nothing outside the own `dists/<dist>/` is deleted, logged as a warning |
 | Absent entry | A selected path the target lacks and no parse proved is copied by a forced pass without a source probe, even when both root Releases record its digest alike: the last sync copies the Release whether or not it copied the object | Missing at the source → skipped at transfer, logged at debug, never retried |
 | Absent entry recovery | An absent entry never forces the index pass, so a run with nothing else to sync copies nothing; one the source 404ed once is recovered by the next forced pass or `--indices-only` | — |
 | Parse-proven entry | A selected path a load found at the source (a root Release file, a component `Packages` or `Sources` form, or the per-arch `Release` beside it) is copied without a source probe when the target lacks it: the load already found it there → [Index loading](#index-loading) | A source that stops publishing it fails the transfer → `RepoSyncException` (Sync) |

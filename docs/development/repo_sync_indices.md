@@ -27,7 +27,7 @@ kept), [STYLE.md](../../STYLE.md#logging) (capped warnings),
 | Source payloads | `repo/sources.py` | `Sources` expands each stanza so payload files join the package set, unless a Release lists them |
 | Index tree payloads | `repo/params.py`, `repo/packages.py`, `repo/sources.py` | `RepoParams.is_index_tree_key()` reports a key under `dists/`: `Packages` drops and logs the stanza unless `RepoParams.is_own_tree_payload()` exempts it, `Sources` refuses its `Directory` → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Manifest | `repo/release.py` | `IndexEntry`, `Release.listed_indices()` over the digest block; `select_from_release()` → `ReleaseSelection`: the selected components and archs, the root Release `declared` tokens, and the `listed` index-path architectures → [VALIDATION.md](../../VALIDATION.md#architectures); it logs nothing → [STYLE.md](../../STYLE.md#logging) |
-| Selection | `repo/index_selection.py` | `select_index_entry()` applies exclude, component, source, unparsed-index, and architecture rules; the last three read the key below its component, which `ComponentNames` splits at the longest selected or nested name |
+| Selection | `repo/index_selection.py` | `IndexSelection.selects()` applies the selection rules to one key; `ComponentNames` splits it into its component and the rest, which the structural rules read → [VALIDATION.md](../../VALIDATION.md#index-selection) |
 | Index set | `repo/__init__.py` | `Repo._get_indices()` takes one selection through `Repo._select()`, which logs what it dropped, and builds path → `IndexTarget` (expected digests, and whether a parse proved the path) |
 | Shared root | `repo/shared_root.py` | `shared_root_claims()` loads every other `dists/<dist>/`; `SharedRoot.deletable()` keeps what it claims, `SharedRoot.replaceable()` what it pins |
 | Copy reduction | `repo/repo_sync.py` | `RepoSync._reduce_indices()` drops indices the target already holds unchanged |
@@ -92,6 +92,13 @@ filtered by selection rules and by what the source actually publishes.
   architectures end at one token the longest owns it, so selecting `kfreebsd-amd64` keeps its
   indices even while plain `amd64` is unselected →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
+- A Release token such as `x86_64` fails the token rule, so it is never a known architecture and the
+  token match cannot see `binary-x86_64/`. Before, its indices were mirrored whatever
+  `--architectures` selected, and one that did not match its Release failed the sync. The directory
+  name is therefore checked on its own, and an existing target purges those indices on its next
+  sync. The mirrored Release still lists them, so `shared_root_claims()` passes over one the target
+  does not hold; otherwise the dist would read as damaged and hold back every other dist of its root
+  → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - Source indices follow the `source` architecture: `<component>/source/` keys, flat `Sources*`
   files, and `-source` tokens are mirrored only when it is selected, so a mirror never carries a
   `Sources` index whose payloads it lacks. An existing target purges them when the selection drops →
@@ -108,10 +115,10 @@ filtered by selection rules and by what the source actually publishes.
   `Contents-udeb-<arch>` is a file name at the component or dists root, listing paths to the same
   udebs. Both name a selected architecture, so only this rule drops them →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
-- The component segment is a name the repository chose, so the source, unparsed, and architecture
-  token rules read only the path below it. Before, a component such as `extra-armhf` lost every
-  index under it whenever `armhf` was known but unselected, and the orphan pass then purged them
-  from the target → [VALIDATION.md](../../VALIDATION.md#index-selection).
+- The component segment is a name the repository chose, so the structural rules read only the path
+  below it. Before, a component such as `extra-armhf` lost every index under it whenever `armhf` was
+  known but unselected, and the orphan pass then purged them from the target →
+  [VALIDATION.md](../../VALIDATION.md#index-selection).
 - A component nested below a selected one, as `main/debug` below a source string selecting `main`,
   has no `Component` loading its payloads. Before, its indices split at `main` and were mirrored, so
   apt read indices whose objects 404. The split now also reads the heads of listed indices, with the
@@ -162,17 +169,18 @@ repeated in another case, does not repair a continuation across an empty line, a
 [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.7/VALIDATION.md#filename-safety);
 `tests/test_sources.py` covers the `Sources` expansion, reads its field names in any case, and keeps
 the last of a field repeated in another case; `tests/test_index_selection.py` covers
-`select_index_entry`, `ComponentNames`, and the head rules (`parse_listed_index`,
-`listed_index_heads`, `ends_in_index_dir`); `tests/test_repo_rw.py` covers `shared_root_claims` and
-the `SharedRoot` keep and replace decisions, nested and capped heads included; `tests/test_repo.py`
-covers the index set leaving out a component nested below a selected one, the pinned index-directory
-deviation, and the dropped index-directory and too-deep `Components` tokens, and
-`tests/test_action_sync.py` the sync that neither mirrors nor keeps its indices and the check that
-reads one as an orphan; `tests/test_repo_sync.py` covers the index set, skip, purge, and flat-layout
-behavior in `build_sync_lists`, its capped, once-per-repository, and quoted unsafe-path warnings,
-and the transfer skip in `sync`; `tests/test_argparser.py` and `tests/test_action_sync.py` cover the
-flag and its hand-off to both repo params; `tests/test_repo.py` covers `max_recorded_size` across
-Release blocks; `tests/test_repo_sync.py` covers the transfer cap and its refusal without retry;
+`IndexSelection`, `ComponentNames`, and the head rules (`parse_listed_index`, `listed_index_heads`,
+`ends_in_index_dir`); `tests/test_repo_rw.py` covers `shared_root_claims` and the `SharedRoot` keep
+and replace decisions, nested and capped heads included; `tests/test_repo.py` covers the index set
+leaving out a component nested below a selected one, the pinned index-directory deviation, and the
+dropped index-directory and too-deep `Components` tokens, and `tests/test_action_sync.py` the sync
+that neither mirrors nor keeps its indices, the check that reads one as an orphan, and the sync that
+neither mirrors nor keeps one under an invalid `binary-<name>/` directory; `tests/test_repo_sync.py`
+covers the index set, skip, purge, and flat-layout behavior in `build_sync_lists`, its capped,
+once-per-repository, and quoted unsafe-path warnings, and the transfer skip in `sync`;
+`tests/test_argparser.py` and `tests/test_action_sync.py` cover the flag and its hand-off to both
+repo params; `tests/test_repo.py` covers `max_recorded_size` across Release blocks;
+`tests/test_repo_sync.py` covers the transfer cap and its refusal without retry;
 `tests/test_action_sync.py` refuses a loaded index past its recorded `Size` at the source load,
 before any copy; `tests/test_release.py` covers the `load_component` skip of an unlisted per-arch
 `Release`, and `tests/test_action_sync.py` covers the sync that neither mirrors one nor keeps one
