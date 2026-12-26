@@ -14,7 +14,8 @@ release steps → [SETUP.md](SETUP.md#release).
 | S3 permissions at 5 GiB or more | Grant `s3:GetObjectTagging`, and `s3:PutObjectTagging` for objects with tags; writing, replacing, or deleting an S3 object of 5 GiB or more, or reverting that, now fails without them → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.7/STORAGE.md#s3-copies). |
 | S3 permissions for tagged objects | If something else tags objects under the target, grant `s3:GetObjectTagging` and `s3:PutObjectTagging`: on AWS, replacing or deleting a tagged object of 8 MiB or more, or reverting that, now copies its tags and can fail without them → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.7/STORAGE.md#s3-copies). |
 | Lost S3 copy response at 5 GiB or more | Optionally grant `s3:ListMultipartUploadParts`, so a copy that landed while its response was lost succeeds instead of failing → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.7/STORAGE.md#s3-copies). |
-| Invalid architecture directories | `sync` no longer mirrors or verifies an index under a `binary-<name>/` directory whose name is not an architecture, as `binary-x86_64/` in the Percona repositories, where a wrong digest failed every sync; the next `sync` or `check --fix` deletes held copies (#50) → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Invalid architecture directories | `sync` no longer mirrors or verifies an index under a `binary-<name>/` directory whose name is not an architecture, as `binary-x86_64/` in the Percona repositories, where a wrong digest failed every sync (#50) → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Invalid architecture directories in a mirror | An existing target purges those indices on its next sync; until then `check` reports them as orphans and fails, and `check --fix` deletes them (#50) → [VALIDATION.md](VALIDATION.md#index-selection). |
 
 ## 0.1.6 - 2026-12-21
 
