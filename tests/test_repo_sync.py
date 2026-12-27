@@ -1707,6 +1707,36 @@ def test_build_sync_lists_same_hash_unlistable_target_copies_no_index() -> None:
     cast(MagicMock, src.storage).exists.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("signatures", "copied"),
+    [
+        ({"Release.gpg": {"SHA256": "old"}}, []),
+        ({"Release.gpg": {"SHA256": "new"}}, INDICES),
+        ({}, []),
+    ],
+    ids=["equal", "replaced", "dropped"],
+)
+def test_build_sync_lists_same_hash_copies_the_root_files_only_for_changed_bytes(
+    signatures: dict[str, dict[str, str]], copied: list[str]
+) -> None:
+    """The listed index the target lacks would join the copy if the full index pass ran."""
+    pkg = make_package("p1.deb")
+    absent = _entry("main/i18n/Translation-en")
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [pkg]}},
+        tgt_components={"main": {"amd64": [pkg]}},
+        tgt_list=["p1.deb", *INDICES],
+        listed=[absent],
+        tgt_listed=[absent],
+        same_hash=True,
+    )
+    release = {"Release": {"SHA256": "same"}}
+    src.release.root_digests = release | signatures
+    tgt.release.root_digests = release | {"Release.gpg": {"SHA256": "old"}}
+
+    assert src.build_sync_lists(tgt).copy == copied
+
+
 def test_build_sync_lists_same_hash_without_digest_verification_copies_no_index() -> None:
     """Digest checks off cannot settle a held entry, so only the unforced pass keeps it out."""
     pkg = make_package("p1.deb")
