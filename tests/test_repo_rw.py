@@ -444,18 +444,38 @@ def test_remove_pkg_deletes_a_payload_while_an_unloaded_own_index_is_absent(
     assert "missing indices" not in caplog.text
 
 
+def test_remove_pkg_keeps_a_payload_an_own_sources_index_lists(tmp_path: Path) -> None:
+    payload = payload_path("foo", "2")
+    directory, _, name = payload.rpartition("/")
+    digest = hashlib.sha256(b"deb 2").hexdigest()
+    stanza = f"Package: foo\nDirectory: {directory}\nChecksums-Sha256:\n {digest} 5 {name}\n"
+    index = gzip.compress(stanza.encode(), mtime=0)
+    write_dist(tmp_path, "bookworm", {"foo": "2"}, indices={"main/source/Sources.gz": index})
+
+    _removed_foo(tmp_path)
+
+    assert (tmp_path / payload).exists()
+
+
 @pytest.mark.parametrize(
-    ("listed", "held", "error"),
+    ("key", "listed", "held", "error"),
     [
-        (b"not gzip", b"not gzip", ComponentException),
-        (_index_listing("pool/a.deb"), b"other bytes", ChecksumException),
+        ("contrib/binary-amd64/Packages.gz", b"not gzip", b"not gzip", ComponentException),
+        (
+            "contrib/binary-amd64/Packages.gz",
+            _index_listing("pool/a.deb"),
+            b"other bytes",
+            ChecksumException,
+        ),
+        # no codec reads zstd, so the held index would pass for a missing one
+        ("contrib/binary-amd64/Packages.zst", b"zstd", b"zstd", ComponentException),
+        ("contrib/source/Sources.gz", b"not gzip", b"not gzip", ComponentException),
     ],
-    ids=["undecodable", "digest-mismatch"],
+    ids=["undecodable", "digest-mismatch", "no-readable-form", "undecodable-sources"],
 )
 def test_remove_pkg_deletes_nothing_while_an_unloaded_own_index_does_not_load(
-    tmp_path: Path, listed: bytes, held: bytes, error: type[Exception]
+    tmp_path: Path, key: str, listed: bytes, held: bytes, error: type[Exception]
 ) -> None:
-    key = "contrib/binary-amd64/Packages.gz"
     write_dist(tmp_path, "bookworm", {"foo": "2"}, indices={key: listed})
     (tmp_path / "dists/bookworm" / key).write_bytes(held)
 
@@ -463,6 +483,76 @@ def test_remove_pkg_deletes_nothing_while_an_unloaded_own_index_does_not_load(
         _removed_foo(tmp_path)
 
     assert (tmp_path / payload_path("foo", "2")).exists()
+
+
+@pytest.mark.parametrize(
+    "key", ["main/binary-arm64/Packages.zst", "main/source/Sources.gz"], ids=["zst", "sources"]
+)
+def test_remove_pkg_deletes_nothing_while_a_selected_index_was_skipped(
+    tmp_path: Path, key: str
+) -> None:
+    """The load skips either with a warning, so what it lists is unknown."""
+    write_dist(tmp_path, "bookworm", {"foo": "2"}, indices={key: b"unreadable"})
+    repo = RepoRW(
+        StorageFS(str(tmp_path)),
+        RepoParams("bookworm", ["main"], ["amd64", "arm64", "source"], verify_gpg=False),
+    )
+    repo.load()
+
+    with pytest.raises(ComponentException):
+        repo.remove_pkg({"Package": re.compile("^foo$")})
+
+    assert (tmp_path / payload_path("foo", "2")).exists()
+
+
+def test_remove_pkg_reads_no_other_index_while_a_loaded_one_lists_the_payload(
+    tmp_path: Path,
+) -> None:
+    """Nothing is up for deletion, so a broken `contrib` cannot stop the removal."""
+    payload = payload_path("foo", "2")
+    write_dist(
+        tmp_path,
+        "bookworm",
+        {"foo": "2"},
+        indices={
+            "main/binary-i386/Packages.gz": _index_listing(payload),
+            "contrib/binary-amd64/Packages.gz": b"not gzip",
+        },
+    )
+    repo = RepoRW(
+        StorageFS(str(tmp_path)),
+        RepoParams("bookworm", ["main"], ["amd64", "i386"], verify_gpg=False),
+    )
+    repo.load()
+
+    # only the amd64 stanza carries an `Architecture`
+    assert repo.remove_pkg({"Architecture": re.compile("^amd64$")}) is True
+
+    assert repo.components["main"].packages["amd64"].packages == {}
+    assert (tmp_path / payload).exists()
+
+
+@pytest.mark.parametrize("dist", ["/", "stable"], ids=["root", "directory"])
+def test_remove_pkg_of_a_flat_layout_reads_no_other_index(tmp_path: Path, dist: str) -> None:
+    """A componented key a flat Release lists would load the flat index again, which still
+    lists the dropped stanza, so the payload would stay; nothing needs a listing either."""
+    write_flat(tmp_path, dist)
+    root = tmp_path / dist.strip("/")
+    index = _index_listing("foo_1_amd64.deb")
+    key = "main/binary-amd64/Packages.gz"
+    (root / key).parent.mkdir(parents=True)
+    (root / key).write_bytes(index)
+    with (root / "Release").open("ab") as release:
+        release.write(f" {hashlib.sha256(index).hexdigest()} {len(index)} {key}\n".encode())
+    storage = StorageFS(str(tmp_path))
+    repo = RepoRW(storage, _flat_params(tmp_path, ["amd64"], dist))
+    repo.load()
+
+    with patch.object(storage, "list", wraps=storage.list) as listing:
+        assert repo.remove_pkg({"Package": re.compile("^pkg0$")}) is True
+
+    listing.assert_not_called()
+    assert not (root / "foo_1_amd64.deb").exists()
 
 
 @pytest.mark.parametrize(

@@ -20,7 +20,7 @@ from txstore import (
 
 from debkit._escape import brief_error, quote_brief
 from debkit.repo import Repo
-from debkit.repo.component import Component
+from debkit.repo.component import Component, IndexLoad
 from debkit.repo.params import FLAT_COMPONENT, SOURCE_ARCH
 from debkit.repo.shared_root import (
     ConsistencyLists,
@@ -117,15 +117,16 @@ class RepoRW(Repo):
         Several arch indices list one `all` payload, so each payload is deleted once, and only
         when no index of the own dist still lists it, loaded or not. A payload another dist
         sharing the root lists is kept, and so is every payload while another dist's claims are
-        unknown. A path that is an index or a root Release file is no payload and is kept
+        unknown. A path that is an index or a root Release file is no payload and is kept. The
+        indices the load left out are read only when a payload may be deleted
         -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
             fields_patterns: Compiled pattern per package field.
 
         Raises:
-            ComponentException: A held index that was not loaded cannot be loaded.
-            ChecksumException: A held index that was not loaded fails its digest.
+            ComponentException: A held index the load left out or skipped does not load.
+            ChecksumException: Such an index fails its digest.
             ReleaseReadException: The per-arch Release of such an index holds an unreadable line
                 or is too large.
             PackageException: A stanza of such an index has no `Filename`.
@@ -147,11 +148,16 @@ class RepoRW(Repo):
 
         # read after the drop: what the loaded indices still list
         listed = {str(package) for package in self.get_packages()}
-        # every index is read before the first delete, so one that does not load deletes nothing
-        held = self.held_paths()
-        listed |= self._unloaded_payloads(held)
+        unlisted = self._drop_release_owned(removed - listed)
+        if not unlisted:
+            return True
+
+        # every index is read before the first delete, so one that does not load deletes nothing;
+        # a flat layout has no other index and shares no root, so it needs no listing
+        held = None if self.params.is_flat else self.held_paths()
+        unlisted -= self._unloaded_payloads(held)
         shared = self.shared_root(held)
-        for filename in sorted(self._drop_release_owned(removed - listed)):
+        for filename in sorted(unlisted):
             if not shared.deletable(filename):
                 logger.info(
                     "Keep package: %s (another dist sharing the root may list it)",
@@ -165,12 +171,16 @@ class RepoRW(Repo):
         """Collect the payloads of the own dist's held indices this repository did not load.
 
         The source string may name fewer components than the Release lists, and `Architectures`
-        fewer architectures. These indices load as the selected ones do, but join no component,
-        so a save never writes them -> [VALIDATION.md](VALIDATION.md#index-selection).
+        fewer architectures; a selected index the load skipped counts too. Each must load, since
+        one skipped would leave its payloads deletable; none joins a component, so a save never
+        writes them -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
             held: Paths the storage listing returned; None when the storage cannot list, so
                 every listed index is probed.
+
+        Raises:
+            ComponentException: One of them does not load, or storage holds no form debkit reads.
 
         Returns:
             Their payload paths; none for a flat layout, whose one index is always loaded.
@@ -189,7 +199,7 @@ class RepoRW(Repo):
             if not unloaded:
                 continue
             component = Component(self.storage, self.params, self.release, head)
-            component.load(unloaded)
+            component.load(unloaded, IndexLoad.STRICT)
             for packages in component.containers():
                 payloads.update(str(package) for package in packages.packages.values())
         return payloads

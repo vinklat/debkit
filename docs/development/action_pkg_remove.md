@@ -44,9 +44,9 @@ is in [examples.md](../guides/examples.md#remove-packages).
   [VALIDATION.md](../../VALIDATION.md#index-selection). The rewritten indices reach storage only
   through `target.save()`, and only when the diff is non-empty.
 - The target URL may name fewer components than the Release lists, and `Architectures` fewer
-  architectures. `RepoRW._unloaded_payloads()` loads those indices for what they list, before the
-  first delete, and never saves them; one that does not load discards the transaction →
-  [VALIDATION.md](../../VALIDATION.md#index-selection).
+  architectures. When a payload would be deleted, `RepoRW._unloaded_payloads()` first loads those
+  indices, and any the first load skipped, for what they list, and never saves them; a held one that
+  does not load discards the transaction → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - Every dist of a componented root shares `pool/`, so `remove_pkg` asks `RepoRW.shared_root()` which
   payloads another dist claims and deletes only what `SharedRoot.deletable()` allows; that lists the
   whole root and loads every other dist, as a sync does →
