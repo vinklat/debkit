@@ -44,10 +44,11 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
   before the first pass → [CRYPTO.md](../../CRYPTO.md#verification-failures); its deletions are
   recorded with the sync → [STORAGE.md](../../STORAGE.md#transactions), and a failure it could not
   delete is logged as a warning.
-- The source repository is re-read after each pass until its `Release` hash is stable, so a source
-  that changes during the mirror is synced again rather than left inconsistent. After
-  `MAX_UPDATED_REPO_RETRIES` passes the run stops re-reading, logs a warning, and commits the last
-  pass, which matches the Release it loaded → [VALIDATION.md](../../VALIDATION.md#index-selection).
+- The source repository is re-read after each pass until its `Release` content hash is stable, so a
+  source whose content changes during the mirror is synced again rather than left inconsistent; a
+  signature replaced alone is left to the next sync. After `MAX_UPDATED_REPO_RETRIES` passes the run
+  stops re-reading, logs a warning, and commits the last pass, which matches the Release it loaded →
+  [VALIDATION.md](../../VALIDATION.md#index-selection).
 - With GPG verification on, each pass checks the source Release against the loaded target Release
   before building its lists, so an expired or older source fails the run instead of purging newer
   target objects. Each check floors on the `Date` `_load_target` reads before any reset, so a target

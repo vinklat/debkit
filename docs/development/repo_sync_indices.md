@@ -81,12 +81,12 @@ filtered by selection rules and by what the source actually publishes.
 - The root `Release`, `Release.gpg`, and `InRelease` files the load found are not listed in their
   own digest block, so they map to no digests and always copy when the index pass runs →
   [VALIDATION.md](../../VALIDATION.md#repository-index-paths). When only their bytes differ, as
-  after a new signature over the same content, they copy alone without that pass: no index can have
-  changed, and with digests unchecked the pass would download every index again →
-  [VALIDATION.md](../../VALIDATION.md#index-selection). A `Release.gpg` without a `Release` is
-  skipped by the load, so it is never mirrored → [CRYPTO.md](../../CRYPTO.md#gpg). Each copy must
-  match the bytes the root Release load fetched, so a source cannot pass the checks with one Release
-  and serve another → [CRYPTO.md](../../CRYPTO.md#verification-order).
+  after a new signature over the same content, or the source dropped one of them, they copy alone
+  without that pass: no index can have changed, and with digests unchecked the pass would download
+  every index again → [VALIDATION.md](../../VALIDATION.md#index-selection). A `Release.gpg` without
+  a `Release` is skipped by the load, so it is never mirrored → [CRYPTO.md](../../CRYPTO.md#gpg).
+  Each copy must match the bytes the root Release load fetched, so a source cannot pass the checks
+  with one Release and serve another → [CRYPTO.md](../../CRYPTO.md#verification-order).
 - An architecture token is matched only against the architectures the repository knows: the selected
   set plus the kept root Release tokens (`ReleaseSelection.declared.kept`), from the one selection
   `Repo._get_indices()` takes through `Repo._select()`, which logs its dropped tokens once per
@@ -178,12 +178,14 @@ and replace decisions, nested and capped heads included; `tests/test_repo.py` co
 leaving out a component nested below a selected one, the pinned index-directory deviation, and the
 dropped index-directory and too-deep `Components` tokens, and `tests/test_action_sync.py` the sync
 that neither mirrors nor keeps its indices, the check that reads one as an orphan, and the sync that
-neither mirrors nor keeps one under an invalid `binary-<name>/` directory; `tests/test_repo_sync.py`
-covers the index set, skip, purge, and flat-layout behavior in `build_sync_lists`, its capped,
-once-per-repository, and quoted unsafe-path warnings, and the transfer skip in `sync`;
-`tests/test_argparser.py` and `tests/test_action_sync.py` cover the flag and its hand-off to both
-repo params; `tests/test_repo.py` covers `max_recorded_size` across Release blocks;
-`tests/test_repo_sync.py` covers the transfer cap and its refusal without retry;
+neither mirrors nor keeps one under an invalid `binary-<name>/` directory;
+`tests/test_action_sync.py` also covers the sync that copies only the root Release files for a
+replaced signature, with digests verified or not, and the one that purges a dropped signature file
+and then settles; `tests/test_repo_sync.py` covers the index set, skip, purge, and flat-layout
+behavior in `build_sync_lists`, its capped, once-per-repository, and quoted unsafe-path warnings,
+and the transfer skip in `sync`; `tests/test_argparser.py` and `tests/test_action_sync.py` cover the
+flag and its hand-off to both repo params; `tests/test_repo.py` covers `max_recorded_size` across
+Release blocks; `tests/test_repo_sync.py` covers the transfer cap and its refusal without retry;
 `tests/test_action_sync.py` refuses a loaded index past its recorded `Size` at the source load,
 before any copy; `tests/test_release.py` covers the `load_component` skip of an unlisted per-arch
 `Release`, and `tests/test_action_sync.py` covers the sync that neither mirrors one nor keeps one
