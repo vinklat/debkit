@@ -8,7 +8,7 @@ dist's indices list keeps a path from deletion or replacement
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import TYPE_CHECKING, NamedTuple
 
 from txstore import StorageException, StorageNotSupportedException, compare_digests
@@ -23,7 +23,7 @@ from debkit.repo.log_cap import CappedLines, named_first
 from debkit.repo.package import PackageException
 from debkit.repo.packages import PackagesException
 from debkit.repo.params import SOURCE_ARCH, RepoParams, is_safe_name, is_valid_arch
-from debkit.repo.release import Release, ReleaseReadException, RootRelease
+from debkit.repo.release import ReleaseReadException, RootRelease
 
 if TYPE_CHECKING:
     from txstore import Storage
@@ -173,8 +173,8 @@ _NOT_LOADED = (
 )
 
 
-def _listed_slots(release: Release) -> dict[str, set[str]]:
-    """Map each index head of a root Release to the archs whose indices it lists.
+def listed_slots(keys: Iterable[str]) -> dict[str, set[str]]:
+    """Map each index head of root Release keys to the archs whose indices they list.
 
     A component may hold `/`, but the index tail holds exactly one, so a key's index head is
     everything before the tail and the `Components` field is never read; each head loads as a
@@ -182,13 +182,13 @@ def _listed_slots(release: Release) -> dict[str, set[str]]:
     deletable -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
-        release: A loaded root Release.
+        keys: Keys a root Release lists, relative to the dist.
 
     Returns:
         Index head -> its binary archs, plus `SOURCE_ARCH` for a listed `Sources`.
     """
     slots: dict[str, set[str]] = {}
-    for key in release.digests:
+    for key in keys:
         if listed := parse_listed_index(key):
             slots.setdefault(listed.head, set()).add(listed.arch or SOURCE_ARCH)
     return slots
@@ -222,7 +222,7 @@ def _claims_of(
     release.load()
 
     claims: dict[str, list[dict[str, str]]] = {}
-    for head, archs in sorted(_listed_slots(release).items()):
+    for head, archs in sorted(listed_slots(release.digests).items()):
         if not is_safe_name(head):
             raise RepoReadException(f"dist {dist} lists an unsafe component {quote_brief(head)}")
         held_archs = sorted(

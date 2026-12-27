@@ -20,11 +20,12 @@ from txstore import (
 
 from debkit._escape import brief_error, quote_brief
 from debkit.repo import Repo
-from debkit.repo.component import Component
+from debkit.repo.component import Component, IndexLoad
 from debkit.repo.params import FLAT_COMPONENT, SOURCE_ARCH
 from debkit.repo.shared_root import (
     ConsistencyLists,
     SharedRoot,
+    listed_slots,
     missing_and_unclaimed,
     shared_root_claims,
     unlisted_shared_root,
@@ -114,16 +115,23 @@ class RepoRW(Repo):
         """Drop packages matching ``fields_patterns`` from the indices and delete their payloads.
 
         Several arch indices list one `all` payload, so each payload is deleted once, and only
-        when no loaded index still lists it. A payload another dist sharing the root lists is
-        kept, and so is every payload while another dist's claims are unknown. A path that is an
-        index or a root Release file is no payload and is kept
+        when no index of the own dist still lists it, loaded or not; a flat layout consults only
+        its loaded ones. A payload another dist sharing the root lists is kept, and so is every
+        payload while another dist's claims are unknown. A path that is an index or a root Release
+        file is no payload and is kept. The indices the load left out are read only when no loaded
+        one still lists a dropped payload
         -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
             fields_patterns: Compiled pattern per package field.
 
         Raises:
-            StorageException: If the backend fails to delete a payload.
+            ComponentException: A held index the load left out or skipped does not load.
+            ChecksumException: Such an index fails its digest.
+            ReleaseReadException: The per-arch Release of such an index holds an unreadable line
+                or is too large.
+            PackageException: A stanza of such an index has no `Filename`.
+            StorageException: If the backend fails to read such an index or delete a payload.
 
         Returns:
             True iff at least one package was removed.
@@ -141,8 +149,16 @@ class RepoRW(Repo):
 
         # read after the drop: what the loaded indices still list
         listed = {str(package) for package in self.get_packages()}
-        shared = self.shared_root()
-        for filename in sorted(self._drop_release_owned(removed - listed)):
+        unlisted = self._drop_release_owned(removed - listed)
+        if not unlisted:
+            return True
+
+        # every index is read before the first delete, so one that does not load deletes nothing;
+        # a flat remove consults only its loaded indices and shares no root, so it needs no listing
+        held = None if self.params.is_flat else self.held_paths()
+        unlisted -= self._unloaded_payloads(held)
+        shared = self.shared_root(held)
+        for filename in sorted(unlisted):
             if not shared.deletable(filename):
                 logger.info(
                     "Keep package: %s (another dist sharing the root may list it)",
@@ -151,6 +167,42 @@ class RepoRW(Repo):
                 continue
             self.delete(filename)
         return True
+
+    def _unloaded_payloads(self, held: set[str] | None) -> set[str]:
+        """Collect the payloads of the own dist's held indices this repository did not load.
+
+        The source string may name fewer components than the Release lists, and `Architectures`
+        fewer architectures; a selected index the load skipped counts too. Each must load, since
+        one skipped would leave its payloads deletable; none joins a component, so a save never
+        writes them -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Args:
+            held: Paths the storage listing returned; None when the storage cannot list, so
+                every listed index must load, an absent one too.
+
+        Raises:
+            ComponentException: One of them does not load, or storage holds no form debkit reads.
+
+        Returns:
+            Their payload paths; none for a flat layout, where a held `Sources` index the load
+            left out is not consulted.
+        """
+        if self.params.is_flat:
+            return set()
+        keys = [
+            key
+            for key in self.release.digests
+            if held is None or self.params.indices_path(key) in held
+        ]
+        payloads: set[str] = set()
+        for head, archs in sorted(listed_slots(keys).items()):
+            loaded = self.components[head].packages if head in self.components else {}
+            for arch in sorted(archs - loaded.keys()):
+                # a component per arch, so one parsed index is held at a time
+                component = Component(self.storage, self.params, self.release, head)
+                component.load([arch], IndexLoad.STRICT)
+                payloads.update(map(str, component.packages[arch].packages.values()))
+        return payloads
 
     def binary_archs(self) -> list[str]:
         """Get the repository architectures a binary package can be inserted into.

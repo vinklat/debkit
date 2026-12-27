@@ -40,13 +40,19 @@ is in [examples.md](../guides/examples.md#remove-packages).
   before the target is read → [VALIDATION.md](../../VALIDATION.md#package-pattern-matching).
 - `Packages.remove` only drops matching entries from its in-memory index and returns their
   filenames; `RepoRW.remove_pkg` deletes each payload once, since an `Architecture: all` package is
-  listed by every binary arch index, and only when no loaded index still lists it →
+  listed by every binary arch index, and only when no index `remove` consults still lists it →
   [VALIDATION.md](../../VALIDATION.md#index-selection). The rewritten indices reach storage only
   through `target.save()`, and only when the diff is non-empty.
-- Every dist of a componented root shares `pool/`, so `remove_pkg` asks `RepoRW.shared_root()` which
-  payloads another dist claims and deletes only what `SharedRoot.deletable()` allows; that lists the
-  whole root and loads every other dist, as a sync does →
+- The target URL may name fewer components than the Release lists, and `Architectures` fewer
+  architectures. When no loaded index of a componented layout still lists a dropped payload,
+  `RepoRW._unloaded_payloads()` loads every index storage holds that the first load left out or
+  skipped, for what it lists, and never saves it; one that does not load discards the transaction. A
+  flat layout consults only its loaded indices →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
+- Every dist of a componented root shares `pool/`, so in the same case `remove_pkg` also asks
+  `RepoRW.shared_root()` which payloads another dist claims and deletes only what
+  `SharedRoot.deletable()` allows. That loads every other dist, as a sync does, and shares one
+  listing of the root with the check above → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - A flat stanza can name an index or a root Release file. `Repo._drop_release_owned()` takes such a
   path out before the deletes, so the stanza leaves the index and the file stays →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
@@ -66,15 +72,16 @@ is in [examples.md](../guides/examples.md#remove-packages).
 
 `tests/test_argtypes.py` covers pattern parsing, length, and compilation; `tests/test_action_pkg.py`
 covers the no-match `ActionException`, a missing target left uncreated, the transaction wiring, a
-peer's removal committed while the run waited for the lock, and a removal that leaves an unlisted
-per-arch `Release` untouched, with and without digest verification; `tests/test_packages.py` covers
-`Packages.remove()`, a pattern key in any case, and its filename-safety check;
-`tests/test_repo_rw.py` removes an `all` payload from a real `StorageFS` and keeps a payload another
-loaded index still lists, one another dist lists, and an index a flat stanza names;
-`tests/test_action.py` covers that only a target opened with a `GnuPG` follows redirects, the note
-`recorded_write` leaves for each transaction outcome, and the `Transaction closed.` log;
-`tests/test_cli_main.py` covers the dispatch without `create_path`, how the CLI reports the notes
-and the Lock group a lock timeout exits through →
+peer's removal committed while the run waited for the lock, a removal that leaves an unlisted
+per-arch `Release` untouched, with and without digest verification, and one discarded because an
+unselected component does not load; `tests/test_packages.py` covers `Packages.remove()`, a pattern
+key in any case, and its filename-safety check; `tests/test_repo_rw.py` removes an `all` payload
+from a real `StorageFS`, keeps a payload another loaded or unloaded index still lists, one another
+dist lists, and an index a flat stanza names, deletes nothing while a held index does not load, and
+lists no storage in a flat layout; `tests/test_action.py` covers that only a target opened with a
+`GnuPG` follows redirects, the note `recorded_write` leaves for each transaction outcome, and the
+`Transaction closed.` log; `tests/test_cli_main.py` covers the dispatch without `create_path`, how
+the CLI reports the notes and the Lock group a lock timeout exits through →
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
 [TESTING.md](../../TESTING.md#required-coverage).
 

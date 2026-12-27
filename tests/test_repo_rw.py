@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import builtins
+import contextlib
 import gzip
 import hashlib
 import importlib
@@ -10,11 +11,12 @@ import inspect
 import logging
 import pkgutil
 import re
+import weakref
 from collections.abc import Callable
 from datetime import UTC
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import IO, cast
+from typing import IO, Any, cast
 from unittest.mock import MagicMock, call, patch
 
 import pytest
@@ -35,9 +37,11 @@ from txstore import (
 import debkit.repo as repo_package
 from debkit._escape import BRIEF_MAX, ERROR_MAX, brief_error, quote_brief
 from debkit.repo import Repo
-from debkit.repo.component import Component, IndexLoad
+from debkit.repo.component import Component, ComponentException, IndexLoad
+from debkit.repo.hashes import ChecksumException
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
 from debkit.repo.log_cap import LINES_MAX
+from debkit.repo.packages import Packages
 from debkit.repo.params import RepoParams
 from debkit.repo.release import RootRelease
 from debkit.repo.repo_rw import CheckReport, RepoRW
@@ -46,7 +50,7 @@ from debkit.repo.shared_root import (
     _NOT_LOADED,
     SharedRoot,
     _claims_of,
-    _listed_slots,
+    listed_slots,
     shared_root_claims,
 )
 
@@ -390,6 +394,214 @@ def _removed_foo(tmp_path: Path) -> RepoRW:
     assert repo.remove_pkg({"Package": re.compile("^foo$")}) is True
     assert repo.components["main"].packages["amd64"].packages == {}
     return repo
+
+
+# indices of the own dist that a load of `main` for `amd64` leaves out (#67)
+_UNLOADED_INDICES = [
+    pytest.param("contrib/binary-amd64/Packages.gz", id="component"),
+    pytest.param("main/debug/binary-amd64/Packages.gz", id="nested"),
+    pytest.param("main/binary-arm64/Packages.gz", id="undeclared-arch"),
+]
+
+
+def _index_listing(payload: str) -> bytes:
+    """A compressed `Packages` index of one package stored at `payload`."""
+    stanza = f"Package: foo\nVersion: 2\nFilename: {payload}\nSize: 5\n"
+    return gzip.compress(stanza.encode(), mtime=0)
+
+
+@pytest.mark.parametrize("key", _UNLOADED_INDICES)
+def test_remove_pkg_keeps_a_payload_an_unloaded_own_index_lists(
+    tmp_path: Path, key: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Regression (#67): `remove` never read these indices, deleted the payload they list, and
+    `check` reported it missing."""
+    payload = payload_path("foo", "2")
+    index = _index_listing(payload)
+    write_dist(tmp_path, "bookworm", {"foo": "2"}, indices={key: index})
+
+    with caplog.at_level(logging.INFO):
+        repo = _removed_foo(tmp_path)
+    repo.save()
+
+    assert (tmp_path / payload).exists()
+    assert "another dist" not in caplog.text
+    assert list(repo.components) == ["main"]
+    assert (tmp_path / "dists/bookworm" / key).read_bytes() == index
+
+
+@pytest.mark.parametrize(
+    "key", [*_UNLOADED_INDICES, pytest.param("main/source/Sources.gz", id="source")]
+)
+def test_remove_pkg_deletes_a_payload_while_an_unloaded_own_index_is_absent(
+    tmp_path: Path, key: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A mirror of fewer architectures or components lists indices it does not hold."""
+    write_dist(tmp_path, "bookworm", {"foo": "2"}, indices={key: None})
+
+    _removed_foo(tmp_path)
+
+    assert not (tmp_path / payload_path("foo", "2")).exists()
+    assert "missing indices" not in caplog.text
+
+
+def test_remove_pkg_holds_one_unloaded_index_at_a_time(tmp_path: Path) -> None:
+    """Loading every architecture of a component at once multiplied the memory `remove` needs."""
+    indices: dict[str, bytes | None] = {
+        f"{head}/binary-{arch}/Packages.gz": _index_listing(f"pool/{head}_{arch}.deb")
+        for head in ("contrib", "main")
+        for arch in ("arm64", "i386", "s390x")
+    }
+    write_dist(tmp_path, "bookworm", {"foo": "2"}, indices=indices)
+    live: weakref.WeakSet[Packages] = weakref.WeakSet()
+    held: list[int] = []
+    load = Packages.load
+
+    def spy(self: Packages, *args: Any) -> None:
+        held.append(sum(1 for other in live if other.packages))
+        load(self, *args)
+        live.add(self)
+
+    with patch.object(Packages, "load", spy):
+        _removed_foo(tmp_path)
+
+    # the own amd64 index comes first; the drop then empties it, so it never counts
+    assert held == [0] * 7
+
+
+def test_remove_pkg_keeps_a_payload_an_own_sources_index_lists(tmp_path: Path) -> None:
+    payload = payload_path("foo", "2")
+    directory, _, name = payload.rpartition("/")
+    digest = hashlib.sha256(b"deb 2").hexdigest()
+    stanza = f"Package: foo\nDirectory: {directory}\nChecksums-Sha256:\n {digest} 5 {name}\n"
+    index = gzip.compress(stanza.encode(), mtime=0)
+    write_dist(tmp_path, "bookworm", {"foo": "2"}, indices={"main/source/Sources.gz": index})
+
+    _removed_foo(tmp_path)
+
+    assert (tmp_path / payload).exists()
+
+
+@pytest.mark.parametrize(
+    ("key", "listed", "held", "error"),
+    [
+        ("contrib/binary-amd64/Packages.gz", b"not gzip", b"not gzip", ComponentException),
+        (
+            "contrib/binary-amd64/Packages.gz",
+            _index_listing("pool/a.deb"),
+            b"other bytes",
+            ChecksumException,
+        ),
+        # no codec reads zstd, so the held index would pass for a missing one
+        ("contrib/binary-amd64/Packages.zst", b"zstd", b"zstd", ComponentException),
+        ("contrib/source/Sources.gz", b"not gzip", b"not gzip", ComponentException),
+    ],
+    ids=["undecodable", "digest-mismatch", "no-readable-form", "undecodable-sources"],
+)
+def test_remove_pkg_deletes_nothing_while_an_unloaded_own_index_does_not_load(
+    tmp_path: Path, key: str, listed: bytes, held: bytes, error: type[Exception]
+) -> None:
+    write_dist(tmp_path, "bookworm", {"foo": "2"}, indices={key: listed})
+    (tmp_path / "dists/bookworm" / key).write_bytes(held)
+
+    with pytest.raises(error):
+        _removed_foo(tmp_path)
+
+    assert (tmp_path / payload_path("foo", "2")).exists()
+
+
+@pytest.mark.parametrize(
+    "key", ["main/binary-arm64/Packages.zst", "main/source/Sources.gz"], ids=["zst", "sources"]
+)
+def test_remove_pkg_deletes_nothing_while_a_selected_index_was_skipped(
+    tmp_path: Path, key: str
+) -> None:
+    """The load skips either with a warning, so what it lists is unknown."""
+    write_dist(tmp_path, "bookworm", {"foo": "2"}, indices={key: b"unreadable"})
+    repo = RepoRW(
+        StorageFS(str(tmp_path)),
+        RepoParams("bookworm", ["main"], ["amd64", "arm64", "source"], verify_gpg=False),
+    )
+    repo.load()
+
+    with pytest.raises(ComponentException):
+        repo.remove_pkg({"Package": re.compile("^foo$")})
+
+    assert (tmp_path / payload_path("foo", "2")).exists()
+
+
+@pytest.mark.parametrize("held", [False, True], ids=["absent", "held"])
+def test_remove_pkg_without_a_listing_treats_an_unloaded_own_index_as_held(
+    tmp_path: Path, held: bool
+) -> None:
+    """The payload sits in the own tree, the only place deletable without a listing."""
+    payload = f"dists/bookworm/{payload_path('foo', '2')}"
+    index = _index_listing(payload) if held else None
+    write_dist(
+        tmp_path,
+        "bookworm",
+        {"foo": "2"},
+        indices={"contrib/binary-amd64/Packages.gz": index},
+        in_dist_tree=True,
+    )
+
+    with (
+        patch.object(StorageFS, "list", side_effect=StorageNotSupportedException("list")),
+        contextlib.nullcontext() if held else pytest.raises(ComponentException, match="contrib"),
+    ):
+        _removed_foo(tmp_path)
+
+    assert (tmp_path / payload).exists()
+
+
+def test_remove_pkg_reads_no_other_index_while_a_loaded_one_lists_the_payload(
+    tmp_path: Path,
+) -> None:
+    """Nothing is up for deletion, so a broken `contrib` cannot stop the removal."""
+    payload = payload_path("foo", "2")
+    write_dist(
+        tmp_path,
+        "bookworm",
+        {"foo": "2"},
+        indices={
+            "main/binary-i386/Packages.gz": _index_listing(payload),
+            "contrib/binary-amd64/Packages.gz": b"not gzip",
+        },
+    )
+    repo = RepoRW(
+        StorageFS(str(tmp_path)),
+        RepoParams("bookworm", ["main"], ["amd64", "i386"], verify_gpg=False),
+    )
+    repo.load()
+
+    # only the amd64 stanza carries an `Architecture`
+    assert repo.remove_pkg({"Architecture": re.compile("^amd64$")}) is True
+
+    assert repo.components["main"].packages["amd64"].packages == {}
+    assert (tmp_path / payload).exists()
+
+
+@pytest.mark.parametrize("dist", ["/", "stable"], ids=["root", "directory"])
+def test_remove_pkg_of_a_flat_layout_reads_no_other_index(tmp_path: Path, dist: str) -> None:
+    """A componented key a flat Release lists would load the flat index again, which still
+    lists the dropped stanza, so the payload would stay; nothing needs a listing either."""
+    write_flat(tmp_path, dist)
+    root = tmp_path / dist.strip("/")
+    index = _index_listing("foo_1_amd64.deb")
+    key = "main/binary-amd64/Packages.gz"
+    (root / key).parent.mkdir(parents=True)
+    (root / key).write_bytes(index)
+    with (root / "Release").open("ab") as release:
+        release.write(f" {hashlib.sha256(index).hexdigest()} {len(index)} {key}\n".encode())
+    storage = StorageFS(str(tmp_path))
+    repo = RepoRW(storage, _flat_params(tmp_path, ["amd64"], dist))
+    repo.load()
+
+    with patch.object(storage, "list", wraps=storage.list) as listing:
+        assert repo.remove_pkg({"Package": re.compile("^pkg0$")}) is True
+
+    listing.assert_not_called()
+    assert not (root / "foo_1_amd64.deb").exists()
 
 
 @pytest.mark.parametrize(
@@ -1005,23 +1217,11 @@ def test_check_fix_keeps_a_payload_another_dist_lists_under_a_head_deeper_than_t
     ],
     ids=["plain", "slashed", "nested-source", "udeb", "not-an-index", "unsafe"],
 )
-@pytest.mark.parametrize(
-    "components",
-    [None, "main main/binary-amd64 updates"],
-    ids=["no-components-field", "with-components-field"],
-)
 def test_listed_slots_keys_each_index_by_its_head_before_the_tail(
-    components: str | None, key: str, slot: tuple[str, str] | None
+    key: str, slot: tuple[str, str] | None
 ) -> None:
-    """The index-key parser agrees with the path builder for every component name, and the
-    `Components` field never moves a slot."""
-    release = RootRelease(make_storage_mock(), make_params())
-    release.fields = {} if components is None else {"Components": components}
-    release.digests = {key: {"SHA256": "x"}}
-
-    slots = _listed_slots(release)
-
-    assert slots == ({} if slot is None else {slot[0]: {slot[1]}})
+    """The index-key parser agrees with the path builder for every component name."""
+    assert listed_slots([key]) == ({} if slot is None else {slot[0]: {slot[1]}})
 
 
 def _documented_raises(function: object) -> set[str]:

@@ -170,7 +170,11 @@ export DEBKIT_PKG_PATTERN='{"Filename":"some_package1.deb|some_package2.deb"}'
 debkit remove
 ```
 
-Every package matching all regex patterns is removed from every component and binary architecture. A
+Every package matching all regex patterns is removed from each component the target URL names, in
+every binary architecture the target's `Release` names; in a flat repository, whose URL names no
+component, it is removed from the one package index. Other indices are not changed. In a repository
+with components, a file one of them still lists is kept, and one that cannot be read can stop the
+removal before anything is deleted → [VALIDATION.md](../../VALIDATION.md#index-selection). A
 mirrored `Sources` index is read-only, so a matching source package is kept and logged →
 [VALIDATION.md](../../VALIDATION.md#sources-stanzas). Pattern rules →
 [VALIDATION.md](../../VALIDATION.md#package-pattern-matching).

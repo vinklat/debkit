@@ -127,7 +127,11 @@ probed.
 | Compression forms | Every compression of an index the Release lists is its own entry, uncompressed included; the rules above never prefer one form, so the mirror serves every form its signed Release names | — |
 | Unpublished entry | A selected path the source does not publish stays in the set, so it is never purged from the target | — |
 | Payload deletion | A payload dropped from one source index is deleted from the target only when no selected source index still lists it, so a shared `all` payload survives its removal from one architecture | — |
-| Remove payload deletion | `remove` deletes the payload of a dropped stanza only when no loaded index of the own dist still lists it | — |
+| Remove payload deletion | In a componented layout, `remove` deletes the payload of a dropped stanza only when no binary or source index of the own dist that the Release lists and storage holds still lists it, whether or not the source string or `Architectures` selects that index | — |
+| Remove unselected index | In a componented layout, `remove` reads an index its load left out or skipped only when no loaded index still lists a dropped payload, even one another dist then keeps | One that does not load stops `remove` before any delete → [Index loading](#index-loading) |
+| Remove without a listing | In a componented layout on a storage that cannot list, `remove` treats every listed index its load left out or skipped as held, so an absent one stops it too | As a strict load → [Index loading](#index-loading) |
+| Remove unselected index write | `remove` never writes an index its load left out or skipped | — |
+| Remove in a flat layout | `remove` consults only the indices it loaded; one its load left out or skipped, as an undeclared `Sources`, keeps no payload and never stops it | — |
 | Shared root | A componented root may hold other dists beside the own one, sharing `pool/`: a sync, `check --fix`, or `remove` never deletes a path under another `dists/<dist>/` | — |
 | Shared root payload | A sync, `check --fix`, or `remove` never deletes a payload another dist's index lists, except a corrupt one under the corrupt-payload row | — |
 | Shared root payload key | No source payload key lands under `dists/` except an own-tree payload → [Filename safety](#filename-safety) | — |
@@ -215,12 +219,16 @@ inherits, through the decoders in `repo/compress.py`.
 
 Implemented by `Component.load()` in `repo/component.py`, called through `Repo.load()` with an
 `IndexLoad` mode: `STRICT` for the `sync` source and shared-root claims, `WRITABLE` for `insert`,
-`remove`, and `check --fix`, `READ_ONLY` for the rest.
+`remove`, and `check --fix`, `READ_ONLY` for the rest. `remove` also calls `Component.load()`
+directly, `STRICT`, for the held componented indices its own load left out or skipped →
+[Index selection](#index-selection).
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
 | Unlisted index file | A per-arch `Release`, `Packages*`, or `Sources*` file the root Release digest block does not list is absent, as apt reads it: never probed or read, even with `--skip-verify`. | — |
-| Missing index | An arch whose root Release lists no `Packages*` file present in storage, or no `Sources*` file for `source`, is skipped; only the strict `sync` source refuses it. | Strict → `ComponentException` (Read) |
+| Missing index | An arch whose root Release lists no `Packages*` file present in storage, or no `Sources*` file for `source`, is skipped; only a strict load refuses it. | Strict → `ComponentException` (Read) |
+| Several index forms | The compressed forms of one index are taken as the same content: a load reads and verifies only the first one held, in the [compression preference](#repository-index-paths) order, and never compares them. | — |
+| Unsupported index form | A form no codec reads, as `Packages.zst`, counts as missing. | — |
 | Started index | `insert` starts a skipped binary arch's index with a fresh per-arch `Release`, written over any unlisted one and listed in the root Release; no other write touches an unlisted one. | — |
 | Unreadable index | An index that exists but does not decode, passes the size cap, or holds a bad `Sources` stanza, or a per-arch Release storage fails to read, stops `insert`, `remove`, and `check --fix`, which would replace that index or delete what it lists. | → `ComponentException` (Read) |
 | Index storage failure | Storage fails while reading an index that exists: a backend failure, not an unreadable index, so every mode stops, the skipping ones included. | → `StorageException` (Generic) |

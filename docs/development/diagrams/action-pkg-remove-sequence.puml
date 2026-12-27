@@ -24,9 +24,14 @@ Tgt --> ActionRemove: target_before
 
 ActionRemove -> Tgt: remove_pkg(fields)
 Tgt -> Tgt: drop matches from every arch index
-Tgt -> TStor: list()
-Tgt -> TStor: shared_root_claims(): load every other dists/<dist>/
-Tgt -> TStor: delete each matched payload once (staged),\nunless another loaded index or dist lists it, or it is an index
+opt a removed payload no loaded index lists
+  opt componented layout
+    Tgt -> TStor: list()
+    Tgt -> TStor: load the held indices of this dist not loaded yet\n[one that does not load raises, nothing is deleted]
+    Tgt -> TStor: shared_root_claims(): load every other dists/<dist>/
+  end
+  Tgt -> TStor: delete each matched payload once (staged),\nunless a loaded index or one read above lists it, or it is an index
+end
 Tgt --> ActionRemove: True / False
 ActionRemove -> Tgt: diff(target_before)
 Tgt --> ActionRemove: ret_diff

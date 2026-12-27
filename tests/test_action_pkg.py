@@ -20,6 +20,7 @@ from helpers.storage import (
     record_redirects,
     seed_history,
 )
+from helpers.trees import payload_path, write_dist
 from txstore import (
     HistoryRetention,
     StorageException,
@@ -1039,6 +1040,22 @@ def test_remove_refuses_a_pattern_no_package_matches(tmp_path: Path) -> None:
     with pytest.raises(ActionException, match="No removable packages matched the pattern"):
         action.remove()
 
+    assert TransactionHistory(storage).load() == []
+
+
+def test_remove_changes_nothing_while_an_unselected_component_does_not_load(tmp_path: Path) -> None:
+    """Its index may list the payload, so the removal is discarded (#67)."""
+    write_dist(tmp_path, indices={"contrib/binary-amd64/Packages.gz": b"not gzip"})
+    storage = StorageFS(str(tmp_path))
+    index = storage.get(_PACKAGES)
+    action = _make_remove_action("^foo$")
+    action.target_repo = RepoRW(storage, make_params())
+
+    with pytest.raises(ComponentException, match="contrib"):
+        action.remove()
+
+    assert storage.get(_PACKAGES) == index
+    assert storage.exists(payload_path("foo", "1"))
     assert TransactionHistory(storage).load() == []
 
 
