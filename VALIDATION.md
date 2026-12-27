@@ -127,7 +127,8 @@ probed.
 | Compression forms | Every compression of an index the Release lists is its own entry, uncompressed included; the rules above never prefer one form, so the mirror serves every form its signed Release names | — |
 | Unpublished entry | A selected path the source does not publish stays in the set, so it is never purged from the target | — |
 | Payload deletion | A payload dropped from one source index is deleted from the target only when no selected source index still lists it, so a shared `all` payload survives its removal from one architecture | — |
-| Remove payload deletion | `remove` deletes the payload of a dropped stanza only when no loaded index of the own dist still lists it | — |
+| Remove payload deletion | `remove` deletes the payload of a dropped stanza only when no binary or source index of the own dist that the Release lists and storage holds still lists it, whether or not the source string or `Architectures` selects that index | — |
+| Remove unselected index | An index `remove` reads only for the row above loads like a selected one, but is never written; one storage lacks claims nothing | Does not load → [Index loading](#index-loading), before any delete |
 | Shared root | A componented root may hold other dists beside the own one, sharing `pool/`: a sync, `check --fix`, or `remove` never deletes a path under another `dists/<dist>/` | — |
 | Shared root payload | A sync, `check --fix`, or `remove` never deletes a payload another dist's index lists, except a corrupt one under the corrupt-payload row | — |
 | Shared root payload key | No source payload key lands under `dists/` except an own-tree payload → [Filename safety](#filename-safety) | — |
