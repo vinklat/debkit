@@ -246,7 +246,8 @@ def test_gnupg_verify_refuses_text_gpg_leaves_unsigned(
     long line and trailing NULs, and unsigned text was returned as verified."""
     gpg = _gnupg(homes["signer"])
     begin = b"-----BEGIN PGP SIGNATURE-----"
-    signature = begin + gpg.sign(_DATA).partition(begin)[2]
+    inrelease = gpg.sign(_DATA)
+    signature = begin + inrelease.partition(begin)[2]
     # a clearsign does not sign the last newline
     release = _DATA.rstrip(b"\n")
     assert gpg.verify(release, detach_sign=signature) == release
@@ -256,6 +257,8 @@ def test_gnupg_verify_refuses_text_gpg_leaves_unsigned(
 
     with pytest.raises(GPGVerifyException, match="Signed text has a"):
         gpg.verify(forged, detach_sign=signature)
+    with pytest.raises(GPGVerifyException, match="Signed text has a"):
+        gpg.verify(inrelease.replace(b"Suite: bookworm", b"Suite: bookworm" + unsigned))
 
 
 def test_gnupg_verify_refuses_a_clearsigned_message_from_outside_the_keyring(
