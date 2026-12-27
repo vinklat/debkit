@@ -7,7 +7,7 @@ release steps → [SETUP.md](SETUP.md#release).
 
 | Change | Migration |
 | -- | -- |
-| Security: forged Release content | Upgrade from 0.1.3 to 0.1.6. gpg verifies only the first 19 993 bytes of a line under a text signature and ignores NUL and CR at its end, so whoever could change what a source serves could add content, as another digest, to a signed `Release`, and `sync` mirrored the package it named. Such a file now fails with `GPGVerifyException` (Read) → [CRYPTO.md](CRYPTO.md#gpg). |
+| Security: forged Release content | 0.1.3 to 0.1.6 are affected; upgrade to this release. gpg verifies only the first 19 993 bytes of a line under a text signature and ignores NUL and CR at its end, so whoever could change what a source serves could add content, as another digest, to a signed `Release`, and `sync` mirrored the package it named. Such a file now fails with `GPGVerifyException` (Read) → [CRYPTO.md](CRYPTO.md#gpg). |
 | Mirrors made before that fix | Run `check` on each mirror: it now refuses a forged `Release` with `GPGVerifyException` (Read). Then `sync` it again, with `--allow-release-rollback` if the forged `Date` is newer than the source's → [CRYPTO.md](CRYPTO.md#release-freshness). |
 | Mirrors changed by `insert` or `remove` before that fix | `check` cannot clear them: the change signed the `Release` again with your key, forged entries included. `sync` each again even if `check` passes, with `--allow-release-rollback` while the source's `Date` is older than the change, then repeat the change, which the sync undoes → [CRYPTO.md](CRYPTO.md#release-freshness). |
 | txstore | Requires txstore 0.1.7 or later, for S3 copies that keep digest metadata → [Dependency policy](SETUP.md#dependency-policy). |
