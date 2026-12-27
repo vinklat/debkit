@@ -21,6 +21,8 @@ CLEARSIGN_BEGIN = "-----BEGIN PGP SIGNED MESSAGE-----"
 SIGNATURE_BEGIN = "-----BEGIN PGP SIGNATURE-----"
 SIGNATURE_END = "-----END PGP SIGNATURE-----"
 ARMOR_HEADER_RE = re.compile(r"[A-Za-z]+: ")
+# Signature headers are only dropped, so any name goes, as `X-Note` or `Key2`, which apt accepts
+SIGNATURE_HEADER_RE = re.compile(r"[^:]+: ")
 # the optional CRC-24 that ends an armor; Microsoft's signatures have none
 ARMOR_CHECKSUM_RE = re.compile(r"=[A-Za-z0-9+/]{4}")
 # No gpg run fetches, locates, or imports a key, whatever a config file says; for verify this
@@ -167,7 +169,7 @@ def _split_cleartext(data: bytes) -> tuple[bytes, list[str]]:
 
 
 def _decode_armor(lines: list[str]) -> bytes:
-    """Decode the lines inside a signature armor, as strictly as apt.
+    """Decode the lines inside a signature armor, refusing junk that gpg would skip.
 
     gpg skips characters that are not base64 and any text after the checksum, and apt then
     refuses the file gpg accepted -> [CRYPTO.md](CRYPTO.md#gpg).
@@ -186,10 +188,10 @@ def _decode_armor(lines: list[str]) -> bytes:
         data_start = lines.index("") + 1
     except ValueError:
         raise GPGVerifyException("Signature armor is not in correct format.") from None
-    if not all(ARMOR_HEADER_RE.match(line) for line in lines[: data_start - 1]):
+    if not all(SIGNATURE_HEADER_RE.match(line) for line in lines[: data_start - 1]):
         raise GPGVerifyException("Signature armor has invalid headers.")
 
-    encoded = lines[data_start:]
+    encoded = [line for line in lines[data_start:] if line]
     # its value is not checked: the signature itself authenticates the content
     if encoded and ARMOR_CHECKSUM_RE.fullmatch(encoded[-1]):
         encoded.pop()

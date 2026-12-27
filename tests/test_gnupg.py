@@ -437,8 +437,10 @@ def test_cleartext_body_rejects_malformed_framework(data: bytes) -> None:
         ["", "c2ln", "bmF0dXJl", "=AAAA"],
         ["", "c2ln", "bmF0dXJl"],
         ["Version: BSN Pgp v1.0.0.0", "Comment: x", "", "c2lnbmF0dXJl"],
+        ["X-Note: a", "Key2: b", "", "c2lnbmF0dXJl"],
+        ["", "c2lnbmF0dXJl", "=AAAA", ""],
     ],
-    ids=["checksum", "no-checksum", "headers"],
+    ids=["checksum", "no-checksum", "headers", "header-names", "empty-line-after-checksum"],
 )
 def test_decode_armor_returns_the_binary_signature(lines: list[str]) -> None:
     assert _decode_armor(lines) == b"signature"
