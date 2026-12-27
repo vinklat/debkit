@@ -26,7 +26,7 @@ from helpers.storage import (
     seed_history,
     storage_namespace,
 )
-from helpers.trees import payload_path, write_dist
+from helpers.trees import payload_path, write_dist, write_flat
 from txstore import (
     HistoryRetention,
     Storage,
@@ -525,36 +525,6 @@ def test_sync_refuses_a_payload_sharing_the_root_release_key(tmp_path: Path) -> 
     assert _objects(tgt) == before
 
 
-def _write_flat_tree(base: Path, dist: str, date: str, *, stanza_path: str | None = None) -> None:
-    """Write a signed flat repository of one package, its index also naming `stanza_path`.
-
-    `dist` is the directory it sits in, or `/` for the storage root.
-    """
-    prefix = "" if dist == "/" else f"{dist}/"
-    payload = trees.payload_bytes("1")
-    stanzas = [
-        f"Package: pkg{number}\nVersion: 1\nArchitecture: amd64\nFilename: {path}\n"
-        f"Size: {len(payload)}\nSHA256: {hashlib.sha256(payload).hexdigest()}\n"
-        for number, path in enumerate([f"{prefix}foo_1_amd64.deb", stanza_path])
-        if path is not None
-    ]
-    index = gzip.compress("\n".join(stanzas).encode(), mtime=0)
-    release = (
-        f"Origin: t\nDate: {date}\nArchitectures: amd64\nSHA256:\n"
-        f" {hashlib.sha256(index).hexdigest()} {len(index)} Packages.gz\n"
-    ).encode()
-    files = {
-        "foo_1_amd64.deb": payload,
-        "Packages.gz": index,
-        "Release": release,
-        "Release.gpg": b"signature",
-    }
-    for name, content in files.items():
-        path = base / prefix / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content)
-
-
 def _flat_fs_action(src: Path, tgt: Path, dist: str) -> ActionSync:
     """A real ActionSync between two flat repositories."""
     action = _fs_action(StorageFS(str(src)), tgt, components=None)
@@ -576,8 +546,8 @@ def test_sync_keeps_the_root_release_a_dropped_flat_stanza_named(
     """Regression (#63): the sync copied the new `Release`, deleted it as a dropped package, and
     reported success."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
-    _write_flat_tree(src, dist, "Thu, 01 Oct 2026 00:00:00 UTC")
-    _write_flat_tree(tgt, dist, "Tue, 01 Sep 2026 00:00:00 UTC", stanza_path=f"{prefix}Release")
+    write_flat(src, dist, date="Thu, 01 Oct 2026 00:00:00 UTC")
+    write_flat(tgt, dist, date="Tue, 01 Sep 2026 00:00:00 UTC", stanza_path=f"{prefix}Release")
 
     _flat_fs_action(src, tgt, dist).sync()
 
@@ -592,8 +562,8 @@ def test_sync_purges_a_dropped_inrelease_a_flat_stanza_still_names(
     """Regression (#63): the target kept the old `InRelease`, which apt prefers to `Release`."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     inrelease = f"{prefix}InRelease"
-    _write_flat_tree(src, dist, "Thu, 01 Oct 2026 00:00:00 UTC", stanza_path=inrelease)
-    _write_flat_tree(tgt, dist, "Tue, 01 Sep 2026 00:00:00 UTC", stanza_path=inrelease)
+    write_flat(src, dist, date="Thu, 01 Oct 2026 00:00:00 UTC", stanza_path=inrelease)
+    write_flat(tgt, dist, date="Tue, 01 Sep 2026 00:00:00 UTC", stanza_path=inrelease)
     (tgt / inrelease).write_bytes(make_clearsigned((tgt / prefix / "Release").read_bytes()))
 
     _flat_fs_action(src, tgt, dist).sync()

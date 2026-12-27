@@ -1,8 +1,8 @@
 """Real repository trees on disk, for tests that read them through `StorageFS`.
 
-Each dist is a componented `main/binary-amd64` layout with a gzipped `Packages` index whose
-digest its root `Release` records, and one payload per package whose bytes are `deb <version>`
-→ [TESTING.md](../../TESTING.md#harness-and-gates).
+Each tree has a gzipped `Packages` index whose digest its root `Release` records, and one payload
+per package whose bytes are `deb <version>`: `write_dist` writes a componented `main/binary-amd64`
+dist, `write_flat` a flat repository → [TESTING.md](../../TESTING.md#harness-and-gates).
 """
 
 from __future__ import annotations
@@ -82,3 +82,39 @@ def write_dist(
     for path, data in files.items():
         (base / path).parent.mkdir(parents=True, exist_ok=True)
         (base / path).write_bytes(data)
+
+
+def write_flat(
+    base: Path, dist: str = "/", *, date: str = DATE, stanza_path: str | None = None
+) -> None:
+    """Write a flat repository of one package `foo` under `base`, with a placeholder signature.
+
+    Args:
+        base: The storage root.
+        dist: The directory the repository sits in, or `/` for the storage root.
+        date: The `Release` `Date`.
+        stanza_path: A `Filename` one more stanza names; no file is written for it.
+    """
+    prefix = "" if dist == "/" else f"{dist}/"
+    payload = payload_bytes("1")
+    paths = [f"{prefix}foo_1_amd64.deb", *([] if stanza_path is None else [stanza_path])]
+    index = gzip.compress(
+        "\n".join(
+            f"Package: pkg{number}\nVersion: 1\nArchitecture: amd64\nFilename: {path}\n"
+            f"Size: {len(payload)}\nSHA256: {hashlib.sha256(payload).hexdigest()}\n"
+            for number, path in enumerate(paths)
+        ).encode(),
+        mtime=0,
+    )
+    files = {
+        "foo_1_amd64.deb": payload,
+        "Packages.gz": index,
+        "Release": (
+            f"Origin: t\nDate: {date}\nArchitectures: amd64\nSHA256:\n"
+            f" {hashlib.sha256(index).hexdigest()} {len(index)} Packages.gz\n"
+        ).encode(),
+        "Release.gpg": b"signature",
+    }
+    (base / prefix).mkdir(parents=True, exist_ok=True)
+    for name, data in files.items():
+        (base / prefix / name).write_bytes(data)
