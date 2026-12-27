@@ -146,7 +146,7 @@ probed.
 | Unreadable target index | A target index skipped as unreadable forces the index pass even when both root Releases are the same bytes: the plan compares the loaded packages, never the Release hashes alone → [Index loading](#index-loading) | — |
 | Root Release file change | When nothing forces the index pass but the bytes of a root `Release`, `InRelease`, or `Release.gpg` differ, only the root files are copied: a new signature over the same content changes no index | — |
 | Signature file added | An `InRelease` or `Release.gpg` the source publishes and the target lacks forces the index pass | — |
-| Root Release file dropped | A root `Release`, `InRelease`, or `Release.gpg` the source no longer publishes is purged from the target as an orphan; over the same content, the remaining root files are copied again | — |
+| Root Release file dropped | A root `Release`, `InRelease`, or `Release.gpg` the source no longer publishes is purged from the target as an orphan; a drop alone copies nothing | — |
 | Signature replaced mid-sync | The re-read after a pass compares the Release content alone, so a signature replaced after its copy is left to the next sync; one replaced before its copy → [CRYPTO.md](CRYPTO.md#verification-order) | — |
 | Later pass | A pass after the source changed mid-sync reloads the target through the transaction first, so agreement compares against the Release the previous pass staged | — |
 | Unsettled source | A source whose Release hash still differs after `MAX_UPDATED_REPO_RETRIES` (4) passes is not read again: the run commits the last pass, which matches the Release it loaded | Logged as a warning |

@@ -1214,21 +1214,31 @@ def test_sync_copies_only_the_root_files_for_a_new_signature(
     assert sorted(source.transferred) == [f"{_PREFIX}/Release", f"{_PREFIX}/Release.gpg"]
 
 
-def test_sync_settles_after_the_source_drops_a_signature_file(tmp_path: Path) -> None:
-    """The target's copy is purged once; it does not force every later sync."""
+@pytest.mark.parametrize(
+    "dropped",
+    [("InRelease",), ("Release.gpg",), ("Release", "Release.gpg")],
+    ids=["inline", "detached", "release-and-detached"],
+)
+def test_sync_only_purges_a_root_file_the_source_drops(
+    tmp_path: Path, dropped: tuple[str, ...]
+) -> None:
+    """The kept root files are unchanged, so neither that sync nor the next one copies anything."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     write_dist(src, packages={"foo": "3"}, detached_signature=True)
-    inrelease = src / _PREFIX / "InRelease"
-    inrelease.write_bytes(make_clearsigned((src / _PREFIX / "Release").read_bytes()))
+    dist = src / _PREFIX
+    (dist / "InRelease").write_bytes(make_clearsigned((dist / "Release").read_bytes()))
     _fs_action(StorageFS(str(src)), tgt).sync()
-    assert (tgt / _PREFIX / "InRelease").exists()
-    inrelease.unlink()
-
-    _fs_action(StorageFS(str(src)), tgt).sync()
-
-    assert not (tgt / _PREFIX / "InRelease").exists()
-    assert (tgt / payload_path("foo", "3")).exists()
+    for name in dropped:
+        (dist / name).unlink()
+    root_files = {"Release", "Release.gpg", "InRelease"}
     source = _RecordingFS(str(src))
+
+    _fs_action(source, tgt).sync()
+
+    left = {name for name in root_files if (tgt / _PREFIX / name).exists()}
+    assert left == root_files - set(dropped)
+    assert (tgt / payload_path("foo", "3")).exists()
+    assert source.transferred == []
     _fs_action(source, tgt).sync()
     assert source.transferred == []
 

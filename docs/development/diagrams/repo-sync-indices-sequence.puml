@@ -31,9 +31,9 @@ note right: purge and payload removal keep what another dist claims;\none that d
 Src -> Src: _indices_to_copy(forced, can_list)
 alt a package or Release content change, --indices-only, or a known published index the target lacks, forces the pass
   Src -> Src: _reduce_indices(every index)
-else nothing forces it, but the root Release files differ in bytes or in which exist
+else nothing forces it, but the bytes of a root Release file differ
   note right of Src: the root Release files alone are copied
-else nothing forces it and they are the same
+else nothing forces it and none differs
   note right of Src: no index is copied and the source\nis never probed; an absent entry\nwaits for the next forced pass
 end
 
