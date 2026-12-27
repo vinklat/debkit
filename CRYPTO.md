@@ -27,7 +27,7 @@ Implemented by `GnuPG`, `cleartext_body`, and `canonical_text` in `repo/gnupg.py
 
 | Operation | Behavior |
 | -- | -- |
-| `cleartext_body(data)` | The signed body of one cleartext message, without checking the signature: trailing spaces, tabs, and CR stripped from every line, each line newline-terminated, armor headers dropped, dash-escaping undone. The signature covers nothing else. |
+| `cleartext_body(data)` | The signed body of one cleartext message, without checking the signature: trailing spaces, tabs, and CR stripped from every line, each line newline-terminated, message headers dropped, dash-escaping undone. The signature covers nothing else. |
 | Trailing empty lines | `canonical_text`, and so `cleartext_body`, drops them, though the signature covers them: they carry nothing in a deb822 file, so an `InRelease` whose signer left a blank line before `-----BEGIN PGP SIGNATURE-----` matches its `Release`. |
 | Trailing empty lines and trust | Dropping only removes text, so no unsigned byte is added. |
 | `cleartext_body` encoding | Works on bytes, so the body keeps its encoding. |

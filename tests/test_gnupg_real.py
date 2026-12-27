@@ -256,9 +256,9 @@ def test_gnupg_verify_refuses_text_gpg_leaves_unsigned(
     (tmp_path / "sig").write_bytes(signature)
     assert gpg.gnupg.verify_data(str(tmp_path / "sig"), forged).refusal() is None
 
-    with pytest.raises(GPGVerifyException, match="Signed text has a"):
+    with pytest.raises(GPGVerifyException, match="Signed file has a"):
         gpg.verify(forged, detach_sign=signature)
-    with pytest.raises(GPGVerifyException, match="Signed text has a"):
+    with pytest.raises(GPGVerifyException, match="Signed file has a"):
         gpg.verify(inrelease.replace(b"Suite: bookworm", b"Suite: bookworm" + unsigned))
 
 

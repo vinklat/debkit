@@ -115,15 +115,15 @@ def _refuse_unsigned_text(data: bytes) -> None:
     """
     # not one regex: a bounded repeat is quadratic on crafted input, and this runs before gpg
     if any(len(line) > MAX_SIGNED_LINE for line in data.split(b"\n")):
-        raise GPGVerifyException("Signed text has a line longer than gpg verifies.")
+        raise GPGVerifyException("Signed file has a line longer than gpg verifies.")
     if _UNSIGNED_BYTES_RE.search(data):
-        raise GPGVerifyException("Signed text has a NUL or a stray CR, which gpg may not verify.")
+        raise GPGVerifyException("Signed file has a NUL or a stray CR, which gpg may not verify.")
 
 
 def _split_cleartext(data: bytes) -> tuple[bytes, list[str]]:
     """Split a cleartext signed message into its signed text and its signature armor.
 
-    A signature covers only the body between the armor headers and the signature, each line
+    A signature covers only the body between the message headers and the signature, each line
     with trailing spaces, tabs and CR stripped. Every line is canonicalized the same way before
     parsing, so no unsigned byte reaches the caller and nothing may follow the signature
     -> [CRYPTO.md](CRYPTO.md#gpg).
@@ -133,7 +133,7 @@ def _split_cleartext(data: bytes) -> tuple[bytes, list[str]]:
 
     Raises:
         GPGVerifyException: Signed message is not in correct format, has invalid
-            armor headers, an unescaped dash line, or data after the signature.
+            headers, an unescaped dash line, or data after the signature.
 
     Returns:
         The text the signature covers, dash-escaping undone, trailing empty lines kept and no
@@ -152,7 +152,7 @@ def _split_cleartext(data: bytes) -> tuple[bytes, list[str]]:
         raise GPGVerifyException("Signed message is not in correct format.") from None
 
     if not all(CLEARSIGN_HEADER_RE.match(line) for line in lines[1 : body_start - 1]):
-        raise GPGVerifyException("Signed message has invalid armor headers.")
+        raise GPGVerifyException("Signed message has invalid headers.")
     if any(line.strip() for line in lines[sig_end + 1 :]):
         raise GPGVerifyException("Signed message has unsigned data after the signature.")
 

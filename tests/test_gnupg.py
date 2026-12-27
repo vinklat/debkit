@@ -157,7 +157,7 @@ def test_verify_refuses_text_gpg_may_verify_in_part(data: bytes, detach_sign: by
     mock_gpg = _gpg_mock()
     with (
         patch("debkit.repo.gnupg.gnupg.GPG", return_value=mock_gpg),
-        pytest.raises(GPGVerifyException, match="Signed text has a"),
+        pytest.raises(GPGVerifyException, match="Signed file has a"),
     ):
         _gnupg().verify(data, detach_sign)
     mock_gpg.verify_data.assert_not_called()
