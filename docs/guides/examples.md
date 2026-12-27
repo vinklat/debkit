@@ -180,7 +180,8 @@ mirrored `Sources` index is read-only, so a matching source package is kept and 
 ### Into a local directory
 
 Mirrors a public repository into `debian` under the current working directory. The source `Release`
-is verified against the trusted keyring, as for [List packages](#list-packages):
+is verified against the trusted keyring, as for [List packages](#list-packages); when it does not
+verify → [below](#when-a-signature-does-not-verify):
 
 ```bash
 export DEBKIT_SOURCE_URL="https://deb.debian.org/debian bookworm main contrib non-free"
@@ -292,6 +293,56 @@ target holds a dated `Release`, the freshness check keeps a replayed older one o
 [CRYPTO.md](../../CRYPTO.md#release-freshness). Allow only hosts whose DNS you trust: txstore never
 checks what a name resolves to, so an allowed host pointing inside your network is followed; more →
 [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.7/VALIDATION.md#redirect-residual-risks).
+
+### When a signature does not verify
+
+A repository signs its `Release` in one or both of two ways: `Release.gpg` is a separate signature
+of the `Release` file, and `InRelease` is a copy of the `Release` with the signature inside. Unless
+you turn GPG verification off, debkit checks every one it finds. When both are there, `Release.gpg`
+has the last word on trust, and the two files must say the same → [CRYPTO.md](../../CRYPTO.md#gpg):
+
+| `Release.gpg` | `InRelease` signature | `InRelease` content | Result |
+| -- | -- | -- | -- |
+| good | good | same as `Release` | read |
+| good | refused | same as `Release` | read, with a warning |
+| good | good or refused | differs from `Release` | stops: `Distrustful object.` |
+| good | good or refused | malformed, as with text after the signature | stops: `Can't read repository.` |
+| refused | any | any | stops: `Can't read repository.` |
+
+With only one of the two, that signature must be good; with neither, debkit stops with
+`Can't read repository.` Every command that reads a repository follows these rules, except for the
+target of a `sync`, which is read unverified. A `sync` that stops leaves the target unchanged.
+
+**The warning.** gpg refuses the layout of some `InRelease` files that apt accepts, so debkit relies
+on `Release.gpg` and goes on (the second message is one log line, wrapped here):
+
+```text
+WARNING gpg returned a non-zero error code: 1
+WARNING dists/bookworm/InRelease signature refused by gpg, and apt may refuse it too; its content
+matches the Release verified by dists/bookworm/Release.gpg.
+```
+
+The packages are still verified, but the `InRelease` is copied as it is, so run `apt-get update`
+against the mirror once to see whether apt accepts it. If apt refuses it, the source has to repair
+it. A repaired signature alone does not make `sync` copy the file again →
+[VALIDATION.md](../../VALIDATION.md#index-selection), so fetch it with the first command and let the
+second one copy any packages the first left out:
+
+```bash
+debkit sync --indices-only
+debkit sync
+```
+
+**`Can't read repository.`** with `GPG not valid signature!` most often means that the signing key
+is missing from the trusted keyring or has expired. gpg's own reason is logged at debug level:
+
+```bash
+debkit --log-level DEBUG sync
+```
+
+**`Distrustful object.`** with `Release and InRelease carry different content.` means that the two
+files are out of step, as when the source is being updated. Try again later; if it stays, tell the
+repository's owner, since one of the files may have been changed after signing.
 
 ## Check consistency
 
