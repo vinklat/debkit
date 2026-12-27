@@ -2057,19 +2057,20 @@ def test_build_sync_lists_keeps_a_root_release_a_vanished_flat_target_stanza_nam
     assert delete_list == []
 
 
+@pytest.mark.parametrize("name", ["InRelease", "Release.gpg"])
 @pytest.mark.parametrize("held", [True, False], ids=["held", "absent"])
 @pytest.mark.parametrize("rootless", [False, True], ids=["in-a-directory", "at-the-root"])
 def test_build_sync_lists_never_copies_an_unpublished_root_file_a_flat_source_stanza_names(
-    rootless: bool, held: bool, caplog: pytest.LogCaptureFixture
+    rootless: bool, held: bool, name: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Regression (#63): the stanza kept a stale `InRelease`, which apt prefers, in the target, or
-    planned the copy of one the source lacks."""
+    """Regression (#63): the stanza kept a stale root file in the target, as an `InRelease`, which
+    apt prefers, or planned the copy of one the source lacks."""
     prefix = "" if rootless else "bookworm/"
-    release, inrelease = f"{prefix}Release", f"{prefix}InRelease"
+    release, unpublished = f"{prefix}Release", f"{prefix}{name}"
     src, tgt = _two_repos(
-        src_components={"/": {"amd64": [make_package(inrelease)]}},
+        src_components={"/": {"amd64": [make_package(unpublished)]}},
         tgt_components={"/": {"amd64": []}},
-        tgt_list=[release, inrelease] if held else [release],
+        tgt_list=[release, unpublished] if held else [release],
         flat=True,
         rootless=rootless,
     )
@@ -2078,8 +2079,8 @@ def test_build_sync_lists_never_copies_an_unpublished_root_file_a_flat_source_st
         copy_list, delete_list, _ = src.build_sync_lists(tgt)
 
     assert copy_list == [release]
-    assert delete_list == ([inrelease] if held else [])
-    assert f"'{inrelease}' is a root Release file, not mirrored as a package" in caplog.messages
+    assert delete_list == ([unpublished] if held else [])
+    assert f"'{unpublished}' is a root Release file, not mirrored as a package" in caplog.messages
 
 
 def test_payload_the_release_owns_is_reported_once_per_run(
