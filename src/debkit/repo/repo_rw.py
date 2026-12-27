@@ -115,10 +115,11 @@ class RepoRW(Repo):
         """Drop packages matching ``fields_patterns`` from the indices and delete their payloads.
 
         Several arch indices list one `all` payload, so each payload is deleted once, and only
-        when no index of the own dist still lists it, loaded or not. A payload another dist
-        sharing the root lists is kept, and so is every payload while another dist's claims are
-        unknown. A path that is an index or a root Release file is no payload and is kept. The
-        indices the load left out are read only when no loaded one still lists a dropped payload
+        when no index of the own dist still lists it, loaded or not; a flat layout consults only
+        its loaded ones. A payload another dist sharing the root lists is kept, and so is every
+        payload while another dist's claims are unknown. A path that is an index or a root Release
+        file is no payload and is kept. The indices the load left out are read only when no loaded
+        one still lists a dropped payload
         -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
@@ -153,7 +154,7 @@ class RepoRW(Repo):
             return True
 
         # every index is read before the first delete, so one that does not load deletes nothing;
-        # a flat layout has no other index and shares no root, so it needs no listing
+        # a flat remove consults only its loaded indices and shares no root, so it needs no listing
         held = None if self.params.is_flat else self.held_paths()
         unlisted -= self._unloaded_payloads(held)
         shared = self.shared_root(held)
@@ -177,13 +178,14 @@ class RepoRW(Repo):
 
         Args:
             held: Paths the storage listing returned; None when the storage cannot list, so
-                every listed index is probed.
+                every listed index must load, an absent one too.
 
         Raises:
             ComponentException: One of them does not load, or storage holds no form debkit reads.
 
         Returns:
-            Their payload paths; none for a flat layout, whose one index is always loaded.
+            Their payload paths; none for a flat layout, where a held `Sources` index the load
+            left out is not consulted.
         """
         if self.params.is_flat:
             return set()
