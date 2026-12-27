@@ -320,8 +320,9 @@ class GnuPG:
 
         Args:
             data: The signed data, which `_refuse_unsigned_text` must have passed.
-            signature: The signature, armored unless `options` say otherwise.
-            options: gpg options beside `VERIFY_ARGS`.
+            signature: The signature, armored or binary; gpg detects which.
+            options: gpg options beside `VERIFY_ARGS`, as `--no-armor` to accept only a binary
+                signature.
 
         Raises:
             GPGVerifyException: The signature does not verify.
