@@ -97,7 +97,7 @@ not copied here.
 | Crypto GPG | GPG verify and sign paths and the skip-verify branches. |
 | Crypto root signatures | A root Release loads only when every signature present verifies: a refused `InRelease` is refused with and without a good `Release.gpg`, and a refused `Release.gpg` beside a good `InRelease` → [CRYPTO.md](CRYPTO.md#gpg). |
 | Crypto signature armor | Each armor decoding rule, success and failure, and the exact text and signature gpg gets → [CRYPTO.md](CRYPTO.md#gpg). |
-| Crypto real gpg | `tests/test_gnupg_real.py` on throwaway homes from `tests/helpers/gpg.py`: clearsigned and detached, tampered data, right and wrong passphrase, and the armor framing `cleartext_body` refuses. |
+| Crypto real gpg | `tests/test_gnupg_real.py` on throwaway homes from `tests/helpers/gpg.py`: clearsigned and detached, tampered data, right and wrong passphrase, and the message framing `GnuPG.verify` refuses. |
 | Crypto signed text | The line limit from both sides; with real gpg, the last byte of the longest accepted line is signed, and text it would leave unsigned beside a good signature is refused in a `Release` and an `InRelease` → [CRYPTO.md](CRYPTO.md#gpg). |
 | Crypto real gpg keyring | A signer outside the keyring, and a home whose `gpg.conf` would retrieve or import its key or add a keyring holding it. |
 | Crypto real gpg envelopes | An `InRelease` holding a detached signature or no armor checksum, which gpg can refuse inline, verifies with and without `Release.gpg` → [CRYPTO.md](CRYPTO.md#gpg). |
