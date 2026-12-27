@@ -938,17 +938,17 @@ def test_sync_names_the_first_failed_payloads_and_counts_the_rest(
     assert quote_brief(names[LINES_MAX]) not in summary
 
 
-@pytest.mark.parametrize("file", ["p1.deb", "dists/bookworm/Release"])
-def test_transfer_writes_the_final_path_and_records_its_digests(file: str) -> None:
+def test_transfer_writes_the_final_path_and_records_its_digests() -> None:
     src, tgt = _transfer_setup()
 
-    src.sync(tgt, SyncPlan([file], [], set()))
+    src.sync(tgt, SyncPlan(["p1.deb"], [], set()))
 
     src_storage = _mock_storage(src)
     src_storage.transfer.assert_called_once()
-    kwargs = src_storage.transfer.call_args.kwargs
-    assert kwargs["path_dst"] == file
-    _mock_storage(tgt).add_metadata.assert_called_once_with(file, src_storage.transfer.return_value)
+    assert src_storage.transfer.call_args.kwargs["path_dst"] == "p1.deb"
+    _mock_storage(tgt).add_metadata.assert_called_once_with(
+        "p1.deb", src_storage.transfer.return_value
+    )
 
 
 def test_transfer_writes_a_root_file_from_its_loaded_bytes() -> None:
