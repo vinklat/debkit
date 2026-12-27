@@ -56,9 +56,14 @@ note right: unproven: copied indices the target lacks\nthat no load or parse pro
 ActionSync -> Src: sync(target, plan)
 loop each path in plan.copy
   Src -> Src: max_size = max_recorded_size(path) if digests are checked, else None
-  Src -> Tgt: transfer_from(SStor, path, max_size)
-  Tgt -> SStor: transfer(path, TStor)
-  alt transferred
+  alt path is a root Release file
+    Src -> Tgt: write_loaded(path, the bytes its load kept)
+    Tgt -> TStor: put(path, bytes)
+  else any other path
+    Src -> Tgt: transfer_from(SStor, path, max_size)
+    Tgt -> SStor: transfer(path, TStor)
+  end
+  alt written
     Tgt --> Src: digests
     opt digests are checked and no record verifies them
       Src -> Tgt: delete(path)

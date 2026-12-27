@@ -855,11 +855,12 @@ def _root_storage(files: dict[str, bytes]) -> MagicMock:
     return storage
 
 
-def test_load_root_records_the_digests_of_every_root_file() -> None:
-    """Sync binds each root copy to these bytes -> CRYPTO.md#verification-order."""
+def test_load_root_records_the_bytes_and_digests_of_every_root_file() -> None:
+    """Sync writes each root file from these bytes -> CRYPTO.md#verification-order."""
     r = RootRelease(_root_storage(_ROOT_FILES), _params())
     r.load()
 
+    assert r.root_files == _ROOT_FILES
     assert set(r.root_digests) <= ROOT_RELEASE_KEYS
     assert r.root_digests == {
         "Release": calc_digests(_ROOT_FILES["dists/bookworm/Release"]),
@@ -1104,6 +1105,7 @@ def test_load_root_without_a_keyring_parses_the_inrelease_body(files: dict[str, 
     assert r.filename == "dists/bookworm/InRelease"
     assert dict(r.fields) == {"Origin": "inline", "Date": "Sat, 07 Sep 2024 10:00:00 UTC"}
     assert r.root_digests["InRelease"] == calc_digests(_INRELEASE)
+    assert r.root_files == files  # as fetched, the signature included
 
     older = _dated({"Date": OLD_DATE})
     with pytest.raises(ReleaseFreshnessException, match="older than the target"):
@@ -1175,14 +1177,16 @@ def test_load_root_falls_back_to_latin_1_for_an_inrelease_body() -> None:
     assert r.fields["Origin"] == "Café"
 
 
-def test_reset_drops_the_root_digests() -> None:
+def test_reset_drops_the_root_files_and_digests() -> None:
 
     r = RootRelease(_root_storage(_ROOT_FILES), _params())
     r.load()
 
     assert r.root_digests
+    assert r.root_files
     r.reset()
     assert r.root_digests == {}
+    assert r.root_files == {}
 
 
 # ---------- Release dates

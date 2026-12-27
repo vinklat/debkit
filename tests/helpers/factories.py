@@ -251,6 +251,7 @@ def _attach_state(
     repo.release.verify_digests.return_value = False
     # no recorded size, so a transfer runs uncapped unless a test sets one
     repo.release.root_digests = {}
+    repo.release.root_files = {}
     repo.release.recorded_size.return_value = None
     listed = list(listed_indices or [])
     repo.release.listed_indices.side_effect = lambda: list(listed)

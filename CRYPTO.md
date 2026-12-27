@@ -34,7 +34,7 @@ Implemented by `GnuPG`, `cleartext_body`, and `canonical_text` in `repo/gnupg.py
 | `canonical_text(data)` | `data` with the line canonicalization of `cleartext_body`, so a detached `Release` compares with an `InRelease` body. |
 | `verify(data)` | Inline `InRelease` verification; returns `cleartext_body(data)`. |
 | `verify(data, detach_sign)` | Detached `Release` + `Release.gpg` verification; returns `data`. The signature is staged in a `tempfile.NamedTemporaryFile` removed when its context exits, even when staging it fails, because `python-gnupg` needs a path on disk. |
-| Root Release load | Fetches every root `Release`, `Release.gpg`, and `InRelease` present once and records their digests → [Verification order](#verification-order). |
+| Root Release load | Fetches every root `Release`, `Release.gpg`, and `InRelease` present once and keeps their bytes and digests → [Verification order](#verification-order). |
 | Root Release load, GPG verification on | Checks the inline and the detached form alike when both are present, since `sync` mirrors both. |
 | Root Release load, `InRelease` that `verify` refuses beside a verified `Release.gpg` | Loads with a warning, whatever the refusal except the framing in the next row, since gpg refuses cleartext envelopes apt accepts; the body comparison below still applies. |
 | Root Release load, the same `InRelease` with framing `cleartext_body` refuses | → `GPGVerifyException` (Read). |
@@ -90,9 +90,8 @@ hash-block layer over them is `repo/hashes.py`.
 3. Any `Release` digest block, root or per-component: a disjunction over one iterator, so which
    block answers is not observable.
 
-Step 1 binds a `sync` copy of a root Release file to the bytes its signature and freshness checks
-read; a source that serves other bytes for the copy fails the transfer → `ChecksumException`
-(Distrustful).
+A `sync` writes a root Release file from the bytes its signature and freshness checks read, never
+from a second fetch, so other bytes the source serves after the load do not reach the target.
 
 A signed `Release` owns every key in its digest block, so step 2 is skipped for such a key and the
 digest decides. A package index is remote metadata, and a stanza naming a listed index would

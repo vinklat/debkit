@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from typing import cast
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 import pytest
 from helpers.factories import (
@@ -26,6 +26,7 @@ from txstore import (
     StorageNotFoundException,
     StorageNotSupportedException,
     StorageTooLargeException,
+    calc_digests,
 )
 
 from debkit._escape import BRIEF_MAX, ERROR_MAX, brief_error, quote_brief
@@ -948,6 +949,40 @@ def test_transfer_writes_the_final_path_and_records_its_digests(file: str) -> No
     kwargs = src_storage.transfer.call_args.kwargs
     assert kwargs["path_dst"] == file
     _mock_storage(tgt).add_metadata.assert_called_once_with(file, src_storage.transfer.return_value)
+
+
+def test_transfer_writes_a_root_file_from_its_loaded_bytes() -> None:
+    """A second fetch could return other bytes than the checks read, and a failed write is
+    retried as any other -> CRYPTO.md#verification-order."""
+    path = "dists/bookworm/Release"
+    src, tgt = _transfer_setup()
+    src.release.root_files = {path: b"loaded"}
+    tgt_storage = _mock_storage(tgt)
+    tgt_storage.put.side_effect = [StorageException("boom"), None]
+
+    src.sync(tgt, SyncPlan([path], [], set()))
+
+    _mock_storage(src).transfer.assert_not_called()
+    assert tgt_storage.put.call_args_list == [call(path, b"loaded")] * 2
+    tgt_storage.add_metadata.assert_called_once_with(path, calc_digests(b"loaded"))
+
+
+def test_transfer_never_writes_the_root_release_to_a_payload_sharing_its_key() -> None:
+    """A stanza `Filename: Release` maps to the root file's Release key, yet names another path:
+    it is fetched as a payload, and refused since only the root digests answer for that key."""
+    src, tgt = _transfer_setup()
+    del src.verify_checksum  # the real check, which `_transfer_setup` stubs
+    src.release.root_files = {"dists/bookworm/Release": b"loaded"}
+    src.release.root_digests = {"Release": calc_digests(b"loaded")}
+    _mock_storage(src).transfer.return_value = calc_digests(b"payload")
+
+    with pytest.raises(ChecksumException, match="Content verify mismatch"):
+        src.sync(tgt, SyncPlan(["Release"], [], set()))
+
+    _mock_storage(src).transfer.assert_called_once()
+    tgt_storage = _mock_storage(tgt)
+    tgt_storage.put.assert_not_called()
+    tgt_storage.delete.assert_called_once_with("Release")
 
 
 def test_transfer_storage_exception_is_retried_then_fails_the_sync() -> None:

@@ -84,9 +84,11 @@ filtered by selection rules and by what the source actually publishes.
   they copy without that pass: no index can have changed, and with digests unchecked the pass would
   download every index again → [VALIDATION.md](../../VALIDATION.md#index-selection). A `Release.gpg`
   without a `Release` is skipped by the load, so it is never mirrored →
-  [CRYPTO.md](../../CRYPTO.md#gpg). Each copy must match the bytes the root Release load fetched, so
-  a source cannot pass the checks with one Release and serve another →
-  [CRYPTO.md](../../CRYPTO.md#verification-order).
+  [CRYPTO.md](../../CRYPTO.md#gpg). Each is written from the bytes the root Release load kept in
+  `RootRelease.root_files`, so a source cannot pass the checks with one Release and serve another,
+  and hosts serving different signatures do not fail the sync →
+  [CRYPTO.md](../../CRYPTO.md#verification-order). `root_files` is keyed by storage path, because
+  `release_key` also maps a payload named `Release` outside the layout to a root key.
 - An architecture token is matched only against the architectures the repository knows: the selected
   set plus the kept root Release tokens (`ReleaseSelection.declared.kept`), from the one selection
   `Repo._get_indices()` takes through `Repo._select()`, which logs its dropped tokens once per
@@ -180,20 +182,21 @@ dropped index-directory and too-deep `Components` tokens, and `tests/test_action
 that neither mirrors nor keeps its indices, the check that reads one as an orphan, and the sync that
 neither mirrors nor keeps one under an invalid `binary-<name>/` directory;
 `tests/test_action_sync.py` also covers the sync that copies only the root Release files for a
-replaced signature, with digests verified or not, the one that leaves a signature replaced after its
-copy to the next sync, and the one that only purges a dropped root file; `tests/test_repo_sync.py`
-covers the index set, skip, purge, and flat-layout behavior in `build_sync_lists`, its capped,
-once-per-repository, and quoted unsafe-path warnings, and the transfer skip in `sync`;
-`tests/test_argparser.py` and `tests/test_action_sync.py` cover the flag and its hand-off to both
-repo params; `tests/test_repo.py` covers `max_recorded_size` across Release blocks;
-`tests/test_repo_sync.py` covers the transfer cap and its refusal without retry;
-`tests/test_action_sync.py` refuses a loaded index past its recorded `Size` at the source load,
-before any copy; `tests/test_release.py` covers the `load_component` skip of an unlisted per-arch
-`Release`, and `tests/test_action_sync.py` covers the sync that neither mirrors one nor keeps one
-the target holds, and the check that reads one as an orphan; `tests/test_params.py` covers
-`is_own_tree_payload` and pins the nested-dist deviation, `tests/test_packages.py` and
-`tests/test_sources.py` the own-tree exemption and its `Sources` refusal, and
-`tests/test_action_sync.py` mirroring, keeping, and deleting own-tree payloads →
+replaced signature, with digests verified or not, the one that leaves a signature replaced after the
+load to the next sync, the one that writes the verified `Release` whatever a copy is served, and the
+one that only purges a dropped root file; `tests/test_repo_sync.py` covers the index set, skip,
+purge, and flat-layout behavior in `build_sync_lists`, its capped, once-per-repository, and quoted
+unsafe-path warnings, and the transfer skip in `sync`; `tests/test_argparser.py` and
+`tests/test_action_sync.py` cover the flag and its hand-off to both repo params;
+`tests/test_repo.py` covers `max_recorded_size` across Release blocks; `tests/test_repo_sync.py`
+covers the transfer cap and its refusal without retry, the root file written from its loaded bytes,
+and the payload sharing its Release key; `tests/test_action_sync.py` refuses a loaded index past its
+recorded `Size` at the source load, before any copy; `tests/test_release.py` covers the
+`load_component` skip of an unlisted per-arch `Release`, and `tests/test_action_sync.py` covers the
+sync that neither mirrors one nor keeps one the target holds, and the check that reads one as an
+orphan; `tests/test_params.py` covers `is_own_tree_payload` and pins the nested-dist deviation,
+`tests/test_packages.py` and `tests/test_sources.py` the own-tree exemption and its `Sources`
+refusal, and `tests/test_action_sync.py` mirroring, keeping, and deleting own-tree payloads →
 [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts

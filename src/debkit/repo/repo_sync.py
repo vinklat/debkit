@@ -369,7 +369,8 @@ class RepoSync(Repo):
     ) -> bool:
         """Transfer a file from this repo to another repo.
 
-        Save digests of the file in metadata.
+        Save digests of the file in metadata. A root Release file is written from the bytes its
+        load checked, never fetched again -> [CRYPTO.md](CRYPTO.md#verification-order).
 
         Args:
             file: The file to transfer.
@@ -391,13 +392,17 @@ class RepoSync(Repo):
         # a checked record bounds the copy, so an endless source body stops at its `Size`
         # -> [VALIDATION.md](VALIDATION.md#object-sizes)
         max_size = self.max_recorded_size(file) if self.params.verify_digests else None
+        loaded = self.release.root_files.get(file)
         try:
-            # only a checked record sets a cap, so a refusal contradicts it; a retry would
-            # read the same body
-            with refuse_past_recorded_size(file, max_size):
-                digests = target_repo.transfer_from(
-                    self.storage, file, path_dst=file, max_size=max_size
-                )
+            if loaded is not None:
+                digests = target_repo.write_loaded(file, loaded)
+            else:
+                # only a checked record sets a cap, so a refusal contradicts it; a retry would
+                # read the same body
+                with refuse_past_recorded_size(file, max_size):
+                    digests = target_repo.transfer_from(
+                        self.storage, file, path_dst=file, max_size=max_size
+                    )
         except StorageNotFoundException as exc:
             if missing_ok:
                 logger.debug(

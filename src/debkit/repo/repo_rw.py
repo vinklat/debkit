@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from txstore import (
     StorageException,
     StorageNotSupportedException,
+    calc_digests,
     compare_digests,
     normalize_digests,
 )
@@ -216,6 +217,22 @@ class RepoRW(Repo):
             Digests of the transferred object.
         """
         return source_storage.transfer(path_src, self.storage, path_dst=path_dst, max_size=max_size)
+
+    def write_loaded(self, path: str, data: bytes) -> dict[str, str]:
+        """Write bytes another repository already loaded into this repo's storage.
+
+        Args:
+            path: Destination path in this repo.
+            data: The bytes to write.
+
+        Raises:
+            StorageException: If the backend fails to write them.
+
+        Returns:
+            Digests of the written bytes.
+        """
+        self.storage.put(path, data)
+        return calc_digests(data)
 
     def metadata_agrees(self, path: str, digests: dict[str, str]) -> bool:
         """Report whether the stored metadata of `path` records `digests`.

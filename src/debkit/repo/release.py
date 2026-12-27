@@ -718,9 +718,11 @@ class RootRelease(Release):
     Attributes:
         gpg: The GnuPG object, None where none verifies or signs.
         root_digests: Release key → digests of each root Release file as the last load fetched it.
+        root_files: Storage path → bytes of the same files as fetched, signatures included.
     """
 
     root_digests: dict[str, dict[str, str]]
+    root_files: dict[str, bytes]
 
     def __init__(self, storage: Storage, params: RepoParams, gpg: GnuPG | None = None) -> None:
         """Initialize RootRelease object.
@@ -734,9 +736,10 @@ class RootRelease(Release):
         super().__init__(storage, params)
 
     def reset(self) -> None:
-        """Reset RootRelease object to defaults, dropping the fetched root digests too."""
+        """Reset RootRelease object to defaults, dropping the fetched root files too."""
         super().reset()
         self.root_digests = {}
+        self.root_files = {}
 
     def _put(self) -> bytes:
         """Write the layout's root `Release`, then sign it or drop its stale signatures.
@@ -939,8 +942,8 @@ class RootRelease(Release):
     def _load_root_files(self, use_inrelease: bool) -> bytes:
         """Fetch every root Release file once and check each signature present.
 
-        No digest block lists these files, so their digests are recorded here: a sync
-        copy must match the bytes this load fetched, not a second fetch of them
+        No digest block lists these files, so their bytes and digests are recorded here: a
+        sync writes the bytes this load fetched, never a second fetch of them
         -> [CRYPTO.md](CRYPTO.md#verification-order).
 
         Args:
@@ -965,6 +968,11 @@ class RootRelease(Release):
             except SizeLimitError as exc:
                 raise ReleaseReadException(f"{exc}.") from exc
         self.root_digests = {key: calc_digests(data) for key, data in raw.items()}
+        # by storage path: `release_key` also maps a payload named `Release` outside the layout
+        # to a root key, and that payload must not get these bytes
+        self.root_files = {
+            path: raw[self.params.release_key(path)] for path in self.found_indices_files
+        }
 
         if self.signature_mode is SignatureMode.VERIFY_AND_SIGN:
             has_detached = "Release" in raw and "Release.gpg" in raw
