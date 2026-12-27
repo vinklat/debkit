@@ -35,7 +35,10 @@ Implemented by `GnuPG`, `cleartext_body`, and `canonical_text` in `repo/gnupg.py
 | `verify(data)` | Inline `InRelease` verification; returns `cleartext_body(data)`. |
 | `verify(data, detach_sign)` | Detached `Release` + `Release.gpg` verification; returns `data`. The signature is staged in a `tempfile.NamedTemporaryFile` removed when its context exits, even when staging it fails, because `python-gnupg` needs a path on disk. |
 | Root Release load | Fetches every root `Release`, `Release.gpg`, and `InRelease` present once and records their digests → [Verification order](#verification-order). |
-| Root Release load, GPG verification on | Verifies the inline and the detached form alike when both are present, since `sync` mirrors both. |
+| Root Release load, GPG verification on | Checks the inline and the detached form alike when both are present, since `sync` mirrors both; a `Release.gpg` that fails refuses the load whatever the `InRelease` says. |
+| Root Release load, `InRelease` signature refused beside a verified `Release.gpg` | The `Release.gpg` decides, with a warning: gpg refuses cleartext envelopes apt accepts. The `InRelease` body is read through `cleartext_body` and must still match the `Release`, as below. |
+| Root Release load, `InRelease` signature refused without `Release.gpg` | → `GPGVerifyException` (Read). |
+| Mirrored `InRelease` with a refused signature | `sync` copies it as served, so apt clients of the mirror judge its signature as they would at the source. |
 | Root Release load, `Release.gpg` without `Release` | Signs nothing: skipped with a warning, so it is neither fetched nor mirrored. |
 | Root Release load, `InRelease` and `Release` both present | With GPG verification on, the `InRelease` body differs from `canonical_text` of the `Release` → `ChecksumException` (Distrustful): freshness reads one form, `sync` mirrors both, and apt prefers `InRelease`. |
 | Signature mode | `RootRelease.signature_mode` is the one place the GPG switch and the `GnuPG` combine: `VERIFY_AND_SIGN` (switch on, `GnuPG` set), `READ_SIGNED_UNVERIFIED` (switch on, no `GnuPG`: the `sync` target), `OFF` (`--skip-verify-gpg`). |
@@ -145,7 +148,8 @@ what an older Release no longer lists.
 ## Implementation rules
 
 - Stream payloads; never load a package only to digest it → [STYLE.md](STYLE.md#performance).
-- A verification failure stops the operation with a typed exception; never degrade to a warning.
+- A verification failure stops the operation with a typed exception; never degrade to a warning. The
+  one exception is an `InRelease` signature beside a verified `Release.gpg` → [GPG](#gpg).
 - Use txstore's digest helpers for normalization and comparison and `repo/hashes.py` for hash-block
   parsing; callers do not reimplement them.
 

@@ -260,7 +260,8 @@ class Repo:
                 selects no architecture.
             ReleaseReadException: The root Release is missing, too large, unsigned while
                 signatures are checked, or a Release holds an unreadable line.
-            GPGVerifyException: A signature fails, or an `InRelease` is malformed.
+            GPGVerifyException: `Release.gpg` fails, `InRelease` fails without a `Release.gpg`
+                to rely on, or `InRelease` is malformed.
             ChecksumException: A per-arch Release or index fails its digest, or the two signed
                 root forms differ.
             ComponentException: An architecture cannot be loaded and may not be skipped.

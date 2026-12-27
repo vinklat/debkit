@@ -15,7 +15,7 @@ from txstore import StorageFS, calc_digests
 
 from debkit._escape import quote_brief
 from debkit.repo import release as release_module
-from debkit.repo.gnupg import cleartext_body
+from debkit.repo.gnupg import GPGVerifyException, cleartext_body
 from debkit.repo.hashes import ChecksumException, HexDigests
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
 from debkit.repo.params import RepoParams
@@ -997,21 +997,81 @@ def test_load_root_without_a_keyring_does_not_compare_the_signed_forms() -> None
     assert r.fields["Origin"] == "detached"
 
 
-def test_load_root_refuses_an_inrelease_next_to_a_detached_release_that_fails_verification() -> (
-    None
-):
-    from debkit.repo.gnupg import GPGVerifyException
+def _refusing_gpg(*, inline: bool = False, detached: bool = False) -> MagicMock:
+    """`_accepting_gpg`, but refusing the signature forms named."""
+    gpg = _accepting_gpg()
+    accept = gpg.verify.side_effect
 
     def verify(data: bytes, detach_sign: bytes | None = None) -> bytes:
-        if detach_sign is None:
+        if inline if detach_sign is None else detached:
             raise GPGVerifyException("GPG not valid signature!")
-        return data
+        verified: bytes = accept(data, detach_sign)
+        return verified
 
-    gpg = MagicMock()
     gpg.verify.side_effect = verify
-    r = RootRelease(_root_storage(_ROOT_FILES), _params(verify_gpg=True), gpg=gpg)
+    return gpg
 
-    with pytest.raises(GPGVerifyException):
+
+def test_load_root_relies_on_the_detached_signature_when_the_inrelease_is_refused(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Regression #51: gpg refuses cleartext envelopes apt accepts, and the load stopped there
+    although `Release.gpg` authenticates the same content."""
+    r = RootRelease(
+        _root_storage(_ROOT_FILES), _params(verify_gpg=True), gpg=_refusing_gpg(inline=True)
+    )
+
+    with caplog.at_level(logging.WARNING):
+        r.load()
+
+    assert r.fields["Origin"] == "detached"
+    assert r.root_digests.keys() == ROOT_RELEASE_KEYS
+    assert (
+        "dists/bookworm/InRelease signature not accepted; relying on dists/bookworm/Release.gpg."
+        in caplog.text
+    )
+
+
+def test_load_root_refuses_a_refused_inrelease_that_differs_from_the_release() -> None:
+    """The detached signature vouches for the `InRelease` only as far as the bodies agree."""
+    files = {**_ROOT_FILES, "dists/bookworm/InRelease": make_clearsigned(b"Origin: other\n")}
+    r = RootRelease(_root_storage(files), _params(verify_gpg=True), gpg=_refusing_gpg(inline=True))
+
+    with pytest.raises(ChecksumException, match="different content"):
+        r.load()
+
+
+def test_load_root_refuses_a_refused_inrelease_with_unsigned_data() -> None:
+    inrelease = _ROOT_FILES["dists/bookworm/InRelease"] + b"unsigned tail\n"
+    files = {**_ROOT_FILES, "dists/bookworm/InRelease": inrelease}
+    r = RootRelease(_root_storage(files), _params(verify_gpg=True), gpg=_refusing_gpg(inline=True))
+
+    with pytest.raises(GPGVerifyException, match="after the signature"):
+        r.load()
+
+
+@pytest.mark.parametrize(
+    "absent",
+    [{"Release.gpg"}, {"Release.gpg", "Release"}],
+    ids=["beside-unsigned-release", "inrelease-only"],
+)
+def test_load_root_refuses_a_refused_inrelease_without_a_detached_signature(
+    absent: set[str],
+) -> None:
+    files = {k: v for k, v in _ROOT_FILES.items() if k.rpartition("/")[2] not in absent}
+    r = RootRelease(_root_storage(files), _params(verify_gpg=True), gpg=_refusing_gpg(inline=True))
+
+    with pytest.raises(GPGVerifyException, match="not valid signature"):
+        r.load()
+
+
+def test_load_root_refuses_a_bad_detached_signature_beside_a_good_inrelease() -> None:
+    """The fallback runs one way: both forms are mirrored, and `Release.gpg` must verify."""
+    r = RootRelease(
+        _root_storage(_ROOT_FILES), _params(verify_gpg=True), gpg=_refusing_gpg(detached=True)
+    )
+
+    with pytest.raises(GPGVerifyException, match="not valid signature"):
         r.load()
 
 
@@ -1054,8 +1114,6 @@ def test_load_root_without_a_keyring_hashes_the_body_the_source_hashes() -> None
 
 
 def test_load_root_without_a_keyring_refuses_a_malformed_inrelease() -> None:
-    from debkit.repo.gnupg import GPGVerifyException
-
     storage = _root_storage({"dists/bookworm/InRelease": _INRELEASE + b"unsigned tail\n"})
     with pytest.raises(GPGVerifyException, match="after the signature"):
         RootRelease(storage, _params(verify_gpg=True)).load()
