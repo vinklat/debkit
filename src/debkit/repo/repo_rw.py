@@ -118,7 +118,7 @@ class RepoRW(Repo):
         when no index of the own dist still lists it, loaded or not. A payload another dist
         sharing the root lists is kept, and so is every payload while another dist's claims are
         unknown. A path that is an index or a root Release file is no payload and is kept. The
-        indices the load left out are read only when a payload may be deleted
+        indices the load left out are read only when no loaded one still lists a dropped payload
         -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:

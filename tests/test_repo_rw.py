@@ -394,15 +394,11 @@ def _removed_foo(tmp_path: Path) -> RepoRW:
 
 
 # indices of the own dist that a load of `main` for `amd64` leaves out (#67)
-_unloaded_index = pytest.mark.parametrize(
-    "key",
-    [
-        "contrib/binary-amd64/Packages.gz",
-        "main/debug/binary-amd64/Packages.gz",
-        "main/binary-arm64/Packages.gz",
-    ],
-    ids=["component", "nested", "undeclared-arch"],
-)
+_UNLOADED_INDICES = [
+    pytest.param("contrib/binary-amd64/Packages.gz", id="component"),
+    pytest.param("main/debug/binary-amd64/Packages.gz", id="nested"),
+    pytest.param("main/binary-arm64/Packages.gz", id="undeclared-arch"),
+]
 
 
 def _index_listing(payload: str) -> bytes:
@@ -411,7 +407,7 @@ def _index_listing(payload: str) -> bytes:
     return gzip.compress(stanza.encode(), mtime=0)
 
 
-@_unloaded_index
+@pytest.mark.parametrize("key", _UNLOADED_INDICES)
 def test_remove_pkg_keeps_a_payload_an_unloaded_own_index_lists(
     tmp_path: Path, key: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -431,7 +427,9 @@ def test_remove_pkg_keeps_a_payload_an_unloaded_own_index_lists(
     assert (tmp_path / "dists/bookworm" / key).read_bytes() == index
 
 
-@_unloaded_index
+@pytest.mark.parametrize(
+    "key", [*_UNLOADED_INDICES, pytest.param("main/source/Sources.gz", id="source")]
+)
 def test_remove_pkg_deletes_a_payload_while_an_unloaded_own_index_is_absent(
     tmp_path: Path, key: str, caplog: pytest.LogCaptureFixture
 ) -> None:

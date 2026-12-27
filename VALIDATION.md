@@ -128,7 +128,8 @@ probed.
 | Unpublished entry | A selected path the source does not publish stays in the set, so it is never purged from the target | — |
 | Payload deletion | A payload dropped from one source index is deleted from the target only when no selected source index still lists it, so a shared `all` payload survives its removal from one architecture | — |
 | Remove payload deletion | `remove` deletes the payload of a dropped stanza only when no binary or source index of the own dist that the Release lists and storage holds still lists it, whether or not the source string or `Architectures` selects that index | — |
-| Remove unselected index | An index the load of `remove` left out or skipped is read only when a payload would be deleted, and is never written; one storage lacks claims nothing | Held but does not load → [Index loading](#index-loading), before any delete |
+| Remove unselected index | `remove` reads an index its load left out or skipped only when no loaded index still lists a dropped payload, even one another dist then keeps | Held but does not load → `remove` fails before any delete → [Index loading](#index-loading) |
+| Remove unselected index write | `remove` never writes an index its load left out or skipped | — |
 | Shared root | A componented root may hold other dists beside the own one, sharing `pool/`: a sync, `check --fix`, or `remove` never deletes a path under another `dists/<dist>/` | — |
 | Shared root payload | A sync, `check --fix`, or `remove` never deletes a payload another dist's index lists, except a corrupt one under the corrupt-payload row | — |
 | Shared root payload key | No source payload key lands under `dists/` except an own-tree payload → [Filename safety](#filename-safety) | — |
@@ -216,18 +217,19 @@ inherits, through the decoders in `repo/compress.py`.
 
 Implemented by `Component.load()` in `repo/component.py`, called through `Repo.load()` with an
 `IndexLoad` mode: `STRICT` for the `sync` source and shared-root claims, `WRITABLE` for `insert`,
-`remove`, and `check --fix`, `READ_ONLY` for the rest. Before a delete, `remove` calls it directly,
-`STRICT`, for the held indices its own load left out → [Index selection](#index-selection).
+`remove`, and `check --fix`, `READ_ONLY` for the rest. `remove` also calls it directly, `STRICT`,
+for the held indices its own load left out → [Index selection](#index-selection).
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
 | Unlisted index file | A per-arch `Release`, `Packages*`, or `Sources*` file the root Release digest block does not list is absent, as apt reads it: never probed or read, even with `--skip-verify`. | — |
-| Missing index | An arch whose root Release lists no `Packages*` file present in storage, or no `Sources*` file for `source`, is skipped; only a strict load refuses it. A form no codec reads, as `Packages.zst`, counts as missing. | Strict → `ComponentException` (Read) |
+| Missing index | An arch whose root Release lists no `Packages*` file present in storage, or no `Sources*` file for `source`, is skipped; only a strict load refuses it. | Strict → `ComponentException` (Read) |
+| Unsupported index form | A form no codec reads, as `Packages.zst`, counts as missing. | — |
 | Started index | `insert` starts a skipped binary arch's index with a fresh per-arch `Release`, written over any unlisted one and listed in the root Release; no other write touches an unlisted one. | — |
 | Unreadable index | An index that exists but does not decode, passes the size cap, or holds a bad `Sources` stanza, or a per-arch Release storage fails to read, stops `insert`, `remove`, and `check --fix`, which would replace that index or delete what it lists. | → `ComponentException` (Read) |
 | Index storage failure | Storage fails while reading an index that exists: a backend failure, not an unreadable index, so every mode stops, the skipping ones included. | → `StorageException` (Generic) |
 | Skipped unreadable index | `list`, `dump`, `stats`, `check` without `--fix`, and the `sync` target, which plans from the source, skip an unreadable index with a warning naming its cause, such as a refused redirect. | Logged |
-| Sources index | A mirrored `Sources` index is never written, so every non-strict load skips an unreadable one; `remove` then refuses to delete a payload → [Index selection](#index-selection). | Logged |
+| Sources index | A mirrored `Sources` index is never written, so every non-strict load skips an unreadable one. | Logged |
 | Index digest | A digest mismatch is never skipped; the `sync` target resets instead → [Index selection](#index-selection). | → `ChecksumException` (Distrustful) |
 
 ## Field names
