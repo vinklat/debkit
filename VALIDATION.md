@@ -226,6 +226,7 @@ directly, `STRICT`, for the held componented indices its own load left out or sk
 | -- | -- | -- |
 | Unlisted index file | A per-arch `Release`, `Packages*`, or `Sources*` file the root Release digest block does not list is absent, as apt reads it: never probed or read, even with `--skip-verify`. | — |
 | Missing index | An arch whose root Release lists no `Packages*` file present in storage, or no `Sources*` file for `source`, is skipped; only a strict load refuses it. | Strict → `ComponentException` (Read) |
+| Several index forms | The compressed forms of one index are taken as the same content: a load reads and verifies only the first one held, in the [compression preference](#repository-index-paths) order, and never compares them. | — |
 | Unsupported index form | A form no codec reads, as `Packages.zst`, counts as missing. | — |
 | Started index | `insert` starts a skipped binary arch's index with a fresh per-arch `Release`, written over any unlisted one and listed in the root Release; no other write touches an unlisted one. | — |
 | Unreadable index | An index that exists but does not decode, passes the size cap, or holds a bad `Sources` stanza, or a per-arch Release storage fails to read, stops `insert`, `remove`, and `check --fix`, which would replace that index or delete what it lists. | → `ComponentException` (Read) |
