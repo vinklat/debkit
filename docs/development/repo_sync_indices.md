@@ -24,7 +24,8 @@ kept), [STYLE.md](../../STYLE.md#logging) (capped warnings),
 | Layout prefix | `repo/params.py` | `RepoParams.indices_path()` maps a Release-relative key to a storage path |
 | Layout inverse | `repo/params.py` | `RepoParams.release_key()` maps a storage path back to its Release key |
 | Path safety | txstore | `is_unsafe_path()` rejects an unsafe index key → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
-| Source payloads | `repo/sources.py` | `Sources` expands each stanza so payload files join the package set, except an index or a root Release file → [VALIDATION.md](../../VALIDATION.md#index-selection) |
+| Source payloads | `repo/sources.py` | `Sources` expands each stanza into one package per payload file |
+| Release-owned paths | `repo/__init__.py` | `Repo._drop_release_owned()` keeps a binary or source stanza path that is an index or a root Release file out of the package set → [VALIDATION.md](../../VALIDATION.md#index-selection) |
 | Index tree payloads | `repo/params.py`, `repo/packages.py`, `repo/sources.py` | `RepoParams.is_index_tree_key()` reports a key under `dists/`: `Packages` drops and logs the stanza unless `RepoParams.is_own_tree_payload()` exempts it, `Sources` refuses its `Directory` → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Manifest | `repo/release.py` | `IndexEntry`, `Release.listed_indices()` over the digest block; `select_from_release()` → `ReleaseSelection`: the selected components and archs, the root Release `declared` tokens, and the `listed` index-path architectures → [VALIDATION.md](../../VALIDATION.md#architectures); it logs nothing → [STYLE.md](../../STYLE.md#logging) |
 | Selection | `repo/index_selection.py` | `IndexSelection.selects()` applies the selection rules to one key; `ComponentNames` splits it into its component and the rest, which the structural rules read → [VALIDATION.md](../../VALIDATION.md#index-selection) |
