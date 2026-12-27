@@ -434,7 +434,7 @@ def test_cleartext_body_rejects_malformed_framework(data: bytes) -> None:
 @pytest.mark.parametrize(
     "lines",
     [
-        ["", "c2ln", "bmF0dXJl", "=AAAA"],
+        ["", "c2ln", "bmF0dXJl", "=A+/9"],
         ["", "c2ln", "bmF0dXJl"],
         ["Version: BSN Pgp v1.0.0.0", "Comment: x", "", "c2lnbmF0dXJl"],
         ["X-Note: a", "Key2: b", "", "c2lnbmF0dXJl"],
@@ -451,6 +451,11 @@ def test_decode_armor_returns_the_binary_signature(lines: list[str]) -> None:
     [
         (["", "c2ln", "junk line!", "bmF0dXJl"], "not valid base64"),
         (["", "c2lnbmF0dXJl", "=AAAA", "c2ln"], "not valid base64"),
+        (["", "c2lnbmF0dXJl", "=AAAAxx"], "not valid base64"),
+        (["", "c2lnbmF0dXJl", "=AAA"], "not valid base64"),
+        (["", "c2lnbmF0dXJl", "=AA!A"], "not valid base64"),
+        (["", "c2lnbmF0dXJl", "=AAAA", "=AAAA"], "not valid base64"),
+        (["", "c2ln bmF0dXJl"], "not valid base64"),
         (["", "c2lnbmF0dXJ"], "not valid base64"),
         (["", "c2ln\xe9"], "not valid base64"),
         (["not a header", "", "c2ln"], "invalid headers"),
@@ -460,6 +465,11 @@ def test_decode_armor_returns_the_binary_signature(lines: list[str]) -> None:
     ids=[
         "junk-line",
         "data-after-checksum",
+        "text-after-checksum",
+        "short-checksum",
+        "checksum-not-base64",
+        "second-checksum",
+        "space-in-data",
         "bad-padding",
         "non-ascii",
         "bad-header",
@@ -471,6 +481,11 @@ def test_decode_armor_refuses_a_malformed_armor(lines: list[str], match: str) ->
     """gpg skips some of these and verifies the rest, and apt then refuses the mirrored file."""
     with pytest.raises(GPGVerifyException, match=match):
         _decode_armor(lines)
+
+
+def test_decode_armor_returns_nothing_from_an_armor_without_data() -> None:
+    """gpg then refuses the empty signature, as any other it cannot read."""
+    assert _decode_armor([""]) == b""
 
 
 @pytest.mark.parametrize(
