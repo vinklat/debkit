@@ -398,7 +398,7 @@ def test_release_load_relies_on_release_gpg_for_a_detached_signature_in_an_envel
         loaded.load()
 
     assert loaded.fields["Origin"] == "bookworm"
-    assert "InRelease signature not accepted" in caplog.text
+    assert "InRelease signature refused by gpg" in caplog.text
 
     storage.delete("dists/bookworm/Release.gpg")
     with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):

@@ -1025,20 +1025,29 @@ def test_load_root_relies_on_the_detached_signature_when_the_inrelease_is_refuse
         r.load()
 
     assert r.fields["Origin"] == "detached"
-    assert r.root_digests.keys() == ROOT_RELEASE_KEYS
-    assert (
-        "dists/bookworm/InRelease signature not accepted; relying on dists/bookworm/Release.gpg."
-        in caplog.text
-    )
+    # the served bytes, not the stripped body: a sync copy is checked against them
+    assert r.root_digests == {
+        path.rpartition("/")[2]: calc_digests(data) for path, data in _ROOT_FILES.items()
+    }
+    assert "dists/bookworm/InRelease signature refused by gpg" in caplog.text
+    assert "matches the Release verified by dists/bookworm/Release.gpg." in caplog.text
 
 
-def test_load_root_refuses_a_refused_inrelease_that_differs_from_the_release() -> None:
-    """The detached signature vouches for the `InRelease` only as far as the bodies agree."""
+def test_load_root_refuses_a_refused_inrelease_that_differs_from_the_release(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The detached signature vouches for the `InRelease` only as far as the bodies agree, so no
+    warning claims that they do."""
     files = {**_ROOT_FILES, "dists/bookworm/InRelease": make_clearsigned(b"Origin: other\n")}
     r = RootRelease(_root_storage(files), _params(verify_gpg=True), gpg=_refusing_gpg(inline=True))
 
-    with pytest.raises(ChecksumException, match="different content"):
+    with (
+        caplog.at_level(logging.WARNING),
+        pytest.raises(ChecksumException, match="different content"),
+    ):
         r.load()
+
+    assert "InRelease signature" not in caplog.text
 
 
 def test_load_root_refuses_a_refused_inrelease_with_unsigned_data() -> None:

@@ -970,20 +970,17 @@ class RootRelease(Release):
             has_detached = "Release" in raw and "Release.gpg" in raw
             if has_detached:
                 self._verify_gpg(raw["Release"], detach_sign=raw["Release.gpg"])
+            inline_refused = False
             if "InRelease" in raw:
                 try:
                     raw["InRelease"] = self._verify_gpg(raw["InRelease"])
                 except GPGVerifyException:
                     if not has_detached:
                         raise
-                    # gpg refuses envelopes apt accepts; the comparison below binds this body
-                    # to the verified `Release` -> [CRYPTO.md](CRYPTO.md#gpg)
+                    # gpg refuses envelopes apt accepts; the verified `Release` is what is parsed,
+                    # and this body must match it below -> [CRYPTO.md](CRYPTO.md#gpg)
                     raw["InRelease"] = cleartext_body(raw["InRelease"])
-                    logger.warning(
-                        "%s signature not accepted; relying on %s.",
-                        self.params.indices_path("InRelease"),
-                        self.params.indices_path("Release.gpg"),
-                    )
+                    inline_refused = True
             # only the parsed form is checked for freshness, and apt prefers `InRelease`,
             # so a mirrored pair must say the same -> [CRYPTO.md](CRYPTO.md#gpg)
             if (
@@ -992,6 +989,13 @@ class RootRelease(Release):
                 and raw["InRelease"] != canonical_text(raw["Release"])
             ):
                 raise ChecksumException("Release and InRelease carry different content.")
+            if inline_refused:
+                logger.warning(
+                    "%s signature refused by gpg, and apt may refuse it too; its content matches "
+                    "the Release verified by %s.",
+                    self.params.indices_path("InRelease"),
+                    self.params.indices_path("Release.gpg"),
+                )
         elif use_inrelease:
             # unverified, as under `--skip-verify-gpg` or for a sync target, yet the signed
             # body still holds the fields and the Date a source must not undercut
