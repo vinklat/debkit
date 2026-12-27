@@ -153,7 +153,7 @@ probed.
 | Later pass | A pass after the source changed mid-sync reloads the target through the transaction first, so agreement compares against the Release the previous pass staged | — |
 | Unsettled source | A source whose Release hash still differs after `MAX_UPDATED_REPO_RETRIES` (4) passes is not read again: the run commits the last pass, which matches the Release it loaded | Logged as a warning |
 | Payload naming an index | A stanza `Filename` a Release digest block also lists is an index, not a payload: it leaves the package set, so the rules above alone decide whether it is copied or purged and selection cannot disagree with the payload copy → [CRYPTO.md](CRYPTO.md#verification-order) | Dropped from the package set and logged |
-| Payload naming a root Release file | A stanza `Filename` that is the storage path of the root `Release`, `InRelease`, or `Release.gpg`, as a flat repository's can be, is not a payload, whether or not the load found the file; the root Release file rows above alone decide its copy and purge | Dropped from the package set and logged |
+| Payload naming a root Release file | A stanza `Filename` that is the storage path of the root `Release`, `InRelease`, or `Release.gpg`, as a flat repository's can be, is not a payload, whether or not the load found the file; the root Release file rows above decide its copy and purge | Dropped from the package set and logged |
 
 ## Index exclude globs
 

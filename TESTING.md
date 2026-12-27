@@ -76,7 +76,8 @@ not copied here.
 | Sync failed re-read | A source that no longer loads after a pass fails the run → [VALIDATION.md](VALIDATION.md#index-selection) and leaves a transactional target unchanged → [STORAGE.md](STORAGE.md#transaction-outcome). |
 | Sync dropped root file | A root Release file the source drops is purged; neither that sync nor the next copies anything. |
 | Sync index ownership | A stanza naming a Release-listed index is neither copied nor removed as a package, whichever side holds it, and the index set still purges one it drops → [VALIDATION.md](VALIDATION.md#index-selection). |
-| Sync root file ownership | In a flat layout, in a directory and at the root, a stanza naming a root Release file neither copies nor deletes it, whichever side holds the stanza; one the source does not publish is purged, and `check` does not report it missing → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync root file ownership | In a flat layout, in a directory and at the root, a stanza naming a root Release file neither copies nor deletes it, whichever side holds the stanza, and one the source does not publish is purged → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Check root file ownership | `check` does not report missing a root Release file that a flat stanza names and the repository does not publish → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync index Release skip | The Release-block skip with its metadata fallback → [VALIDATION.md](VALIDATION.md#index-selection) is asserted from both sides. |
 | Sync index recovery | The unpublished-entry, absent-entry, and unloaded-target rules → [VALIDATION.md](VALIDATION.md#index-selection) are each asserted, an absent index recovering with nothing else to sync. |
 | Sync shared root keep | On a real target root holding another dist, a sync and `check --fix` keep its tree and the payloads it lists → [VALIDATION.md](VALIDATION.md#index-selection). |
