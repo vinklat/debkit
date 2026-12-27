@@ -578,25 +578,26 @@ class Repo:
         return not (is_unsafe_path(entry.key) or is_unsafe_path(entry.path))
 
     def _payload_files(self) -> set[str]:
-        """Collect the parsed payload paths, dropping root Release files and any the Release owns.
+        """Collect the parsed payload paths, dropping the Release-owned ones.
 
         Returns:
-            Paths of every parsed package that is no root Release file and no Release-owned path.
+            Paths of every parsed package that is not Release-owned.
         """
         return self._drop_release_owned(str(pkg) for pkg in self.get_packages())
 
     def _drop_release_owned(self, paths: Iterable[str]) -> set[str]:
-        """Drop the stanza paths of root Release files and of what a Release digest block lists.
+        """Drop the Release-owned stanza paths.
 
-        A stanza `Filename` naming either is an index, not a payload: the index set
-        alone decides whether it is copied or purged, so index selection and the payload
-        copy and removal cannot disagree -> [VALIDATION.md](VALIDATION.md#index-selection).
+        Release-owned means a root Release file, which no digest block lists, or a path a
+        Release digest block lists. Either is an index, not a payload: the index set alone
+        decides whether it is copied or purged, so index selection and the payload copy and
+        removal cannot disagree -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
             paths: Stanza paths, as `str(Package)` gives them.
 
         Returns:
-            The paths that are no root Release file and that no Release digest block lists.
+            The paths that are not Release-owned.
         """
         ret: set[str] = set()
         # one walk of the Release blocks, not one per package
