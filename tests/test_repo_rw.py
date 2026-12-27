@@ -292,6 +292,24 @@ def test_transfer_from_lets_a_storage_failure_through(raised: StorageException) 
         repo.transfer_from(src, "incoming/foo.deb", max_size=7)
 
 
+def test_write_loaded_writes_the_bytes_and_returns_their_digests(tmp_path: Path) -> None:
+    repo = make_repo_rw(storage=StorageFS(str(tmp_path)), params=make_params())
+
+    digests = repo.write_loaded("dists/bookworm/Release", b"loaded")
+
+    assert (tmp_path / "dists/bookworm/Release").read_bytes() == b"loaded"
+    assert digests == txstore.calc_digests(b"loaded")
+
+
+def test_write_loaded_lets_a_storage_failure_through() -> None:
+    """The sync retries it as a failed transfer."""
+    repo, _release = _repo()
+    cast(MagicMock, repo.storage).put.side_effect = StorageException("down")
+
+    with pytest.raises(StorageException, match="down"):
+        repo.write_loaded("dists/bookworm/Release", b"loaded")
+
+
 def test_reset_clears_state() -> None:
     repo, release = _repo()
     repo.components = cast(dict[str, Component], {"main": MagicMock()})

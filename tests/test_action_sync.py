@@ -379,6 +379,23 @@ def _fs_action(
     return action
 
 
+def _sync_copies(action: ActionSync) -> list[str]:
+    """Run `action` and return every path its passes copied.
+
+    A source storage records only what is fetched for its copy, which a root Release file is not.
+    """
+    copied: list[str] = []
+    sync = action.source_repo.sync
+
+    def recorded(target_repo: RepoRW, plan: SyncPlan) -> None:
+        copied.extend(plan.copy)
+        sync(target_repo, plan)
+
+    with patch.object(action.source_repo, "sync", side_effect=recorded):
+        action.sync()
+    return copied
+
+
 def test_sync_logs_each_release_token_warning_once(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -444,48 +461,68 @@ def test_sync_refuses_an_index_past_its_recorded_size(tmp_path: Path) -> None:
     assert not (tmp_path / "tgt" / "pool").exists()
 
 
-class _SwapReleaseOnceFS(StorageFS):
-    """Serve other bytes for the first stream of the root Release, as a hostile source may."""
+class _SwapReleaseCopyFS(StorageFS):
+    """Serve other bytes to every copy of the root Release, as a hostile source may."""
 
     def __init__(self, base_dir: str, swapped: bytes) -> None:
         super().__init__(base_dir)
-        self.swapped: bytes | None = swapped
-        self._release_streams = 0
+        self.swapped = swapped
+        self._copying = False
+
+    def transfer(self, *args: Any, **kwargs: Any) -> dict[str, str]:
+        self._copying = True
+        try:
+            return super().transfer(*args, **kwargs)
+        finally:
+            self._copying = False
 
     def get_stream(self, path: str) -> IO[bytes]:
-        # the load reads the Release first; the swap targets the copy stream after it
-        if path == f"{_PREFIX}/Release":
-            self._release_streams += 1
-            if self._release_streams == 2 and self.swapped is not None:
-                data, self.swapped = self.swapped, None
-                return io.BytesIO(data)
+        if self._copying and path == f"{_PREFIX}/Release":
+            return io.BytesIO(self.swapped)
         return super().get_stream(path)
 
 
-@pytest.mark.parametrize(
-    "swapped_date",
-    ["Sat, 01 Aug 2026 00:00:00 UTC", "Fri, 01 Oct 2100 00:00:00 UTC"],
-    ids=["older-signed-release", "forged-future-release"],
-)
-def test_sync_refuses_a_root_release_copy_that_differs_from_the_verified_one(
-    tmp_path: Path, swapped_date: str
+@pytest.mark.parametrize("verify_digests", [True, False])
+def test_sync_writes_the_root_release_it_verified_not_the_one_a_copy_is_served(
+    tmp_path: Path, verify_digests: bool
 ) -> None:
-    """Freshness was checked on the loaded bytes; the copy must be those bytes."""
-    _write_tree(tmp_path / "src", "Thu, 01 Oct 2026 00:00:00 UTC", "3")
+    """Signature and freshness were checked on the loaded bytes, so the target gets those bytes,
+    even where no digest check would catch others."""
+    date = "Thu, 01 Oct 2026 00:00:00 UTC"
+    _write_tree(tmp_path / "src", date, "3")
     _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
-    real = (tmp_path / "src" / _PREFIX / "Release").read_bytes()
-    target_before = (tmp_path / "tgt" / _PREFIX / "Release").read_bytes()
+    verified = (tmp_path / "src" / _PREFIX / "Release").read_bytes()
+    forged = verified.replace(date.encode(), b"Fri, 01 Oct 2100 00:00:00 UTC")
+    assert forged != verified
+    source = _SwapReleaseCopyFS(str(tmp_path / "src"), forged)
 
-    swapping = _SwapReleaseOnceFS(
-        str(tmp_path / "src"), real.replace(b"Thu, 01 Oct 2026 00:00:00 UTC", swapped_date.encode())
+    _fs_action(source, tmp_path / "tgt", verify_digests=verify_digests).sync()
+
+    assert (tmp_path / "tgt" / _PREFIX / "Release").read_bytes() == verified
+    assert (tmp_path / "tgt" / payload_path("foo", "3")).exists()
+
+
+def test_sync_refuses_a_payload_sharing_the_root_release_key(tmp_path: Path) -> None:
+    """A stanza `Filename: Release` maps to the root file's Release key, yet names another path:
+    it is fetched as a payload, never written from the loaded Release, and refused."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    payload = b"payload"
+    stanza = (
+        "Package: evil\nVersion: 1\nArchitecture: amd64\nFilename: Release\n"
+        f"Size: {len(payload)}\nSHA256: {hashlib.sha256(payload).hexdigest()}\n"
     )
-    action = _fs_action(swapping, tmp_path / "tgt")
+    index = gzip.compress(stanza.encode(), mtime=0)
+    write_dist(src, detached_signature=True, indices={"main/binary-amd64/Packages.gz": index})
+    (src / "Release").write_bytes(payload)
+    _write_tree(tgt, "Tue, 01 Sep 2026 00:00:00 UTC", "2")
+    before = _objects(tgt)
+    source = _RecordingFS(str(src))
 
-    with pytest.raises(ChecksumException, match="Release"):
-        action.sync()
+    with pytest.raises(ChecksumException, match="Content verify mismatch in 'Release'"):
+        _fs_action(source, tgt).sync()
 
-    assert (tmp_path / "tgt" / _PREFIX / "Release").read_bytes() == target_before
-    assert (tmp_path / "tgt" / "pool/main/f/foo/foo_2_amd64.deb").exists()
+    assert source.transferred == ["Release"]
+    assert _objects(tgt) == before
 
 
 @pytest.mark.parametrize("separator", [b"\n\n\n", b"\r\n\r\n"], ids=["blank-run", "crlf-blank"])
@@ -1181,15 +1218,12 @@ def test_sync_copies_a_replaced_signature_over_an_unchanged_release(
     _fs_action(StorageFS(str(src)), tgt).sync()
     signed = (dist / replaced).read_bytes().replace(b"sig", b"new sig")
     (dist / replaced).write_bytes(signed)
-    source = _RecordingFS(str(src))
 
-    _fs_action(source, tgt).sync()
+    copied = _sync_copies(_fs_action(StorageFS(str(src)), tgt))
 
     assert (tgt / _PREFIX / replaced).read_bytes() == signed
-    assert sorted(source.transferred) == sorted(f"{_PREFIX}/{name}" for name in forms)
-    source.transferred.clear()
-    _fs_action(source, tgt).sync()
-    assert source.transferred == []
+    assert sorted(copied) == sorted(f"{_PREFIX}/{name}" for name in forms)
+    assert _sync_copies(_fs_action(StorageFS(str(src)), tgt)) == []
 
 
 @pytest.mark.parametrize("verify_digests", [True, False])
@@ -1205,13 +1239,12 @@ def test_sync_copies_only_the_root_files_for_a_new_signature(
     _fs_action(StorageFS(str(src)), tgt, verify_digests=verify_digests).sync()
     (src / _PREFIX / contents).unlink()
     (src / _PREFIX / "Release.gpg").write_bytes(b"new signature")
-    source = _RecordingFS(str(src))
 
-    _fs_action(source, tgt, verify_digests=verify_digests).sync()
+    copied = _sync_copies(_fs_action(StorageFS(str(src)), tgt, verify_digests=verify_digests))
 
     assert (tgt / _PREFIX / "Release.gpg").read_bytes() == b"new signature"
     assert (tgt / _PREFIX / contents).read_bytes() == b"c"
-    assert sorted(source.transferred) == [f"{_PREFIX}/Release", f"{_PREFIX}/Release.gpg"]
+    assert sorted(copied) == [f"{_PREFIX}/Release", f"{_PREFIX}/Release.gpg"]
 
 
 @pytest.mark.parametrize(
@@ -1231,48 +1264,83 @@ def test_sync_only_purges_a_root_file_the_source_drops(
     for name in dropped:
         (dist / name).unlink()
     root_files = {"Release", "Release.gpg", "InRelease"}
-    source = _RecordingFS(str(src))
 
-    _fs_action(source, tgt).sync()
+    copied = _sync_copies(_fs_action(StorageFS(str(src)), tgt))
 
     left = {name for name in root_files if (tgt / _PREFIX / name).exists()}
     assert left == root_files - set(dropped)
     assert (tgt / payload_path("foo", "3")).exists()
-    assert source.transferred == []
-    _fs_action(source, tgt).sync()
-    assert source.transferred == []
+    assert copied == []
+    assert _sync_copies(_fs_action(StorageFS(str(src)), tgt)) == []
 
 
-class _ReplaceAfterCopyFS(StorageFS):
-    """`StorageFS` that replaces one of its objects right after a sync first copied it."""
+class _ReplaceAfterReadFS(StorageFS):
+    """`StorageFS` that replaces one of its objects right after it is first read.
 
-    def __init__(self, base_dir: str, path: str, data: bytes) -> None:
+    It deletes the object when `data` is None.
+    """
+
+    def __init__(self, base_dir: str, path: str, data: bytes | None) -> None:
         super().__init__(base_dir)
         self.path = path
-        self.data: bytes | None = data
+        self.data = data
+        self._read = False
 
-    def transfer(self, path_src: str, *args: Any, **kwargs: Any) -> dict[str, str]:
-        digests = super().transfer(path_src, *args, **kwargs)
-        if path_src == self.path and self.data is not None:
-            data, self.data = self.data, None
-            self.put(path_src, data)
-        return digests
+    def get_stream(self, path: str) -> IO[bytes]:
+        if path != self.path or self._read:
+            return super().get_stream(path)
+        self._read = True
+        with super().get_stream(path) as stream:
+            first = stream.read()
+        if self.data is None:
+            self.delete(path)
+        else:
+            self.put(path, self.data)
+        return io.BytesIO(first)
 
 
-def test_sync_leaves_a_signature_replaced_after_its_copy_to_the_next_sync(tmp_path: Path) -> None:
-    """The re-read after a pass compares the Release content alone, so it starts no second pass."""
+def test_sync_leaves_a_signature_replaced_after_the_load_to_the_next_sync(tmp_path: Path) -> None:
+    """Regression: the copy fetched the signature again, so one replaced since the load, or
+    served by another host, failed the sync. The re-read after a pass compares the Release
+    content alone, so it starts no second pass either."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     write_dist(src, packages={"foo": "3"}, detached_signature=True)
     signature = f"{_PREFIX}/Release.gpg"
-    old = (src / signature).read_bytes()
-    source = _ReplaceAfterCopyFS(str(src), signature, b"new signature")
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    (src / signature).write_bytes(b"loaded signature")
+    source = _ReplaceAfterReadFS(str(src), signature, b"later signature")
 
     _fs_action(source, tgt).sync()
 
-    assert (src / signature).read_bytes() == b"new signature"
-    assert (tgt / signature).read_bytes() == old
+    assert (src / signature).read_bytes() == b"later signature"
+    assert (tgt / signature).read_bytes() == b"loaded signature"
     _fs_action(source, tgt).sync()
-    assert (tgt / signature).read_bytes() == b"new signature"
+    assert (tgt / signature).read_bytes() == b"later signature"
+
+
+def test_sync_fails_when_the_source_loses_its_only_signature_before_the_re_read(
+    tmp_path: Path,
+) -> None:
+    """The copy needs no second fetch, yet the re-read after the pass stays as strict as the
+    first load -> VALIDATION.md#index-selection."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_tree(src, "Thu, 01 Oct 2026 00:00:00 UTC", "3")
+    _write_tree(tgt, "Tue, 01 Sep 2026 00:00:00 UTC", "2")
+    before = (tgt / _PREFIX / "Release").read_bytes()
+    source = _ReplaceAfterReadFS(str(src), f"{_PREFIX}/Release.gpg", None)
+    action = _fs_action(source, tgt)
+
+    with (
+        patch.object(action.source_repo, "sync", wraps=action.source_repo.sync) as copy_pass,
+        pytest.raises(ReleaseReadException, match="signature file missing") as excinfo,
+    ):
+        action.sync()
+
+    copy_pass.assert_called_once()
+    assert excinfo.value.__notes__ == [ROLLED_BACK_NOTE]
+    assert (tgt / _PREFIX / "Release").read_bytes() == before
+    assert (tgt / payload_path("foo", "2")).exists()
+    assert not (tgt / payload_path("foo", "3")).exists()
 
 
 def test_sync_then_check_finds_the_mirror_consistent(tmp_path: Path) -> None:
