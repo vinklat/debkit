@@ -309,12 +309,16 @@ has the last word on trust, and the two files must say the same → [CRYPTO.md](
 | good | good or refused | malformed, as with text after the signature | stops: `Can't read repository.` |
 | refused | any | any | stops: `Can't read repository.` |
 
-With only one of the two, that signature must be good; with neither, debkit stops with
-`Can't read repository.` Every command that reads a repository follows these rules, except for the
-target of a `sync`, which is read unverified. A `sync` that stops leaves the target unchanged.
+With only one of the two, that signature must be good, and an `InRelease` must still say the same as
+a `Release` beside it, or debkit stops with `Distrustful object.` With neither signature, debkit
+stops with `Can't read repository.` Every command that reads a repository follows these rules,
+except for the target of a `sync`, which is read unverified. A `sync` that stops leaves the target
+unchanged.
 
-**The warning.** gpg refuses the layout of some `InRelease` files that apt accepts, so debkit relies
-on `Release.gpg` and goes on (the second message is one log line, wrapped here):
+**The warning.** gpg refused the `InRelease` signature, so debkit relies on `Release.gpg` and goes
+on. Often gpg refuses a file layout that apt accepts, but the `InRelease` may also be signed with a
+key that has expired or is missing from your trusted keyring; import a missing key first. The second
+message is one log line, wrapped here:
 
 ```text
 WARNING gpg returned a non-zero error code: 1
@@ -335,7 +339,9 @@ debkit sync --indices-only
 ```
 
 **`Can't read repository.`** with `GPG not valid signature!` most often means that the signing key
-is missing from the trusted keyring or has expired. gpg's own reason is logged at debug level:
+is missing from the trusted keyring or has expired. Import the repository's current key, the way the
+[quick start](../../README.md#quick-start) does. gpg's own reason is logged at debug level, where
+`ERRSIG` usually means a missing key, `EXPKEYSIG` an expired one, and `BADSIG` a changed file:
 
 ```bash
 debkit --log-level DEBUG sync

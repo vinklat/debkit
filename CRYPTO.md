@@ -36,7 +36,7 @@ Implemented by `GnuPG`, `cleartext_body`, and `canonical_text` in `repo/gnupg.py
 | `verify(data, detach_sign)` | Detached `Release` + `Release.gpg` verification; returns `data`. The signature is staged in a `tempfile.NamedTemporaryFile` removed when its context exits, even when staging it fails, because `python-gnupg` needs a path on disk. |
 | Root Release load | Fetches every root `Release`, `Release.gpg`, and `InRelease` present once and records their digests → [Verification order](#verification-order). |
 | Root Release load, GPG verification on | Checks the inline and the detached form alike when both are present, since `sync` mirrors both. |
-| Root Release load, `InRelease` that `verify` refuses beside a verified `Release.gpg` | Loads with a warning, whatever the refusal below, since gpg refuses cleartext envelopes apt accepts; its body must still match the `Release`, as when both are present. |
+| Root Release load, `InRelease` that `verify` refuses beside a verified `Release.gpg` | Loads with a warning, whatever the refusal except the framing in the next row, since gpg refuses cleartext envelopes apt accepts; the body comparison below still applies. |
 | Root Release load, the same `InRelease` with framing `cleartext_body` refuses | → `GPGVerifyException` (Read). |
 | Root Release load, `Release.gpg` without `Release` | Signs nothing: skipped with a warning, so it is neither fetched nor mirrored. |
 | Root Release load, `InRelease` and `Release` both present | With GPG verification on, the `InRelease` body differs from `canonical_text` of the `Release` → `ChecksumException` (Distrustful): freshness reads one form, `sync` mirrors both, and apt prefers `InRelease`. |
