@@ -959,20 +959,17 @@ class RootRelease(Release):
         Returns:
             The verified content of the file to parse.
         """
-        raw: dict[str, bytes] = {}
+        fetched: dict[str, bytes] = {}
         for path in self.found_indices_files:
             try:
-                raw[self.params.release_key(path)] = read_capped(
-                    self.storage, path, MAX_RELEASE_BYTES
-                )
+                fetched[path] = read_capped(self.storage, path, MAX_RELEASE_BYTES)
             except SizeLimitError as exc:
                 raise ReleaseReadException(f"{exc}.") from exc
-        self.root_digests = {key: calc_digests(data) for key, data in raw.items()}
         # by storage path: `release_key` also maps a payload named `Release` outside the layout
         # to a root key, and that payload must not get these bytes
-        self.root_files = {
-            path: raw[self.params.release_key(path)] for path in self.found_indices_files
-        }
+        self.root_files = fetched
+        raw = {self.params.release_key(path): data for path, data in fetched.items()}
+        self.root_digests = {key: calc_digests(data) for key, data in raw.items()}
 
         if self.signature_mode is SignatureMode.VERIFY_AND_SIGN:
             has_detached = "Release" in raw and "Release.gpg" in raw
