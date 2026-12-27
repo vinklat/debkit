@@ -46,7 +46,7 @@ loop up to MAX_UPDATED_REPO_RETRIES passes
   end
 
   ActionSync -> Src: load(STRICT)
-  Src --> ActionSync: release.content_sha256
+  Src --> ActionSync: release.content_sha256,\nor raises when the source no longer loads
   break release.content_sha256 unchanged by the pass
     note over ActionSync: source settled
   end
@@ -70,8 +70,8 @@ ActionSync -> Src: diff(target_before)
 Src --> ActionSync: ret_diff
 ActionSync --> Caller: brief / json output
 
-alt ChecksumException from sync, or ReleaseFreshnessException from check_fresh_against
-  Src --> ActionSync: ChecksumException / ReleaseFreshnessException
+alt ChecksumException from sync, ReleaseFreshnessException from check_fresh_against,\nor a source load that fails
+  Src --> ActionSync: the exception
   ActionSync -> CM: __exit__(exc)
   CM -> TStor: transaction_discard()
   CM -> TStor: history_lock release\n[no history record written]

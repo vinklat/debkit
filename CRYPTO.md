@@ -39,6 +39,7 @@ Implemented by `GnuPG`, `cleartext_body`, and `canonical_text` in `repo/gnupg.py
 | Root Release load, `InRelease` that `verify` refuses beside a verified `Release.gpg` | Loads with a warning, whatever the refusal except the framing in the next row, since gpg refuses cleartext envelopes apt accepts; the body comparison below still applies. |
 | Root Release load, the same `InRelease` with framing `cleartext_body` refuses | → `GPGVerifyException` (Read). |
 | Root Release load, `Release.gpg` without `Release` | Signs nothing: skipped with a warning, so it is neither fetched nor mirrored. |
+| Root Release load, GPG verification on, neither `Release.gpg` nor `InRelease` present | → `ReleaseReadException` (Read). |
 | Root Release load, `InRelease` and `Release` both present | With GPG verification on, the `InRelease` body differs from `canonical_text` of the `Release` → `ChecksumException` (Distrustful): freshness reads one form, `sync` mirrors both, and apt prefers `InRelease`. |
 | Mirrored `InRelease` with a refused signature | `sync` copies it as served, so apt clients of the mirror judge its signature themselves; one the source repairs later → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Signature mode | `RootRelease.signature_mode` is the one place the GPG switch and the `GnuPG` combine: `VERIFY_AND_SIGN` (switch on, `GnuPG` set), `READ_SIGNED_UNVERIFIED` (switch on, no `GnuPG`: the `sync` target), `OFF` (`--skip-verify-gpg`). |
@@ -82,8 +83,8 @@ hash-block layer over them is `repo/hashes.py`.
 
 1. `Release`, `InRelease`, and `Release.gpg` are answered by the digests of the bytes the root
    Release load fetched, and by nothing else: no digest block lists them, a stanza cannot vouch for
-   them, and a file the load did not fetch fails; a failed `sync` transfer → `ChecksumException`
-   (Distrustful).
+   them, and a file the load did not fetch fails; a `sync` payload that shares one of their Release
+   keys, as `Filename: Release` does, and holds other bytes → `ChecksumException` (Distrustful).
 2. A matching entry in any component package index, whatever the path's suffix, but only for a path
    no `Release` digest block lists: each container keys by the `Filename` field it parsed, so a path
    no index names misses and falls through.

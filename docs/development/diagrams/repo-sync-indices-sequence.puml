@@ -69,7 +69,7 @@ loop each path in plan.copy
       Src -> Tgt: delete(path)
       Src --> ActionSync: ChecksumException
     end
-  else past max_size
+  else past max_size (never a root Release file)
     Src --> ActionSync: ChecksumException\n[copy stopped at the cap; not retried]
   else StorageNotFoundException, path in plan.unproven
     note right of Src: skipped, logged at debug,\nnever retried

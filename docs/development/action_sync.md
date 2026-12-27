@@ -47,9 +47,9 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
 - The source repository is re-read after each pass until its `Release` content hash is stable, so a
   source whose content changes during the mirror is synced again rather than left inconsistent; a
   signature replaced alone by one that still verifies is left to the next sync. A source that no
-  longer loads, as with its only signature removed, fails the run. After `MAX_UPDATED_REPO_RETRIES`
-  passes the run stops re-reading, logs a warning, and commits the last pass, which matches the
-  Release it loaded → [VALIDATION.md](../../VALIDATION.md#index-selection).
+  longer loads, as when its only signature is removed with GPG verification on, fails the run. After
+  `MAX_UPDATED_REPO_RETRIES` passes the run stops re-reading, logs a warning, and commits the last
+  pass, which matches the Release it loaded → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - With GPG verification on, each pass checks the source Release against the loaded target Release
   before building its lists, so an expired or older source fails the run instead of purging newer
   target objects. Each check floors on the `Date` `_load_target` reads before any reset, so a target
@@ -87,19 +87,20 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
 
 ## Testing notes
 
-`tests/test_action_sync.py` covers the retry loop, checksum abort, the per-pass freshness check and
-its skips, a target `Date` floor read in any case, transaction wiring, `--verify-existing`, and the
-refusal of a payload and an index past their recorded `Size` on a real tree; `tests/test_release.py`
-covers each freshness rule, with `Date` and `Valid-Until` read in any case;
-`tests/test_repo_sync.py` covers list building and transfer, including the recorded-`Size` cap and
-its refusal without retry, and the capped warnings for payloads whose source digests disagree;
-`tests/test_repo.py` covers `max_recorded_size`; `tests/test_action_sync.py` also covers that the
-source follows redirects and the sync target never does; `tests/test_action.py` covers the note
-`recorded_write` leaves for each transaction outcome and the `Transaction closed.` log;
-`tests/test_action_sync.py` covers a `check --fix` that commits and still fails;
-`tests/test_cli_main.py` covers how the CLI reports the notes and the Lock group a lock timeout
-exits through → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
-[TESTING.md](../../TESTING.md#required-coverage).
+`tests/test_action_sync.py` covers the retry loop, the re-read that fails the run when the source
+lost its only signature, checksum abort, the per-pass freshness check and its skips, a target `Date`
+floor read in any case, transaction wiring, `--verify-existing`, and the refusal of a payload and an
+index past their recorded `Size` on a real tree; `tests/test_release.py` covers each freshness rule,
+with `Date` and `Valid-Until` read in any case; `tests/test_repo_sync.py` covers list building and
+transfer, including the recorded-`Size` cap and its refusal without retry, and the capped warnings
+for payloads whose source digests disagree; `tests/test_repo.py` covers `max_recorded_size`;
+`tests/test_repo_rw.py` covers `write_loaded`, its storage failure included;
+`tests/test_action_sync.py` also covers that the source follows redirects and the sync target never
+does; `tests/test_action.py` covers the note `recorded_write` leaves for each transaction outcome
+and the `Transaction closed.` log; `tests/test_action_sync.py` covers a `check --fix` that commits
+and still fails; `tests/test_cli_main.py` covers how the CLI reports the notes and the Lock group a
+lock timeout exits through → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage
+→ [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 
