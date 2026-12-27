@@ -324,6 +324,12 @@ is missing from the trusted keyring or has expired. Import the repository's curr
 debkit --log-level DEBUG sync
 ```
 
+**`Can't read repository.`** with a message about the `Signed file`, `Signed message`, or
+`Signature armor` means that the signed file itself is at fault, so importing a key does not help.
+Either the source made the file wrong, or someone changed it on the server or on the way to you. Try
+again later; if it stays, tell the repository's owner. Do not turn GPG verification off to get past
+it.
+
 **`Distrustful object.`** with `Release and InRelease carry different content.` means that the two
 files are out of step, as when the source is being updated. Try again later; if it stays, tell the
 repository's owner, since one of the files may have been changed after signing.
