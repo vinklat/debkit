@@ -45,9 +45,9 @@ is in [examples.md](../guides/examples.md#remove-packages).
   through `target.save()`, and only when the diff is non-empty.
 - The target URL may name fewer components than the Release lists, and `Architectures` fewer
   architectures. When no loaded index of a componented layout still lists a dropped payload,
-  `RepoRW._unloaded_payloads()` loads the held ones among those indices, and any the first load
-  skipped, for what they list, and never saves them; one that does not load discards the
-  transaction. A flat layout consults only its loaded indices →
+  `RepoRW._unloaded_payloads()` loads every index storage holds that the first load left out or
+  skipped, for what it lists, and never saves it; one that does not load discards the transaction. A
+  flat layout consults only its loaded indices →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
 - Every dist of a componented root shares `pool/`, so in the same case `remove_pkg` also asks
   `RepoRW.shared_root()` which payloads another dist claims and deletes only what
