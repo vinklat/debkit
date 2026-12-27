@@ -68,7 +68,7 @@ not copied here.
 | Sync index publication | An unproven index the source lacks is skipped at transfer while a proven one fails the run → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync flat layouts | The flat layouts round-trip their prefix through `release_key`. |
 | Sync index copying | An index whose target digests match is skipped, and a stale one is recopied. |
-| Sync root Release copy | The root Release files copy only as the bytes their load verified, and only when both signed forms agree. |
+| Sync root Release copy | The root Release files copy only as the bytes their load fetched, and only when both signed forms agree. |
 | Sync forced indices | A source Release hash change forces indices with no package diff. |
 | Sync index ownership | A stanza naming a Release-listed index is neither copied nor removed as a package, whichever side holds it, and the index set still purges one it drops → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync index Release skip | The Release-block skip with its metadata fallback → [VALIDATION.md](VALIDATION.md#index-selection) is asserted from both sides. |
@@ -82,7 +82,10 @@ not copied here.
 | Remove shared root | On a real root holding another dist, `remove` keeps a payload it lists, deletes one only the own dist lists, and keeps every payload while its index is missing → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Validation | Every documented boundary rule, success and failure. |
 | Crypto GPG | GPG verify and sign paths and the skip-verify branches. |
-| Crypto real gpg | `tests/test_gnupg_real.py` on throwaway homes from `tests/helpers/gpg.py`: clearsigned and detached, tampered data, a signer outside the keyring and a home whose `gpg.conf` would retrieve or import its key or add a keyring holding it, right and wrong passphrase, and the armor framing `cleartext_body` refuses. |
+| Crypto `InRelease` fallback | A refused `InRelease` signature loads with a warning beside a verified `Release.gpg`, and is refused with a different body, malformed framing, or no `Release.gpg`; a `Release.gpg` that fails is refused beside a good `InRelease` → [CRYPTO.md](CRYPTO.md#gpg). |
+| Crypto real gpg | `tests/test_gnupg_real.py` on throwaway homes from `tests/helpers/gpg.py`: clearsigned and detached, tampered data, right and wrong passphrase, and the armor framing `cleartext_body` refuses. |
+| Crypto real gpg keyring | A signer outside the keyring, and a home whose `gpg.conf` would retrieve or import its key or add a keyring holding it. |
+| Crypto real gpg fallback | A detached signature in a cleartext envelope, with and without `Release.gpg` → [CRYPTO.md](CRYPTO.md#gpg). |
 | Crypto checksums | The checksum source order `Repo.verify_checksum` walks; hash-block parsing and `HexDigests` in `repo/hashes.py`. |
 | Crypto freshness | Each Release freshness rule. |
 

@@ -16,6 +16,8 @@ release steps → [SETUP.md](SETUP.md#release).
 | Lost S3 copy response at 5 GiB or more | Optionally grant `s3:ListMultipartUploadParts`, so a copy that landed while its response was lost succeeds instead of failing → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.7/STORAGE.md#s3-copies). |
 | Invalid architecture directories | `sync` no longer mirrors or verifies an index under a `binary-<name>/` directory whose name is not an architecture, as `binary-x86_64/` in the Percona repositories, where a wrong digest failed every sync (#50) → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Invalid architecture directories in a mirror | An existing target purges those indices on its next sync; until then `check` reports them as orphans and fails, and `check --fix` deletes them (#50) → [VALIDATION.md](VALIDATION.md#index-selection). |
+| `InRelease` that gpg refuses | A repository whose `InRelease` signature gpg refuses now loads, with a warning, when its `Release.gpg` verifies and both carry the same content, as the Microsoft, Azul Zulu, and Adoptium repositories, which apt accepts; before, every command that verifies it stopped with `GPGVerifyException` (Read) (#51) → [CRYPTO.md](CRYPTO.md#gpg). |
+| Refused `InRelease` that differs | An `InRelease` whose signature gpg refuses and whose content differs from a `Release` that `Release.gpg` verifies now fails with `ChecksumException` (Distrustful) instead of `GPGVerifyException` (Read) (#51) → [CRYPTO.md](CRYPTO.md#gpg). |
 
 ## 0.1.6 - 2026-12-21
 

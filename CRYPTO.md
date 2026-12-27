@@ -35,9 +35,12 @@ Implemented by `GnuPG`, `cleartext_body`, and `canonical_text` in `repo/gnupg.py
 | `verify(data)` | Inline `InRelease` verification; returns `cleartext_body(data)`. |
 | `verify(data, detach_sign)` | Detached `Release` + `Release.gpg` verification; returns `data`. The signature is staged in a `tempfile.NamedTemporaryFile` removed when its context exits, even when staging it fails, because `python-gnupg` needs a path on disk. |
 | Root Release load | Fetches every root `Release`, `Release.gpg`, and `InRelease` present once and records their digests → [Verification order](#verification-order). |
-| Root Release load, GPG verification on | Verifies the inline and the detached form alike when both are present, since `sync` mirrors both. |
+| Root Release load, GPG verification on | Checks the inline and the detached form alike when both are present, since `sync` mirrors both. |
+| Root Release load, `InRelease` that `verify` refuses beside a verified `Release.gpg` | Loads with a warning, whatever the refusal except the framing in the next row, since gpg refuses cleartext envelopes apt accepts; the body comparison below still applies. |
+| Root Release load, the same `InRelease` with framing `cleartext_body` refuses | → `GPGVerifyException` (Read). |
 | Root Release load, `Release.gpg` without `Release` | Signs nothing: skipped with a warning, so it is neither fetched nor mirrored. |
 | Root Release load, `InRelease` and `Release` both present | With GPG verification on, the `InRelease` body differs from `canonical_text` of the `Release` → `ChecksumException` (Distrustful): freshness reads one form, `sync` mirrors both, and apt prefers `InRelease`. |
+| Mirrored `InRelease` with a refused signature | `sync` copies it as served, so apt clients of the mirror judge its signature themselves; signature-only change at the source → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Signature mode | `RootRelease.signature_mode` is the one place the GPG switch and the `GnuPG` combine: `VERIFY_AND_SIGN` (switch on, `GnuPG` set), `READ_SIGNED_UNVERIFIED` (switch on, no `GnuPG`: the `sync` target), `OFF` (`--skip-verify-gpg`). |
 | Root Release load in `READ_SIGNED_UNVERIFIED` or `OFF` | No signature file is required, and an `InRelease` it parses is read through `cleartext_body`, unverified; `READ_SIGNED_UNVERIFIED` parses `InRelease` over a `Release` without `Release.gpg`, as the verified source does. |
 | Root Release save | Writes the layout's root `Release` from `indices_path()` whichever form the load read, then signs it into `InRelease` and `Release.gpg` or removes both; a per-component Release is never signed. |
@@ -52,9 +55,9 @@ Implemented by `GnuPG`, `cleartext_body`, and `canonical_text` in `repo/gnupg.py
 | Keyring cannot be loaded | → `GPGVerifyException` (Read). |
 | The `gpg` binary cannot be run | python-gnupg raises `OSError` → `GPGVerifyException` (Read). |
 | Several signatures | Valid when at least one is a good signature from the trusted keyring and none is bad; one by a key outside the keyring, by an expired or revoked key, or an expired signature neither verifies nor cancels a good one. gpg may stop at a signature whose key is missing before it checks the next one. |
-| gpg reports unreadable or unexpected signature input (`NODATA`, `UNEXPECTED`, `ERROR`), or a status line python-gnupg cannot parse | → `GPGVerifyException` (Read), even beside a good signature. |
+| `verify`, gpg reports unreadable or unexpected signature input (`NODATA`, `UNEXPECTED`, `ERROR`), or a status line python-gnupg cannot parse | → `GPGVerifyException` (Read), even beside a good signature. |
 | gpg's closing `FAILURE` status | Does not refuse: gpg also reports it for a signature by a key outside the keyring. |
-| Invalid signature or malformed signed message | → `GPGVerifyException` (Read). |
+| `verify`, invalid signature or malformed signed message | → `GPGVerifyException` (Read). |
 | Non-blank text after `-----END PGP SIGNATURE-----`, an unescaped `-` body line, or an armor header that is not `Name: value` with a letters-only name and a non-empty value | → `GPGVerifyException` (Read). |
 
 ## Checksums
@@ -78,9 +81,9 @@ hash-block layer over them is `repo/hashes.py`.
 `Repo.verify_checksum(filename, digests)` returns `True` at the first source that verifies:
 
 1. `Release`, `InRelease`, and `Release.gpg` are answered by the digests of the bytes the root
-   Release load fetched and verified, and by nothing else: no digest block lists them, a stanza
-   cannot vouch for them, and a file the load did not fetch fails; a failed `sync` transfer →
-   `ChecksumException` (Distrustful).
+   Release load fetched, and by nothing else: no digest block lists them, a stanza cannot vouch for
+   them, and a file the load did not fetch fails; a failed `sync` transfer → `ChecksumException`
+   (Distrustful).
 2. A matching entry in any component package index, whatever the path's suffix, but only for a path
    no `Release` digest block lists: each container keys by the `Filename` field it parsed, so a path
    no index names misses and falls through.
@@ -140,12 +143,14 @@ what an older Release no longer lists.
 | `insert` trust in the incoming storage | Trusted like `--deb-filename` input: whoever can write it can publish, since an unpinned `.changes` only shows the upload is consistent with itself. Pin `--changes-sha256` from a channel the uploader cannot write; uploader signatures → [ROADMAP.md](ROADMAP.md#features). |
 | `insert` `.changes` with malformed armor | → `ChangesException` (Read). |
 | Corrupted target indices during `sync` | Logged, target reset, sync proceeds and copies every selected index again → [VALIDATION.md](VALIDATION.md#index-selection); a reset target lists no package for `--verify-existing` to check. |
-| GPG verification failure | `GPGVerifyException` (Read). |
+| GPG verification | Refusals and the `InRelease` fallback → [GPG](#gpg). |
 
 ## Implementation rules
 
 - Stream payloads; never load a package only to digest it → [STYLE.md](STYLE.md#performance).
-- A verification failure stops the operation with a typed exception; never degrade to a warning.
+- A verification failure stops the operation with a typed exception; never degrade to a warning
+  outside the cases in [Verification failures](#verification-failures) and the `InRelease` fallback
+  → [GPG](#gpg).
 - Use txstore's digest helpers for normalization and comparison and `repo/hashes.py` for hash-block
   parsing; callers do not reimplement them.
 

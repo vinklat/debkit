@@ -260,7 +260,8 @@ class Repo:
                 selects no architecture.
             ReleaseReadException: The root Release is missing, too large, unsigned while
                 signatures are checked, or a Release holds an unreadable line.
-            GPGVerifyException: A signature fails, or an `InRelease` is malformed.
+            GPGVerifyException: `Release.gpg` fails, `InRelease` fails without a `Release.gpg`
+                to rely on, or `InRelease` is malformed.
             ChecksumException: A per-arch Release or index fails its digest, or the two signed
                 root forms differ.
             ComponentException: An architecture cannot be loaded and may not be skipped.
@@ -421,7 +422,7 @@ class Repo:
         release_key = self.params.release_key(filename)
 
         # no digest block lists the root Release files, so each copy is bound to the bytes
-        # the load fetched and verified, and no stanza may vouch for one
+        # the load fetched, and no stanza may vouch for one
         # -> [CRYPTO.md](CRYPTO.md#verification-order)
         if release_key in ROOT_RELEASE_KEYS:
             fetched = self.release.root_digests.get(release_key)

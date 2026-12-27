@@ -10,6 +10,7 @@ debkit refuses is refused.
 from __future__ import annotations
 
 import http.server
+import logging
 import tempfile
 import threading
 from collections.abc import Iterator
@@ -369,6 +370,39 @@ def test_release_load_refuses_a_release_signed_outside_the_keyring(
 
     with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
         loaded.load()
+
+
+def test_release_load_relies_on_release_gpg_for_a_detached_signature_in_an_envelope(
+    homes: dict[str, Path], tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Regression #51: Adoptium wraps a detached signature in a cleartext envelope, which gpg
+    refuses and apt accepts; the same content under `Release.gpg` loads."""
+    params = RepoParams(dist="bookworm", components=["main"], verify_gpg=True)
+    storage = StorageFS(str(tmp_path))
+    gpg = _gnupg(homes["signer"])
+    written = RootRelease(storage, params, gpg=gpg)
+    written.setup(fields={"Date": "Sun, 08 Sep 2024 10:00:00 UTC"})
+    written.save()
+    release = storage.get("dists/bookworm/Release")
+    signature = gpg.sign(release, detach=True)
+    assert signature.startswith(b"-----BEGIN PGP SIGNATURE-----")
+    inrelease = (
+        b"-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\n" + release + b"\n" + signature
+    )
+    storage.put("dists/bookworm/InRelease", inrelease)
+    with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
+        gpg.verify(inrelease)
+
+    loaded = RootRelease(storage, params, gpg=gpg)
+    with caplog.at_level(logging.WARNING):
+        loaded.load()
+
+    assert loaded.fields["Origin"] == "bookworm"
+    assert "InRelease signature refused by gpg" in caplog.text
+
+    storage.delete("dists/bookworm/Release.gpg")
+    with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
+        RootRelease(storage, params, gpg=gpg).load()
 
 
 @pytest.fixture
