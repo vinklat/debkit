@@ -10,11 +10,12 @@ import inspect
 import logging
 import pkgutil
 import re
+import weakref
 from collections.abc import Callable
 from datetime import UTC
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import IO, cast
+from typing import IO, Any, cast
 from unittest.mock import MagicMock, call, patch
 
 import pytest
@@ -39,6 +40,7 @@ from debkit.repo.component import Component, ComponentException, IndexLoad
 from debkit.repo.hashes import ChecksumException
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
 from debkit.repo.log_cap import LINES_MAX
+from debkit.repo.packages import Packages
 from debkit.repo.params import RepoParams
 from debkit.repo.release import RootRelease
 from debkit.repo.repo_rw import CheckReport, RepoRW
@@ -440,6 +442,30 @@ def test_remove_pkg_deletes_a_payload_while_an_unloaded_own_index_is_absent(
 
     assert not (tmp_path / payload_path("foo", "2")).exists()
     assert "missing indices" not in caplog.text
+
+
+def test_remove_pkg_holds_one_unloaded_index_at_a_time(tmp_path: Path) -> None:
+    """Loading every architecture of a component at once multiplied the memory `remove` needs."""
+    indices: dict[str, bytes | None] = {
+        f"{head}/binary-{arch}/Packages.gz": _index_listing(f"pool/{head}_{arch}.deb")
+        for head in ("contrib", "main")
+        for arch in ("arm64", "i386", "s390x")
+    }
+    write_dist(tmp_path, "bookworm", {"foo": "2"}, indices=indices)
+    live: weakref.WeakSet[Packages] = weakref.WeakSet()
+    held: list[int] = []
+    load = Packages.load
+
+    def spy(self: Packages, *args: Any) -> None:
+        held.append(sum(1 for other in live if other.packages))
+        load(self, *args)
+        live.add(self)
+
+    with patch.object(Packages, "load", spy):
+        _removed_foo(tmp_path)
+
+    # the own amd64 index comes first; the drop then empties it, so it never counts
+    assert held == [0] * 7
 
 
 def test_remove_pkg_keeps_a_payload_an_own_sources_index_lists(tmp_path: Path) -> None:

@@ -197,13 +197,11 @@ class RepoRW(Repo):
         payloads: set[str] = set()
         for head, archs in sorted(listed_slots(keys).items()):
             loaded = self.components[head].packages if head in self.components else {}
-            unloaded = sorted(archs - loaded.keys())
-            if not unloaded:
-                continue
-            component = Component(self.storage, self.params, self.release, head)
-            component.load(unloaded, IndexLoad.STRICT)
-            for packages in component.containers():
-                payloads.update(str(package) for package in packages.packages.values())
+            for arch in sorted(archs - loaded.keys()):
+                # a component per arch, so one parsed index is held at a time
+                component = Component(self.storage, self.params, self.release, head)
+                component.load([arch], IndexLoad.STRICT)
+                payloads.update(map(str, component.packages[arch].packages.values()))
         return payloads
 
     def binary_archs(self) -> list[str]:
