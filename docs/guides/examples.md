@@ -346,7 +346,9 @@ If the source published in between, `debkit check` reports missing, outdated, or
 **`Can't read repository.`** with `GPG not valid signature!` most often means that the signing key
 is missing from the trusted keyring or has expired. Import the repository's current key, the way the
 [quick start](../../README.md#quick-start) does. gpg's own reason is logged at debug level, where
-`ERRSIG` usually means a missing key, `EXPKEYSIG` an expired one, and `BADSIG` a changed file:
+`ERRSIG` usually means a missing key, `EXPKEYSIG` an expired one, and `BADSIG` a changed file. With
+only an `InRelease`, `ERRSIG`, `BADSIG`, or `NODATA` can also mean a file layout that apt accepts
+and gpg refuses, which no key fixes:
 
 ```bash
 debkit --log-level DEBUG sync
