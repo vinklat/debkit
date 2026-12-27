@@ -303,19 +303,36 @@ class GnuPG:
             `data`, or the body of a cleartext signed message as `cleartext_body` returns it.
         """
         _refuse_unsigned_text(data)
-        if detach_sign is None:
-            signed, armor = _split_cleartext(data)
-            self.verify(signed, detach_sign=_decode_armor(armor))
-            return canonical_text(signed)
+        if detach_sign is not None:
+            self._verify_detached(data, detach_sign)
+            return data
 
+        signed, armor = _split_cleartext(data)
+        # decoded here, so gpg must not look for a second armor, which it decodes leniently
+        self._verify_detached(signed, _decode_armor(armor), "--no-armor")
+        return canonical_text(signed)
+
+    def _verify_detached(self, data: bytes, signature: bytes, *options: str) -> None:
+        """Verify a detached signature with gpg.
+
+        Args:
+            data: The signed data.
+            signature: The signature, armored unless `options` say otherwise.
+            options: gpg options beside `VERIFY_ARGS`.
+
+        Raises:
+            GPGVerifyException: The signature does not verify.
+        """
         # python-gnupg's `verify_data` reads the detached signature from a path, so it is
         # staged in a file closed before gpg opens it and removed when the context exits,
         # a failed write included
         with tempfile.NamedTemporaryFile(suffix=".gpg", delete_on_close=False) as tmp:
-            tmp.write(detach_sign)
+            tmp.write(signature)
             tmp.close()
             try:
-                verified = self.gnupg.verify_data(tmp.name, data, extra_args=list(VERIFY_ARGS))
+                verified = self.gnupg.verify_data(
+                    tmp.name, data, extra_args=[*VERIFY_ARGS, *options]
+                )
             except AttributeError as exc:
                 raise GPGVerifyException("GPG gnupg_home data error.") from exc
 
@@ -327,7 +344,6 @@ class GnuPG:
             raise GPGVerifyException("GPG not valid signature!")
 
         logger.info("GPG verified. Signed by %s", ", ".join(verified.good_signers()))
-        return data
 
     def sign(self, data: bytes, detach: bool = False) -> bytes:
         """Create GPG signature.

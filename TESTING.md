@@ -100,7 +100,8 @@ not copied here.
 | Crypto real gpg | `tests/test_gnupg_real.py` on throwaway homes from `tests/helpers/gpg.py`: clearsigned and detached, tampered data, right and wrong passphrase, and the armor framing `cleartext_body` refuses. |
 | Crypto signed text | The line limit from both sides; with real gpg, text it would leave unsigned in a `Release` whose signature it reports good is refused → [CRYPTO.md](CRYPTO.md#gpg). |
 | Crypto real gpg keyring | A signer outside the keyring, and a home whose `gpg.conf` would retrieve or import its key or add a keyring holding it. |
-| Crypto real gpg envelopes | An `InRelease` holding a detached signature or no armor checksum, which gpg can refuse inline, verifies with and without `Release.gpg`; one signed outside the keyring beside a good `Release.gpg`, with an old signature, or with a junk line gpg skips in its armor is refused → [CRYPTO.md](CRYPTO.md#gpg). |
+| Crypto real gpg envelopes | An `InRelease` holding a detached signature or no armor checksum, which gpg can refuse inline, verifies with and without `Release.gpg` → [CRYPTO.md](CRYPTO.md#gpg). |
+| Crypto real gpg refusals | An `InRelease` signed outside the keyring beside a good `Release.gpg`, with an old signature, with a junk armor line gpg skips, or with a second armor in the first is refused → [CRYPTO.md](CRYPTO.md#gpg). |
 | Crypto checksums | The checksum source order `Repo.verify_checksum` walks; hash-block parsing and `HexDigests` in `repo/hashes.py`. |
 | Crypto freshness | Each Release freshness rule. |
 

@@ -126,7 +126,7 @@ def test_verify_inrelease_checks_the_decoded_signature_over_the_signed_text() ->
     assert out == b"Origin: example\n-Dashed: line\n"
     assert staged == [b"signature"]
     mock_gpg.verify_data.assert_called_once_with(
-        ANY, b"Origin: example\n-Dashed: line\n", extra_args=["--no-options"]
+        ANY, b"Origin: example\n-Dashed: line\n", extra_args=["--no-options", "--no-armor"]
     )
     mock_gpg.verify.assert_not_called()
 

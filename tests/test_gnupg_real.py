@@ -9,6 +9,7 @@ verifies, and the framing gpg accepts but debkit refuses is refused.
 
 from __future__ import annotations
 
+import base64
 import http.server
 import logging
 import re
@@ -501,6 +502,23 @@ def test_gnupg_verify_refuses_a_junk_line_in_the_signature_armor(
 
     with pytest.raises(GPGVerifyException, match="not valid base64"):
         gpg.verify(signed)
+
+
+@pytest.mark.parametrize("junk", [b"", b"!!!!\n"], ids=["plain", "junk-line"])
+def test_gnupg_verify_refuses_a_second_armor_in_the_first(
+    homes: dict[str, Path], tmp_path: Path, junk: bytes
+) -> None:
+    """gpg would find the inner armor by itself and skip its junk; apt refuses the file."""
+    gpg = _gnupg(homes["signer"])
+    head, _, armor = gpg.sign(_DATA).partition(_SIGNATURE_BEGIN)
+    inner = _SIGNATURE_BEGIN + b"\n\n" + junk + armor.lstrip(b"\n")
+    (tmp_path / "sig").write_bytes(inner)
+    signed = _DATA.rstrip(b"\n")
+    assert gpg.gnupg.verify_data(str(tmp_path / "sig"), signed).refusal() is None
+
+    outer = b"\n\n" + base64.encodebytes(inner) + b"-----END PGP SIGNATURE-----\n"
+    with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
+        gpg.verify(head + _SIGNATURE_BEGIN + outer)
 
 
 @pytest.fixture
