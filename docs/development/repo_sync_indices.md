@@ -82,8 +82,8 @@ filtered by selection rules and by what the source actually publishes.
   own digest block, so they map to no digests and always copy when the index pass runs →
   [VALIDATION.md](../../VALIDATION.md#repository-index-paths). A `Release.gpg` without a `Release`
   is skipped by the load, so it is never mirrored → [CRYPTO.md](../../CRYPTO.md#gpg). Each copy must
-  match the bytes the root Release load fetched and verified, so a source cannot pass the checks
-  with one Release and serve another → [CRYPTO.md](../../CRYPTO.md#verification-order).
+  match the bytes the root Release load fetched, so a source cannot pass the checks with one Release
+  and serve another → [CRYPTO.md](../../CRYPTO.md#verification-order).
 - An architecture token is matched only against the architectures the repository knows: the selected
   set plus the kept root Release tokens (`ReleaseSelection.declared.kept`), from the one selection
   `Repo._get_indices()` takes through `Repo._select()`, which logs its dropped tokens once per

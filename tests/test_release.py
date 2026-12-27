@@ -920,8 +920,8 @@ def test_load_root_skips_a_detached_signature_without_its_release(
     assert "signs no dists/bookworm/Release" in caplog.text
 
 
-def test_load_root_verifies_every_signed_form_it_mirrors() -> None:
-    """An `InRelease` next to a detached `Release` is copied too, so it is verified too."""
+def test_load_root_checks_every_signed_form_it_mirrors() -> None:
+    """An `InRelease` next to a detached `Release` is copied too, so it is checked too."""
     gpg = _accepting_gpg()
     r = RootRelease(_root_storage(_ROOT_FILES), _params(verify_gpg=True), gpg=gpg)
     r.load()

@@ -38,7 +38,7 @@ Implemented by `GnuPG`, `cleartext_body`, and `canonical_text` in `repo/gnupg.py
 | Root Release load, GPG verification on | Checks the inline and the detached form alike when both are present, since `sync` mirrors both; a `Release.gpg` that fails refuses the load whatever the `InRelease` says. |
 | Root Release load, `InRelease` signature refused beside a verified `Release.gpg` | The `Release.gpg` decides, with a warning: gpg refuses cleartext envelopes apt accepts. The `InRelease` body is read through `cleartext_body` and must still match the `Release`, as below. |
 | Root Release load, `InRelease` signature refused without `Release.gpg` | → `GPGVerifyException` (Read). |
-| Mirrored `InRelease` with a refused signature | `sync` copies it as served, so apt clients of the mirror judge its signature as they would at the source. |
+| Mirrored `InRelease` with a refused signature | `sync` copies it as served, so apt clients of the mirror judge the signature the source served then; one the source changes later → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Root Release load, `Release.gpg` without `Release` | Signs nothing: skipped with a warning, so it is neither fetched nor mirrored. |
 | Root Release load, `InRelease` and `Release` both present | With GPG verification on, the `InRelease` body differs from `canonical_text` of the `Release` → `ChecksumException` (Distrustful): freshness reads one form, `sync` mirrors both, and apt prefers `InRelease`. |
 | Signature mode | `RootRelease.signature_mode` is the one place the GPG switch and the `GnuPG` combine: `VERIFY_AND_SIGN` (switch on, `GnuPG` set), `READ_SIGNED_UNVERIFIED` (switch on, no `GnuPG`: the `sync` target), `OFF` (`--skip-verify-gpg`). |
@@ -81,9 +81,9 @@ hash-block layer over them is `repo/hashes.py`.
 `Repo.verify_checksum(filename, digests)` returns `True` at the first source that verifies:
 
 1. `Release`, `InRelease`, and `Release.gpg` are answered by the digests of the bytes the root
-   Release load fetched and verified, and by nothing else: no digest block lists them, a stanza
-   cannot vouch for them, and a file the load did not fetch fails; a failed `sync` transfer →
-   `ChecksumException` (Distrustful).
+   Release load fetched, and by nothing else: no digest block lists them, a stanza cannot vouch for
+   them, and a file the load did not fetch fails; a failed `sync` transfer → `ChecksumException`
+   (Distrustful).
 2. A matching entry in any component package index, whatever the path's suffix, but only for a path
    no `Release` digest block lists: each container keys by the `Filename` field it parsed, so a path
    no index names misses and falls through.
@@ -143,7 +143,7 @@ what an older Release no longer lists.
 | `insert` trust in the incoming storage | Trusted like `--deb-filename` input: whoever can write it can publish, since an unpinned `.changes` only shows the upload is consistent with itself. Pin `--changes-sha256` from a channel the uploader cannot write; uploader signatures → [ROADMAP.md](ROADMAP.md#features). |
 | `insert` `.changes` with malformed armor | → `ChangesException` (Read). |
 | Corrupted target indices during `sync` | Logged, target reset, sync proceeds and copies every selected index again → [VALIDATION.md](VALIDATION.md#index-selection); a reset target lists no package for `--verify-existing` to check. |
-| GPG verification failure | `GPGVerifyException` (Read). |
+| GPG verification failure, except the `InRelease` fallback → [GPG](#gpg) | `GPGVerifyException` (Read). |
 
 ## Implementation rules
 

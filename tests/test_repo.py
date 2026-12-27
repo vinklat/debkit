@@ -76,7 +76,7 @@ def test_verify_checksum_rejects_a_package_whose_index_digest_differs() -> None:
 
 @pytest.mark.parametrize("filename", ["Release", "InRelease", "Release.gpg"])
 def test_verify_checksum_binds_release_files_to_the_loaded_bytes(filename: str) -> None:
-    """A root Release copy must be the bytes the load verified, not a second fetch."""
+    """A root Release copy must be the bytes the load fetched, not a second fetch."""
     repo = _repo()
     repo.release.root_digests = {filename: _DIGEST}
 

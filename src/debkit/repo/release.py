@@ -98,7 +98,7 @@ class SignatureMode(Enum):
     """How a root Release treats its signatures -> [CRYPTO.md](CRYPTO.md#gpg).
 
     Attributes:
-        VERIFY_AND_SIGN: GPG verification on with a `GnuPG`: a load verifies every
+        VERIFY_AND_SIGN: GPG verification on with a `GnuPG`: a load checks every
             signature present and a save signs.
         READ_SIGNED_UNVERIFIED: GPG verification on without a `GnuPG`, as the `sync`
             target: a load reads the signed form unverified and a save is refused.
@@ -940,7 +940,7 @@ class RootRelease(Release):
         """Fetch every root Release file once and check each signature present.
 
         No digest block lists these files, so their digests are recorded here: a sync
-        copy must match the bytes this load verified, not a second fetch of them
+        copy must match the bytes this load fetched, not a second fetch of them
         -> [CRYPTO.md](CRYPTO.md#verification-order).
 
         Args:
