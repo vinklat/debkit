@@ -70,7 +70,8 @@ not copied here.
 | Sync index copying | An index whose target digests match is skipped, and a stale one is recopied. |
 | Sync root Release copy | The root Release files copy only as the bytes their load fetched, and only when both signed forms agree. |
 | Sync forced indices | A source Release hash change forces indices with no package diff. |
-| Sync new signature | When only a signature file is replaced, only the root files are copied, with digests verified or not, even when the source stopped serving a held index, and the next sync copies nothing; one replaced after its copy waits for the next sync. |
+| Sync new signature | When only a signature file is replaced, only the root files are copied, with digests verified or not, even when the source stopped serving a held index, and the next sync copies nothing. |
+| Sync signature replaced mid-sync | A signature file replaced after its copy waits for the next sync. |
 | Sync dropped root file | A root Release file the source drops is purged; neither that sync nor the next copies anything. |
 | Sync index ownership | A stanza naming a Release-listed index is neither copied nor removed as a package, whichever side holds it, and the index set still purges one it drops → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync index Release skip | The Release-block skip with its metadata fallback → [VALIDATION.md](VALIDATION.md#index-selection) is asserted from both sides. |
