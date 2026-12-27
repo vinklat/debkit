@@ -302,45 +302,23 @@ checks what a name resolves to, so an allowed host pointing inside your network 
 
 A repository signs its `Release` in one or both of two ways: `Release.gpg` is a separate signature
 of the `Release` file, and `InRelease` is a copy of the `Release` with the signature inside. Unless
-you turn GPG verification off, debkit checks every one it finds. When both are there, `Release.gpg`
-has the last word on trust, and the two files must say the same → [CRYPTO.md](../../CRYPTO.md#gpg):
+you turn GPG verification off, debkit checks every one it finds, and each must be good. An
+`InRelease` must also say the same as a `Release` beside it → [CRYPTO.md](../../CRYPTO.md#gpg):
 
-| `Release.gpg` | `InRelease` signature | `InRelease` content | Result |
-| -- | -- | -- | -- |
-| good | good | same as `Release` | read |
-| good | refused | same as `Release` | read, with a warning |
-| good | good or refused | differs from `Release` | stops: `Distrustful object.` |
-| good | good or refused | malformed, as with text after the signature | stops: `Can't read repository.` |
-| refused | any | any | stops: `Can't read repository.` |
+| Signatures | `InRelease` content | Result |
+| -- | -- | -- |
+| all good | same as `Release`, or no `Release` | read |
+| all good | differs from `Release` | stops: `Distrustful object.` |
+| one refused, or an `InRelease` malformed, as with text after the signature | any | stops: `Can't read repository.` |
+| none | — | stops: `Can't read repository.` |
 
-With only one of the two, that signature must be good, and an `InRelease` must still say the same as
-a `Release` beside it, or debkit stops with `Distrustful object.` With neither signature, debkit
-stops with `Can't read repository.` Every command that reads a repository follows these rules,
-except for the target of a `sync`, which is read unverified. A `sync` that stops leaves the target
-unchanged.
-
-**The warning.** gpg refused the `InRelease` signature, so debkit relies on `Release.gpg` and goes
-on. Often gpg refuses a file layout that apt accepts, but the `InRelease` may also be signed with a
-key that has expired or is missing from your trusted keyring; import a missing key first. The second
-message is one log line, wrapped here:
-
-```text
-WARNING gpg returned a non-zero error code: 1
-WARNING dists/bookworm/InRelease signature refused by gpg, and apt may refuse it too; its content
-matches the Release verified by dists/bookworm/Release.gpg.
-```
-
-The packages are still verified, but the `InRelease` is copied as it is, so run `apt-get update`
-against the mirror once to see whether apt accepts it. If apt refuses it, the source has to repair
-it, and your next `sync` copies the repaired file →
-[VALIDATION.md](../../VALIDATION.md#index-selection).
+Every command that reads a repository follows these rules, except for the target of a `sync`, which
+is read unverified. A `sync` that stops leaves the target unchanged.
 
 **`Can't read repository.`** with `GPG not valid signature!` most often means that the signing key
 is missing from the trusted keyring or has expired. Import the repository's current key, the way the
 [quick start](../../README.md#quick-start) does. gpg's own reason is logged at debug level, where
-`ERRSIG` usually means a missing key, `EXPKEYSIG` an expired one, and `BADSIG` a changed file. With
-only an `InRelease`, `ERRSIG`, `BADSIG`, or `NODATA` can also mean a file layout that apt accepts
-and gpg refuses, which no key fixes:
+`ERRSIG` usually means a missing key, `EXPKEYSIG` an expired one, and `BADSIG` a changed file:
 
 ```bash
 debkit --log-level DEBUG sync

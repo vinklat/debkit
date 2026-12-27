@@ -16,7 +16,7 @@ from txstore import SUPPORT_HASH_LIST, StorageNotFoundException, calc_digests
 
 from debkit._escape import quote_brief
 from debkit.repo.compress import SizeLimitError, read_capped
-from debkit.repo.gnupg import GPGVerifyException, canonical_text, cleartext_body
+from debkit.repo.gnupg import canonical_text, cleartext_body
 from debkit.repo.hashes import (
     ChecksumException,
     HexDigests,
@@ -952,8 +952,7 @@ class RootRelease(Release):
         Raises:
             ChecksumException: Both `InRelease` and `Release` are present and their
                 contents differ.
-            GPGVerifyException: `Release.gpg` fails, `InRelease` fails without a `Release.gpg`
-                to rely on, or `InRelease` is malformed.
+            GPGVerifyException: A signature present does not verify, or `InRelease` is malformed.
             ReleaseReadException: A root Release file is larger than `MAX_RELEASE_BYTES`.
 
         Returns:
@@ -972,20 +971,11 @@ class RootRelease(Release):
         self.root_digests = {key: calc_digests(data) for key, data in raw.items()}
 
         if self.signature_mode is SignatureMode.VERIFY_AND_SIGN:
-            has_detached = "Release" in raw and "Release.gpg" in raw
-            if has_detached:
+            # both forms are mirrored and apt prefers `InRelease`, so neither vouches for the other
+            if "Release" in raw and "Release.gpg" in raw:
                 self._verify_gpg(raw["Release"], detach_sign=raw["Release.gpg"])
-            inline_refused = False
             if "InRelease" in raw:
-                try:
-                    raw["InRelease"] = self._verify_gpg(raw["InRelease"])
-                except GPGVerifyException:
-                    if not has_detached:
-                        raise
-                    # gpg refuses envelopes apt accepts; the verified `Release` is what is parsed,
-                    # and this body must match it below -> [CRYPTO.md](CRYPTO.md#gpg)
-                    raw["InRelease"] = cleartext_body(raw["InRelease"])
-                    inline_refused = True
+                raw["InRelease"] = self._verify_gpg(raw["InRelease"])
             # only the parsed form is checked for freshness, and apt prefers `InRelease`,
             # so a mirrored pair must say the same -> [CRYPTO.md](CRYPTO.md#gpg)
             if (
@@ -994,13 +984,6 @@ class RootRelease(Release):
                 and raw["InRelease"] != canonical_text(raw["Release"])
             ):
                 raise ChecksumException("Release and InRelease carry different content.")
-            if inline_refused:
-                logger.warning(
-                    "%s signature refused by gpg, and apt may refuse it too; its content matches "
-                    "the Release verified by %s.",
-                    self.params.indices_path("InRelease"),
-                    self.params.indices_path("Release.gpg"),
-                )
         elif use_inrelease:
             # unverified, as under `--skip-verify-gpg` or for a sync target, yet the signed
             # body still holds the fields and the Date a source must not undercut
@@ -1016,8 +999,7 @@ class RootRelease(Release):
             ReleaseNotFoundException: Neither a root `Release` nor an `InRelease` exists.
             ReleaseReadException: Signatures are checked and the root Release has none, or
                 it holds an unreadable line.
-            GPGVerifyException: `Release.gpg` fails, `InRelease` fails without a `Release.gpg`
-                to rely on, or `InRelease` is malformed.
+            GPGVerifyException: A signature present does not verify, or `InRelease` is malformed.
             ChecksumException: `Release` and `InRelease` carry different content.
             StorageException: A root Release file exists but its storage fails to read.
         """

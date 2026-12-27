@@ -2,7 +2,7 @@
 
 These tests mock ``gnupg.GPG`` for the failures and bookkeeping around it: a keyring or
 binary that does not open, tempfile cleanup, a sign that creates nothing, the passphrase
-handling, and the pure `cleartext_body` parsing. What only gpg decides, a good or a bad
+handling, and the pure message and armor parsing. What only gpg decides, a good or a bad
 signature, is in ``tests/test_gnupg_real.py`` on throwaway homes.
 """
 
@@ -20,6 +20,7 @@ import pytest
 from debkit.repo.gnupg import (
     GnuPG,
     GPGVerifyException,
+    _decode_armor,
     _Verify,
     canonical_text,
     cleartext_body,
@@ -38,7 +39,6 @@ def _gpg_mock(verify_ok: bool = True, sign_out: bytes = b"signed-bytes") -> Magi
     verified = MagicMock()
     verified.refusal.return_value = None if verify_ok else "BADSIG"
     verified.good_signers.return_value = ["signer@example.com"]
-    gpg.verify.return_value = verified
     gpg.verify_data.return_value = verified
     # python-gnupg's sign result: true once gpg created a signature, its output in `data`
     gpg.sign.return_value = MagicMock(data=sign_out)
@@ -103,18 +103,32 @@ def test_init_missing_gpg_binary_raises() -> None:
         _gnupg()
 
 
-def test_verify_inrelease_returns_the_signed_body() -> None:
+def test_verify_inrelease_checks_the_decoded_signature_over_the_signed_text() -> None:
+    """gpg gets the text a signer covers: a trailing empty line kept, no newline after the last
+    line, dash-escaping undone; the caller gets the canonical body."""
     inrelease = (
         b"-----BEGIN PGP SIGNED MESSAGE-----\n"
-        b"Hash: SHA256\n\nOrigin: example\nCodename: bookworm\n\n"
-        b"-----BEGIN PGP SIGNATURE-----\n...\n-----END PGP SIGNATURE-----\n"
+        b"Hash: SHA256\n\nOrigin: example \n- -Dashed: line\n\n"
+        b"-----BEGIN PGP SIGNATURE-----\nVersion: X v1\n\nc2ln\nbmF0dXJl\n=AAAA\n"
+        b"-----END PGP SIGNATURE-----\n"
     )
     mock_gpg = _gpg_mock(verify_ok=True)
+    staged: list[bytes] = []
+
+    def verify_data(path: str, data: bytes, extra_args: list[str]) -> Any:
+        staged.append(Path(path).read_bytes())
+        return mock_gpg.verify_data.return_value
+
+    mock_gpg.verify_data.side_effect = verify_data
     with patch("debkit.repo.gnupg.gnupg.GPG", return_value=mock_gpg):
-        gpg = _gnupg()
-        out = gpg.verify(inrelease)
-    assert out == b"Origin: example\nCodename: bookworm\n"
-    mock_gpg.verify.assert_called_once_with(inrelease, extra_args=["--no-options"])
+        out = _gnupg().verify(inrelease)
+
+    assert out == b"Origin: example\n-Dashed: line\n"
+    assert staged == [b"signature"]
+    mock_gpg.verify_data.assert_called_once_with(
+        ANY, b"Origin: example\n-Dashed: line\n", extra_args=["--no-options"]
+    )
+    mock_gpg.verify.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -167,14 +181,14 @@ def test_verify_failure_logs_every_refusing_status_at_debug(
     for key, value in (_GOOD, _BAD, _GOOD, _VALID):
         verified.handle_status(key, value)
     mock_gpg = _gpg_mock()
-    mock_gpg.verify.return_value = verified
+    mock_gpg.verify_data.return_value = verified
     with patch("debkit.repo.gnupg.gnupg.GPG", return_value=mock_gpg):
         gpg = _gnupg()
         with (
             caplog.at_level(logging.DEBUG, logger="debkit.repo.gnupg"),
             pytest.raises(GPGVerifyException),
         ):
-            gpg.verify(b"-----BEGIN PGP SIGNED MESSAGE-----\n")
+            gpg.verify(b"data", detach_sign=b"sig")
 
     assert "gpg verification failed: BADSIG" in caplog.text
 
@@ -415,6 +429,46 @@ def test_cleartext_body_accepts_a_message_without_armor_headers() -> None:
 def test_cleartext_body_rejects_malformed_framework(data: bytes) -> None:
     with pytest.raises(GPGVerifyException):
         cleartext_body(data)
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ["", "c2ln", "bmF0dXJl", "=AAAA"],
+        ["", "c2ln", "bmF0dXJl"],
+        ["Version: BSN Pgp v1.0.0.0", "Comment: x", "", "c2lnbmF0dXJl"],
+    ],
+    ids=["checksum", "no-checksum", "headers"],
+)
+def test_decode_armor_returns_the_binary_signature(lines: list[str]) -> None:
+    assert _decode_armor(lines) == b"signature"
+
+
+@pytest.mark.parametrize(
+    ("lines", "match"),
+    [
+        (["", "c2ln", "junk line!", "bmF0dXJl"], "not valid base64"),
+        (["", "c2lnbmF0dXJl", "=AAAA", "c2ln"], "not valid base64"),
+        (["", "c2lnbmF0dXJ"], "not valid base64"),
+        (["", "c2ln\xe9"], "not valid base64"),
+        (["not a header", "", "c2ln"], "invalid headers"),
+        (["c2lnbmF0dXJl"], "not in correct format"),
+        ([], "not in correct format"),
+    ],
+    ids=[
+        "junk-line",
+        "data-after-checksum",
+        "bad-padding",
+        "non-ascii",
+        "bad-header",
+        "no-empty-line",
+        "empty",
+    ],
+)
+def test_decode_armor_refuses_a_malformed_armor(lines: list[str], match: str) -> None:
+    """gpg skips some of these and verifies the rest, and apt then refuses the mirrored file."""
+    with pytest.raises(GPGVerifyException, match=match):
+        _decode_armor(lines)
 
 
 @pytest.mark.parametrize(

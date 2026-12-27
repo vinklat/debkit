@@ -3,14 +3,15 @@
 `tests/test_gnupg.py` mocks python-gnupg; these cases prove what only gpg decides: a signature
 covers every line of the data, a changed byte or an unknown signer fails, an expired or revoked
 key neither verifies nor cancels a good signature, the passphrase reaches the key, a home's
-`gpg.conf` cannot make gpg trust a signer outside the keyring, and the framing gpg accepts but
-debkit refuses is refused.
+`gpg.conf` cannot make gpg trust a signer outside the keyring, an `InRelease` envelope apt accepts
+verifies, and the framing gpg accepts but debkit refuses is refused.
 """
 
 from __future__ import annotations
 
 import http.server
 import logging
+import re
 import tempfile
 import threading
 from collections.abc import Iterator
@@ -23,6 +24,7 @@ from helpers.gpg import (
     KEYRING,
     SIGNED_AT,
     add_signing_key,
+    clearsign_unpadded,
     clearsign_with_keys,
     export_public_key,
     import_keys,
@@ -396,37 +398,106 @@ def test_release_load_refuses_a_release_signed_outside_the_keyring(
         loaded.load()
 
 
-def test_release_load_relies_on_release_gpg_for_a_detached_signature_in_an_envelope(
-    homes: dict[str, Path], tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    """Regression #51: Adoptium wraps a detached signature in a cleartext envelope, which gpg
-    refuses and apt accepts; the same content under `Release.gpg` loads."""
-    params = RepoParams(dist="bookworm", components=["main"], verify_gpg=True)
-    storage = StorageFS(str(tmp_path))
-    gpg = _gnupg(homes["signer"])
-    written = RootRelease(storage, params, gpg=gpg)
-    written.setup(fields={"Date": "Sun, 08 Sep 2024 10:00:00 UTC"})
-    written.save()
-    release = storage.get("dists/bookworm/Release")
-    signature = gpg.sign(release, detach=True)
-    assert signature.startswith(b"-----BEGIN PGP SIGNATURE-----")
-    inrelease = (
-        b"-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\n" + release + b"\n" + signature
+_SIGNATURE_BEGIN = b"-----BEGIN PGP SIGNATURE-----"
+
+
+def _envelope(body: bytes, signature: bytes) -> bytes:
+    """Wrap a detached signature in a cleartext envelope, a blank line before the signature."""
+    assert signature.startswith(_SIGNATURE_BEGIN)
+    return b"-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\n" + body + b"\n" + signature
+
+
+def _without_checksum(signed: bytes) -> bytes:
+    """Drop the armor checksum and name a `Version`, as Microsoft's signer does."""
+    signed, dropped = re.subn(rb"\n=[A-Za-z0-9+/]{4}\n(?=-----END PGP SIG)", b"\n", signed)
+    assert dropped == 1
+    return signed.replace(_SIGNATURE_BEGIN + b"\n", _SIGNATURE_BEGIN + b"\nVersion: X v1.0\n")
+
+
+def _load_root(root: Path, gpg: GnuPG, files: dict[str, bytes]) -> RootRelease:
+    """Load a root Release holding `files`, every signature checked by `gpg`."""
+    storage = StorageFS(str(root))
+    for name, data in files.items():
+        storage.put(f"dists/bookworm/{name}", data)
+    release = RootRelease(
+        storage, RepoParams(dist="bookworm", components=["main"], verify_gpg=True), gpg=gpg
     )
-    storage.put("dists/bookworm/InRelease", inrelease)
+    release.load()
+    return release
+
+
+@pytest.mark.parametrize("beside_release_gpg", [True, False], ids=["pair", "inrelease-only"])
+@pytest.mark.parametrize("shape", ["detached", "no-checksum"])
+def test_release_load_verifies_an_inrelease_envelope_apt_accepts(
+    homes: dict[str, Path],
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    shape: str,
+    beside_release_gpg: bool,
+) -> None:
+    """Regression #51: gpg's own cleartext parser refuses the envelopes of Azul (a detached
+    signature) and, before 2.4.9, Microsoft (no armor checksum), which apt accepts."""
+    gpg = _gnupg(homes["signer"])
+    if shape == "detached":
+        inrelease = _envelope(_DATA, gpg.sign(_DATA, detach=True))
+        assert gpg.gnupg.verify(inrelease).refusal()
+        caplog.clear()  # python-gnupg logged that refusal
+    else:
+        # gpg 2.4.7 refuses this inline and 2.4.9 does not, so there is no control
+        inrelease = _without_checksum(clearsign_unpadded(homes["signer"], _DATA + b"\n"))
+    files = {"InRelease": inrelease}
+    if beside_release_gpg:
+        files |= {"Release": _DATA, "Release.gpg": gpg.sign(_DATA, detach=True)}
+
+    with caplog.at_level(logging.WARNING, logger="debkit"):
+        loaded = _load_root(tmp_path, gpg, files)
+
+    assert loaded.fields["Origin"] == "debkit"
+    assert not caplog.records
+
+
+def test_release_load_refuses_an_untrusted_inrelease_beside_a_good_release_gpg(
+    homes: dict[str, Path], tmp_path: Path
+) -> None:
+    """Regression #57: the pair loaded with a warning, and a sync replaced the good `InRelease` of
+    its target with one apt refuses."""
+    gpg = _gnupg(homes["signer"])
+    files = {"Release": _DATA, "Release.gpg": gpg.sign(_DATA, detach=True)}
+    _load_root(tmp_path, gpg, files)
+
     with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
-        gpg.verify(inrelease)
+        _load_root(tmp_path, gpg, files | {"InRelease": _gnupg(homes["other"]).sign(_DATA)})
 
-    loaded = RootRelease(storage, params, gpg=gpg)
-    with caplog.at_level(logging.WARNING):
-        loaded.load()
 
-    assert loaded.fields["Origin"] == "bookworm"
-    assert "InRelease signature refused by gpg" in caplog.text
+def test_gnupg_verify_refuses_an_old_signature_under_a_new_body(homes: dict[str, Path]) -> None:
+    gpg = _gnupg(homes["signer"])
+    old = gpg.sign(_DATA.replace(b"08 Sep", b"01 Sep"))
+    new = gpg.sign(_DATA)
+    assert gpg.verify(old) != gpg.verify(new) == _DATA
 
-    storage.delete("dists/bookworm/Release.gpg")
+    pasted = new.partition(_SIGNATURE_BEGIN)[0] + b"".join(old.partition(_SIGNATURE_BEGIN)[1:])
+
     with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
-        RootRelease(storage, params, gpg=gpg).load()
+        gpg.verify(pasted)
+
+
+@pytest.mark.parametrize(
+    ("before", "junk"),
+    [(b"\n=", b"\n!!!!"), (b"\n-----END PGP SIG", b"\njunk line")],
+    ids=["in-the-data", "after-the-checksum"],
+)
+def test_gnupg_verify_refuses_a_junk_line_in_the_signature_armor(
+    homes: dict[str, Path], before: bytes, junk: bytes
+) -> None:
+    """Regression #57: gpg skips the line and reports a good signature; apt refuses the file."""
+    gpg = _gnupg(homes["signer"])
+    head, _, armor = gpg.sign(_DATA).partition(_SIGNATURE_BEGIN)
+    assert armor.count(before) == 1
+    signed = head + _SIGNATURE_BEGIN + armor.replace(before, junk + before)
+    assert gpg.gnupg.verify(signed).refusal() is None
+
+    with pytest.raises(GPGVerifyException, match="not valid base64"):
+        gpg.verify(signed)
 
 
 @pytest.fixture

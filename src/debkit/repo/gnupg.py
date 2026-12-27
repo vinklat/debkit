@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import binascii
 import logging
 import os
 import re
@@ -20,6 +21,8 @@ CLEARSIGN_BEGIN = "-----BEGIN PGP SIGNED MESSAGE-----"
 SIGNATURE_BEGIN = "-----BEGIN PGP SIGNATURE-----"
 SIGNATURE_END = "-----END PGP SIGNATURE-----"
 ARMOR_HEADER_RE = re.compile(r"[A-Za-z]+: ")
+# the optional CRC-24 that ends an armor; Microsoft's signatures have none
+ARMOR_CHECKSUM_RE = re.compile(r"=[A-Za-z0-9+/]{4}")
 # No gpg run fetches, locates, or imports a key, whatever a config file says; for verify this
 # backs up `VERIFY_ARGS`, which already skips gpg.conf -> [CRYPTO.md](CRYPTO.md#gpg).
 GPG_OPTIONS = ("--no-auto-key-retrieve", "--no-auto-key-locate", "--no-auto-key-import")
@@ -115,15 +118,13 @@ def _refuse_unsigned_text(data: bytes) -> None:
         raise GPGVerifyException("Signed text has a NUL or a stray CR, which gpg may not verify.")
 
 
-def cleartext_body(data: bytes) -> bytes:
-    """Get the signed body of a cleartext signed message without checking its signature.
+def _split_cleartext(data: bytes) -> tuple[bytes, list[str]]:
+    """Split a cleartext signed message into its signed text and its signature armor.
 
-    gpg authenticates only the body between the armor headers and the signature,
-    and hashes each line with trailing spaces, tabs and CR stripped. Every line is
-    canonicalized the same way before parsing, so no unsigned byte reaches the
-    caller and nothing may follow the signature -> [CRYPTO.md](CRYPTO.md#gpg).
-    Works on bytes like `canonical_text`, so the body keeps its encoding and each
-    caller decodes it as it decodes an unsigned file.
+    A signature covers only the body between the armor headers and the signature, each line
+    with trailing spaces, tabs and CR stripped. Every line is canonicalized the same way before
+    parsing, so no unsigned byte reaches the caller and nothing may follow the signature
+    -> [CRYPTO.md](CRYPTO.md#gpg).
 
     Args:
         data: Signed message
@@ -133,8 +134,8 @@ def cleartext_body(data: bytes) -> bytes:
             armor headers, an unescaped dash line, or data after the signature.
 
     Returns:
-        The canonical signed body, dash-escaping undone, trailing empty lines dropped, each
-        line ending in a newline.
+        The text the signature covers, dash-escaping undone, trailing empty lines kept and no
+        newline after the last line, and the lines inside the signature armor.
     """
     # latin-1 maps every byte to one character and back, so no input fails to decode
     lines = [line.rstrip(" \t\r") for line in data.decode("latin-1").split("\n")]
@@ -161,9 +162,61 @@ def cleartext_body(data: bytes) -> bytes:
             raise GPGVerifyException("Signed message has an unescaped dash line.")
         body.append(line)
 
-    # gpg signs trailing empty lines too, but they carry nothing in a deb822 file, and
-    # `canonical_text` drops them so a signer that ends the body in one matches the `Release`
-    return canonical_text("".join(f"{line}\n" for line in body).encode("latin-1"))
+    # the newline before the signature armor is not signed, an empty line before it is
+    return "\n".join(body).encode("latin-1"), lines[sig_start + 1 : sig_end]
+
+
+def _decode_armor(lines: list[str]) -> bytes:
+    """Decode the lines inside a signature armor, as strictly as apt.
+
+    gpg skips characters that are not base64 and any text after the checksum, and apt then
+    refuses the file gpg accepted -> [CRYPTO.md](CRYPTO.md#gpg).
+
+    Args:
+        lines: The lines between the BEGIN and END lines, trailing whitespace stripped.
+
+    Raises:
+        GPGVerifyException: The armor has an invalid header, no empty line before its data, or
+            data that is not base64.
+
+    Returns:
+        The binary signature.
+    """
+    try:
+        data_start = lines.index("") + 1
+    except ValueError:
+        raise GPGVerifyException("Signature armor is not in correct format.") from None
+    if not all(ARMOR_HEADER_RE.match(line) for line in lines[: data_start - 1]):
+        raise GPGVerifyException("Signature armor has invalid headers.")
+
+    encoded = lines[data_start:]
+    # its value is not checked: the signature itself authenticates the content
+    if encoded and ARMOR_CHECKSUM_RE.fullmatch(encoded[-1]):
+        encoded.pop()
+    try:
+        return binascii.a2b_base64("".join(encoded).encode("latin-1"), strict_mode=True)
+    except binascii.Error:
+        raise GPGVerifyException("Signature armor is not valid base64.") from None
+
+
+def cleartext_body(data: bytes) -> bytes:
+    """Get the signed body of a cleartext signed message without checking its signature.
+
+    Works on bytes like `canonical_text`, so the body keeps its encoding and each
+    caller decodes it as it decodes an unsigned file.
+
+    Args:
+        data: Signed message
+
+    Raises:
+        GPGVerifyException: The message is malformed -> `_split_cleartext`.
+
+    Returns:
+        The canonical signed body, dash-escaping undone, trailing empty lines dropped, each
+        line ending in a newline.
+    """
+    signed, _ = _split_cleartext(data)
+    return canonical_text(signed)
 
 
 def canonical_text(data: bytes) -> bytes:
@@ -232,34 +285,39 @@ class GnuPG:
         self.sign_key: str | None = sign_key or None
 
     def verify(self, data: bytes, detach_sign: bytes | None = None) -> bytes:
-        """Verifying GPG signature.
+        """Verify a GPG signature.
+
+        An inline signature is verified as a detached one over the text it covers, as apt does:
+        gpg's own cleartext parser refuses files apt accepts and accepts files apt refuses
+        -> [CRYPTO.md](CRYPTO.md#gpg).
 
         Args:
-            data: Signed message
-            detach_sign: Detached signature. If None, data should be from InRelease file. Defaults
-                to None.
+            data: Signed data, or without `detach_sign` a cleartext signed message (`InRelease`).
+            detach_sign: Detached signature. Defaults to None.
 
         Raises:
-            GPGVerifyException: GPG not valid signature, or text gpg may not verify whole.
+            GPGVerifyException: The signature does not verify, the message is malformed, or gpg may
+                not verify the text whole.
 
         Returns:
-            Original text
+            `data`, or the body of a cleartext signed message as `cleartext_body` returns it.
         """
         _refuse_unsigned_text(data)
         if detach_sign is None:
-            # data should be from InRelease
-            verified = self.gnupg.verify(data, extra_args=list(VERIFY_ARGS))
-        else:
-            # python-gnupg's `verify_data` reads the detached signature from a path, so it is
-            # staged in a file closed before gpg opens it and removed when the context exits,
-            # a failed write included
-            with tempfile.NamedTemporaryFile(suffix=".gpg", delete_on_close=False) as tmp:
-                tmp.write(detach_sign)
-                tmp.close()
-                try:
-                    verified = self.gnupg.verify_data(tmp.name, data, extra_args=list(VERIFY_ARGS))
-                except AttributeError as exc:
-                    raise GPGVerifyException("GPG gnupg_home data error.") from exc
+            signed, armor = _split_cleartext(data)
+            self.verify(signed, detach_sign=_decode_armor(armor))
+            return canonical_text(signed)
+
+        # python-gnupg's `verify_data` reads the detached signature from a path, so it is
+        # staged in a file closed before gpg opens it and removed when the context exits,
+        # a failed write included
+        with tempfile.NamedTemporaryFile(suffix=".gpg", delete_on_close=False) as tmp:
+            tmp.write(detach_sign)
+            tmp.close()
+            try:
+                verified = self.gnupg.verify_data(tmp.name, data, extra_args=list(VERIFY_ARGS))
+            except AttributeError as exc:
+                raise GPGVerifyException("GPG gnupg_home data error.") from exc
 
         # any good signature verifies, whichever order gpg reports them in
         reason = verified.refusal()
@@ -269,10 +327,6 @@ class GnuPG:
             raise GPGVerifyException("GPG not valid signature!")
 
         logger.info("GPG verified. Signed by %s", ", ".join(verified.good_signers()))
-
-        if detach_sign is None:
-            return cleartext_body(data)
-
         return data
 
     def sign(self, data: bytes, detach: bool = False) -> bytes:

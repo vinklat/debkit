@@ -87,6 +87,17 @@ def sign_with_key_block(home: Path, data: bytes) -> bytes:
     return _gpg(home, "--clearsign", "--include-key-block", data=data)
 
 
+def clearsign_unpadded(home: Path, data: bytes) -> bytes:
+    """Clearsign `data` so that the signature's base64 ends without `=` padding, as Microsoft's
+    does: a notation varies the signature's length."""
+    for length in range(12):
+        notation = f"n@example.invalid={'x' * length}"
+        signed = _gpg(home, "--clearsign", "--sig-notation", notation, data=data)
+        if b"=\n=" not in signed:
+            return signed
+    raise AssertionError("no unpadded signature")
+
+
 def clearsign_with_keys(home: Path, data: bytes, *names: str, at: str | None = None) -> bytes:
     """Clearsign `data` once with each key of `home` that `names` names, in that order.
 

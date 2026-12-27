@@ -1013,61 +1013,14 @@ def _refusing_gpg(*, inline: bool = False, detached: bool = False) -> MagicMock:
     return gpg
 
 
-def test_load_root_relies_on_the_detached_signature_when_the_inrelease_is_refused(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Regression #51: gpg refuses cleartext envelopes apt accepts, and the load stopped there
-    although `Release.gpg` authenticates the same content."""
-    r = RootRelease(
-        _root_storage(_ROOT_FILES), _params(verify_gpg=True), gpg=_refusing_gpg(inline=True)
-    )
-
-    with caplog.at_level(logging.WARNING):
-        r.load()
-
-    assert r.fields["Origin"] == "detached"
-    # the served bytes, not the stripped body: a sync copy is checked against them
-    assert r.root_digests == {
-        path.rpartition("/")[2]: calc_digests(data) for path, data in _ROOT_FILES.items()
-    }
-    assert "dists/bookworm/InRelease signature refused by gpg" in caplog.text
-    assert "matches the Release verified by dists/bookworm/Release.gpg." in caplog.text
-
-
-def test_load_root_refuses_a_refused_inrelease_that_differs_from_the_release(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """The detached signature vouches for the `InRelease` only as far as the bodies agree, so no
-    warning claims that they do."""
-    files = {**_ROOT_FILES, "dists/bookworm/InRelease": make_clearsigned(b"Origin: other\n")}
-    r = RootRelease(_root_storage(files), _params(verify_gpg=True), gpg=_refusing_gpg(inline=True))
-
-    with (
-        caplog.at_level(logging.WARNING),
-        pytest.raises(ChecksumException, match="different content"),
-    ):
-        r.load()
-
-    assert "InRelease signature" not in caplog.text
-
-
-def test_load_root_refuses_a_refused_inrelease_with_unsigned_data() -> None:
-    inrelease = _ROOT_FILES["dists/bookworm/InRelease"] + b"unsigned tail\n"
-    files = {**_ROOT_FILES, "dists/bookworm/InRelease": inrelease}
-    r = RootRelease(_root_storage(files), _params(verify_gpg=True), gpg=_refusing_gpg(inline=True))
-
-    with pytest.raises(GPGVerifyException, match="after the signature"):
-        r.load()
-
-
 @pytest.mark.parametrize(
     "absent",
-    [{"Release.gpg"}, {"Release.gpg", "Release"}],
-    ids=["beside-unsigned-release", "inrelease-only"],
+    [set(), {"Release.gpg"}, {"Release.gpg", "Release"}],
+    ids=["beside-release-gpg", "beside-unsigned-release", "inrelease-only"],
 )
-def test_load_root_refuses_a_refused_inrelease_without_a_detached_signature(
-    absent: set[str],
-) -> None:
+def test_load_root_refuses_a_refused_inrelease(absent: set[str]) -> None:
+    """A good `Release.gpg` does not stand in (#57): apt prefers the mirrored `InRelease`, and
+    would refuse it."""
     files = {k: v for k, v in _ROOT_FILES.items() if k.rpartition("/")[2] not in absent}
     r = RootRelease(_root_storage(files), _params(verify_gpg=True), gpg=_refusing_gpg(inline=True))
 
@@ -1076,7 +1029,7 @@ def test_load_root_refuses_a_refused_inrelease_without_a_detached_signature(
 
 
 def test_load_root_refuses_a_bad_detached_signature_beside_a_good_inrelease() -> None:
-    """The fallback runs one way: both forms are mirrored, and `Release.gpg` must verify."""
+    """Both forms are mirrored, so a good `InRelease` does not stand in for `Release.gpg`."""
     r = RootRelease(
         _root_storage(_ROOT_FILES), _params(verify_gpg=True), gpg=_refusing_gpg(detached=True)
     )
