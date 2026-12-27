@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import builtins
+import contextlib
 import gzip
 import hashlib
 import importlib
@@ -527,6 +528,30 @@ def test_remove_pkg_deletes_nothing_while_a_selected_index_was_skipped(
         repo.remove_pkg({"Package": re.compile("^foo$")})
 
     assert (tmp_path / payload_path("foo", "2")).exists()
+
+
+@pytest.mark.parametrize("held", [False, True], ids=["absent", "held"])
+def test_remove_pkg_without_a_listing_treats_an_unloaded_own_index_as_held(
+    tmp_path: Path, held: bool
+) -> None:
+    """The payload sits in the own tree, the only place deletable without a listing."""
+    payload = f"dists/bookworm/{payload_path('foo', '2')}"
+    index = _index_listing(payload) if held else None
+    write_dist(
+        tmp_path,
+        "bookworm",
+        {"foo": "2"},
+        indices={"contrib/binary-amd64/Packages.gz": index},
+        in_dist_tree=True,
+    )
+
+    with (
+        patch.object(StorageFS, "list", side_effect=StorageNotSupportedException("list")),
+        contextlib.nullcontext() if held else pytest.raises(ComponentException, match="contrib"),
+    ):
+        _removed_foo(tmp_path)
+
+    assert (tmp_path / payload).exists()
 
 
 def test_remove_pkg_reads_no_other_index_while_a_loaded_one_lists_the_payload(
