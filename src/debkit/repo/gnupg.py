@@ -20,7 +20,7 @@ logger.addHandler(logging.NullHandler())
 CLEARSIGN_BEGIN = "-----BEGIN PGP SIGNED MESSAGE-----"
 SIGNATURE_BEGIN = "-----BEGIN PGP SIGNATURE-----"
 SIGNATURE_END = "-----END PGP SIGNATURE-----"
-ARMOR_HEADER_RE = re.compile(r"[A-Za-z]+: ")
+CLEARSIGN_HEADER_RE = re.compile(r"[A-Za-z]+: ")
 # Signature headers are only dropped, so any name goes, as `X-Note` or `Key2`, which apt accepts
 SIGNATURE_HEADER_RE = re.compile(r"[^:]+: ")
 # the optional CRC-24 that ends an armor; Microsoft's signatures have none
@@ -151,7 +151,7 @@ def _split_cleartext(data: bytes) -> tuple[bytes, list[str]]:
     except ValueError:
         raise GPGVerifyException("Signed message is not in correct format.") from None
 
-    if not all(ARMOR_HEADER_RE.match(line) for line in lines[1 : body_start - 1]):
+    if not all(CLEARSIGN_HEADER_RE.match(line) for line in lines[1 : body_start - 1]):
         raise GPGVerifyException("Signed message has invalid armor headers.")
     if any(line.strip() for line in lines[sig_end + 1 :]):
         raise GPGVerifyException("Signed message has unsigned data after the signature.")
