@@ -136,7 +136,9 @@ filtered by selection rules and by what the source actually publishes.
 - A parsed stanza cannot put a dropped index back. A `Filename` a Release digest block also lists is
   an index whatever names it, so it leaves the package set and the rules above settle it alone:
   otherwise a d-i stanza naming its own `Packages.gz` would copy that index as an ordinary payload,
-  and the orphan pass would spare it for being a package. A Release lists no pool object, and
+  and the orphan pass would spare it for being a package. No digest block lists the root Release
+  files, so in a flat repository, where a stanza can name them, they are matched by storage path;
+  before, a sync could delete the `Release` it had just copied. A Release lists no pool object, and
   own-tree payloads rest on an assumed suffix rule, so no real payload is dropped →
   [VALIDATION.md](../../VALIDATION.md#index-selection),
   [VALIDATION.md](../../VALIDATION.md#filename-safety).

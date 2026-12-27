@@ -423,8 +423,9 @@ class Repo:
 
         # no digest block lists the root Release files, so only the bytes the load fetched
         # answer for a root key, never a stanza. A sync writes a root file from those bytes, so
-        # it always matches; a payload sharing a root key, as `Filename: Release` does, is
-        # refused unless it holds the same bytes -> [CRYPTO.md](CRYPTO.md#verification-order)
+        # it always matches; a payload outside the layout sharing a root key, as
+        # `Filename: Release` does under a dist, is refused unless it holds the same bytes
+        # -> [CRYPTO.md](CRYPTO.md#verification-order)
         if release_key in ROOT_RELEASE_KEYS:
             fetched = self.release.root_digests.get(release_key)
             return [] if fetched is None else [fetched]
@@ -577,41 +578,45 @@ class Repo:
         return not (is_unsafe_path(entry.key) or is_unsafe_path(entry.path))
 
     def _payload_files(self) -> set[str]:
-        """Collect the parsed payload paths, dropping any the Release owns.
+        """Collect the parsed payload paths, dropping root Release files and any the Release owns.
 
         Returns:
-            Paths of every parsed package the Release does not own.
+            Paths of every parsed package that is no root Release file and no Release-owned path.
         """
         return self._drop_release_owned(str(pkg) for pkg in self.get_packages())
 
     def _drop_release_owned(self, paths: Iterable[str]) -> set[str]:
-        """Drop the stanza paths a Release digest block lists.
+        """Drop the stanza paths of root Release files and of what a Release digest block lists.
 
-        A stanza `Filename` a Release digest block also lists is an index, not a
-        payload: the index set alone decides whether it is copied or purged, so index
-        selection and the payload copy and removal cannot disagree
-        -> [VALIDATION.md](VALIDATION.md#index-selection).
+        A stanza `Filename` naming either is an index, not a payload: the index set
+        alone decides whether it is copied or purged, so index selection and the payload
+        copy and removal cannot disagree -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
             paths: Stanza paths, as `str(Package)` gives them.
 
         Returns:
-            The paths no Release digest block lists.
+            The paths that are no root Release file and that no Release digest block lists.
         """
         ret: set[str] = set()
         # one walk of the Release blocks, not one per package
         owned_keys = self._release_keys()
+        # no digest block lists the root files. They are compared by storage path: `release_key`
+        # also maps a payload named `Release` outside the layout to a root key, and that payload
+        # must still be fetched and refused
+        root_paths = {self.params.indices_path(name) for name in ROOT_RELEASE_KEYS}
 
         # a hostile index can name many Release-owned paths
         with CappedLines(logger, "Release-owned paths in indices") as owned:
             for path in paths:
-                if self.params.release_key(path) in owned_keys:
-                    if self._first_report(("Release-owned", path)):
-                        owned.add(
-                            "%s is named by a Release digest block, not mirrored as a package",
-                            quote_brief(path),
-                        )
+                if path in root_paths:
+                    reason = "is a root Release file"
+                elif self.params.release_key(path) in owned_keys:
+                    reason = "is named by a Release digest block"
+                else:
+                    ret.add(path)
                     continue
-                ret.add(path)
+                if self._first_report(("Release-owned", path)):
+                    owned.add("%s %s, not mirrored as a package", quote_brief(path), reason)
 
         return ret

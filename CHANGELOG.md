@@ -20,6 +20,7 @@ release steps → [SETUP.md](SETUP.md#release).
 | Refused `InRelease` that differs | An `InRelease` whose signature gpg refuses and whose content differs from a `Release` that `Release.gpg` verifies now fails with `ChecksumException` (Distrustful) instead of `GPGVerifyException` (Read) (#51) → [CRYPTO.md](CRYPTO.md#gpg). |
 | New signature over an unchanged `Release` | `sync` now copies an `InRelease` or `Release.gpg` the source signed again, as after a key rotation; before, the mirror kept the old signature until the `Release` changed. The next `sync` corrects an existing mirror (#56) → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Root files replaced mid-sync | `sync` writes the root `Release`, `InRelease`, and `Release.gpg` it verified instead of fetching them again, so a source whose hosts serve different signatures, or that signs again mid-run, no longer fails it with `ChecksumException` (Distrustful) (#60) → [CRYPTO.md](CRYPTO.md#verification-order). |
+| Root files a flat repository's index names | In a flat repository whose index names its root `Release`, `InRelease`, or `Release.gpg` as a package, `sync` no longer deletes the `Release` it copied, keeps an `InRelease` the source dropped, or fails on one it never published. The next `sync` corrects an existing mirror (#63) → [VALIDATION.md](VALIDATION.md#index-selection). |
 
 ## 0.1.6 - 2026-12-21
 

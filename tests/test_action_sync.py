@@ -525,6 +525,83 @@ def test_sync_refuses_a_payload_sharing_the_root_release_key(tmp_path: Path) -> 
     assert _objects(tgt) == before
 
 
+def _write_flat_tree(base: Path, dist: str, date: str, *, stanza_path: str | None = None) -> None:
+    """Write a signed flat repository of one package, its index also naming `stanza_path`.
+
+    `dist` is the directory it sits in, or `/` for the storage root.
+    """
+    prefix = "" if dist == "/" else f"{dist}/"
+    payload = trees.payload_bytes("1")
+    stanzas = [
+        f"Package: pkg{number}\nVersion: 1\nArchitecture: amd64\nFilename: {path}\n"
+        f"Size: {len(payload)}\nSHA256: {hashlib.sha256(payload).hexdigest()}\n"
+        for number, path in enumerate([f"{prefix}foo_1_amd64.deb", stanza_path])
+        if path is not None
+    ]
+    index = gzip.compress("\n".join(stanzas).encode(), mtime=0)
+    release = (
+        f"Origin: t\nDate: {date}\nArchitectures: amd64\nSHA256:\n"
+        f" {hashlib.sha256(index).hexdigest()} {len(index)} Packages.gz\n"
+    ).encode()
+    files = {
+        "foo_1_amd64.deb": payload,
+        "Packages.gz": index,
+        "Release": release,
+        "Release.gpg": b"signature",
+    }
+    for name, content in files.items():
+        path = base / prefix / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+
+
+def _flat_fs_action(src: Path, tgt: Path, dist: str) -> ActionSync:
+    """A real ActionSync between two flat repositories."""
+    action = _fs_action(StorageFS(str(src)), tgt, components=None)
+    for params in (action.source_repo.params, action.target_repo.params):
+        params.dist = dist
+        params.is_flat = True
+    return action
+
+
+_FLAT_LAYOUTS = pytest.mark.parametrize(
+    ("dist", "prefix"), [("noble", "noble/"), ("/", "")], ids=["in-a-directory", "at-the-root"]
+)
+
+
+@_FLAT_LAYOUTS
+def test_sync_keeps_the_root_release_a_dropped_flat_stanza_named(
+    tmp_path: Path, dist: str, prefix: str
+) -> None:
+    """Regression (#63): the sync copied the new `Release`, deleted it as a dropped package, and
+    reported success."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_flat_tree(src, dist, "Thu, 01 Oct 2026 00:00:00 UTC")
+    _write_flat_tree(tgt, dist, "Tue, 01 Sep 2026 00:00:00 UTC", stanza_path=f"{prefix}Release")
+
+    _flat_fs_action(src, tgt, dist).sync()
+
+    assert _objects(tgt) == _objects(src)
+    assert _sync_copies(_flat_fs_action(src, tgt, dist)) == []
+
+
+@_FLAT_LAYOUTS
+def test_sync_purges_a_dropped_inrelease_a_flat_stanza_still_names(
+    tmp_path: Path, dist: str, prefix: str
+) -> None:
+    """Regression (#63): the target kept the old `InRelease`, which apt prefers to `Release`."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    inrelease = f"{prefix}InRelease"
+    _write_flat_tree(src, dist, "Thu, 01 Oct 2026 00:00:00 UTC", stanza_path=inrelease)
+    _write_flat_tree(tgt, dist, "Tue, 01 Sep 2026 00:00:00 UTC", stanza_path=inrelease)
+    (tgt / inrelease).write_bytes(make_clearsigned((tgt / prefix / "Release").read_bytes()))
+
+    _flat_fs_action(src, tgt, dist).sync()
+
+    assert _objects(tgt) == _objects(src)
+    assert _sync_copies(_flat_fs_action(src, tgt, dist)) == []
+
+
 @pytest.mark.parametrize("separator", [b"\n\n\n", b"\r\n\r\n"], ids=["blank-run", "crlf-blank"])
 def test_sync_keeps_the_target_when_a_blank_line_hid_the_source_architectures(
     tmp_path: Path, separator: bytes

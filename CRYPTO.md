@@ -83,8 +83,9 @@ hash-block layer over them is `repo/hashes.py`.
 
 1. `Release`, `InRelease`, and `Release.gpg` are answered by the digests of the bytes the root
    Release load fetched, and by nothing else: no digest block lists them, a stanza cannot vouch for
-   them, and a file the load did not fetch fails; a `sync` payload that shares one of their Release
-   keys, as `Filename: Release` does, and holds other bytes → `ChecksumException` (Distrustful).
+   them, and a file the load did not fetch fails; a `sync` payload outside the layout that shares
+   one of their Release keys, as `Filename: Release` does under a dist, and holds other bytes →
+   `ChecksumException` (Distrustful).
 2. A matching entry in any component package index, whatever the path's suffix, but only for a path
    no `Release` digest block lists: each container keys by the `Filename` field it parsed, so a path
    no index names misses and falls through.
