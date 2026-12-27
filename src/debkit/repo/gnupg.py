@@ -304,6 +304,7 @@ class GnuPG:
         Returns:
             `data`, or the body of a cleartext signed message as `cleartext_body` returns it.
         """
+        # the whole message, not only its signed text: splitting strips a CR that apt may refuse
         _refuse_unsigned_text(data)
         if detach_sign is not None:
             self._verify_detached(data, detach_sign)
@@ -318,7 +319,7 @@ class GnuPG:
         """Verify a detached signature with gpg.
 
         Args:
-            data: The signed data.
+            data: The signed data, which `_refuse_unsigned_text` must have passed.
             signature: The signature, armored unless `options` say otherwise.
             options: gpg options beside `VERIFY_ARGS`.
 
