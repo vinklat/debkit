@@ -477,6 +477,7 @@ def test_flat_repo_with_several_release_components_keeps_one_slot(tmp_path: Path
     index = (tmp_path / "Packages").read_text()
     assert "Package: new" in index
     assert "Package: upstream" not in index
+    assert not payload.exists()
 
 
 def test_insert_pkg_into_flat_repo_joins_its_single_component(tmp_path: Path) -> None:
