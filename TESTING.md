@@ -83,7 +83,9 @@ not copied here.
 | Validation | Every documented boundary rule, success and failure. |
 | Crypto GPG | GPG verify and sign paths and the skip-verify branches. |
 | Crypto `InRelease` fallback | A refused `InRelease` signature loads with a warning beside a verified `Release.gpg`, and is refused with a different body, malformed framing, or no `Release.gpg`; a `Release.gpg` that fails is refused beside a good `InRelease` → [CRYPTO.md](CRYPTO.md#gpg). |
-| Crypto real gpg | `tests/test_gnupg_real.py` on throwaway homes from `tests/helpers/gpg.py`: clearsigned and detached, tampered data, a signer outside the keyring and a home whose `gpg.conf` would retrieve or import its key or add a keyring holding it, right and wrong passphrase, the armor framing `cleartext_body` refuses, and a detached signature in a cleartext envelope with and without `Release.gpg`. |
+| Crypto real gpg | `tests/test_gnupg_real.py` on throwaway homes from `tests/helpers/gpg.py`: clearsigned and detached, tampered data, right and wrong passphrase, and the armor framing `cleartext_body` refuses. |
+| Crypto real gpg keyring | A signer outside the keyring, and a home whose `gpg.conf` would retrieve or import its key or add a keyring holding it. |
+| Crypto real gpg fallback | A detached signature in a cleartext envelope, with and without `Release.gpg` → [CRYPTO.md](CRYPTO.md#gpg). |
 | Crypto checksums | The checksum source order `Repo.verify_checksum` walks; hash-block parsing and `HexDigests` in `repo/hashes.py`. |
 | Crypto freshness | Each Release freshness rule. |
 
