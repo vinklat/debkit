@@ -8,6 +8,7 @@ inside one transaction. Rules are owned by [STYLE.md](../../STYLE.md#layers) (ac
 [VALIDATION.md](../../VALIDATION.md#package-pattern-matching) (pattern rules),
 [VALIDATION.md](../../VALIDATION.md#field-names) (field names compared),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which index files load),
+[VALIDATION.md](../../VALIDATION.md#index-selection) (which payloads are deleted),
 [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics) (no-match semantics),
 [STORAGE.md](../../STORAGE.md#construction) (redirect scope, missing target),
 [STORAGE.md](../../STORAGE.md#transactions) (transaction behavior), and
@@ -39,8 +40,9 @@ is in [examples.md](../guides/examples.md#remove-packages).
   before the target is read → [VALIDATION.md](../../VALIDATION.md#package-pattern-matching).
 - `Packages.remove` only drops matching entries from its in-memory index and returns their
   filenames; `RepoRW.remove_pkg` deletes each payload once, since an `Architecture: all` package is
-  listed by every binary arch index. The rewritten indices reach storage only through
-  `target.save()`, and only when the diff is non-empty.
+  listed by every binary arch index, and only when no loaded index still lists it →
+  [VALIDATION.md](../../VALIDATION.md#index-selection). The rewritten indices reach storage only
+  through `target.save()`, and only when the diff is non-empty.
 - Every dist of a componented root shares `pool/`, so `remove_pkg` asks `RepoRW.shared_root()` which
   payloads another dist claims and deletes only what `SharedRoot.deletable()` allows; that lists the
   whole root and loads every other dist, as a sync does →
@@ -68,10 +70,11 @@ peer's removal committed while the run waited for the lock, and a removal that l
 per-arch `Release` untouched, with and without digest verification; `tests/test_packages.py` covers
 `Packages.remove()`, a pattern key in any case, and its filename-safety check;
 `tests/test_repo_rw.py` removes an `all` payload from a real `StorageFS` and keeps a payload another
-dist lists and an index a flat stanza names; `tests/test_action.py` covers that only a target opened
-with a `GnuPG` follows redirects, the note `recorded_write` leaves for each transaction outcome, and
-the `Transaction closed.` log; `tests/test_cli_main.py` covers the dispatch without `create_path`,
-how the CLI reports the notes and the Lock group a lock timeout exits through →
+loaded index still lists, one another dist lists, and an index a flat stanza names;
+`tests/test_action.py` covers that only a target opened with a `GnuPG` follows redirects, the note
+`recorded_write` leaves for each transaction outcome, and the `Transaction closed.` log;
+`tests/test_cli_main.py` covers the dispatch without `create_path`, how the CLI reports the notes
+and the Lock group a lock timeout exits through →
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
 [TESTING.md](../../TESTING.md#required-coverage).
 
@@ -81,6 +84,7 @@ how the CLI reports the notes and the Lock group a lock timeout exits through �
   [VALIDATION.md](../../VALIDATION.md#package-pattern-matching),
   [VALIDATION.md](../../VALIDATION.md#field-names),
   [VALIDATION.md](../../VALIDATION.md#index-loading),
+  [VALIDATION.md](../../VALIDATION.md#index-selection),
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics),
   [STORAGE.md](../../STORAGE.md#construction), [STORAGE.md](../../STORAGE.md#transactions),
   [STORAGE.md](../../STORAGE.md#transaction-outcome), [STORAGE.md](../../STORAGE.md#storage-errors).

@@ -344,6 +344,43 @@ def test_remove_pkg_of_an_arch_all_payload_on_a_real_storage(tmp_path: Path) -> 
     }
 
 
+@pytest.mark.parametrize("other", [("main", "arm64"), ("contrib", "amd64")], ids="/".join)
+def test_remove_pkg_keeps_a_payload_another_loaded_index_still_lists(
+    tmp_path: Path, other: tuple[str, str]
+) -> None:
+    """Regression (#67): `remove` deleted a payload whose stanza the pattern dropped from one
+    index while another still listed it, and `check` reported it missing."""
+    storage = StorageFS(str(tmp_path))
+    payload = "pool/main/h/hello/hello_1.0_all.deb"
+    storage.put(payload, b"deb")
+    params = make_params()
+    params.components = ["main", "contrib"]
+    built = RepoRW(storage, params)
+    built.setup({"Architectures": "amd64 arm64", "Components": "main contrib"})
+    for (component, arch), section in ((("main", "amd64"), "utils"), (other, "admin")):
+        built.insert_pkg(component, arch, make_package(payload, size=3, Section=section))
+    built.save()
+
+    repo = RepoRW(storage, params)
+    repo.load()
+    assert repo.remove_pkg({"Section": re.compile("^utils$")}) is True
+    assert storage.exists(payload)
+    repo.save()
+
+    reloaded = RepoRW(storage, params)
+    reloaded.load()
+    assert {
+        (name, arch): list(pkgs.packages)
+        for name, component in reloaded.components.items()
+        for arch, pkgs in component.packages.items()
+        if pkgs.packages
+    } == {other: [payload]}
+    assert reloaded.check() == CheckReport([], [], 0, 0)
+
+    assert reloaded.remove_pkg({"Section": re.compile("^admin$")}) is True
+    assert not storage.exists(payload)
+
+
 def _removed_foo(tmp_path: Path) -> RepoRW:
     """Load bookworm from the tree under `tmp_path` and remove its `foo`."""
     repo = RepoRW(

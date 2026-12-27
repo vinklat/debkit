@@ -113,10 +113,11 @@ class RepoRW(Repo):
     def remove_pkg(self, fields_patterns: dict[str, re.Pattern[str]]) -> bool:
         """Drop packages matching ``fields_patterns`` from the indices and delete their payloads.
 
-        Several arch indices list one `all` payload, so each payload is deleted once. A payload
-        another dist sharing the root lists is kept, and so is every payload while another
-        dist's claims are unknown. A path that is an index or a root Release file is no payload
-        and is kept -> [VALIDATION.md](VALIDATION.md#index-selection).
+        Several arch indices list one `all` payload, so each payload is deleted once, and only
+        when no loaded index still lists it. A payload another dist sharing the root lists is
+        kept, and so is every payload while another dist's claims are unknown. A path that is an
+        index or a root Release file is no payload and is kept
+        -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
             fields_patterns: Compiled pattern per package field.
@@ -138,8 +139,10 @@ class RepoRW(Repo):
         if not removed:
             return False
 
+        # read after the drop: what the loaded indices still list
+        listed = {str(package) for package in self.get_packages()}
         shared = self.shared_root()
-        for filename in sorted(self._drop_release_owned(removed)):
+        for filename in sorted(self._drop_release_owned(removed - listed)):
             if not shared.deletable(filename):
                 logger.info(
                     "Keep package: %s (another dist sharing the root may list it)",
