@@ -72,7 +72,8 @@ not copied here.
 | Sync root Release key | A payload outside the layout that shares a root file's Release key is fetched and refused, never written from the root file's bytes. |
 | Sync forced indices | A source Release hash change forces indices with no package diff. |
 | Sync new signature | When only a signature file is replaced, only the root files are copied, with digests verified or not, even when the source stopped serving a held index, and the next sync copies nothing. |
-| Sync signature replaced mid-sync | A signature file replaced after the load does not fail the sync and waits for the next one. |
+| Sync signature replaced mid-sync | A signature file replaced after the load by one that still verifies does not fail the sync and waits for the next one. |
+| Sync failed re-read | A source that no longer loads after a pass fails the run and leaves the target unchanged → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync dropped root file | A root Release file the source drops is purged; neither that sync nor the next copies anything. |
 | Sync index ownership | A stanza naming a Release-listed index is neither copied nor removed as a package, whichever side holds it, and the index set still purges one it drops → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync index Release skip | The Release-block skip with its metadata fallback → [VALIDATION.md](VALIDATION.md#index-selection) is asserted from both sides. |

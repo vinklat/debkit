@@ -1252,20 +1252,27 @@ def test_sync_only_purges_a_root_file_the_source_drops(
 
 
 class _ReplaceAfterReadFS(StorageFS):
-    """`StorageFS` that replaces one of its objects right after it is first read."""
+    """`StorageFS` that replaces one of its objects right after it is first read.
 
-    def __init__(self, base_dir: str, path: str, data: bytes) -> None:
+    It deletes the object when `data` is None.
+    """
+
+    def __init__(self, base_dir: str, path: str, data: bytes | None) -> None:
         super().__init__(base_dir)
         self.path = path
-        self.data: bytes | None = data
+        self.data = data
+        self._read = False
 
     def get_stream(self, path: str) -> IO[bytes]:
-        if path != self.path or self.data is None:
+        if path != self.path or self._read:
             return super().get_stream(path)
-        data, self.data = self.data, None
+        self._read = True
         with super().get_stream(path) as stream:
             first = stream.read()
-        self.put(path, data)
+        if self.data is None:
+            self.delete(path)
+        else:
+            self.put(path, self.data)
         return io.BytesIO(first)
 
 
@@ -1286,6 +1293,31 @@ def test_sync_leaves_a_signature_replaced_after_the_load_to_the_next_sync(tmp_pa
     assert (tgt / signature).read_bytes() == b"loaded signature"
     _fs_action(source, tgt).sync()
     assert (tgt / signature).read_bytes() == b"later signature"
+
+
+def test_sync_fails_when_the_source_loses_its_only_signature_before_the_re_read(
+    tmp_path: Path,
+) -> None:
+    """The copy needs no second fetch, yet the re-read after the pass stays as strict as the
+    first load -> VALIDATION.md#index-selection."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_tree(src, "Thu, 01 Oct 2026 00:00:00 UTC", "3")
+    _write_tree(tgt, "Tue, 01 Sep 2026 00:00:00 UTC", "2")
+    before = (tgt / _PREFIX / "Release").read_bytes()
+    source = _ReplaceAfterReadFS(str(src), f"{_PREFIX}/Release.gpg", None)
+    action = _fs_action(source, tgt)
+
+    with (
+        patch.object(action.source_repo, "sync", wraps=action.source_repo.sync) as copy_pass,
+        pytest.raises(ReleaseReadException, match="signature file missing") as excinfo,
+    ):
+        action.sync()
+
+    copy_pass.assert_called_once()
+    assert excinfo.value.__notes__ == [ROLLED_BACK_NOTE]
+    assert (tgt / _PREFIX / "Release").read_bytes() == before
+    assert (tgt / payload_path("foo", "2")).exists()
+    assert not (tgt / payload_path("foo", "3")).exists()
 
 
 def test_sync_then_check_finds_the_mirror_consistent(tmp_path: Path) -> None:
