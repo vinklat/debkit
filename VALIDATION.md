@@ -128,7 +128,7 @@ probed.
 | Unpublished entry | A selected path the source does not publish stays in the set, so it is never purged from the target | — |
 | Payload deletion | A payload dropped from one source index is deleted from the target only when no selected source index still lists it, so a shared `all` payload survives its removal from one architecture | — |
 | Remove payload deletion | In a componented layout, `remove` deletes the payload of a dropped stanza only when no binary or source index of the own dist that the Release lists and storage holds still lists it, whether or not the source string or `Architectures` selects that index | — |
-| Remove unselected index | In a componented layout, `remove` reads an index its load left out or skipped only when no loaded index still lists a dropped payload, even one another dist then keeps | Held but does not load → `remove` fails before any delete → [Index loading](#index-loading) |
+| Remove unselected index | In a componented layout, `remove` reads an index its load left out or skipped only when no loaded index still lists a dropped payload, even one another dist then keeps | Held but unreadable → `ComponentException` (Read); digest mismatch → `ChecksumException` (Distrustful); both before any delete → [Index loading](#index-loading) |
 | Remove unselected index write | `remove` never writes an index its load left out or skipped | — |
 | Remove in a flat layout | `remove` consults only the indices it loaded; one its load left out or skipped, as an undeclared `Sources`, keeps no payload and never stops it | — |
 | Shared root | A componented root may hold other dists beside the own one, sharing `pool/`: a sync, `check --fix`, or `remove` never deletes a path under another `dists/<dist>/` | — |
@@ -218,8 +218,9 @@ inherits, through the decoders in `repo/compress.py`.
 
 Implemented by `Component.load()` in `repo/component.py`, called through `Repo.load()` with an
 `IndexLoad` mode: `STRICT` for the `sync` source and shared-root claims, `WRITABLE` for `insert`,
-`remove`, and `check --fix`, `READ_ONLY` for the rest. `remove` also calls it directly, `STRICT`,
-for the held componented indices its own load left out → [Index selection](#index-selection).
+`remove`, and `check --fix`, `READ_ONLY` for the rest. `remove` also calls `Component.load()`
+directly, `STRICT`, for the held componented indices its own load left out or skipped →
+[Index selection](#index-selection).
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
