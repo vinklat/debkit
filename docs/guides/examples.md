@@ -325,12 +325,13 @@ matches the Release verified by dists/bookworm/Release.gpg.
 The packages are still verified, but the `InRelease` is copied as it is, so run `apt-get update`
 against the mirror once to see whether apt accepts it. If apt refuses it, the source has to repair
 it. A repaired signature alone does not make `sync` copy the file again →
-[VALIDATION.md](../../VALIDATION.md#index-selection), so fetch it with the first command and let the
-second one copy any packages the first left out:
+[VALIDATION.md](../../VALIDATION.md#index-selection), so bring the packages up to date with the
+first command and fetch the signature with the second. Keep this order: `--indices-only` copies no
+packages, and a later `sync` does not notice one that the source replaced under the same file name:
 
 ```bash
-debkit sync --indices-only
 debkit sync
+debkit sync --indices-only
 ```
 
 **`Can't read repository.`** with `GPG not valid signature!` most often means that the signing key
