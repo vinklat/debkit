@@ -47,6 +47,7 @@ pytestmark = requires_gpg
 _DATA = b"Origin: debkit\nLabel: debkit\nSuite: bookworm\nDate: Sun, 08 Sep 2024 10:00:00 UTC\n"
 # the verify failure itself, not a keyring error or a gpg that cannot run
 _BAD_SIGNATURE = "GPG not valid signature"
+_SIGNATURE_BEGIN = b"-----BEGIN PGP SIGNATURE-----"
 
 
 @pytest.fixture(scope="module")
@@ -246,9 +247,8 @@ def test_gnupg_verify_refuses_text_gpg_leaves_unsigned(
     """Regression: under a text signature, as every `InRelease` carries, gpg ignores the end of a
     long line and trailing NULs, and unsigned text was returned as verified."""
     gpg = _gnupg(homes["signer"])
-    begin = b"-----BEGIN PGP SIGNATURE-----"
     inrelease = gpg.sign(_DATA)
-    signature = begin + inrelease.partition(begin)[2]
+    signature = _SIGNATURE_BEGIN + inrelease.partition(_SIGNATURE_BEGIN)[2]
     # a clearsign does not sign the last newline
     release = _DATA.rstrip(b"\n")
     assert gpg.verify(release, detach_sign=signature) == release
@@ -278,7 +278,7 @@ def test_gnupg_verify_refuses_a_detached_signature_from_outside_the_keyring(
     homes: dict[str, Path],
 ) -> None:
     signature = _gnupg(homes["other"]).sign(_DATA, detach=True)
-    assert signature.startswith(b"-----BEGIN PGP SIGNATURE-----")
+    assert signature.startswith(_SIGNATURE_BEGIN)
     gpg = _gnupg(homes["signer"])
 
     with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
@@ -400,9 +400,6 @@ def test_release_load_refuses_a_release_signed_outside_the_keyring(
 
     with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
         loaded.load()
-
-
-_SIGNATURE_BEGIN = b"-----BEGIN PGP SIGNATURE-----"
 
 
 def _envelope(body: bytes, signature: bytes) -> bytes:
