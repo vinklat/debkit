@@ -297,11 +297,12 @@ class RepoSync(Repo):
             indices: The sync index set, from `_get_indices()`.
             target_repo: The target repo to sync with.
             existing_files: Paths the target listing returned.
-            forced: Whether a package or Release change already forces the index pass.
+            forced: Whether a package or Release content change already forces the index pass.
             can_list: Whether `existing_files` is a real listing of the target.
 
         Returns:
-            Index paths to copy, empty when nothing forces the pass.
+            Index paths to copy. When nothing forces the pass: the root Release files if their
+            bytes differ, else none.
         """
         # an absent entry no load or parse proved is expected absent, so it never forces
         if can_list and not forced:
@@ -311,7 +312,11 @@ class RepoSync(Repo):
             )
 
         if not forced:
-            return []
+            # a root file only the target holds is purged as an orphan, so it calls for no copy
+            if self.release.root_digests.items() <= target_repo.release.root_digests.items():
+                return []
+            # the same Release content lists the same indices, so only the root files are copied
+            return self.release.get_indices_paths()
         return self._reduce_indices(indices, target_repo, existing_files)
 
     def _reduce_indices(

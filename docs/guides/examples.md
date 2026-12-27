@@ -328,20 +328,8 @@ matches the Release verified by dists/bookworm/Release.gpg.
 
 The packages are still verified, but the `InRelease` is copied as it is, so run `apt-get update`
 against the mirror once to see whether apt accepts it. If apt refuses it, the source has to repair
-it. A repaired signature alone does not make `sync` copy the file again →
-[VALIDATION.md](../../VALIDATION.md#index-selection), so bring the packages up to date with the
-first command and fetch the signature with the second. Keep this order and run them back to back:
-`--indices-only` copies no packages, and a later `sync` does not notice one that the source replaced
-under the same file name. Give every command the selection flags the mirror was synced with; without
-`source`, for example, the first one deletes the mirrored source packages:
-
-```bash
-debkit sync
-debkit sync --indices-only
-```
-
-If the source published in between, `debkit check` reports missing, outdated, or orphan files;
-[`sync --verify-existing`](#verify-existing-packages-while-syncing) repairs all three.
+it, and your next `sync` copies the repaired file →
+[VALIDATION.md](../../VALIDATION.md#index-selection).
 
 **`Can't read repository.`** with `GPG not valid signature!` most often means that the signing key
 is missing from the trusted keyring or has expired. Import the repository's current key, the way the

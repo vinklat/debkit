@@ -80,9 +80,10 @@ filtered by selection rules and by what the source actually publishes.
   [VALIDATION.md](../../VALIDATION.md#index-selection).
 - The root `Release`, `Release.gpg`, and `InRelease` files the load found are not listed in their
   own digest block, so they map to no digests and always copy when the index pass runs →
-  [VALIDATION.md](../../VALIDATION.md#repository-index-paths). A replaced signature over the same
-  content does not start that pass → [VALIDATION.md](../../VALIDATION.md#index-selection). A
-  `Release.gpg` without a `Release` is skipped by the load, so it is never mirrored →
+  [VALIDATION.md](../../VALIDATION.md#repository-index-paths). When only a signature was replaced,
+  they copy without that pass: no index can have changed, and with digests unchecked the pass would
+  download every index again → [VALIDATION.md](../../VALIDATION.md#index-selection). A `Release.gpg`
+  without a `Release` is skipped by the load, so it is never mirrored →
   [CRYPTO.md](../../CRYPTO.md#gpg). Each copy must match the bytes the root Release load fetched, so
   a source cannot pass the checks with one Release and serve another →
   [CRYPTO.md](../../CRYPTO.md#verification-order).
@@ -177,7 +178,10 @@ and replace decisions, nested and capped heads included; `tests/test_repo.py` co
 leaving out a component nested below a selected one, the pinned index-directory deviation, and the
 dropped index-directory and too-deep `Components` tokens, and `tests/test_action_sync.py` the sync
 that neither mirrors nor keeps its indices, the check that reads one as an orphan, and the sync that
-neither mirrors nor keeps one under an invalid `binary-<name>/` directory; `tests/test_repo_sync.py`
+neither mirrors nor keeps one under an invalid `binary-<name>/` directory;
+`tests/test_action_sync.py` also covers the sync that copies only the root Release files for a
+replaced signature, with digests verified or not, the one that leaves a signature replaced after its
+copy to the next sync, and the one that only purges a dropped root file; `tests/test_repo_sync.py`
 covers the index set, skip, purge, and flat-layout behavior in `build_sync_lists`, its capped,
 once-per-repository, and quoted unsafe-path warnings, and the transfer skip in `sync`;
 `tests/test_argparser.py` and `tests/test_action_sync.py` cover the flag and its hand-off to both

@@ -17,7 +17,7 @@ from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
 from helpers import trees
-from helpers.factories import counted_metrics, make_params
+from helpers.factories import counted_metrics, make_clearsigned, make_params
 from helpers.storage import (
     CDN_POLICY,
     TxnStorageStub,
@@ -40,6 +40,7 @@ from txstore import (
 from debkit.action import ROLLED_BACK_NOTE, ActionException, OutputType, recorded_write
 from debkit.action.action_sync import MAX_UPDATED_REPO_RETRIES, ActionCheck, ActionSync
 from debkit.repo.component import ComponentException, IndexLoad
+from debkit.repo.gnupg import cleartext_body
 from debkit.repo.hashes import ChecksumException
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
 from debkit.repo.log_cap import LINES_MAX
@@ -355,7 +356,9 @@ def _fs_action(
     selected = None if components is None else list(components)
 
     gpg = MagicMock()
-    gpg.verify.side_effect = lambda data, detach_sign=None: data
+    gpg.verify.side_effect = lambda data, detach_sign=None: (
+        cleartext_body(data) if detach_sign is None else data
+    )
     action = ActionSync.__new__(ActionSync)
     action.output = OutputType.brief
     action.verify_existing = False
@@ -1153,6 +1156,123 @@ def test_sync_with_an_unchanged_source_transfers_nothing(
 
     assert source.transferred == []
     assert "Nothing to sync." in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("forms", "replaced"),
+    [
+        (("Release", "Release.gpg"), "Release.gpg"),
+        (("Release", "Release.gpg", "InRelease"), "InRelease"),
+        (("InRelease",), "InRelease"),
+    ],
+    ids=["detached", "inline-beside-release", "inline-alone"],
+)
+def test_sync_copies_a_replaced_signature_over_an_unchanged_release(
+    tmp_path: Path, forms: tuple[str, ...], replaced: str
+) -> None:
+    """Regression: only the Release content was compared, so a mirror kept the signature of a
+    retired key until the source next changed its Release."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(src, packages={"foo": "3"}, detached_signature=True)
+    dist = src / _PREFIX
+    (dist / "InRelease").write_bytes(make_clearsigned((dist / "Release").read_bytes()))
+    for name in {"Release", "Release.gpg", "InRelease"} - set(forms):
+        (dist / name).unlink()
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    signed = (dist / replaced).read_bytes().replace(b"sig", b"new sig")
+    (dist / replaced).write_bytes(signed)
+    source = _RecordingFS(str(src))
+
+    _fs_action(source, tgt).sync()
+
+    assert (tgt / _PREFIX / replaced).read_bytes() == signed
+    assert sorted(source.transferred) == sorted(f"{_PREFIX}/{name}" for name in forms)
+    source.transferred.clear()
+    _fs_action(source, tgt).sync()
+    assert source.transferred == []
+
+
+@pytest.mark.parametrize("verify_digests", [True, False])
+def test_sync_copies_only_the_root_files_for_a_new_signature(
+    tmp_path: Path, verify_digests: bool
+) -> None:
+    """A held index the source stopped serving, and one it never served, are both left alone."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    contents = "main/Contents-amd64.gz"
+    write_dist(
+        src, detached_signature=True, indices={contents: b"c", "main/i18n/Translation-de.xz": None}
+    )
+    _fs_action(StorageFS(str(src)), tgt, verify_digests=verify_digests).sync()
+    (src / _PREFIX / contents).unlink()
+    (src / _PREFIX / "Release.gpg").write_bytes(b"new signature")
+    source = _RecordingFS(str(src))
+
+    _fs_action(source, tgt, verify_digests=verify_digests).sync()
+
+    assert (tgt / _PREFIX / "Release.gpg").read_bytes() == b"new signature"
+    assert (tgt / _PREFIX / contents).read_bytes() == b"c"
+    assert sorted(source.transferred) == [f"{_PREFIX}/Release", f"{_PREFIX}/Release.gpg"]
+
+
+@pytest.mark.parametrize(
+    "dropped",
+    [("InRelease",), ("Release.gpg",), ("Release", "Release.gpg")],
+    ids=["inline", "detached", "release-and-detached"],
+)
+def test_sync_only_purges_a_root_file_the_source_drops(
+    tmp_path: Path, dropped: tuple[str, ...]
+) -> None:
+    """The kept root files are unchanged, so neither that sync nor the next one copies anything."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(src, packages={"foo": "3"}, detached_signature=True)
+    dist = src / _PREFIX
+    (dist / "InRelease").write_bytes(make_clearsigned((dist / "Release").read_bytes()))
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    for name in dropped:
+        (dist / name).unlink()
+    root_files = {"Release", "Release.gpg", "InRelease"}
+    source = _RecordingFS(str(src))
+
+    _fs_action(source, tgt).sync()
+
+    left = {name for name in root_files if (tgt / _PREFIX / name).exists()}
+    assert left == root_files - set(dropped)
+    assert (tgt / payload_path("foo", "3")).exists()
+    assert source.transferred == []
+    _fs_action(source, tgt).sync()
+    assert source.transferred == []
+
+
+class _ReplaceAfterCopyFS(StorageFS):
+    """`StorageFS` that replaces one of its objects right after a sync first copied it."""
+
+    def __init__(self, base_dir: str, path: str, data: bytes) -> None:
+        super().__init__(base_dir)
+        self.path = path
+        self.data: bytes | None = data
+
+    def transfer(self, path_src: str, *args: Any, **kwargs: Any) -> dict[str, str]:
+        digests = super().transfer(path_src, *args, **kwargs)
+        if path_src == self.path and self.data is not None:
+            data, self.data = self.data, None
+            self.put(path_src, data)
+        return digests
+
+
+def test_sync_leaves_a_signature_replaced_after_its_copy_to_the_next_sync(tmp_path: Path) -> None:
+    """The re-read after a pass compares the Release content alone, so it starts no second pass."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(src, packages={"foo": "3"}, detached_signature=True)
+    signature = f"{_PREFIX}/Release.gpg"
+    old = (src / signature).read_bytes()
+    source = _ReplaceAfterCopyFS(str(src), signature, b"new signature")
+
+    _fs_action(source, tgt).sync()
+
+    assert (src / signature).read_bytes() == b"new signature"
+    assert (tgt / signature).read_bytes() == old
+    _fs_action(source, tgt).sync()
+    assert (tgt / signature).read_bytes() == b"new signature"
 
 
 def test_sync_then_check_finds_the_mirror_consistent(tmp_path: Path) -> None:
