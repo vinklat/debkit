@@ -36,7 +36,8 @@ Implemented by `GnuPG`, `cleartext_body`, and `canonical_text` in `repo/gnupg.py
 | `verify(data, detach_sign)` | Detached `Release` + `Release.gpg` verification; returns `data`. The signature is staged in a `tempfile.NamedTemporaryFile` removed when its context exits, even when staging it fails, because `python-gnupg` needs a path on disk. |
 | Root Release load | Fetches every root `Release`, `Release.gpg`, and `InRelease` present once and records their digests → [Verification order](#verification-order). |
 | Root Release load, GPG verification on | Checks the inline and the detached form alike when both are present, since `sync` mirrors both. |
-| Root Release load, `InRelease` signature refused beside a verified `Release.gpg` | The `Release.gpg` decides, with a warning: gpg refuses cleartext envelopes apt accepts. The content-match and malformed-message rows still apply. |
+| Root Release load, `InRelease` that `verify` refuses beside a verified `Release.gpg` | Loads with a warning, whatever the refusal below, since gpg refuses cleartext envelopes apt accepts; its body must still match the `Release`, as when both are present. |
+| Root Release load, the same `InRelease` with framing `cleartext_body` refuses | → `GPGVerifyException` (Read). |
 | Root Release load, `Release.gpg` without `Release` | Signs nothing: skipped with a warning, so it is neither fetched nor mirrored. |
 | Root Release load, `InRelease` and `Release` both present | With GPG verification on, the `InRelease` body differs from `canonical_text` of the `Release` → `ChecksumException` (Distrustful): freshness reads one form, `sync` mirrors both, and apt prefers `InRelease`. |
 | Mirrored `InRelease` with a refused signature | `sync` copies it as served, so apt clients of the mirror judge its signature themselves; signature-only change at the source → [VALIDATION.md](VALIDATION.md#index-selection). |
@@ -54,9 +55,9 @@ Implemented by `GnuPG`, `cleartext_body`, and `canonical_text` in `repo/gnupg.py
 | Keyring cannot be loaded | → `GPGVerifyException` (Read). |
 | The `gpg` binary cannot be run | python-gnupg raises `OSError` → `GPGVerifyException` (Read). |
 | Several signatures | Valid when at least one is a good signature from the trusted keyring and none is bad; one by a key outside the keyring, by an expired or revoked key, or an expired signature neither verifies nor cancels a good one. gpg may stop at a signature whose key is missing before it checks the next one. |
-| gpg reports unreadable or unexpected signature input (`NODATA`, `UNEXPECTED`, `ERROR`), or a status line python-gnupg cannot parse | → `GPGVerifyException` (Read), even beside a good signature. |
+| `verify`, gpg reports unreadable or unexpected signature input (`NODATA`, `UNEXPECTED`, `ERROR`), or a status line python-gnupg cannot parse | → `GPGVerifyException` (Read), even beside a good signature. |
 | gpg's closing `FAILURE` status | Does not refuse: gpg also reports it for a signature by a key outside the keyring. |
-| Malformed signed message, or an invalid signature other than an `InRelease` one beside a verified `Release.gpg` | → `GPGVerifyException` (Read). |
+| `verify`, invalid signature or malformed signed message | → `GPGVerifyException` (Read). |
 | Non-blank text after `-----END PGP SIGNATURE-----`, an unescaped `-` body line, or an armor header that is not `Name: value` with a letters-only name and a non-empty value | → `GPGVerifyException` (Read). |
 
 ## Checksums
@@ -142,7 +143,7 @@ what an older Release no longer lists.
 | `insert` trust in the incoming storage | Trusted like `--deb-filename` input: whoever can write it can publish, since an unpinned `.changes` only shows the upload is consistent with itself. Pin `--changes-sha256` from a channel the uploader cannot write; uploader signatures → [ROADMAP.md](ROADMAP.md#features). |
 | `insert` `.changes` with malformed armor | → `ChangesException` (Read). |
 | Corrupted target indices during `sync` | Logged, target reset, sync proceeds and copies every selected index again → [VALIDATION.md](VALIDATION.md#index-selection); a reset target lists no package for `--verify-existing` to check. |
-| GPG verification failure, except the `InRelease` fallback → [GPG](#gpg) | `GPGVerifyException` (Read). |
+| GPG verification | Refusals and the `InRelease` fallback → [GPG](#gpg). |
 
 ## Implementation rules
 
