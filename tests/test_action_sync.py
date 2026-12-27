@@ -502,6 +502,29 @@ def test_sync_writes_the_root_release_it_verified_not_the_one_a_copy_is_served(
     assert (tmp_path / "tgt" / payload_path("foo", "3")).exists()
 
 
+def test_sync_refuses_a_payload_sharing_the_root_release_key(tmp_path: Path) -> None:
+    """A stanza `Filename: Release` maps to the root file's Release key, yet names another path:
+    it is fetched as a payload, never written from the loaded Release, and refused."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    payload = b"payload"
+    stanza = (
+        "Package: evil\nVersion: 1\nArchitecture: amd64\nFilename: Release\n"
+        f"Size: {len(payload)}\nSHA256: {hashlib.sha256(payload).hexdigest()}\n"
+    )
+    index = gzip.compress(stanza.encode(), mtime=0)
+    write_dist(src, detached_signature=True, indices={"main/binary-amd64/Packages.gz": index})
+    (src / "Release").write_bytes(payload)
+    _write_tree(tgt, "Tue, 01 Sep 2026 00:00:00 UTC", "2")
+    before = _objects(tgt)
+    source = _RecordingFS(str(src))
+
+    with pytest.raises(ChecksumException, match="Content verify mismatch in 'Release'"):
+        _fs_action(source, tgt).sync()
+
+    assert source.transferred == ["Release"]
+    assert _objects(tgt) == before
+
+
 @pytest.mark.parametrize("separator", [b"\n\n\n", b"\r\n\r\n"], ids=["blank-run", "crlf-blank"])
 def test_sync_keeps_the_target_when_a_blank_line_hid_the_source_architectures(
     tmp_path: Path, separator: bytes
