@@ -7,6 +7,8 @@ release steps → [SETUP.md](SETUP.md#release).
 
 | Change | Migration |
 | -- | -- |
+| Security: forged Release content | Upgrade. gpg verifies only the first 19 993 bytes of a line under a text signature and ignores NUL and CR at its end, so whoever could change what a source serves could add content, as another digest, to a signed `Release`, and `sync` mirrored the package it named. Such a file now fails with `GPGVerifyException` (Read) → [CRYPTO.md](CRYPTO.md#gpg). |
+| Mirrors made before that fix | Run `check` on each mirror: it now refuses a forged `Release` with `GPGVerifyException` (Read). Then `sync` it again, with `--allow-release-rollback` if the forged `Date` is newer than the source's → [CRYPTO.md](CRYPTO.md#release-freshness). |
 | txstore | Requires txstore 0.1.7 or later, for S3 copies that keep digest metadata → [Dependency policy](SETUP.md#dependency-policy). |
 | Large payloads on S3 | A payload of 8 MiB or more keeps its digest metadata on S3 → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.7/STORAGE.md#s3-copies). |
 | Repeated copies of large payloads | With s3transfer before 0.18, as on Debian, 0.1.0 to 0.1.6 lost that metadata, so `sync` copied a held payload again when its index entry was new or changed; one stored before the upgrade may be copied once more in that case → [STORAGE.md](STORAGE.md#transactions). |

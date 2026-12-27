@@ -117,6 +117,36 @@ def test_verify_inrelease_returns_the_signed_body() -> None:
     mock_gpg.verify.assert_called_once_with(inrelease, extra_args=["--no-options"])
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        b"a: b\n" + b"x" * 19_994 + b"\nc: d\n",
+        b"a: b\n" + b"x" * 19_993 + b"\r\nc: d\n",
+        b"a: b\x00\nc: d\n",
+        b"a: b\rc: d\n",
+        b"a: b\r\r\nc: d\n",
+        b"a: b\r",
+    ],
+    ids=["long-line", "long-crlf-line", "nul", "cr-in-line", "two-cr", "cr-at-end"],
+)
+@pytest.mark.parametrize("detach_sign", [b"sig", None], ids=["detached", "inline"])
+def test_verify_refuses_text_gpg_may_verify_in_part(text: bytes, detach_sign: bytes | None) -> None:
+    mock_gpg = _gpg_mock()
+    with (
+        patch("debkit.repo.gnupg.gnupg.GPG", return_value=mock_gpg),
+        pytest.raises(GPGVerifyException, match="Signed text has a"),
+    ):
+        _gnupg().verify(text, detach_sign)
+    mock_gpg.verify_data.assert_not_called()
+    mock_gpg.verify.assert_not_called()
+
+
+@pytest.mark.parametrize("text", [b"x" * 19_993 + b"\nc: d\n", b"a: b\r\n"], ids=["limit", "crlf"])
+def test_verify_accepts_text_gpg_verifies_whole(text: bytes) -> None:
+    with patch("debkit.repo.gnupg.gnupg.GPG", return_value=_gpg_mock()):
+        assert _gnupg().verify(text, detach_sign=b"sig") == text
+
+
 def test_verify_detached_cleans_tempfile_on_failure() -> None:
     mock_gpg = _gpg_mock(verify_ok=False)
     with patch("debkit.repo.gnupg.gnupg.GPG", return_value=mock_gpg):

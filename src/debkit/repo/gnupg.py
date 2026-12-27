@@ -27,6 +27,12 @@ GPG_OPTIONS = ("--no-auto-key-retrieve", "--no-auto-key-locate", "--no-auto-key-
 # reads it for `default-key` -> [CRYPTO.md](CRYPTO.md#gpg).
 VERIFY_ARGS = ("--no-options",)
 
+# Under a text signature gpg hashes this many bytes of a line and ignores the rest: `MAX_LINELEN`
+# in its g10/textfilter.c, less its own line end -> [CRYPTO.md](CRYPTO.md#gpg)
+MAX_SIGNED_LINE = 19_993
+# It also drops NUL and CR from a line's end, and a CR may stand for a line end to a reader
+_UNSIGNED_BYTES_RE = re.compile(rb"\x00|\r(?!\n)")
+
 
 # gpg reports exactly one of these for each signature it checks
 _SIGNATURE_VERDICTS = frozenset({"GOODSIG", "BADSIG", "EXPSIG", "EXPKEYSIG", "REVKEYSIG", "ERRSIG"})
@@ -90,6 +96,23 @@ class GPGVerifyException(Exception):
     def __init__(self, message: str) -> None:
         """Initialize with error message."""
         super().__init__(f"Repo verify: {message}")
+
+
+def _refuse_unsigned_text(data: bytes) -> None:
+    """Refuse text of which gpg may hash only a part and still report a good signature.
+
+    Args:
+        data: The text a signature is checked over, or a whole cleartext signed message.
+
+    Raises:
+        GPGVerifyException: A line is longer than `MAX_SIGNED_LINE`, or the text holds a NUL or a
+            CR that does not end a line.
+    """
+    # not one regex: a bounded repeat is quadratic on crafted input, and this runs before gpg
+    if any(len(line) > MAX_SIGNED_LINE for line in data.split(b"\n")):
+        raise GPGVerifyException("Signed text has a line longer than gpg verifies.")
+    if _UNSIGNED_BYTES_RE.search(data):
+        raise GPGVerifyException("Signed text has a NUL or a stray CR, which gpg may not verify.")
 
 
 def cleartext_body(data: bytes) -> bytes:
@@ -217,11 +240,12 @@ class GnuPG:
                 to None.
 
         Raises:
-            GPGVerifyException: GPG not valid signature!
+            GPGVerifyException: GPG not valid signature, or text gpg may not verify whole.
 
         Returns:
             Original text
         """
+        _refuse_unsigned_text(data)
         if detach_sign is None:
             # data should be from InRelease
             verified = self.gnupg.verify(data, extra_args=list(VERIFY_ARGS))

@@ -232,6 +232,30 @@ def test_gnupg_verify_refuses_tampered_detached_data(homes: dict[str, Path]) -> 
         gpg.verify(_DATA + b"Extra: field\n", detach_sign=signature)
 
 
+@pytest.mark.parametrize(
+    "unsigned",
+    [b"\0" * 20_000 + b"\rSuite: forged", b"\0" * 20_000 + b" forged", b"\0"],
+    ids=["new-line", "same-line", "trailing-nul"],
+)
+def test_gnupg_verify_refuses_text_gpg_leaves_unsigned(
+    homes: dict[str, Path], tmp_path: Path, unsigned: bytes
+) -> None:
+    """Regression: under a text signature, as every `InRelease` carries, gpg ignores the end of a
+    long line and trailing NULs, and unsigned text was returned as verified."""
+    gpg = _gnupg(homes["signer"])
+    begin = b"-----BEGIN PGP SIGNATURE-----"
+    signature = begin + gpg.sign(_DATA).partition(begin)[2]
+    # a clearsign does not sign the last newline
+    release = _DATA.rstrip(b"\n")
+    assert gpg.verify(release, detach_sign=signature) == release
+    forged = release.replace(b"Suite: bookworm", b"Suite: bookworm" + unsigned)
+    (tmp_path / "sig").write_bytes(signature)
+    assert gpg.gnupg.verify_data(str(tmp_path / "sig"), forged).refusal() is None
+
+    with pytest.raises(GPGVerifyException, match="Signed text has a"):
+        gpg.verify(forged, detach_sign=signature)
+
+
 def test_gnupg_verify_refuses_a_clearsigned_message_from_outside_the_keyring(
     homes: dict[str, Path],
 ) -> None:
