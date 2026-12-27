@@ -485,8 +485,8 @@ class Packages:
     def remove(self, fields: dict[str, re.Pattern[str]]) -> set[str]:
         """Drop the matching packages from this index; never touch storage.
 
-        An `all` package is listed in several arch indices, so the caller deletes each returned
-        payload once → `RepoRW.remove_pkg`.
+        Another index may still list a returned payload, so the caller decides which to delete →
+        `RepoRW.remove_pkg`.
 
         Args:
             fields: Compiled pattern per package field; a package matches when every pattern finds a

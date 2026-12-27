@@ -70,7 +70,7 @@ peer's removal committed while the run waited for the lock, and a removal that l
 per-arch `Release` untouched, with and without digest verification; `tests/test_packages.py` covers
 `Packages.remove()`, a pattern key in any case, and its filename-safety check;
 `tests/test_repo_rw.py` removes an `all` payload from a real `StorageFS` and keeps a payload another
-arch index still lists, one another dist lists, and an index a flat stanza names;
+loaded index still lists, one another dist lists, and an index a flat stanza names;
 `tests/test_action.py` covers that only a target opened with a `GnuPG` follows redirects, the note
 `recorded_write` leaves for each transaction outcome, and the `Transaction closed.` log;
 `tests/test_cli_main.py` covers the dispatch without `create_path`, how the CLI reports the notes
