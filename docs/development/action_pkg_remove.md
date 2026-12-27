@@ -8,6 +8,7 @@ inside one transaction. Rules are owned by [STYLE.md](../../STYLE.md#layers) (ac
 [VALIDATION.md](../../VALIDATION.md#package-pattern-matching) (pattern rules),
 [VALIDATION.md](../../VALIDATION.md#field-names) (field names compared),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which index files load),
+[VALIDATION.md](../../VALIDATION.md#index-selection) (which payloads are deleted),
 [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics) (no-match semantics),
 [STORAGE.md](../../STORAGE.md#construction) (redirect scope, missing target),
 [STORAGE.md](../../STORAGE.md#transactions) (transaction behavior), and
@@ -83,6 +84,7 @@ and the Lock group a lock timeout exits through →
   [VALIDATION.md](../../VALIDATION.md#package-pattern-matching),
   [VALIDATION.md](../../VALIDATION.md#field-names),
   [VALIDATION.md](../../VALIDATION.md#index-loading),
+  [VALIDATION.md](../../VALIDATION.md#index-selection),
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics),
   [STORAGE.md](../../STORAGE.md#construction), [STORAGE.md](../../STORAGE.md#transactions),
   [STORAGE.md](../../STORAGE.md#transaction-outcome), [STORAGE.md](../../STORAGE.md#storage-errors).
