@@ -350,7 +350,7 @@ def test_release_save_with_a_wrong_passphrase_writes_no_inrelease(
 
 
 def test_gnupg_verify_refuses_unsigned_text_before_the_armor(homes: dict[str, Path]) -> None:
-    """gpg accepts a preamble before the armor; only `cleartext_body` refuses it."""
+    """gpg accepts a preamble before the armor; debkit refuses it before gpg runs."""
     gpg = _gnupg(homes["signer"])
     signed = gpg.sign(_DATA)
 
@@ -359,11 +359,11 @@ def test_gnupg_verify_refuses_unsigned_text_before_the_armor(homes: dict[str, Pa
 
 
 def test_gnupg_verify_refuses_two_concatenated_signed_messages(homes: dict[str, Path]) -> None:
-    """Refused whichever decides: gpg versions differ, `cleartext_body` refuses it regardless."""
+    """Data after the first signature is refused before gpg runs."""
     gpg = _gnupg(homes["signer"])
     signed = gpg.sign(_DATA)
 
-    with pytest.raises(GPGVerifyException, match=f"{_BAD_SIGNATURE}|unsigned data after"):
+    with pytest.raises(GPGVerifyException, match="unsigned data after"):
         gpg.verify(signed + signed)
 
 

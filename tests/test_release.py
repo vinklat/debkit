@@ -855,9 +855,12 @@ def _root_storage(files: dict[str, bytes]) -> MagicMock:
     return storage
 
 
-def test_load_root_records_the_bytes_and_digests_of_every_root_file() -> None:
+@pytest.mark.parametrize("verify_gpg", [True, False])
+def test_load_root_records_the_bytes_and_digests_of_every_root_file(verify_gpg: bool) -> None:
     """Sync writes each root file from these bytes -> CRYPTO.md#verification-order."""
-    r = RootRelease(_root_storage(_ROOT_FILES), _params())
+    r = RootRelease(
+        _root_storage(_ROOT_FILES), _params(verify_gpg=verify_gpg), gpg=_accepting_gpg()
+    )
     r.load()
 
     assert r.root_files == _ROOT_FILES
