@@ -45,6 +45,9 @@ is in [examples.md](../guides/examples.md#remove-packages).
   payloads another dist claims and deletes only what `SharedRoot.deletable()` allows; that lists the
   whole root and loads every other dist, as a sync does →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
+- A flat stanza can name an index or a root Release file. `Repo._drop_release_owned()` takes such a
+  path out before the deletes, so the stanza leaves the index and the file stays →
+  [VALIDATION.md](../../VALIDATION.md#index-selection).
 - An unlisted per-arch `Release` is never read, so it cannot stop a removal →
   [VALIDATION.md](../../VALIDATION.md#index-loading).
 - Which of its storages follow redirects → [STORAGE.md](../../STORAGE.md#construction) (Redirect
@@ -65,10 +68,10 @@ peer's removal committed while the run waited for the lock, and a removal that l
 per-arch `Release` untouched, with and without digest verification; `tests/test_packages.py` covers
 `Packages.remove()`, a pattern key in any case, and its filename-safety check;
 `tests/test_repo_rw.py` removes an `all` payload from a real `StorageFS` and keeps a payload another
-dist lists; `tests/test_action.py` covers that only a target opened with a `GnuPG` follows
-redirects, the note `recorded_write` leaves for each transaction outcome, and the
-`Transaction closed.` log; `tests/test_cli_main.py` covers the dispatch without `create_path`, how
-the CLI reports the notes and the Lock group a lock timeout exits through →
+dist lists and an index a flat stanza names; `tests/test_action.py` covers that only a target opened
+with a `GnuPG` follows redirects, the note `recorded_write` leaves for each transaction outcome, and
+the `Transaction closed.` log; `tests/test_cli_main.py` covers the dispatch without `create_path`,
+how the CLI reports the notes and the Lock group a lock timeout exits through →
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
 [TESTING.md](../../TESTING.md#required-coverage).
 

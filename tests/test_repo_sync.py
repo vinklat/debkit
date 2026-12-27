@@ -2080,7 +2080,7 @@ def test_build_sync_lists_never_copies_an_unpublished_root_file_a_flat_source_st
 
     assert copy_list == [release]
     assert delete_list == ([unpublished] if held else [])
-    assert f"'{unpublished}' is a root Release file, not mirrored as a package" in caplog.messages
+    assert f"'{unpublished}' is a root Release file, not a package" in caplog.messages
 
 
 def test_payload_the_release_owns_is_reported_once_per_run(

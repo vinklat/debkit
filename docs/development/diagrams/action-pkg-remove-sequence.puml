@@ -26,7 +26,7 @@ ActionRemove -> Tgt: remove_pkg(fields)
 Tgt -> Tgt: drop matches from every arch index
 Tgt -> TStor: list()
 Tgt -> TStor: shared_root_claims(): load every other dists/<dist>/
-Tgt -> TStor: delete each matched payload once (staged),\nunless another dist claims it
+Tgt -> TStor: delete each matched payload once (staged),\nunless another dist claims it or it is an index
 Tgt --> ActionRemove: True / False
 ActionRemove -> Tgt: diff(target_before)
 Tgt --> ActionRemove: ret_diff

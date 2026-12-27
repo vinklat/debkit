@@ -568,9 +568,9 @@ def _write_flat(root: Path, pkgs: list[tuple[str, str, bytes]]) -> None:
         (root / f"pool/{name}_1_{arch}.deb").write_bytes(data)
 
 
-def _flat_params(root: Path, archs: list[str] | None) -> RepoParams:
+def _flat_params(root: Path, archs: list[str] | None, dist: str = "/") -> RepoParams:
     params = RepoParams(archs=archs, verify_gpg=False, verify_digests=True)
-    params.from_deb_source(f"fs://{root} /")
+    params.from_deb_source(f"fs://{root} {dist}")
     return params
 
 
@@ -615,6 +615,37 @@ def test_check_never_reports_an_unpublished_root_file_a_flat_stanza_names_as_mis
     repo.load()
 
     assert repo.check() == CheckReport([], [], 0, 0)
+
+
+@pytest.mark.parametrize("name", ["Release", "InRelease", "Contents-amd64.gz"])
+@pytest.mark.parametrize("dist", ["bookworm", "/"], ids=["in-a-directory", "at-the-root"])
+def test_remove_pkg_keeps_an_index_a_flat_stanza_names(
+    tmp_path: Path, dist: str, name: str
+) -> None:
+    """Regression (#65): `remove` deleted the index the removed stanza named, or failed on an
+    `InRelease` the repository does not hold."""
+    base = tmp_path if dist == "/" else tmp_path / dist
+    contents = b"contents"
+    write_flat(tmp_path, dist, stanza_path=str((base / name).relative_to(tmp_path)))
+    (base / "Contents-amd64.gz").write_bytes(contents)
+    with (base / "Release").open("a") as release:
+        digest = hashlib.sha256(contents).hexdigest()
+        release.write(f" {digest} {len(contents)} Contents-amd64.gz\n")
+    held = {path: path.read_bytes() for path in base.iterdir()}
+
+    params = _flat_params(tmp_path, ["amd64"], dist)
+    repo = RepoRW(StorageFS(str(tmp_path)), params)
+    repo.load()
+    assert repo.remove_pkg({"Package": re.compile("^pkg1$")}) is True
+    assert {path: path.read_bytes() for path in base.iterdir()} == held
+
+    repo.save()
+    reloaded = RepoRW(StorageFS(str(tmp_path)), params)
+    reloaded.load()
+    assert [pkg.fields["Package"] for pkg in reloaded.get_packages()] == ["pkg0"]
+    assert (base / "Contents-amd64.gz").read_bytes() == contents
+    assert "Contents-amd64.gz" in (base / "Release").read_text()
+    assert reloaded.check() == CheckReport([], [], 0, 0)
 
 
 def test_insert_into_a_loaded_multi_arch_flat_repo_keeps_every_package(tmp_path: Path) -> None:
