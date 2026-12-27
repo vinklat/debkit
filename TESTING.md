@@ -87,6 +87,7 @@ not copied here.
 | Insert pool object refusal | On a real root, an insert whose pool key another dist, or another arch's upload of the same file name, holds with different bytes is refused and leaves the held bytes → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Insert pool object pass | Identical bytes into another dist pass, and so does a re-insert after `check --fix` deleted a corrupt object no index records → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Remove shared root | On a real root holding another dist, `remove` keeps a payload it lists, deletes one only the own dist lists, and keeps every payload while its index is missing → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Remove shared payload | On a real root, `remove` keeps a payload another loaded arch index still lists, `check` then finds nothing missing, and removing the last stanza deletes it → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Remove index ownership | In a flat layout, in a directory and at the root, `remove` drops a stanza naming a root Release file, held or not, or a Release-listed index, and keeps the file → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Validation | Every documented boundary rule, success and failure. |
 | Crypto GPG | GPG verify and sign paths and the skip-verify branches. |
