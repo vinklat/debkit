@@ -16,6 +16,7 @@ from typing import Any
 from unittest.mock import ANY, MagicMock, patch
 
 import pytest
+from helpers.factories import make_clearsigned
 
 from debkit.repo.gnupg import (
     GnuPG,
@@ -131,26 +132,34 @@ def test_verify_inrelease_checks_the_decoded_signature_over_the_signed_text() ->
     mock_gpg.verify.assert_not_called()
 
 
+_PARTLY_VERIFIED = {
+    "long-line": b"a: b\n" + b"x" * 19_994 + b"\nc: d\n",
+    "long-crlf-line": b"a: b\n" + b"x" * 19_993 + b"\r\nc: d\n",
+    "nul": b"a: b\x00\nc: d\n",
+    "cr-in-line": b"a: b\rc: d\n",
+    "two-cr": b"a: b\r\r\nc: d\n",
+}
+
+
 @pytest.mark.parametrize(
-    "text",
+    ("data", "detach_sign"),
     [
-        b"a: b\n" + b"x" * 19_994 + b"\nc: d\n",
-        b"a: b\n" + b"x" * 19_993 + b"\r\nc: d\n",
-        b"a: b\x00\nc: d\n",
-        b"a: b\rc: d\n",
-        b"a: b\r\r\nc: d\n",
-        b"a: b\r",
+        *(pytest.param(t, b"sig", id=f"detached-{k}") for k, t in _PARTLY_VERIFIED.items()),
+        # no inline form: before the signature armor this CR would end a line
+        pytest.param(b"a: b\r", b"sig", id="detached-cr-at-end"),
+        *(
+            pytest.param(make_clearsigned(t), None, id=f"inline-{k}")
+            for k, t in _PARTLY_VERIFIED.items()
+        ),
     ],
-    ids=["long-line", "long-crlf-line", "nul", "cr-in-line", "two-cr", "cr-at-end"],
 )
-@pytest.mark.parametrize("detach_sign", [b"sig", None], ids=["detached", "inline"])
-def test_verify_refuses_text_gpg_may_verify_in_part(text: bytes, detach_sign: bytes | None) -> None:
+def test_verify_refuses_text_gpg_may_verify_in_part(data: bytes, detach_sign: bytes | None) -> None:
     mock_gpg = _gpg_mock()
     with (
         patch("debkit.repo.gnupg.gnupg.GPG", return_value=mock_gpg),
         pytest.raises(GPGVerifyException, match="Signed text has a"),
     ):
-        _gnupg().verify(text, detach_sign)
+        _gnupg().verify(data, detach_sign)
     mock_gpg.verify_data.assert_not_called()
     mock_gpg.verify.assert_not_called()
 
