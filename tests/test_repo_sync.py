@@ -2036,6 +2036,53 @@ def test_build_sync_lists_purges_a_dropped_index_a_vanished_target_stanza_named(
     assert di_index.path in delete_list
 
 
+@pytest.mark.parametrize("rootless", [False, True], ids=["in-a-directory", "at-the-root"])
+def test_build_sync_lists_keeps_a_root_release_a_vanished_flat_target_stanza_named(
+    rootless: bool,
+) -> None:
+    """Regression (#63): no digest block lists the root Release, so the sync copied it as an index
+    and then deleted it as a package the source dropped."""
+    release = "Release" if rootless else "bookworm/Release"
+    src, tgt = _two_repos(
+        src_components={"/": {"amd64": []}},
+        tgt_components={"/": {"amd64": [make_package(release)]}},
+        tgt_list=[release],
+        flat=True,
+        rootless=rootless,
+    )
+
+    copy_list, delete_list, _ = src.build_sync_lists(tgt)
+
+    assert copy_list == [release]
+    assert delete_list == []
+
+
+@pytest.mark.parametrize("name", ["InRelease", "Release.gpg"])
+@pytest.mark.parametrize("held", [True, False], ids=["held", "absent"])
+@pytest.mark.parametrize("rootless", [False, True], ids=["in-a-directory", "at-the-root"])
+def test_build_sync_lists_never_copies_an_unpublished_root_file_a_flat_source_stanza_names(
+    rootless: bool, held: bool, name: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Regression (#63): the stanza kept a stale root file in the target, as an `InRelease`, which
+    apt prefers, or planned the copy of one the source lacks."""
+    prefix = "" if rootless else "bookworm/"
+    release, unpublished = f"{prefix}Release", f"{prefix}{name}"
+    src, tgt = _two_repos(
+        src_components={"/": {"amd64": [make_package(unpublished)]}},
+        tgt_components={"/": {"amd64": []}},
+        tgt_list=[release, unpublished] if held else [release],
+        flat=True,
+        rootless=rootless,
+    )
+
+    with caplog.at_level(logging.WARNING):
+        copy_list, delete_list, _ = src.build_sync_lists(tgt)
+
+    assert copy_list == [release]
+    assert delete_list == ([unpublished] if held else [])
+    assert f"'{unpublished}' is a root Release file, not mirrored as a package" in caplog.messages
+
+
 def test_payload_the_release_owns_is_reported_once_per_run(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

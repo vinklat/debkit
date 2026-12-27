@@ -24,7 +24,8 @@ kept), [STYLE.md](../../STYLE.md#logging) (capped warnings),
 | Layout prefix | `repo/params.py` | `RepoParams.indices_path()` maps a Release-relative key to a storage path |
 | Layout inverse | `repo/params.py` | `RepoParams.release_key()` maps a storage path back to its Release key |
 | Path safety | txstore | `is_unsafe_path()` rejects an unsafe index key → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
-| Source payloads | `repo/sources.py` | `Sources` expands each stanza so payload files join the package set, unless a Release lists them |
+| Source payloads | `repo/sources.py` | `Sources` expands each stanza into one package per payload file |
+| Release-owned paths | `repo/__init__.py` | `Repo._drop_release_owned()` keeps a binary or source stanza path that is an index or a root Release file out of the package set → [VALIDATION.md](../../VALIDATION.md#index-selection) |
 | Index tree payloads | `repo/params.py`, `repo/packages.py`, `repo/sources.py` | `RepoParams.is_index_tree_key()` reports a key under `dists/`: `Packages` drops and logs the stanza unless `RepoParams.is_own_tree_payload()` exempts it, `Sources` refuses its `Directory` → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Manifest | `repo/release.py` | `IndexEntry`, `Release.listed_indices()` over the digest block; `select_from_release()` → `ReleaseSelection`: the selected components and archs, the root Release `declared` tokens, and the `listed` index-path architectures → [VALIDATION.md](../../VALIDATION.md#architectures); it logs nothing → [STYLE.md](../../STYLE.md#logging) |
 | Selection | `repo/index_selection.py` | `IndexSelection.selects()` applies the selection rules to one key; `ComponentNames` splits it into its component and the rest, which the structural rules read → [VALIDATION.md](../../VALIDATION.md#index-selection) |
@@ -136,7 +137,9 @@ filtered by selection rules and by what the source actually publishes.
 - A parsed stanza cannot put a dropped index back. A `Filename` a Release digest block also lists is
   an index whatever names it, so it leaves the package set and the rules above settle it alone:
   otherwise a d-i stanza naming its own `Packages.gz` would copy that index as an ordinary payload,
-  and the orphan pass would spare it for being a package. A Release lists no pool object, and
+  and the orphan pass would spare it for being a package. No digest block lists the root Release
+  files, so in a flat repository, where a stanza can name them, they are matched by storage path;
+  before, a sync could delete the `Release` it had just copied. A Release lists no pool object, and
   own-tree payloads rest on an assumed suffix rule, so no real payload is dropped →
   [VALIDATION.md](../../VALIDATION.md#index-selection),
   [VALIDATION.md](../../VALIDATION.md#filename-safety).
@@ -185,13 +188,15 @@ neither mirrors nor keeps one under an invalid `binary-<name>/` directory;
 `tests/test_action_sync.py` also covers the sync that copies only the root Release files for a
 replaced signature, with digests verified or not, the one that leaves a signature replaced after the
 load to the next sync, the one that fails when the source lost its only signature by the re-read,
-the one that writes the verified `Release` whatever a copy is served, and the one that only purges a
-dropped root file; `tests/test_repo_sync.py` covers the index set, skip, purge, and flat-layout
-behavior in `build_sync_lists`, its capped, once-per-repository, and quoted unsafe-path warnings,
-and the transfer skip in `sync`; `tests/test_argparser.py` and `tests/test_action_sync.py` cover the
-flag and its hand-off to both repo params; `tests/test_repo.py` covers `max_recorded_size` across
-Release blocks; `tests/test_repo_sync.py` covers the transfer cap and its refusal without retry, the
-root file written from its loaded bytes, and the payload sharing its Release key;
+the one that writes the verified `Release` whatever a copy is served, the one that only purges a
+dropped root file, and the ones that keep or purge a root file a flat repository's stanza names;
+`tests/test_repo_rw.py` covers the check that does not report such a file as missing;
+`tests/test_repo_sync.py` covers the index set, skip, purge, and flat-layout behavior in
+`build_sync_lists`, its capped, once-per-repository, and quoted unsafe-path warnings, and the
+transfer skip in `sync`; `tests/test_argparser.py` and `tests/test_action_sync.py` cover the flag
+and its hand-off to both repo params; `tests/test_repo.py` covers `max_recorded_size` across Release
+blocks; `tests/test_repo_sync.py` covers the transfer cap and its refusal without retry, the root
+file written from its loaded bytes, and the payload sharing its Release key;
 `tests/test_action_sync.py` refuses a loaded index past its recorded `Size` at the source load,
 before any copy; `tests/test_release.py` covers the `load_component` skip of an unlisted per-arch
 `Release`, and `tests/test_action_sync.py` covers the sync that neither mirrors one nor keeps one

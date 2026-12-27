@@ -26,7 +26,7 @@ from helpers.storage import (
     seed_history,
     storage_namespace,
 )
-from helpers.trees import payload_path, write_dist
+from helpers.trees import payload_path, write_dist, write_flat
 from txstore import (
     HistoryRetention,
     Storage,
@@ -523,6 +523,53 @@ def test_sync_refuses_a_payload_sharing_the_root_release_key(tmp_path: Path) -> 
 
     assert source.transferred == ["Release"]
     assert _objects(tgt) == before
+
+
+def _flat_fs_action(src: Path, tgt: Path, dist: str) -> ActionSync:
+    """A real ActionSync between two flat repositories."""
+    action = _fs_action(StorageFS(str(src)), tgt, components=None)
+    for params in (action.source_repo.params, action.target_repo.params):
+        params.dist = dist
+        params.is_flat = True
+    return action
+
+
+_FLAT_LAYOUTS = pytest.mark.parametrize(
+    ("dist", "prefix"), [("noble", "noble/"), ("/", "")], ids=["in-a-directory", "at-the-root"]
+)
+
+
+@_FLAT_LAYOUTS
+def test_sync_keeps_the_root_release_a_dropped_flat_stanza_named(
+    tmp_path: Path, dist: str, prefix: str
+) -> None:
+    """Regression (#63): the sync copied the new `Release`, deleted it as a dropped package, and
+    reported success."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_flat(src, dist, date="Thu, 01 Oct 2026 00:00:00 UTC")
+    write_flat(tgt, dist, date="Tue, 01 Sep 2026 00:00:00 UTC", stanza_path=f"{prefix}Release")
+
+    _flat_fs_action(src, tgt, dist).sync()
+
+    assert _objects(tgt) == _objects(src)
+    assert _sync_copies(_flat_fs_action(src, tgt, dist)) == []
+
+
+@_FLAT_LAYOUTS
+def test_sync_purges_a_dropped_inrelease_a_flat_stanza_still_names(
+    tmp_path: Path, dist: str, prefix: str
+) -> None:
+    """Regression (#63): the target kept the old `InRelease`, which apt prefers to `Release`."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    inrelease = f"{prefix}InRelease"
+    write_flat(src, dist, date="Thu, 01 Oct 2026 00:00:00 UTC", stanza_path=inrelease)
+    write_flat(tgt, dist, date="Tue, 01 Sep 2026 00:00:00 UTC", stanza_path=inrelease)
+    (tgt / inrelease).write_bytes(make_clearsigned((tgt / prefix / "Release").read_bytes()))
+
+    _flat_fs_action(src, tgt, dist).sync()
+
+    assert _objects(tgt) == _objects(src)
+    assert _sync_copies(_flat_fs_action(src, tgt, dist)) == []
 
 
 @pytest.mark.parametrize("separator", [b"\n\n\n", b"\r\n\r\n"], ids=["blank-run", "crlf-blank"])

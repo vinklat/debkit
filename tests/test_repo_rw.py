@@ -23,7 +23,7 @@ from helpers import trees
 from helpers.factories import make_package, make_params, make_repo_rw, make_storage_mock
 from helpers.logs import not_logged
 from helpers.storage import CDN_POLICY
-from helpers.trees import payload_path, write_dist
+from helpers.trees import payload_path, write_dist, write_flat
 from txstore import (
     StorageException,
     StorageFS,
@@ -604,6 +604,17 @@ def test_flat_stats_report_an_arch_slot_by_its_arch_whatever_else_is_selected(
     repo.load(IndexLoad.READ_ONLY)
 
     assert repo.stats()["/"]["amd64"]["packages_total"] == 2
+
+
+def test_check_never_reports_an_unpublished_root_file_a_flat_stanza_names_as_missing(
+    tmp_path: Path,
+) -> None:
+    """Regression (#63): `check` failed on a payload that no sync could ever place."""
+    write_flat(tmp_path, stanza_path="InRelease")
+    repo = RepoRW(StorageFS(str(tmp_path)), _flat_params(tmp_path, ["amd64"]))
+    repo.load()
+
+    assert repo.check() == CheckReport([], [], 0, 0)
 
 
 def test_insert_into_a_loaded_multi_arch_flat_repo_keeps_every_package(tmp_path: Path) -> None:
