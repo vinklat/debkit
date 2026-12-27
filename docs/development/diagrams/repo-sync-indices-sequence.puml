@@ -29,7 +29,7 @@ Src -> Tgt: shared_root(listing): load every other dists/<dist>/ unverified
 note right: purge and payload removal keep what another dist claims;\none that does not load limits deletion to the own dists/<dist>/;\na payload another dist pins is overwritten only with the bytes it holds
 
 Src -> Src: _indices_to_copy(forced, can_list)
-alt a package or Release content change, --indices-only, or a known published index the target lacks, forces the pass
+alt a package or root Release file change, --indices-only, or a known published index the target lacks, forces the pass
   Src -> Src: _reduce_indices(every index)
 else nothing forces it
   note right of Src: no index is copied and the source\nis never probed; an absent entry\nwaits for the next forced pass

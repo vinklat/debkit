@@ -249,8 +249,9 @@ def _attach_state(
     paths = indices_paths if indices_paths is not None else ["dists/bookworm/Release"]
     repo.release.get_indices_paths.side_effect = lambda: list(paths)
     repo.release.verify_digests.return_value = False
-    # no recorded size, so a transfer runs uncapped unless a test sets one
-    repo.release.root_digests = {}
+    # other content means other root files; no recorded size, so a transfer runs uncapped
+    # unless a test sets one
+    repo.release.root_digests = {"Release": {"SHA256": release_hash}} if release_hash else {}
     repo.release.recorded_size.return_value = None
     listed = list(listed_indices or [])
     repo.release.listed_indices.side_effect = lambda: list(listed)

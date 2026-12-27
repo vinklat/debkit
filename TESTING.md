@@ -69,7 +69,7 @@ not copied here.
 | Sync flat layouts | The flat layouts round-trip their prefix through `release_key`. |
 | Sync index copying | An index whose target digests match is skipped, and a stale one is recopied. |
 | Sync root Release copy | The root Release files copy only as the bytes their load fetched, and only when both signed forms agree. |
-| Sync forced indices | A source Release hash change forces indices with no package diff. |
+| Sync forced indices | A source Release content change, and a replaced signature file alone, each force indices with no package diff; a dropped signature file is purged and the next sync copies nothing. |
 | Sync index ownership | A stanza naming a Release-listed index is neither copied nor removed as a package, whichever side holds it, and the index set still purges one it drops → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync index Release skip | The Release-block skip with its metadata fallback → [VALIDATION.md](VALIDATION.md#index-selection) is asserted from both sides. |
 | Sync index recovery | The unpublished-entry, absent-entry, and unloaded-target rules → [VALIDATION.md](VALIDATION.md#index-selection) are each asserted, an absent index recovering with nothing else to sync. |

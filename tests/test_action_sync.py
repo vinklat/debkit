@@ -17,7 +17,7 @@ from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
 from helpers import trees
-from helpers.factories import counted_metrics, make_params
+from helpers.factories import counted_metrics, make_clearsigned, make_params
 from helpers.storage import (
     CDN_POLICY,
     TxnStorageStub,
@@ -40,6 +40,7 @@ from txstore import (
 from debkit.action import ROLLED_BACK_NOTE, ActionException, OutputType, recorded_write
 from debkit.action.action_sync import MAX_UPDATED_REPO_RETRIES, ActionCheck, ActionSync
 from debkit.repo.component import ComponentException, IndexLoad
+from debkit.repo.gnupg import cleartext_body
 from debkit.repo.hashes import ChecksumException
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
 from debkit.repo.log_cap import LINES_MAX
@@ -355,7 +356,9 @@ def _fs_action(
     selected = None if components is None else list(components)
 
     gpg = MagicMock()
-    gpg.verify.side_effect = lambda data, detach_sign=None: data
+    gpg.verify.side_effect = lambda data, detach_sign=None: (
+        cleartext_body(data) if detach_sign is None else data
+    )
     action = ActionSync.__new__(ActionSync)
     action.output = OutputType.brief
     action.verify_existing = False
@@ -1153,6 +1156,59 @@ def test_sync_with_an_unchanged_source_transfers_nothing(
 
     assert source.transferred == []
     assert "Nothing to sync." in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("forms", "replaced"),
+    [
+        (("Release", "Release.gpg"), "Release.gpg"),
+        (("Release", "Release.gpg", "InRelease"), "InRelease"),
+        (("InRelease",), "InRelease"),
+    ],
+    ids=["detached", "inline-beside-release", "inline-alone"],
+)
+def test_sync_copies_a_replaced_signature_over_an_unchanged_release(
+    tmp_path: Path, forms: tuple[str, ...], replaced: str
+) -> None:
+    """Regression: only the Release content was compared, so a mirror kept the signature of a
+    retired key until the source next changed its Release."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(src, packages={"foo": "3"}, detached_signature=True)
+    dist = src / _PREFIX
+    (dist / "InRelease").write_bytes(make_clearsigned((dist / "Release").read_bytes()))
+    for name in {"Release", "Release.gpg", "InRelease"} - set(forms):
+        (dist / name).unlink()
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    signed = (dist / replaced).read_bytes().replace(b"sig", b"new sig")
+    (dist / replaced).write_bytes(signed)
+    source = _RecordingFS(str(src))
+
+    _fs_action(source, tgt).sync()
+
+    assert (tgt / _PREFIX / replaced).read_bytes() == signed
+    assert sorted(source.transferred) == sorted(f"{_PREFIX}/{name}" for name in forms)
+    source.transferred.clear()
+    _fs_action(source, tgt).sync()
+    assert source.transferred == []
+
+
+def test_sync_settles_after_the_source_drops_a_signature_file(tmp_path: Path) -> None:
+    """The target's copy is purged once; it does not force every later sync."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(src, packages={"foo": "3"}, detached_signature=True)
+    inrelease = src / _PREFIX / "InRelease"
+    inrelease.write_bytes(make_clearsigned((src / _PREFIX / "Release").read_bytes()))
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    assert (tgt / _PREFIX / "InRelease").exists()
+    inrelease.unlink()
+
+    _fs_action(StorageFS(str(src)), tgt).sync()
+
+    assert not (tgt / _PREFIX / "InRelease").exists()
+    assert (tgt / payload_path("foo", "3")).exists()
+    source = _RecordingFS(str(src))
+    _fs_action(source, tgt).sync()
+    assert source.transferred == []
 
 
 def test_sync_then_check_finds_the_mirror_consistent(tmp_path: Path) -> None:
