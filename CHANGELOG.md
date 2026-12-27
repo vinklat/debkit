@@ -22,6 +22,7 @@ release steps → [SETUP.md](SETUP.md#release).
 | Root files replaced mid-sync | `sync` writes the root `Release`, `InRelease`, and `Release.gpg` it verified instead of fetching them again, so a source whose hosts serve different signatures, or that signs again mid-run, no longer fails it with `ChecksumException` (Distrustful) (#60) → [CRYPTO.md](CRYPTO.md#verification-order). |
 | Root Release file a flat index stopped naming | `sync` no longer deletes the root `Release`, `InRelease`, or `Release.gpg` it copied when the index of a flat mirror named it as a package and the source's index no longer does. The next `sync` corrects an existing mirror (#63) → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Unpublished root file a flat index names | When a flat repository's index names a root Release file it does not publish, `sync` no longer keeps the mirror's old copy or fails on the missing file, and `check` no longer reports it as missing. The next `sync` corrects an existing mirror (#63) → [VALIDATION.md](VALIDATION.md#index-selection). |
+| `remove` of a package naming an index | When a flat repository's package names an index or a root Release file, `remove` drops the package and keeps the file, instead of deleting it or failing on a missing one. Restore an index `remove` already deleted, as `Contents-amd64.gz`, by hand. A `.deb` the Release itself lists is kept too, with a warning (#65) → [VALIDATION.md](VALIDATION.md#index-selection). |
 
 ## 0.1.6 - 2026-12-21
 

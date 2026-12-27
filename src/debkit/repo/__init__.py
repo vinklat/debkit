@@ -618,6 +618,6 @@ class Repo:
                     ret.add(path)
                     continue
                 if self._first_report(("Release-owned", path)):
-                    owned.add("%s %s, not mirrored as a package", quote_brief(path), reason)
+                    owned.add("%s %s, not a package", quote_brief(path), reason)
 
         return ret
