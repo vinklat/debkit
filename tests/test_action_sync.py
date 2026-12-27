@@ -1243,6 +1243,38 @@ def test_sync_only_purges_a_root_file_the_source_drops(
     assert source.transferred == []
 
 
+class _ReplaceAfterCopyFS(StorageFS):
+    """`StorageFS` that replaces one of its objects right after a sync first copied it."""
+
+    def __init__(self, base_dir: str, path: str, data: bytes) -> None:
+        super().__init__(base_dir)
+        self.path = path
+        self.data: bytes | None = data
+
+    def transfer(self, path_src: str, *args: Any, **kwargs: Any) -> dict[str, str]:
+        digests = super().transfer(path_src, *args, **kwargs)
+        if path_src == self.path and self.data is not None:
+            data, self.data = self.data, None
+            self.put(path_src, data)
+        return digests
+
+
+def test_sync_leaves_a_signature_replaced_after_its_copy_to_the_next_sync(tmp_path: Path) -> None:
+    """The re-read after a pass compares the Release content alone, so it starts no second pass."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(src, packages={"foo": "3"}, detached_signature=True)
+    signature = f"{_PREFIX}/Release.gpg"
+    old = (src / signature).read_bytes()
+    source = _ReplaceAfterCopyFS(str(src), signature, b"new signature")
+
+    _fs_action(source, tgt).sync()
+
+    assert (src / signature).read_bytes() == b"new signature"
+    assert (tgt / signature).read_bytes() == old
+    _fs_action(source, tgt).sync()
+    assert (tgt / signature).read_bytes() == b"new signature"
+
+
 def test_sync_then_check_finds_the_mirror_consistent(tmp_path: Path) -> None:
     """A real fs→fs sync leaves nothing missing or orphaned for `check` to report."""
     _write_tree(tmp_path / "src", "Thu, 01 Oct 2026 00:00:00 UTC", "3")
