@@ -439,8 +439,16 @@ def test_cleartext_body_rejects_malformed_framework(data: bytes) -> None:
         ["Version: BSN Pgp v1.0.0.0", "Comment: x", "", "c2lnbmF0dXJl"],
         ["X-Note: a", "Key2: b", "", "c2lnbmF0dXJl"],
         ["", "c2lnbmF0dXJl", "=AAAA", ""],
+        ["", "", "c2ln", "", "bmF0dXJl"],
     ],
-    ids=["checksum", "no-checksum", "headers", "header-names", "empty-line-after-checksum"],
+    ids=[
+        "checksum",
+        "no-checksum",
+        "headers",
+        "header-names",
+        "empty-line-after-checksum",
+        "empty-lines-around-data",
+    ],
 )
 def test_decode_armor_returns_the_binary_signature(lines: list[str]) -> None:
     assert _decode_armor(lines) == b"signature"
@@ -459,6 +467,9 @@ def test_decode_armor_returns_the_binary_signature(lines: list[str]) -> None:
         (["", "c2lnbmF0dXJ"], "not valid base64"),
         (["", "c2ln\xe9"], "not valid base64"),
         (["not a header", "", "c2ln"], "invalid headers"),
+        (["Version: x", "Version:", "", "c2ln"], "invalid headers"),
+        (["a:b: c", "", "c2ln"], "invalid headers"),
+        ([": x", "", "c2ln"], "invalid headers"),
         (["c2lnbmF0dXJl"], "not in correct format"),
         ([], "not in correct format"),
     ],
@@ -473,6 +484,9 @@ def test_decode_armor_returns_the_binary_signature(lines: list[str]) -> None:
         "bad-padding",
         "non-ascii",
         "bad-header",
+        "second-header-without-value",
+        "header-without-space",
+        "header-without-name",
         "no-empty-line",
         "empty",
     ],
