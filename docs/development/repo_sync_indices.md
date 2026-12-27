@@ -80,8 +80,9 @@ filtered by selection rules and by what the source actually publishes.
   [VALIDATION.md](../../VALIDATION.md#index-selection).
 - The root `Release`, `Release.gpg`, and `InRelease` files the load found are not listed in their
   own digest block, so they map to no digests and always copy when the index pass runs →
-  [VALIDATION.md](../../VALIDATION.md#repository-index-paths). A change to the bytes of any of them
-  starts that pass, so a new signature over the same content is copied too →
+  [VALIDATION.md](../../VALIDATION.md#repository-index-paths). When only their bytes differ, as
+  after a new signature over the same content, they copy alone without that pass: no index can have
+  changed, and with digests unchecked the pass would download every index again →
   [VALIDATION.md](../../VALIDATION.md#index-selection). A `Release.gpg` without a `Release` is
   skipped by the load, so it is never mirrored → [CRYPTO.md](../../CRYPTO.md#gpg). Each copy must
   match the bytes the root Release load fetched, so a source cannot pass the checks with one Release

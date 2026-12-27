@@ -1192,6 +1192,28 @@ def test_sync_copies_a_replaced_signature_over_an_unchanged_release(
     assert source.transferred == []
 
 
+@pytest.mark.parametrize("verify_digests", [True, False])
+def test_sync_copies_only_the_root_files_for_a_new_signature(
+    tmp_path: Path, verify_digests: bool
+) -> None:
+    """A held index the source stopped serving, and one it never served, are both left alone."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    contents = "main/Contents-amd64.gz"
+    write_dist(
+        src, detached_signature=True, indices={contents: b"c", "main/i18n/Translation-de.xz": None}
+    )
+    _fs_action(StorageFS(str(src)), tgt, verify_digests=verify_digests).sync()
+    (src / _PREFIX / contents).unlink()
+    (src / _PREFIX / "Release.gpg").write_bytes(b"new signature")
+    source = _RecordingFS(str(src))
+
+    _fs_action(source, tgt, verify_digests=verify_digests).sync()
+
+    assert (tgt / _PREFIX / "Release.gpg").read_bytes() == b"new signature"
+    assert (tgt / _PREFIX / contents).read_bytes() == b"c"
+    assert sorted(source.transferred) == [f"{_PREFIX}/Release", f"{_PREFIX}/Release.gpg"]
+
+
 def test_sync_settles_after_the_source_drops_a_signature_file(tmp_path: Path) -> None:
     """The target's copy is purged once; it does not force every later sync."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"

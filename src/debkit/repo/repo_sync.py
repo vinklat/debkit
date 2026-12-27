@@ -136,10 +136,11 @@ class RepoSync(Repo):
         forced = True
         if not indices_only:
             diff = self.diff(target_repo.snapshot())
-            # an index-only source change (i18n, dep11) or a new signature leaves the package
-            # diff empty, and a target index skipped as unreadable leaves the root files equal
+            # an index-only source change (i18n, dep11) leaves the package diff empty, and a
+            # target index skipped as unreadable leaves the Release hashes equal
             forced = (
-                self.release.root_digests != target_repo.release.root_digests or not diff.is_empty()
+                self.release.content_sha256 != target_repo.release.content_sha256
+                or not diff.is_empty()
             )
             copy_list, delete_list = self._plan_payloads(
                 diff, indices, target_repo, existing_files, can_list=can_list
@@ -300,7 +301,8 @@ class RepoSync(Repo):
             can_list: Whether `existing_files` is a real listing of the target.
 
         Returns:
-            Index paths to copy, empty when nothing forces the pass.
+            Index paths to copy. When nothing forces the pass: the root Release files if their
+            bytes differ, else none.
         """
         # an absent entry no load or parse proved is expected absent, so it never forces
         if can_list and not forced:
@@ -310,7 +312,10 @@ class RepoSync(Repo):
             )
 
         if not forced:
-            return []
+            if self.release.root_digests == target_repo.release.root_digests:
+                return []
+            # a new signature over the same content changes no index
+            return self.release.get_indices_paths()
         return self._reduce_indices(indices, target_repo, existing_files)
 
     def _reduce_indices(
