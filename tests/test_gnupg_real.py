@@ -262,6 +262,18 @@ def test_gnupg_verify_refuses_text_gpg_leaves_unsigned(
         gpg.verify(inrelease.replace(b"Suite: bookworm", b"Suite: bookworm" + unsigned))
 
 
+def test_gnupg_verify_covers_the_last_byte_of_the_longest_line(homes: dict[str, Path]) -> None:
+    """`MAX_SIGNED_LINE` copies a gpg internal; a gpg that hashed less would leave text unsigned."""
+    gpg = _gnupg(homes["signer"])
+    release = b"x" * 19_993 + b"\nc: d"
+    # from a clearsign, since a signature made with `detach` is binary and covers every byte
+    signature = _SIGNATURE_BEGIN + gpg.sign(release + b"\n").partition(_SIGNATURE_BEGIN)[2]
+    assert gpg.verify(release, detach_sign=signature) == release
+
+    with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
+        gpg.verify(release.replace(b"x\n", b"y\n"), detach_sign=signature)
+
+
 def test_gnupg_verify_refuses_a_clearsigned_message_from_outside_the_keyring(
     homes: dict[str, Path],
 ) -> None:
