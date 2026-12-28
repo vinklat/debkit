@@ -228,6 +228,25 @@ class Packages:
         """
         return "".join(package.serialize() for package in self.packages.values())
 
+    def is_listed(self, root_release: RootRelease, comp: str, arch: str) -> bool:
+        """Report whether the root Release lists this index in a form debkit reads.
+
+        Args:
+            root_release: The root release object.
+            comp: The component name.
+            arch: The architecture name.
+
+        Returns:
+            True when it lists one, whether storage holds it or not.
+        """
+        return any(
+            self.params.release_key(
+                self.params.indices_path(self._index_inner(arch, codec.suffix), comp)
+            )
+            in root_release.digests
+            for codec in CODECS
+        )
+
     def _find_packages_file(
         self, root_release: RootRelease, comp: str, arch: str
     ) -> tuple[list[str], str, Callable[[bytes, int], bytes]]:

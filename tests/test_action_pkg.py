@@ -1567,12 +1567,16 @@ def test_insert_stops_on_an_unnamed_component_whose_index_does_not_load(
     assert index.read_bytes() == held
 
 
-def test_insert_starts_the_index_of_an_unnamed_component_that_has_none(tmp_path: Path) -> None:
+def test_insert_starts_the_index_of_an_unnamed_component_that_has_none(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An index the Release does not list is no failed load, so nothing warns about it."""
     root = tmp_path / "repo"
     write_dist(root)
 
     _staged_new(tmp_path).insert()
 
+    assert "missing indices file" not in caplog.text
     assert _index_names(tmp_path, _CONTRIB) == ["new"]
     assert _index_names(tmp_path, "main/binary-amd64/Packages.gz") == ["foo"]
     assert "Components: main contrib\n" in (root / "dists/bookworm/Release").read_text()

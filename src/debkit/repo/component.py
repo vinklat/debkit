@@ -308,6 +308,18 @@ class Component:
         """
         return [path for packages in self.containers() for path in packages.get_indices_paths()]
 
+    def lists_index(self, arch: str) -> bool:
+        """Report whether the root Release lists the index of `arch` in a form debkit reads.
+
+        Args:
+            arch: The architecture of the slot.
+
+        Returns:
+            True when it lists one, whether storage holds it or not.
+        """
+        packages = container_for(arch)(self.storage, self.params)
+        return packages.is_listed(self.root_release, self.name, arch)
+
     def _new_slot(self, arch: str) -> Packages:
         """Get a fresh container for `arch`, or the one a flat layout already holds.
 

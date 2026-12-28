@@ -264,11 +264,12 @@ class RepoRW(Repo):
         Returns:
             A snapshot of the slots this loaded, for the caller to add to its own.
         """
-        # a new repository lists no index, so it has none to load
-        if not self.release.digests:
-            return {}
         component = self._insert_component(component_name)
-        unloaded = [arch for arch in archs if arch not in component.packages]
+        # an index the Release does not list is about to be started, so its absence is no failure
+        # to warn about
+        unloaded = [
+            arch for arch in archs if arch not in component.packages and component.lists_index(arch)
+        ]
         component.load(unloaded, IndexLoad.WRITABLE)
         return {
             (component.name, arch): dict(component.packages[arch].packages)
