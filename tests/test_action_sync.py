@@ -1908,6 +1908,24 @@ def test_check_fix_keeps_the_payloads_of_a_dist_whose_index_has_no_readable_form
     assert _objects(tmp_path) == held
 
 
+@pytest.mark.parametrize("fix", [False, True])
+@pytest.mark.parametrize("suffix", ["a" * 300, "\0x"], ids=["too-long", "nul"])
+def test_check_stops_on_a_listed_index_form_storage_cannot_probe(
+    tmp_path: Path, suffix: str, fix: bool
+) -> None:
+    """Whether the index is held is unknown, so `--fix` must not delete its payloads (#77)."""
+    form = f"main/binary-amd64/Packages.{suffix}"
+    write_dist(tmp_path, detached_signature=True, indices={form: None})
+    # its directory stays, or storage would find the long name absent
+    (tmp_path / _PREFIX / "main/binary-amd64/Packages.gz").unlink()
+    held = _objects(tmp_path)
+
+    with pytest.raises(StorageException):
+        _check_action(StorageFS(str(tmp_path)), fix=fix).check()
+
+    assert _objects(tmp_path) == held
+
+
 def test_check_fix_cannot_repair_a_missing_payload(tmp_path: Path) -> None:
     _write_tree(tmp_path, "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     (tmp_path / "pool/main/f/foo/foo_2_amd64.deb").unlink()
