@@ -325,7 +325,9 @@ debkit --log-level DEBUG sync
 ```
 
 `NODATA`, or a `Broken pipe` error in place of a reason, means that gpg could not read the
-signature, as when `Release.gpg` is cut short or is an HTML page, so importing a key does not help.
+signature, as when `Release.gpg` is cut short or is an HTML page. Importing a key does not help
+there, nor with `BADSIG`: try again later, and if it stays, tell the repository's owner. Do not turn
+GPG verification off to get past it.
 
 **`Can't read repository.`** with a message about the `Signed file`, `Signed message`, or
 `Signature armor` means that the signed file itself is at fault, so importing a key does not help.
