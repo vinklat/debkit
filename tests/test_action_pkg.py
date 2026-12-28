@@ -1553,7 +1553,7 @@ def test_insert_of_an_identical_package_into_an_unnamed_component_saves_nothing(
 def test_insert_stops_on_an_unnamed_component_whose_index_does_not_load(
     tmp_path: Path, held: bytes, recorded: bytes, expected: type[Exception]
 ) -> None:
-    """It stops before the transfer, so not even a target without transactions keeps the `.deb`."""
+    """It stops before the transfer of the package and leaves the index as it was."""
     root = tmp_path / "repo"
     write_dist(root, indices={_CONTRIB: recorded}, release_components="main contrib")
     index = root / "dists/bookworm" / _CONTRIB

@@ -222,7 +222,7 @@ class RepoRW(Repo):
             if arch != SOURCE_ARCH and (arch or self.params.is_flat)
         ]
 
-    def _insert_component(self, component_name: str) -> Component:
+    def _component_for_insert(self, component_name: str) -> Component:
         """Get the component an insert into ``component_name`` changes, adding an empty one.
 
         A flat layout has one component slot, so ``component_name`` is ignored there and the
@@ -262,9 +262,10 @@ class RepoRW(Repo):
             StorageException: If the backend fails to read such an index.
 
         Returns:
-            A snapshot of the slots this loaded, for the caller to add to its own.
+            A snapshot of the slots this loaded, for the caller to add to its own. A flat slot
+            shares its index, so its snapshot holds the packages inserted before the call too.
         """
-        component = self._insert_component(component_name)
+        component = self._component_for_insert(component_name)
         # an index the Release does not list is about to be started, so its absence is no failure
         # to warn about
         unloaded = [
@@ -280,14 +281,15 @@ class RepoRW(Repo):
     def insert_pkg(self, component_name: str, arch: str, package: Package) -> None:
         """Add deb package object to the repo, starting an index that is not loaded.
 
-        A caller first loads the held ones -> `load_unloaded`.
+        The save replaces a held index that was not loaded, and its packages are lost, so a
+        caller calls `load_unloaded` first.
 
         Args:
             component_name: The name of the component.
             arch: The architecture.
             package: The Package object to insert.
         """
-        self._insert_component(component_name).insert_pkg(arch, package)
+        self._component_for_insert(component_name).insert_pkg(arch, package)
 
     def transfer_from(
         self,

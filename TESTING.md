@@ -88,7 +88,7 @@ not copied here.
 | Insert pool object pass | Identical bytes into another dist pass, and so does a re-insert after `check --fix` deleted a corrupt object no index records → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Insert unloaded index | On a real root, componented and flat, `insert` keeps the packages of a held index its load left out, by component or by architecture, and still starts one that is missing → [VALIDATION.md](VALIDATION.md#index-loading). |
 | Insert unloaded index diff | An `insert` into such an index reports only the new package, and an identical package saves nothing → [VALIDATION.md](VALIDATION.md#index-loading). |
-| Insert unloaded index failure | An `insert` into such an index that does not decode or fails its digest stops before the transfer and leaves it unchanged → [VALIDATION.md](VALIDATION.md#index-loading). |
+| Insert unloaded index failure | An `insert` into such an index that does not decode or fails its digest stops before the transfer of that package and leaves it unchanged → [VALIDATION.md](VALIDATION.md#index-loading). |
 | Write index forms | On a real root, componented and flat, no Release entry describes the old content of an index a save changed, and other indices keep their entries → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
 | Write uncompressed form | A loaded index's listed uncompressed form not held is refreshed and not written; a started index writes it → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
 | Write other forms, loaded index | A save of a loaded index unlists a held `.zst` and an `.xz` not held → [VALIDATION.md](VALIDATION.md#repository-index-paths). |

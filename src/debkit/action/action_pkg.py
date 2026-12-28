@@ -291,8 +291,9 @@ class ActionInsert(ActionPkgWrite):
             ActionException: If an `all` or arch-less package finds no binary architecture
                 in the target.
             ChecksumException: If a transferred `.deb` does not match its `.changes` digest,
-                or is larger than the `Size` it lists.
-            ComponentException: If an index the insert would change exists but does not load.
+                or is larger than the `Size` it lists, or an index the insert loads fails its
+                digest.
+            ComponentException: If an index the insert loads exists but does not load.
         """
         # process deb files
         changes: Changes | None = None
@@ -321,7 +322,9 @@ class ActionInsert(ActionPkgWrite):
                     )
                 package = debfile_obj.get_package()
                 archs = self._target_archs(filename, package, binary_archs)
-                # part of the state before the insert, so the diff reports only the new package
+                # snapshotted, so the diff does not report what the index already lists as
+                # inserted; a flat slot shares its index, so its snapshot may also hold packages
+                # this upload inserted before, which the slot loaded first reports
                 target_before.update(self.target_repo.load_unloaded(self.component, archs))
 
                 pool_key = package.get_filename()
