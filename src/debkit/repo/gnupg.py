@@ -35,8 +35,9 @@ VERIFY_ARGS = ("--no-options",)
 # Under a text signature gpg hashes this many bytes of a line and ignores the rest: `MAX_LINELEN`
 # in its g10/textfilter.c, less its own line end -> [CRYPTO.md](CRYPTO.md#gpg)
 MAX_SIGNED_LINE = 19_993
-# It also drops NUL and CR from a line's end, and a CR may stand for a line end to a reader
-_UNSIGNED_BYTES_RE = re.compile(rb"\x00|\r(?!\n)")
+# It also drops NUL and CR from a line's end, and a CR may stand for a line end to a reader. Both
+# are refused anywhere in a line, though gpg signs one that other text follows
+_PARTLY_VERIFIED_BYTES_RE = re.compile(rb"\x00|\r(?!\n)")
 
 
 # gpg reports exactly one of these for each signature it checks
@@ -103,7 +104,7 @@ class GPGVerifyException(Exception):
         super().__init__(f"Repo verify: {message}")
 
 
-def _refuse_unsigned_text(data: bytes) -> None:
+def _refuse_partly_verified_text(data: bytes) -> None:
     """Refuse text of which gpg may hash only a part and still report a good signature.
 
     Args:
@@ -116,7 +117,7 @@ def _refuse_unsigned_text(data: bytes) -> None:
     # not one regex: a bounded repeat is quadratic on crafted input, and this runs before gpg
     if any(len(line) > MAX_SIGNED_LINE for line in data.split(b"\n")):
         raise GPGVerifyException("Signed file has a line longer than gpg verifies.")
-    if _UNSIGNED_BYTES_RE.search(data):
+    if _PARTLY_VERIFIED_BYTES_RE.search(data):
         raise GPGVerifyException("Signed file has a NUL or a stray CR, which gpg may not verify.")
 
 
@@ -305,7 +306,7 @@ class GnuPG:
             `data`, or the body of a cleartext signed message as `cleartext_body` returns it.
         """
         # the whole message, not only its signed text: splitting strips a CR that apt may refuse
-        _refuse_unsigned_text(data)
+        _refuse_partly_verified_text(data)
         if detach_sign is not None:
             self._verify_detached(data, detach_sign)
             return data
@@ -319,7 +320,7 @@ class GnuPG:
         """Verify a detached signature with gpg.
 
         Args:
-            data: The signed data, which `_refuse_unsigned_text` must have passed.
+            data: The signed data, which `_refuse_partly_verified_text` must have passed.
             signature: The signature, armored or binary; gpg detects which.
             options: gpg options beside `VERIFY_ARGS`, as `--no-armor` to accept only a binary
                 signature.

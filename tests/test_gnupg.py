@@ -136,6 +136,7 @@ _PARTLY_VERIFIED = {
     "long-line": b"a: b\n" + b"x" * 19_994 + b"\nc: d\n",
     "long-crlf-line": b"a: b\n" + b"x" * 19_993 + b"\r\nc: d\n",
     "nul": b"a: b\x00\nc: d\n",
+    "nul-in-line": b"a: b\x00c\n",
     "cr-in-line": b"a: b\rc: d\n",
     "two-cr": b"a: b\r\r\nc: d\n",
 }
