@@ -241,7 +241,7 @@ skipped → [Index selection](#index-selection). `insert` calls it, `WRITABLE`, 
 | Index storage failure | Storage fails while probing for or reading a listed index: a backend failure, not an unreadable index, so every mode stops, the skipping ones included. | → `StorageException` (Generic) |
 | Index form storage cannot name | A listed form no codec reads, whose name storage cannot hold, is an index storage failure when no readable form of the index is held. | → `StorageException` (Generic) |
 | Skipped unreadable index | `list`, `dump`, `stats`, `check` without `--fix`, and the `sync` target, which plans from the source, skip an unreadable index with a warning naming its cause, such as a refused redirect. | Logged |
-| Sources index | A mirrored `Sources` index is never written, so `insert` and `remove` skip an unreadable one; `check --fix` stops on it, since it would delete the source packages it lists. | Logged |
+| Sources index | A mirrored `Sources` index is never written, so the `WRITABLE` load of `insert` and `remove` skips an unreadable one; `remove` may still stop on it before it deletes → [Index selection](#index-selection). | Logged |
 | Index digest | A digest mismatch is never skipped; the `sync` target resets instead → [Index selection](#index-selection). | → `ChecksumException` (Distrustful) |
 
 ## Field names
