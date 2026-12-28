@@ -307,7 +307,7 @@ you turn GPG verification off, debkit checks every one it finds, and each must b
 
 | Signatures | `InRelease` content | Result |
 | -- | -- | -- |
-| all good | same as `Release`, or no `Release` | read |
+| all good | same as `Release`, or only one of `Release` and `InRelease` exists | read |
 | all good | differs from `Release` | stops: `Distrustful object.` |
 | one refused, or an `InRelease` malformed, as with text after the signature | any | stops: `Can't read repository.` |
 | none | — | stops: `Can't read repository.` |
