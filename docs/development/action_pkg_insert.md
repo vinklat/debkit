@@ -25,6 +25,7 @@ is in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
 | Orchestration | `action/action_pkg.py` | `ActionInsert.insert` takes each `.deb`'s `max_size` from the pinned `.changes` (`recorded_size()`) and checks the transferred digests |
 | Payload cap | `repo/hashes.py` | `refuse_past_recorded_size()` names a capped read or transfer as `ChecksumException` → [VALIDATION.md](../../VALIDATION.md#object-sizes) |
 | Control read | `repo/debfile.py` | `DebFile._read_control()` reads a backend that cannot seek whole, capped at `max_size` |
+| Unloaded index | `repo/repo_rw.py` | `RepoRW.load_unloaded()` loads the listed indices the target's load left out and returns their snapshot |
 | Pool transfer | `repo/repo_rw.py` | `RepoRW.held_digests()` checks the pool key; `RepoRW.transfer_from()` passes `max_size` to the copy |
 
 ## Activity diagram
@@ -65,6 +66,11 @@ is in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
 - `target.save()` leaves no root Release entry describing the old content of an index it changed: it
   may refresh or unlist the entry of a form it does not write, and an unlisted file stays in storage
   → [VALIDATION.md](../../VALIDATION.md#repository-index-paths).
+- An index the package goes to that the root Release lists and the target's load left out is loaded
+  before the transfer, and joins the diff's snapshot, so the packages it already lists are kept and
+  not reported as inserted; a held one that does not load discards the transaction. One that is
+  unlisted, or not held in a form debkit reads, is started anew →
+  [VALIDATION.md](../../VALIDATION.md#index-loading).
 - An unlisted per-arch `Release` is never read, so it cannot stop a verified insert →
   [VALIDATION.md](../../VALIDATION.md#index-loading).
 - Any in-loop failure (corrupt `.deb`, transport error, digest mismatch) discards every staged
@@ -97,10 +103,13 @@ the run waited for the lock; `tests/test_action_pkg.py` also refuses a `.deb` pa
 checked `.changes` lists, takes one at that size, and leaves an unchecked `.changes` or a bare
 `.deb` uncapped; `tests/test_action_pkg.py` leaves an unlisted per-arch `Release` untouched and
 replaces one when the insert starts the arch's index, and leaves no Release entry of the old index;
-`tests/test_debfile.py` covers the capped whole-file read of a backend that cannot seek;
-`tests/test_repo_rw.py` covers `transfer_from` forwarding the cap; `tests/test_action_pkg.py` covers
-that the target follows redirects and the incoming upload never does; `tests/test_action.py` covers
-the note `recorded_write` leaves for each transaction outcome and the `Transaction closed.` log;
+`tests/test_action_pkg.py` keeps the packages of an index the load left out, componented and flat,
+starts a missing one, and stops on one that does not load; `tests/test_repo_rw.py` covers
+`load_unloaded` alone, its refusals and a new repository included; `tests/test_debfile.py` covers
+the capped whole-file read of a backend that cannot seek; `tests/test_repo_rw.py` covers
+`transfer_from` forwarding the cap; `tests/test_action_pkg.py` covers that the target follows
+redirects and the incoming upload never does; `tests/test_action.py` covers the note
+`recorded_write` leaves for each transaction outcome and the `Transaction closed.` log;
 `tests/test_cli_main.py` covers how the CLI reports the notes and the Lock group a lock timeout
 exits through → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
 [TESTING.md](../../TESTING.md#required-coverage).

@@ -74,6 +74,9 @@ partition "with maybe_transaction(target.storage)" {
       note right: refused before any transfer
       stop
     endif
+    :target_before.update(
+        target.load_unloaded(component, archs));
+    note right: listed indices the load left out;\na held one that does not load stops the insert
     :held = target.held_digests(pool_key);
     :digests = target.transfer_from(
         incoming_storage, filename,

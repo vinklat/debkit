@@ -84,7 +84,7 @@ Built by `RepoParams.indices_path()` from the layout prefix, component, and inne
 | Flat component | A flat layout has one component slot: the first `Components` token kept by the [Release `Components` token](#debian-source-strings) and [index selection](#index-selection) token rules, `/` when none is kept; further tokens are dropped, logged as a warning. Insert joins it whatever `--component` says. |
 | Missing Components field | A componented repository whose source string names no components and whose root Release has no `Components` field selects the flat slot `/`, logged as a warning; components the source string names read no field and log nothing. |
 | Flat Components field | A new flat repository is set up without `Components`; a save never rewrites the field, so a loaded one is kept. |
-| Componented Components field | A save keeps every token the loaded field lists, in order, even one the load did not select or dropped, and appends a component the run created. |
+| Componented Components field | A save keeps every token the loaded field lists, in order, even one the load did not select or dropped, and appends each component the source string names or `insert` adds to that the field does not list, even one with no index. |
 | Flat pool key | `--component` still names the pool key of a flat insert → [Filename safety](#filename-safety). |
 | Flat index | Every arch slot of a flat component shares one `Packages` container, and one `Sources` container, since the layout names one file whatever the arch; it is saved once. |
 | Flat index report | `stats` and `dump` report a flat arch slot as its arch and `all` packages, as a componented `binary-<arch>/` index lists them. |
@@ -225,7 +225,8 @@ Implemented by `Component.load()` in `repo/component.py`, called through `Repo.l
 `IndexLoad` mode: `STRICT` for the `sync` source and shared-root claims, `WRITABLE` for `insert`,
 `remove`, and `check --fix`, `READ_ONLY` for the rest. `remove` also calls `Component.load()`
 directly, `STRICT`, for the held componented indices its own load left out or skipped →
-[Index selection](#index-selection).
+[Index selection](#index-selection). `insert` calls it, `WRITABLE`, through
+`RepoRW.load_unloaded()`.
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
@@ -233,7 +234,8 @@ directly, `STRICT`, for the held componented indices its own load left out or sk
 | Missing index | An arch whose root Release lists no `Packages*` file present in storage, or no `Sources*` file for `source`, is skipped; only a strict load refuses it. | Strict → `ComponentException` (Read) |
 | Several index forms | The compressed forms of one index are taken as the same content: a load reads and verifies only the first one held, in the [compression preference](#repository-index-paths) order, and never compares them. | — |
 | Unsupported index form | A form no codec reads, as `Packages.zst`, counts as missing. | — |
-| Started index | `insert` starts a skipped binary arch's index with a fresh per-arch `Release`, written over any unlisted one and listed in the root Release; no other write touches an unlisted one. | — |
+| Insert into an unloaded index | Before the transfer of each package, `insert` loads every index the package goes to that its own load left out and the root Release lists, as one of a component the source string does not name or an arch the Release does not declare, and adds to it. | — |
+| Started index | `insert` starts a missing binary index with a fresh per-arch `Release`, written over any unlisted one and listed in the root Release; no other write touches an unlisted one. | — |
 | Unreadable index | An index that exists but does not decode, passes the size cap, or holds a bad `Sources` stanza, or a per-arch Release storage fails to read, stops `insert`, `remove`, and `check --fix`, which would replace that index or delete what it lists. | → `ComponentException` (Read) |
 | Index storage failure | Storage fails while reading an index that exists: a backend failure, not an unreadable index, so every mode stops, the skipping ones included. | → `StorageException` (Generic) |
 | Skipped unreadable index | `list`, `dump`, `stats`, `check` without `--fix`, and the `sync` target, which plans from the source, skip an unreadable index with a warning naming its cause, such as a refused redirect. | Logged |

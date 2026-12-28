@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
     from txstore import Storage
 
+    from debkit.repo import RepoSnapshot
     from debkit.repo.package import Package
 
 logger = logging.getLogger(__name__)
@@ -221,8 +222,8 @@ class RepoRW(Repo):
             if arch != SOURCE_ARCH and (arch or self.params.is_flat)
         ]
 
-    def insert_pkg(self, component_name: str, arch: str, package: Package) -> None:
-        """Add deb package object to the repo.
+    def _component_for_insert(self, component_name: str) -> Component:
+        """Get the component an insert into ``component_name`` changes, adding an empty one.
 
         A flat layout has one component slot, so ``component_name`` is ignored there and the
         package joins the component the repo loaded
@@ -230,20 +231,69 @@ class RepoRW(Repo):
 
         Args:
             component_name: The name of the component.
-            arch: The architecture.
-            package: The Package object to insert.
+
+        Returns:
+            The component, in `components`.
         """
         if self.params.is_flat:
             component_name = next(iter(self.components), FLAT_COMPONENT)
+        if component_name not in self.components:
+            self.components[component_name] = Component(
+                self.storage, self.params, self.release, component_name
+            )
+        return self.components[component_name]
 
-        if component_name in self.components:
-            component = self.components[component_name]
-        else:
-            component = Component(self.storage, self.params, self.release, component_name)
-            component.setup([arch])
-            self.components[component_name] = component
+    def load_unloaded(self, component_name: str, archs: list[str]) -> RepoSnapshot:
+        """Load the indices an insert is about to change and the repo's load left out.
 
-        component.insert_pkg(arch, package)
+        The source string may not name the component, and the Release may not declare the
+        architecture, of an index it lists; an insert would start a new one over it
+        -> [VALIDATION.md](VALIDATION.md#index-loading).
+
+        Args:
+            component_name: The name of the component.
+            archs: The architectures the package goes to.
+
+        Raises:
+            ComponentException: Such an index exists but does not load.
+            ChecksumException: Such an index or its per-arch Release fails its digest.
+            ReleaseReadException: Its per-arch Release holds an unreadable line or is too large.
+            PackageException: A stanza of such an index has no `Filename`.
+            StorageException: If the backend fails to read such an index.
+
+        Returns:
+            A snapshot of the slots this loaded, for the caller to add to its own. A flat slot
+            shares its index, so its snapshot holds the packages inserted before the call too.
+        """
+        component = self._component_for_insert(component_name)
+        # an index the Release does not list is about to be started, so its absence is no failure
+        # to warn about; one the repo's load found missing was already warned about
+        unloaded = [
+            arch
+            for arch in archs
+            if arch not in component.packages
+            and arch not in component.missing_archs
+            and component.lists_index(arch)
+        ]
+        component.load(unloaded, IndexLoad.WRITABLE)
+        return {
+            (component.name, arch): dict(component.packages[arch].packages)
+            for arch in unloaded
+            if arch in component.packages
+        }
+
+    def insert_pkg(self, component_name: str, arch: str, package: Package) -> None:
+        """Add deb package object to the repo, starting an index that is not loaded.
+
+        The save replaces a held index that was not loaded, and its packages are lost, so a
+        caller calls `load_unloaded` first.
+
+        Args:
+            component_name: The name of the component.
+            arch: The architecture.
+            package: The Package object to insert.
+        """
+        self._component_for_insert(component_name).insert_pkg(arch, package)
 
     def transfer_from(
         self,

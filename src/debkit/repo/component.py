@@ -79,6 +79,7 @@ class Component:
         storage: The storage object.
         params: The parameters for the Component object.
         packages: 'Packages' objects by architecture.
+        missing_archs: The architectures whose index a load found missing.
         root_release: The release object.
         is_flat: Read-only; delegates to ``params.is_flat``.
     """
@@ -97,6 +98,7 @@ class Component:
         self.storage = storage
         self.params = params
         self.packages: dict[str, Packages] = {}
+        self.missing_archs: set[str] = set()
         self.root_release = release
         self.name = name
 
@@ -213,6 +215,8 @@ class Component:
                 packages.load(self.root_release, self.name, arch)
             except PackagesException as exc:
                 missing = isinstance(exc, PackagesNotFoundException)
+                if missing:
+                    self.missing_archs.add(arch)
                 if mode is IndexLoad.STRICT or not (missing or may_skip_unreadable):
                     raise ComponentException(
                         f"Cannot load {quote_brief(self.name)}: {quote_brief(arch)}: {exc}"
@@ -308,14 +312,17 @@ class Component:
         """
         return [path for packages in self.containers() for path in packages.get_indices_paths()]
 
-    def setup(self, archs: list[str]) -> None:
-        """Setup the component.
+    def lists_index(self, arch: str) -> bool:
+        """Report whether the root Release lists the index of `arch` in a form debkit reads.
 
         Args:
-            archs: The list of architectures.
+            arch: The architecture of the slot.
+
+        Returns:
+            True when it lists one, whether storage holds it or not.
         """
-        for arch in archs:
-            self.packages[arch] = self._new_slot(arch)
+        packages = container_for(arch)(self.storage, self.params)
+        return packages.is_listed(self.root_release, self.name, arch)
 
     def _new_slot(self, arch: str) -> Packages:
         """Get a fresh container for `arch`, or the one a flat layout already holds.

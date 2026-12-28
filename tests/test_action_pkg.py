@@ -1121,6 +1121,18 @@ def test_insert_starting_an_index_unlists_the_forms_it_did_not_write(
 
 
 @patch("debkit.action.action_pkg.DebFile")
+def test_insert_tries_a_missing_selected_index_once(
+    mock_debfile_cls: MagicMock, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The repo's load already found the listed index missing, so insert does not retry it."""
+    write_dist(tmp_path / "repo", indices={"main/binary-amd64/Packages.gz": None})
+
+    _insert_into_real_repo(tmp_path, mock_debfile_cls, "baz")
+
+    assert caplog.text.count("missing indices file") == 1
+
+
+@patch("debkit.action.action_pkg.DebFile")
 def test_insert_built_by_its_constructor_hands_the_retention_to_the_transaction(
     mock_debfile_cls: MagicMock, tmp_path: Path
 ) -> None:
@@ -1392,15 +1404,18 @@ _FOO_V1 = make_deb(b"Package: foo\nVersion: 1.0\nArchitecture: amd64\n")
 _FOO_REBUILT = make_deb(b"Package: foo\nVersion: 1.0\nArchitecture: amd64\nDescription: rebuilt\n")
 
 
-def _staged_insert(tmp_path: Path, deb: str, data: bytes, dist: str = "bookworm") -> ActionInsert:
-    """Stage *data* as the *deb* upload and build the insert that would place it in *dist*."""
+def _staged_insert(
+    tmp_path: Path, deb: str, data: bytes, dist: str = "bookworm", component: str = "main"
+) -> ActionInsert:
+    """Stage *data* as the *deb* upload and build the insert that would place it in *dist*.
+
+    The target URL names `main` alone, whatever *component* the upload goes to.
+    """
     incoming = tmp_path / "in"
     incoming.mkdir(exist_ok=True)
     (incoming / deb).write_bytes(data)
-    pars = _fs_pars(
-        tmp_path, "insert", "--deb-filename", deb, "--incoming-url", f"fs://{incoming}", dist=dist
-    )
-    return ActionInsert(pars, create_path=True)
+    flags = ["--deb-filename", deb, "--incoming-url", f"fs://{incoming}", "--component", component]
+    return ActionInsert(_fs_pars(tmp_path, "insert", *flags, dist=dist), create_path=True)
 
 
 def _insert_deb(tmp_path: Path, dist: str, deb: str, data: bytes) -> None:
@@ -1475,6 +1490,192 @@ def test_insert_real_deb_indexes_its_control_fields_and_payload_digest(tmp_path:
     assert f"Filename: {pool_path('main', 'foo', 'foo_1.0_amd64.deb')}\n" in index
     assert f"Size: {len(deb)}\n" in index
     assert f"SHA256: {hashlib.sha256(deb).hexdigest()}\n" in index
+
+
+# ---------------------------------------------------------------------------
+# insert() — a held index the load left out is loaded, never replaced (#76)
+# ---------------------------------------------------------------------------
+
+_CONTRIB = "contrib/binary-amd64/Packages.gz"
+_OLD_INDEX = gzip.compress(
+    b"Package: old\nVersion: 1\nArchitecture: amd64\n"
+    b"Filename: pool/contrib/o/old/old_1_amd64.deb\nSize: 5\n",
+    mtime=0,
+)
+
+
+def _staged_new(tmp_path: Path, *, component: str = "contrib", arch: str = "amd64") -> ActionInsert:
+    """Stage the package `new` for *component* of a target whose URL names `main` alone."""
+    control = f"Package: new\nVersion: 1\nArchitecture: {arch}\n"
+    return _staged_insert(
+        tmp_path, f"new_1_{arch}.deb", make_deb(control.encode()), component=component
+    )
+
+
+def _index_names(tmp_path: Path, key: str) -> list[str]:
+    """The `Package` names the `bookworm` index *key* lists."""
+    text = gzip.decompress((tmp_path / "repo/dists/bookworm" / key).read_bytes()).decode()
+    return re.findall(r"^Package: (\S+)$", text, re.MULTILINE)
+
+
+def test_insert_keeps_the_index_of_a_component_the_url_does_not_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Regression: the held index was replaced by one listing the new package alone."""
+    root = tmp_path / "repo"
+    write_dist(root, indices={_CONTRIB: _OLD_INDEX}, release_components="main contrib")
+    main_index = (root / _PACKAGES).read_bytes()
+
+    _staged_new(tmp_path).insert()
+
+    assert _index_names(tmp_path, _CONTRIB) == ["old", "new"]
+    assert (root / _PACKAGES).read_bytes() == main_index
+    assert "Inserted 1 packages." in capsys.readouterr().out
+
+
+def test_insert_keeps_the_index_of_an_arch_the_release_does_not_declare(tmp_path: Path) -> None:
+    """`Architectures: amd64` leaves the listed arm64 index of a loaded component unloaded."""
+    key = "main/binary-arm64/Packages.gz"
+    write_dist(tmp_path / "repo", indices={key: _OLD_INDEX})
+
+    _staged_new(tmp_path, component="main", arch="arm64").insert()
+
+    assert _index_names(tmp_path, key) == ["old", "new"]
+
+
+def test_insert_of_an_identical_package_into_an_unnamed_component_saves_nothing(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "repo"
+    write_dist(root, indices={_CONTRIB: _OLD_INDEX}, release_components="main contrib")
+    _staged_new(tmp_path).insert()
+    inserting = _staged_new(tmp_path)
+
+    with patch.object(RepoRW, "save") as save:
+        inserting.insert()
+
+    save.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("held", "recorded", "expected"),
+    [(b"not gzip", b"not gzip", ComponentException), (b"other", _OLD_INDEX, ChecksumException)],
+    ids=["undecodable", "wrong-digest"],
+)
+def test_insert_stops_on_an_unnamed_component_whose_index_does_not_load(
+    tmp_path: Path, held: bytes, recorded: bytes, expected: type[Exception]
+) -> None:
+    """It stops before the transfer of the package and leaves the index as it was."""
+    root = tmp_path / "repo"
+    write_dist(root, indices={_CONTRIB: recorded}, release_components="main contrib")
+    index = root / "dists/bookworm" / _CONTRIB
+    index.write_bytes(held)
+    inserting = _staged_new(tmp_path)
+
+    with patch.object(RepoRW, "transfer_from") as transfer, pytest.raises(expected):
+        inserting.insert()
+
+    transfer.assert_not_called()
+    assert index.read_bytes() == held
+
+
+def test_insert_starts_the_index_of_an_unnamed_component_that_has_none(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An index the Release does not list is no failed load, so nothing warns about it."""
+    root = tmp_path / "repo"
+    write_dist(root)
+
+    _staged_new(tmp_path).insert()
+
+    assert "missing indices file" not in caplog.text
+    assert _index_names(tmp_path, _CONTRIB) == ["new"]
+    assert _index_names(tmp_path, "main/binary-amd64/Packages.gz") == ["foo"]
+    assert "Components: main contrib\n" in (root / "dists/bookworm/Release").read_text()
+
+
+@pytest.mark.parametrize("held", [True, False], ids=["held-index", "no-index"])
+def test_insert_into_a_flat_index_the_load_left_out(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], held: bool
+) -> None:
+    """`Architectures: source` leaves the one `Packages` file out of the load."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    name, index = ("Packages", gzip.decompress(_OLD_INDEX)) if held else ("Sources", b"")
+    (root / name).write_bytes(index)
+    (root / "Release").write_text(
+        "Origin: x\nArchitectures: source\n"
+        f"SHA256:\n {hashlib.sha256(index).hexdigest()} {len(index)} {name}\n"
+    )
+    incoming = tmp_path / "in"
+    incoming.mkdir()
+    deb = make_deb(b"Package: new\nVersion: 1\nArchitecture: amd64\n")
+    (incoming / "new_1_amd64.deb").write_bytes(deb)
+    target = ["--target-url", f"fs://{root} /", "--skip-verify-gpg"]
+    upload = ["--deb-filename", "new_1_amd64.deb", "--incoming-url", f"fs://{incoming}"]
+
+    ActionInsert(parse_cli([*target, "insert", *upload])).insert()
+
+    names = re.findall(r"^Package: (\S+)$", (root / "Packages").read_text(), re.MULTILINE)
+    assert names == [*(["old"] if held else []), "new"]
+    assert "Inserted 1 packages." in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("archs", [("arm64", "riscv64"), ("riscv64", "arm64")])
+def test_insert_of_a_changes_into_undeclared_archs_of_a_flat_index(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], archs: tuple[str, str]
+) -> None:
+    """Each arch slot joins the one index an earlier `.deb` of the upload already changed."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    index = gzip.decompress(_OLD_INDEX)
+    (root / "Packages").write_bytes(index)
+    (root / "Release").write_text(
+        "Origin: x\nArchitectures: amd64\n"
+        f"SHA256:\n {hashlib.sha256(index).hexdigest()} {len(index)} Packages\n"
+    )
+    incoming = tmp_path / "in"
+    incoming.mkdir()
+    changes = f"Format: 1.8\nArchitecture: {' '.join(archs)}\nChecksums-Sha256:\n"
+    for arch in archs:
+        data = make_deb(f"Package: new-{arch}\nVersion: 1\nArchitecture: {arch}\n".encode())
+        (incoming / f"new_1_{arch}.deb").write_bytes(data)
+        changes += f" {hashlib.sha256(data).hexdigest()} {len(data)} new_1_{arch}.deb\n"
+    (incoming / "up.changes").write_text(changes)
+    target = ["--target-url", f"fs://{root} /", "--skip-verify-gpg"]
+    upload = ["--changes-filename", "up.changes", "--incoming-url", f"fs://{incoming}"]
+
+    ActionInsert(parse_cli([*target, "insert", *upload])).insert()
+
+    names = re.findall(r"^Package: (\S+)$", (root / "Packages").read_text(), re.MULTILINE)
+    assert names == ["old", *(f"new-{arch}" for arch in archs)]
+    assert "Inserted 2 packages." in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "indices",
+    [{_CONTRIB: _OLD_INDEX}, {_CONTRIB: None}, {}],
+    ids=["held-index", "missing-index", "unlisted-index"],
+)
+def test_insert_of_a_changes_into_an_unnamed_component_keeps_each_package(
+    tmp_path: Path, indices: dict[str, bytes | None]
+) -> None:
+    """The second `.deb` joins the slot the first one loaded or started."""
+    write_dist(tmp_path / "repo", indices=indices)
+    incoming = tmp_path / "in"
+    incoming.mkdir()
+    changes = "Format: 1.8\nArchitecture: amd64\nChecksums-Sha256:\n"
+    for name in ("one", "two"):
+        data = make_deb(f"Package: {name}\nVersion: 1\nArchitecture: amd64\n".encode())
+        (incoming / f"{name}_1_amd64.deb").write_bytes(data)
+        changes += f" {hashlib.sha256(data).hexdigest()} {len(data)} {name}_1_amd64.deb\n"
+    (incoming / "up.changes").write_text(changes)
+    flags = ["--changes-filename", "up.changes", "--incoming-url", f"fs://{incoming}"]
+
+    ActionInsert(_fs_pars(tmp_path, "insert", *flags, "--component", "contrib")).insert()
+
+    old = ["old"] if indices.get(_CONTRIB) else []
+    assert sorted(_index_names(tmp_path, _CONTRIB)) == [*old, "one", "two"]
 
 
 # ---------------------------------------------------------------------------

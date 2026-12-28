@@ -796,6 +796,63 @@ def test_setup_of_a_flat_repo_drops_the_components_field(tmp_path: Path, name: s
     assert fields == {"Architectures": "amd64", name: "main"}
 
 
+def test_load_unloaded_keeps_the_flat_index_a_load_selected_no_binary_arch_of(
+    tmp_path: Path,
+) -> None:
+    """`Architectures: source` leaves the one `Packages` file out of the load (#76)."""
+    digest = hashlib.sha256(_FLAT_INDEX).hexdigest()
+    (tmp_path / "Packages").write_bytes(_FLAT_INDEX)
+    (tmp_path / "Release").write_text(
+        f"Origin: x\nArchitectures: source\nSHA256:\n {digest} {len(_FLAT_INDEX)} Packages\n"
+    )
+    repo = _flat_repo(tmp_path)
+
+    loaded = repo.load_unloaded("main", ["amd64"])
+    repo.insert_pkg("main", "amd64", make_package("pool/n/new/new_1_amd64.deb", Package="new"))
+    repo.save()
+
+    assert {slot: list(packages) for slot, packages in loaded.items()} == {
+        ("/", "amd64"): ["pool/u/upstream/upstream_1_amd64.deb"]
+    }
+    assert _flat_packages(tmp_path) == ["upstream", "new"]
+
+
+@pytest.mark.parametrize(
+    ("held", "recorded", "expected"),
+    [
+        (b"not gzip", b"not gzip", ComponentException),
+        (gzip.compress(b"", mtime=0), gzip.compress(_FLAT_INDEX, mtime=0), ChecksumException),
+    ],
+    ids=["undecodable", "wrong-digest"],
+)
+def test_load_unloaded_refuses_a_held_index_that_does_not_load(
+    tmp_path: Path, held: bytes, recorded: bytes, expected: type[Exception]
+) -> None:
+    """An index it skipped would be replaced by the insert."""
+    key = "contrib/binary-amd64/Packages.gz"
+    write_dist(tmp_path, indices={key: recorded})
+    (tmp_path / "dists/bookworm" / key).write_bytes(held)
+    params = RepoParams("bookworm", ["main"], ["amd64"], verify_gpg=False)
+    repo = RepoRW(StorageFS(str(tmp_path)), params)
+    repo.load()
+
+    with pytest.raises(expected):
+        repo.load_unloaded("contrib", ["amd64"])
+
+
+def test_load_unloaded_of_a_new_repository_reads_and_logs_nothing(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    repo = RepoRW(StorageFS(str(tmp_path)), make_params())
+    repo.setup(fields={"Architectures": "amd64"})
+    caplog.clear()
+
+    with caplog.at_level(logging.INFO):
+        assert repo.load_unloaded("main", ["amd64"]) == {}
+
+    assert caplog.messages == []
+
+
 def _flat_packages(root: Path) -> list[str]:
     return re.findall(r"^Package: (\S+)$", (root / "Packages").read_text(), re.MULTILINE)
 

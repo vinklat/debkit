@@ -374,7 +374,8 @@ debkit sync --verify-existing
 Loads the indices, detects missing packages, downloads every package and validates its checksums.
 Exit status is 0 when the repository is consistent, otherwise 1 →
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); `-o json` gives a machine-readable report.
-Pass the selection flags the mirror was synced with, as for [Check and fix](#check-and-fix).
+Name the components and architectures as for [Check and fix](#check-and-fix): whatever they leave
+out is reported as an orphan, and the check exits 1.
 
 ```bash
 debkit check
@@ -387,10 +388,11 @@ Deletes orphan files not referenced by any index and files with invalid checksum
 [VALIDATION.md](../../VALIDATION.md#index-loading). So is an index file in a form `insert` or
 `remove` does not write, such as `Packages.zst`, once one of them changed that index →
 [VALIDATION.md](../../VALIDATION.md#repository-index-paths). A check selects indices and packages
-the way a sync does, so pass it the same `--architectures` and `--indices-exclude` the mirror was
-synced with: anything outside them counts as an orphan and is deleted →
-[CONFIG.md](../../CONFIG.md#check). The deletions are recorded, so `revert` can undo them →
-[Transaction history](#transaction-history). A fix that leaves errors behind still commits its
+the way a sync does, so name every component of the repository in the target URL and every
+architecture in `--architectures`, those only an `insert` used included, and pass the same
+`--indices-exclude` the mirror was synced with: anything outside them counts as an orphan and is
+deleted → [CONFIG.md](../../CONFIG.md#check). The deletions are recorded, so `revert` can undo them
+→ [Transaction history](#transaction-history). A fix that leaves errors behind still commits its
 deletions and exits 1 → [STORAGE.md](../../STORAGE.md#transaction-outcome). A mirror synced with
 `source` needs:
 

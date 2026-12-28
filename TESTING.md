@@ -86,6 +86,10 @@ not copied here.
 | Sync shared root purge | Only the own tree is purged while another dist's index is corrupt or missing, its only Release form is malformed, or its name is not safe; an absent index under an invalid architecture directory holds nothing back, a held one still claims → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Insert pool object refusal | On a real root, an insert whose pool key another dist, or another arch's upload of the same file name, holds with different bytes is refused and leaves the held bytes → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Insert pool object pass | Identical bytes into another dist pass, and so does a re-insert after `check --fix` deleted a corrupt object no index records → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Insert unloaded index | On a real root, componented and flat, `insert` keeps the packages of a held index its load left out, by component or by architecture → [VALIDATION.md](VALIDATION.md#index-loading). |
+| Insert missing index | An `insert` still starts an index its load left out that is missing → [VALIDATION.md](VALIDATION.md#index-loading). |
+| Insert unloaded index diff | An `insert` into a held index its load left out reports only the new package, and an identical package saves nothing → [VALIDATION.md](VALIDATION.md#index-loading). |
+| Insert unloaded index failure | An `insert` into a held index its load left out that does not decode or fails its digest stops before the transfer of that package and leaves it unchanged → [VALIDATION.md](VALIDATION.md#index-loading). |
 | Write index forms | On a real root, componented and flat, no Release entry describes the old content of an index a save changed, and other indices keep their entries → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
 | Write uncompressed form | A loaded index's listed uncompressed form not held is refreshed and not written; a started index writes it → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
 | Write other forms, loaded index | A save of a loaded index unlists a held `.zst` and an `.xz` not held → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
