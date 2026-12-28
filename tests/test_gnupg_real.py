@@ -272,6 +272,9 @@ def test_gnupg_verify_covers_the_last_byte_of_the_longest_line(homes: dict[str, 
 
     with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
         gpg.verify(release.replace(b"x\n", b"y\n"), detach_sign=signature)
+    # gpg ignores what follows that byte, so only the length rule can refuse it
+    with pytest.raises(GPGVerifyException, match="line longer than"):
+        gpg.verify(release.replace(b"x\n", b"x forged\n"), detach_sign=signature)
 
 
 def test_gnupg_verify_refuses_a_clearsigned_message_from_outside_the_keyring(
