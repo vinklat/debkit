@@ -8,6 +8,7 @@ minimum state needed by the unit under test.
 
 from __future__ import annotations
 
+import gzip
 import io
 import tarfile
 from argparse import Namespace
@@ -43,14 +44,14 @@ def _ar_member(name: str, data: bytes) -> bytes:
 
 
 def make_tar_gz(members: dict[str, bytes]) -> bytes:
-    """Gzipped tar archive holding *members*, name to content."""
+    """Gzipped tar archive holding *members*, name to content; equal input, equal bytes."""
     buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+    with tarfile.open(fileobj=buf, mode="w") as tar:
         for name, data in members.items():
             info = tarfile.TarInfo(name)
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
-    return buf.getvalue()
+    return gzip.compress(buf.getvalue(), mtime=0)
 
 
 def make_deb(
