@@ -280,12 +280,13 @@ def test_packages_load_again_reads_the_same_files(tmp_path: Path, first: str) ->
         (False, "main/binary-amd64/Packages", True),
         (False, "main/binary-amd64/Packages.gz", True),
         (False, "main/binary-amd64/Packages.xz", True),
-        (False, "main/binary-amd64/Packages.zst", False),
+        (False, "main/binary-amd64/Packages.zst", True),
         (False, "main/binary-amd64/Packages.diff/Index", False),
         (False, "main/binary-amd64/Release", False),
         (False, "main/binary-arm64/Packages.gz", False),
         (False, "contrib/binary-amd64/Packages.gz", False),
         (True, "Packages.gz", True),
+        (True, "Packages.zst", True),
         (True, "Sources.gz", False),
     ],
 )
@@ -298,6 +299,52 @@ def test_packages_is_listed_reads_only_the_release(flat: bool, key: str, listed:
     assert pkgs.is_listed(root, "main", "amd64") is listed
 
     _storage(pkgs).exists.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("flat", "arch", "stem"),
+    [
+        (False, "amd64", "main/binary-amd64/Packages"),
+        (True, "amd64", "Packages"),
+        (False, "source", "main/source/Sources"),
+    ],
+    ids=["componented", "flat", "source"],
+)
+@pytest.mark.parametrize(
+    ("listed", "held", "expected"),
+    [
+        ([".zst"], [".zst"], PackagesException),
+        ([".gz", ".zst"], [".zst"], PackagesException),
+        ([".zst"], [], PackagesNotFoundException),
+        ([], [".zst"], PackagesNotFoundException),
+        ([".diff/Index"], [".diff/Index"], PackagesNotFoundException),
+        ([".gz", ".zst"], [".gz", ".zst"], None),
+    ],
+    ids=["held", "readable-not-held", "not-held", "unlisted", "pdiff", "beside-readable"],
+)
+def test_packages_find_packages_file_tells_an_unsupported_form_from_a_missing_index(
+    flat: bool,
+    arch: str,
+    stem: str,
+    listed: list[str],
+    held: list[str],
+    expected: type[Exception] | None,
+) -> None:
+    """Regression: an index held only as `.zst` passed for a missing one (#77)."""
+    params = make_params(flat=flat)
+    pkgs = _new_packages(params=params)
+    root = MagicMock(spec=Release)
+    root.digests = {f"{stem}{suffix}": {} for suffix in listed}
+    paths = {params.indices_path(f"{stem}{suffix}") for suffix in held}
+    _storage(pkgs).exists.side_effect = lambda path: path in paths
+
+    if expected is None:
+        _found, path, _fun = pkgs._find_packages_file(root, "main", arch)
+        assert path == params.indices_path(f"{stem}.gz")
+        return
+    with pytest.raises(PackagesException) as excinfo:
+        pkgs._find_packages_file(root, "main", arch)
+    assert type(excinfo.value) is expected
 
 
 def test_packages_find_packages_file_raises_when_release_empty() -> None:

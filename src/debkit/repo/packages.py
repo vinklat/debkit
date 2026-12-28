@@ -73,6 +73,26 @@ class PackagesNotFoundException(PackagesException):
     """No index file the Release lists for the arch is in storage; nothing was read."""
 
 
+def compressed_forms(keys: Iterable[str], plain_key: str) -> list[str]:
+    """Pick the keys of the compressed forms of one index, whether debkit reads them or not.
+
+    Args:
+        keys: Keys a root Release lists.
+        plain_key: The key of the uncompressed index.
+
+    Returns:
+        The matching keys, in the order given.
+    """
+    # built once: a root Release can list thousands of keys
+    prefix = f"{plain_key}."
+    return [
+        key
+        for key in keys
+        # `Packages.diff/Index` is an index of its own, not a form of this one
+        if key.startswith(prefix) and "/" not in key.removeprefix(prefix)
+    ]
+
+
 def diff_packages(newer: Mapping[str, Package], older: Mapping[str, Package]) -> PackagesDiff:
     """Compare a newer package map with an older one, both keyed by `Filename`.
 
@@ -229,7 +249,7 @@ class Packages:
         return "".join(package.serialize() for package in self.packages.values())
 
     def is_listed(self, root_release: RootRelease, comp: str, arch: str) -> bool:
-        """Report whether the root Release lists this index in a form debkit reads.
+        """Report whether the root Release lists this index in any form, readable or not.
 
         Args:
             root_release: The root release object.
@@ -239,13 +259,43 @@ class Packages:
         Returns:
             True when it lists one, whether storage holds it or not.
         """
-        return any(
-            self.params.release_key(
-                self.params.indices_path(self._index_inner(arch, codec.suffix), comp)
-            )
-            in root_release.digests
-            for codec in CODECS
+        plain_key = self._plain_key(comp, arch)
+        return plain_key in root_release.digests or bool(
+            compressed_forms(root_release.digests, plain_key)
         )
+
+    def _plain_key(self, comp: str, arch: str) -> str:
+        """Get the Release key of the uncompressed form of an index.
+
+        Args:
+            comp: The component name.
+            arch: The architecture name.
+
+        Returns:
+            The key, whether the Release lists it or not.
+        """
+        return self.params.release_key(self.params.indices_path(self._index_inner(arch), comp))
+
+    def _refuse_unsupported_form(self, root_release: RootRelease, comp: str, arch: str) -> None:
+        """Refuse an index held only in a form no codec reads: it exists, so it is not missing.
+
+        Args:
+            root_release: The root release object.
+            comp: The component name.
+            arch: The architecture name.
+
+        Raises:
+            PackagesException: Storage holds a form the Release lists and no codec reads.
+        """
+        plain_key = self._plain_key(comp, arch)
+        readable = {f"{plain_key}{codec.suffix}" for codec in CODECS}
+        for key in compressed_forms(root_release.digests, plain_key):
+            path = self.params.indices_path(key)
+            if key not in readable and self.storage.exists(path):
+                raise PackagesException(
+                    f"Cannot read indices {quote_brief(path)}: unsupported index form, "
+                    "and no readable form is held."
+                )
 
     def _find_packages_file(
         self, root_release: RootRelease, comp: str, arch: str
@@ -262,7 +312,8 @@ class Packages:
             arch: The architecture name.
 
         Raises:
-            PackagesNotFoundException: There is no Packages* file.
+            PackagesNotFoundException: No Packages* file the Release lists is in storage.
+            PackagesException: The only ones in storage are in a form no codec reads.
 
         Returns:
             Every found index path, the path to read, and its decompression function.
@@ -291,6 +342,9 @@ class Packages:
 
         if chosen is not None:
             return found, *chosen
+
+        # -> [VALIDATION.md](VALIDATION.md#index-loading)
+        self._refuse_unsupported_form(root_release, comp, arch)
 
         #  there is no any Packages indices file found / 404 everywhere
         if self.params.is_flat:
@@ -372,8 +426,8 @@ class Packages:
                 size a checked Release records.
             PackagesNotFoundException: No Packages* file the Release lists is in storage.
             PackagesException: The index is truncated, does not decode, is stored or decodes
-                past `MAX_INDICES_BYTES`, or is not UTF-8; a missing one raises the
-                `PackagesNotFoundException` subclass.
+                past `MAX_INDICES_BYTES`, is not UTF-8, or is held only in a form no codec
+                reads; a missing one raises the `PackagesNotFoundException` subclass.
         """
         found, indices_path, decompress_fun = self._find_packages_file(root_release, comp, arch)
         # replaced, not appended: a repeated load, or one after `setup`, reads storage afresh
