@@ -100,6 +100,7 @@ not copied here.
 | Crypto real gpg | `tests/test_gnupg_real.py` on throwaway homes from `tests/helpers/gpg.py`: clearsigned and detached, tampered data, right and wrong passphrase, and the message framing `GnuPG.verify` refuses. |
 | Crypto signed text | Each rule on text gpg may verify only in part, success and failure; with real gpg, the last byte of the longest accepted line is signed, and text it would leave unsigned beside a good signature is refused in a `Release` and an `InRelease` → [CRYPTO.md](CRYPTO.md#gpg). |
 | Crypto signing text | Text `verify` would refuse as partly verified is refused before gpg signs it, and the save writes no signature → [CRYPTO.md](CRYPTO.md#gpg). |
+| Crypto parsing memory | A signed file of many short lines parses in memory that stays a small multiple of its size, body and armor → [STYLE.md](STYLE.md#performance). |
 | Crypto status lines | A status line on stderr, or behind a line end other than `\n`, is ignored; with real gpg, a signature by an unknown key whose user ID holds a `GOODSIG` line is refused as a `Release.gpg` and in an `InRelease` → [CRYPTO.md](CRYPTO.md#gpg). |
 | Crypto real gpg keyring | A signer outside the keyring, and a home whose `gpg.conf` would retrieve or import its key or add a keyring holding it. |
 | Crypto real gpg envelopes | An `InRelease` holding a detached signature or no armor checksum, which gpg can refuse inline, verifies with and without `Release.gpg` → [CRYPTO.md](CRYPTO.md#gpg). |

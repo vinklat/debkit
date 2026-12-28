@@ -11,6 +11,7 @@ from __future__ import annotations
 import errno
 import logging
 import tempfile
+import tracemalloc
 from pathlib import Path
 from typing import Any
 from unittest.mock import ANY, MagicMock, patch
@@ -478,6 +479,10 @@ def test_cleartext_body_rejects_malformed_framework(data: bytes) -> None:
         cleartext_body(data)
 
 
+def _armor(lines: list[str]) -> bytes:
+    return "".join(f"{line}\n" for line in lines).encode("latin-1")
+
+
 @pytest.mark.parametrize(
     "lines",
     [
@@ -498,7 +503,7 @@ def test_cleartext_body_rejects_malformed_framework(data: bytes) -> None:
     ],
 )
 def test_decode_armor_returns_the_binary_signature(lines: list[str]) -> None:
-    assert _decode_armor(lines) == b"signature"
+    assert _decode_armor(_armor(lines)) == b"signature"
 
 
 @pytest.mark.parametrize(
@@ -541,12 +546,32 @@ def test_decode_armor_returns_the_binary_signature(lines: list[str]) -> None:
 def test_decode_armor_refuses_a_malformed_armor(lines: list[str], match: str) -> None:
     """gpg skips some of these and verifies the rest, and apt then refuses the mirrored file."""
     with pytest.raises(GPGVerifyException, match=match):
-        _decode_armor(lines)
+        _decode_armor(_armor(lines))
 
 
 def test_decode_armor_returns_nothing_from_an_armor_without_data() -> None:
     """gpg then refuses the empty signature, as any other it cannot read."""
-    assert _decode_armor([""]) == b""
+    assert _decode_armor(b"\n") == b""
+
+
+@pytest.mark.parametrize(
+    ("body", "armor"),
+    [(b"ab\n" * 700_000, b"\nc2ln\n"), (b"a\n", b"\n" + b"AAAA\n" * 420_000)],
+    ids=["body", "armor"],
+)
+def test_verify_parses_short_lines_in_little_memory(body: bytes, armor: bytes) -> None:
+    """A list of the lines of these 2 MiB took 28 to 116 MiB, before gpg checked anything."""
+    data = make_clearsigned(body).replace(b"\nsig\n", armor)
+    with patch("debkit.repo.gnupg.gnupg.GPG", return_value=_gpg_mock()):
+        gpg = _gnupg()
+        tracemalloc.start()
+        try:
+            assert gpg.verify(data) == body
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+    assert peak < 16 * 2**20
 
 
 @pytest.mark.parametrize(
