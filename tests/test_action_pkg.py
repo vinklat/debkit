@@ -1121,6 +1121,18 @@ def test_insert_starting_an_index_unlists_the_forms_it_did_not_write(
 
 
 @patch("debkit.action.action_pkg.DebFile")
+def test_insert_tries_a_missing_selected_index_once(
+    mock_debfile_cls: MagicMock, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The repo's load already found the listed index missing, so insert does not retry it."""
+    write_dist(tmp_path / "repo", indices={"main/binary-amd64/Packages.gz": None})
+
+    _insert_into_real_repo(tmp_path, mock_debfile_cls, "baz")
+
+    assert caplog.text.count("missing indices file") == 1
+
+
+@patch("debkit.action.action_pkg.DebFile")
 def test_insert_built_by_its_constructor_hands_the_retention_to_the_transaction(
     mock_debfile_cls: MagicMock, tmp_path: Path
 ) -> None:

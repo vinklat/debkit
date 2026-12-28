@@ -267,9 +267,13 @@ class RepoRW(Repo):
         """
         component = self._component_for_insert(component_name)
         # an index the Release does not list is about to be started, so its absence is no failure
-        # to warn about
+        # to warn about; one the repo's load found missing was already warned about
         unloaded = [
-            arch for arch in archs if arch not in component.packages and component.lists_index(arch)
+            arch
+            for arch in archs
+            if arch not in component.packages
+            and arch not in component.missing_archs
+            and component.lists_index(arch)
         ]
         component.load(unloaded, IndexLoad.WRITABLE)
         return {

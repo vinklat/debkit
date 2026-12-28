@@ -79,6 +79,7 @@ class Component:
         storage: The storage object.
         params: The parameters for the Component object.
         packages: 'Packages' objects by architecture.
+        missing_archs: The architectures whose index a load found missing.
         root_release: The release object.
         is_flat: Read-only; delegates to ``params.is_flat``.
     """
@@ -97,6 +98,7 @@ class Component:
         self.storage = storage
         self.params = params
         self.packages: dict[str, Packages] = {}
+        self.missing_archs: set[str] = set()
         self.root_release = release
         self.name = name
 
@@ -213,6 +215,8 @@ class Component:
                 packages.load(self.root_release, self.name, arch)
             except PackagesException as exc:
                 missing = isinstance(exc, PackagesNotFoundException)
+                if missing:
+                    self.missing_archs.add(arch)
                 if mode is IndexLoad.STRICT or not (missing or may_skip_unreadable):
                     raise ComponentException(
                         f"Cannot load {quote_brief(self.name)}: {quote_brief(arch)}: {exc}"
