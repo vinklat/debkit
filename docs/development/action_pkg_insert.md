@@ -68,8 +68,9 @@ is in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
   → [VALIDATION.md](../../VALIDATION.md#repository-index-paths).
 - An index the package goes to that the root Release lists and the target's load left out is loaded
   before the transfer, and joins the diff's snapshot, so the packages it already lists are kept and
-  not reported as inserted; one that does not load discards the transaction. An unlisted one counts
-  as absent and is started anew → [VALIDATION.md](../../VALIDATION.md#index-loading).
+  not reported as inserted; a held one that does not load discards the transaction. One that is
+  unlisted, or listed but not held, is started anew →
+  [VALIDATION.md](../../VALIDATION.md#index-loading).
 - An unlisted per-arch `Release` is never read, so it cannot stop a verified insert →
   [VALIDATION.md](../../VALIDATION.md#index-loading).
 - Any in-loop failure (corrupt `.deb`, transport error, digest mismatch) discards every staged
