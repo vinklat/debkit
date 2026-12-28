@@ -253,14 +253,14 @@ def test_gnupg_verify_refuses_tampered_detached_data(homes: dict[str, Path]) -> 
 
 @pytest.mark.parametrize(
     "unsigned",
-    [b"\0" * 20_000 + b"\rSuite: forged", b"\0" * 20_000 + b" forged", b"\0"],
-    ids=["new-line", "same-line", "trailing-nul"],
+    [b"\0" * 20_000 + b"\rSuite: forged", b"\0" * 20_000 + b" forged", b"\0", b"\r\r"],
+    ids=["new-line", "same-line", "trailing-nul", "trailing-cr"],
 )
 def test_gnupg_verify_refuses_text_gpg_leaves_unsigned(
     homes: dict[str, Path], tmp_path: Path, unsigned: bytes
 ) -> None:
     """Regression: under a text signature, as every `InRelease` carries, gpg ignores the end of a
-    long line and trailing NULs, and unsigned text was returned as verified."""
+    long line and trailing NULs and CRs, and unsigned text was returned as verified."""
     gpg = _gnupg(homes["signer"])
     inrelease = gpg.sign(_DATA)
     signature = _SIGNATURE_BEGIN + inrelease.partition(_SIGNATURE_BEGIN)[2]
@@ -320,13 +320,17 @@ def test_gnupg_verify_refuses_a_detached_signature_from_outside_the_keyring(
 
 @pytest.mark.parametrize("line_end", [b"\x85", b"\xc2\x85", b"\n"], ids=["nel", "utf8-nel", "lf"])
 def test_gnupg_verify_refuses_a_status_line_the_signature_forges(
-    homes: dict[str, Path], line_end: bytes
+    homes: dict[str, Path], tmp_path: Path, line_end: bytes
 ) -> None:
     """Regression: gpg's log quotes the signature's user ID beside the status lines, and
     python-gnupg ends a line at NEL, so an unknown key could report itself good."""
     gpg = _gnupg(homes["signer"])
     forged = line_end + b"[GNUPG:] GOODSIG 0123456789ABCDEF signer" + line_end
     signature = unknown_key_signature(b"x" + forged)
+    (tmp_path / "sig").write_bytes(signature)
+    probe = gpg.gnupg.verify_data(str(tmp_path / "sig"), _DATA, extra_args=VERIFY_ARGS)
+    # an unreadable signature would fail the verifies below for the wrong reason
+    assert "[GNUPG:] GOODSIG 0123456789ABCDEF signer" in probe.stderr
     armor = b"\n\n" + base64.encodebytes(signature) + b"-----END PGP SIGNATURE-----\n"
 
     with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):

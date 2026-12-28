@@ -113,11 +113,11 @@ def test_init_missing_gpg_binary_raises() -> None:
 
 
 def test_verify_inrelease_checks_the_decoded_signature_over_the_signed_text() -> None:
-    """gpg gets the text a signer covers: a trailing empty line kept, no newline after the last
+    """gpg gets the text a signer covers: trailing empty lines kept, no newline after the last
     line, dash-escaping undone; the caller gets the canonical body."""
     inrelease = (
         b"-----BEGIN PGP SIGNED MESSAGE-----\n"
-        b"Hash: SHA256\n\nOrigin: example \n- -Dashed: line\n\n"
+        b"Hash: SHA256\n\nOrigin: example \n- -Dashed: line\n\n\n"
         b"-----BEGIN PGP SIGNATURE-----\nVersion: X v1\n\nc2ln\nbmF0dXJl\n=AAAA\n"
         b"-----END PGP SIGNATURE-----\n"
     )
@@ -135,7 +135,7 @@ def test_verify_inrelease_checks_the_decoded_signature_over_the_signed_text() ->
     assert out == b"Origin: example\n-Dashed: line\n"
     assert staged == [b"signature"]
     mock_gpg.verify_data.assert_called_once_with(
-        ANY, b"Origin: example\n-Dashed: line\n", extra_args=[*_VERIFY_ARGS, "--no-armor"]
+        ANY, b"Origin: example\n-Dashed: line\n\n", extra_args=[*_VERIFY_ARGS, "--no-armor"]
     )
     mock_gpg.verify.assert_not_called()
 
@@ -321,9 +321,10 @@ def test_verify_detached_returns_the_data() -> None:
     mock_gpg.verify_data.assert_called_once_with(ANY, b"data", extra_args=_VERIFY_ARGS)
 
 
-def test_verify_detached_cleans_tempfile_when_verify_data_raises() -> None:
+@pytest.mark.parametrize("error", [AttributeError("broken gnupg"), BrokenPipeError()])
+def test_verify_detached_cleans_tempfile_when_verify_data_raises(error: Exception) -> None:
     mock_gpg = _gpg_mock()
-    mock_gpg.verify_data.side_effect = AttributeError("broken gnupg")
+    mock_gpg.verify_data.side_effect = error
     with patch("debkit.repo.gnupg.gnupg.GPG", return_value=mock_gpg):
         gpg = _gnupg()
         with pytest.raises(GPGVerifyException):
