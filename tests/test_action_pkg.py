@@ -1075,7 +1075,7 @@ def test_a_write_leaves_no_release_entry_of_the_old_index(
     write_dist(
         root,
         packages={"foo": "1", "bar": "1"},
-        indices={plain: None, f"{plain}.zst": b"old zst", **untouched},
+        indices={plain: None, f"{plain}.xz": None, f"{plain}.zst": b"old zst", **untouched},
     )
     storage = StorageFS(str(root))
 
@@ -1100,6 +1100,23 @@ def test_a_write_leaves_no_release_entry_of_the_old_index(
         assert listed[key]["SHA256"] == hashlib.sha256(content).hexdigest()
         assert listed[key]["Size"] == str(len(content))
     assert not storage.exists(f"dists/bookworm/{plain}")
+
+
+@patch("debkit.action.action_pkg.DebFile")
+def test_insert_starting_an_index_unlists_the_forms_it_did_not_write(
+    mock_debfile_cls: MagicMock, tmp_path: Path
+) -> None:
+    """An index the Release lists and storage lacks starts fresh; its other forms go (#72)."""
+    index = "main/binary-amd64/Packages"
+    root = tmp_path / "repo"
+    write_dist(root, indices={f"{index}{suffix}": None for suffix in ("", ".gz", ".xz", ".zst")})
+
+    _insert_into_real_repo(tmp_path, mock_debfile_cls, "baz")
+
+    repo = RepoRW(StorageFS(str(root)), make_params(verify_digests=True))
+    repo.load()
+    assert {key for key in repo.release.digests if key.startswith(index)} == {index, f"{index}.gz"}
+    assert [pkg.fields["Package"] for pkg in repo.get_packages()] == ["baz"]
 
 
 @patch("debkit.action.action_pkg.DebFile")

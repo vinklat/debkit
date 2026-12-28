@@ -665,15 +665,18 @@ def test_packages_save_rewrites_the_uncompressed_index_the_release_lists(tmp_pat
     assert ret[plain_path] == calc_digests(written)
 
 
-def test_packages_save_describes_an_unheld_plain_index_only_when_listed(tmp_path: Path) -> None:
+@pytest.mark.parametrize("suffix", [".gz", ".xz"])
+def test_packages_save_describes_an_unheld_plain_index_only_when_listed(
+    tmp_path: Path, suffix: str
+) -> None:
     """The plain form's digest is returned for a Release that lists it; no file is written (#72)."""
     storage = StorageFS(str(tmp_path))
     params = make_params(verify_digests=True)
     plain_path = "dists/bookworm/main/binary-amd64/Packages"
-    packed = gzip.compress(make_packages_block("foo").encode())
-    storage.put(f"{plain_path}.gz", packed)
+    packed = codec_for(suffix).compress(make_packages_block("foo").encode())
+    storage.put(f"{plain_path}{suffix}", packed)
     root = RootRelease(storage, params)
-    root.update_digests("main/binary-amd64/Packages.gz", calc_digests(packed))
+    root.update_digests(f"main/binary-amd64/Packages{suffix}", calc_digests(packed))
     pkgs = Packages(storage, params)
     pkgs.load(root, "main", "amd64")
     pkgs.insert(make_package("pool/main/b/bar/bar_1.0_amd64.deb", SHA256="aa"))
@@ -683,9 +686,11 @@ def test_packages_save_describes_an_unheld_plain_index_only_when_listed(tmp_path
     listed = pkgs.save(root)
 
     assert unlisted is not None
-    assert set(unlisted) == {f"{plain_path}.gz"}
+    assert set(unlisted) == {f"{plain_path}{suffix}"}
     assert listed is not None
-    assert listed[plain_path] == calc_digests(gzip.decompress(storage.get(f"{plain_path}.gz")))
+    assert listed[plain_path] == calc_digests(
+        codec_for(suffix).decompress(storage.get(f"{plain_path}{suffix}"), 4096)
+    )
     assert not storage.exists(plain_path)
 
 
