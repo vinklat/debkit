@@ -5,6 +5,12 @@ release steps → [SETUP.md](SETUP.md#release).
 
 ## Unreleased
 
+## 0.1.7 - 2026-12-28
+
+Security fixes for forged `Release` content and signatures, `InRelease` files verified as apt does,
+and `sync` and `remove` that keep files a repository still needs. Release →
+[v0.1.7](https://github.com/vinklat/debkit/releases/tag/v0.1.7).
+
 | Change | Migration |
 | -- | -- |
 | Security: forged Release content | 0.1.3 to 0.1.6 are affected; upgrade to this release. gpg verifies only the first 19 993 bytes of a line under a text signature and ignores NUL and CR at its end, so whoever could change what a source serves could add content, as another digest, to a signed `Release`, and `sync` mirrored the package it named. Such a file now fails with `GPGVerifyException` (Read) → [CRYPTO.md](CRYPTO.md#gpg). |
