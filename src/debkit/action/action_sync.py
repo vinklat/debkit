@@ -411,7 +411,7 @@ class ActionCheck(Action):
             else nullcontext()
         ):
             try:
-                # `--fix` deletes what no loaded index claims, so it skips no unreadable one
+                # `--fix` deletes what no loaded index claims, so an unreadable index must stop it
                 # -> [VALIDATION.md](VALIDATION.md#index-loading)
                 self.target_repo.load(IndexLoad.PURGE if self.fix else IndexLoad.READ_ONLY)
             except ReleaseNotFoundException as exc:
