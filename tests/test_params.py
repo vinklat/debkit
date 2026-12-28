@@ -300,6 +300,12 @@ def test_is_valid_arch_refuses_a_token_that_could_steer_a_path(token: str) -> No
         "fs:///r bookworm ../x",
         "fs:///r bookworm main /abs",
         "fs:///r . main",
+        "fs:///r ./bookworm main",
+        "fs:///r bookworm/. main",
+        "fs:///r a/./b main",
+        "fs:///r bookworm ./contrib",
+        "fs:///r bookworm contrib/.",
+        "fs:///r bookworm a/./b",
     ],
 )
 def test_componented_source_with_an_unsafe_name_raises(source: str) -> None:

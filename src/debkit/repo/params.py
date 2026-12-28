@@ -187,7 +187,7 @@ class RepoParams:
         url, self.dist, *components = parts
         # a flat dist names a directory only when it is a real dist, which is alphanumeric
         for name in (self.dist, *components) if components else ():
-            if not is_safe_name(name):
+            if not is_safe_name(name) or "." in name.split("/"):
                 raise RepoParamsException(f"unsafe dist or component name: {name!r}")
         if components:
             self.components = components

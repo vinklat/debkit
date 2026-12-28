@@ -134,12 +134,15 @@ def test_pkg_pattern_type_accepts_compilable_patterns(pattern: str) -> None:
     assert pkg_pattern_type(json.dumps({"Package": pattern})) == {"Package": re.compile(pattern)}
 
 
-@pytest.mark.parametrize("value", ["main", "updates/main", "non-free-firmware"])
+@pytest.mark.parametrize("value", ["main", "updates/main", "non-free-firmware", "main.1"])
 def test_component_type_accepts_a_safe_name(value: str) -> None:
     assert component_type(value) == value
 
 
-@pytest.mark.parametrize("value", ["", ".", "..", "../x", "/abs", "main?x", "a b", "a\tb"])
+@pytest.mark.parametrize(
+    "value",
+    ["", ".", "./contrib", "contrib/.", "a/./b", "..", "../x", "/abs", "main?x", "a b", "a\tb"],
+)
 def test_component_type_rejects_an_unsafe_name(value: str) -> None:
     with pytest.raises(ArgumentTypeError, match="unsafe component name"):
         component_type(value)
