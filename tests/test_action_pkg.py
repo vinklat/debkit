@@ -1652,12 +1652,15 @@ def test_insert_of_a_changes_into_undeclared_archs_of_a_flat_index(
     assert "Inserted 2 packages." in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("held", [True, False], ids=["held-index", "no-index"])
+@pytest.mark.parametrize(
+    "indices",
+    [{_CONTRIB: _OLD_INDEX}, {_CONTRIB: None}, {}],
+    ids=["held-index", "missing-index", "unlisted-index"],
+)
 def test_insert_of_a_changes_into_an_unnamed_component_keeps_each_package(
-    tmp_path: Path, held: bool
+    tmp_path: Path, indices: dict[str, bytes | None]
 ) -> None:
     """The second `.deb` joins the slot the first one loaded or started."""
-    indices: dict[str, bytes | None] = {_CONTRIB: _OLD_INDEX} if held else {}
     write_dist(tmp_path / "repo", indices=indices)
     incoming = tmp_path / "in"
     incoming.mkdir()
@@ -1671,7 +1674,8 @@ def test_insert_of_a_changes_into_an_unnamed_component_keeps_each_package(
 
     ActionInsert(_fs_pars(tmp_path, "insert", *flags, "--component", "contrib")).insert()
 
-    assert sorted(_index_names(tmp_path, _CONTRIB)) == [*(["old"] if held else []), "one", "two"]
+    old = ["old"] if indices.get(_CONTRIB) else []
+    assert sorted(_index_names(tmp_path, _CONTRIB)) == [*old, "one", "two"]
 
 
 # ---------------------------------------------------------------------------
