@@ -534,10 +534,16 @@ def test_remove_pkg_deletes_nothing_while_an_unloaded_own_index_does_not_load(
     assert (tmp_path / payload_path("foo", "2")).exists()
 
 
-def test_remove_pkg_deletes_nothing_while_a_selected_index_was_skipped(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "key",
+    ["main/source/Sources.gz", "main/source/Sources.zst"],
+    ids=["undecodable", "no-readable-form"],
+)
+def test_remove_pkg_deletes_nothing_while_a_selected_index_was_skipped(
+    tmp_path: Path, key: str
+) -> None:
     """The load skips it with a warning, so what it lists is unknown."""
-    indices: dict[str, bytes | None] = {"main/source/Sources.gz": b"unreadable"}
-    write_dist(tmp_path, "bookworm", {"foo": "2"}, indices=indices)
+    write_dist(tmp_path, "bookworm", {"foo": "2"}, indices={key: b"unreadable"})
     repo = RepoRW(
         StorageFS(str(tmp_path)),
         RepoParams("bookworm", ["main"], ["amd64", "source"], verify_gpg=False),
