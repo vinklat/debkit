@@ -516,7 +516,7 @@ def test_remove_pkg_keeps_a_payload_an_own_sources_index_lists(tmp_path: Path) -
             b"other bytes",
             ChecksumException,
         ),
-        # no codec reads zstd, so the held index would pass for a missing one
+        # no codec reads zstd
         ("contrib/binary-amd64/Packages.zst", b"zstd", b"zstd", ComponentException),
         ("contrib/source/Sources.gz", b"not gzip", b"not gzip", ComponentException),
     ],
@@ -534,17 +534,13 @@ def test_remove_pkg_deletes_nothing_while_an_unloaded_own_index_does_not_load(
     assert (tmp_path / payload_path("foo", "2")).exists()
 
 
-@pytest.mark.parametrize(
-    "key", ["main/binary-arm64/Packages.zst", "main/source/Sources.gz"], ids=["zst", "sources"]
-)
-def test_remove_pkg_deletes_nothing_while_a_selected_index_was_skipped(
-    tmp_path: Path, key: str
-) -> None:
-    """The load skips either with a warning, so what it lists is unknown."""
-    write_dist(tmp_path, "bookworm", {"foo": "2"}, indices={key: b"unreadable"})
+def test_remove_pkg_deletes_nothing_while_a_selected_index_was_skipped(tmp_path: Path) -> None:
+    """The load skips it with a warning, so what it lists is unknown."""
+    indices: dict[str, bytes | None] = {"main/source/Sources.gz": b"unreadable"}
+    write_dist(tmp_path, "bookworm", {"foo": "2"}, indices=indices)
     repo = RepoRW(
         StorageFS(str(tmp_path)),
-        RepoParams("bookworm", ["main"], ["amd64", "arm64", "source"], verify_gpg=False),
+        RepoParams("bookworm", ["main"], ["amd64", "source"], verify_gpg=False),
     )
     repo.load()
 

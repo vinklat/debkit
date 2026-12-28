@@ -408,12 +408,14 @@ def test_container_for_maps_a_binary_arch_to_packages(arch: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("arch", "listed"), [("amd64", True), (SOURCE_ARCH, True), ("arm64", False)]
+    ("arch", "listed"),
+    [("amd64", True), ("i386", True), (SOURCE_ARCH, True), ("arm64", False)],
 )
 def test_component_lists_index_asks_the_container_of_the_arch(arch: str, listed: bool) -> None:
     comp = _component()
     _root_release(comp).digests = {
         "main/binary-amd64/Packages.gz": {},
+        "main/binary-i386/Packages.zst": {},
         "main/source/Sources.xz": {},
         "contrib/binary-arm64/Packages.gz": {},
     }

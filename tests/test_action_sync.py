@@ -1868,6 +1868,28 @@ def test_check_fix_stops_on_an_undecodable_index(tmp_path: Path) -> None:
     assert (tmp_path / "pool/main/f/foo/foo_2_amd64.deb").exists()
 
 
+@pytest.mark.parametrize("fix", [False, True])
+def test_check_never_deletes_what_an_index_in_an_unsupported_form_lists(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, fix: bool
+) -> None:
+    """Regression: the index passed for a missing one, so `--fix` deleted its payloads (#77)."""
+    zst = "main/binary-amd64/Packages.zst"
+    write_dist(tmp_path, detached_signature=True, indices={zst: b"zstd"})
+    (tmp_path / _PREFIX / "main/binary-amd64/Packages.gz").unlink()
+    held = _objects(tmp_path)
+    action = _check_action(StorageFS(str(tmp_path)), fix=fix)
+
+    if fix:
+        with pytest.raises(ComponentException, match=r"Packages\.zst"):
+            action.check()
+    else:
+        with caplog.at_level(logging.WARNING):
+            assert action.check() is False
+        assert "Packages.zst" in caplog.text
+
+    assert _objects(tmp_path) == held
+
+
 def test_check_fix_cannot_repair_a_missing_payload(tmp_path: Path) -> None:
     _write_tree(tmp_path, "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     (tmp_path / "pool/main/f/foo/foo_2_amd64.deb").unlink()

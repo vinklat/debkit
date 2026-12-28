@@ -231,12 +231,13 @@ directly, `STRICT`, for the held componented indices its own load left out or sk
 | Rule | Constraint | Failure |
 | -- | -- | -- |
 | Unlisted index file | A per-arch `Release`, `Packages*`, or `Sources*` file the root Release digest block does not list is absent, as apt reads it: never probed or read, even with `--skip-verify`. | — |
-| Missing index | An arch whose root Release lists no `Packages*` file present in storage, or no `Sources*` file for `source`, is skipped; only a strict load refuses it. | Strict → `ComponentException` (Read) |
+| Missing index | An arch whose root Release lists no `Packages*` file present in storage, whatever its form, or no `Sources*` file for `source`, is skipped; only a strict load refuses it. | Strict → `ComponentException` (Read) |
 | Several index forms | The compressed forms of one index are taken as the same content: a load reads and verifies only the first one held, in the [compression preference](#repository-index-paths) order, and never compares them. | — |
-| Unsupported index form | A form no codec reads, as `Packages.zst`, counts as missing. | — |
+| Unsupported index form | A form no codec reads, as `Packages.zst`, is ignored beside a held readable form of the same index. | — |
 | Insert into an unloaded index | Before the transfer of each package, `insert` loads every index the package goes to that its own load left out and the root Release lists, as one of a component the source string does not name or an arch the Release does not declare, and adds to it. | — |
 | Started index | `insert` starts a missing binary index with a fresh per-arch `Release`, written over any unlisted one and listed in the root Release; no other write touches an unlisted one. | — |
-| Unreadable index | An index that exists but does not decode, passes the size cap, or holds a bad `Sources` stanza, or a per-arch Release storage fails to read, stops `insert`, `remove`, and `check --fix`, which would replace that index or delete what it lists. | → `ComponentException` (Read) |
+| Unreadable index | An index that exists but does not decode, is held only in a form no codec reads, passes the size cap, or holds a bad `Sources` stanza, or one whose per-arch Release storage fails to read. | Strict → `ComponentException` (Read) |
+| Unreadable binary index | An unreadable index of a binary architecture stops `insert`, `remove`, and `check --fix`, which would replace that index or delete what it lists. | → `ComponentException` (Read) |
 | Index storage failure | Storage fails while reading an index that exists: a backend failure, not an unreadable index, so every mode stops, the skipping ones included. | → `StorageException` (Generic) |
 | Skipped unreadable index | `list`, `dump`, `stats`, `check` without `--fix`, and the `sync` target, which plans from the source, skip an unreadable index with a warning naming its cause, such as a refused redirect. | Logged |
 | Sources index | A mirrored `Sources` index is never written, so every non-strict load skips an unreadable one. | Logged |

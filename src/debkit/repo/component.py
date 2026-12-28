@@ -10,7 +10,12 @@ from typing import TYPE_CHECKING, Any
 from txstore import StorageException
 
 from debkit._escape import brief_error, quote_brief
-from debkit.repo.packages import Packages, PackagesException, PackagesNotFoundException
+from debkit.repo.packages import (
+    Packages,
+    PackagesException,
+    PackagesNotFoundException,
+    compressed_forms,
+)
 from debkit.repo.params import ARCH_ANY, SOURCE_ARCH, is_valid_arch
 from debkit.repo.release import RootRelease
 from debkit.repo.sources import Sources
@@ -283,11 +288,8 @@ class Component:
         """
         stale = [
             key
-            for key in self.root_release.digests
-            # `Packages.diff/Index` is an index of its own, not a form of this one
-            if key.startswith(f"{plain_key}.")
-            and "/" not in key.removeprefix(plain_key)
-            and key not in described
+            for key in compressed_forms(self.root_release.digests, plain_key)
+            if key not in described
         ]
         for key in stale:
             logger.info("Unlist %s: not rewritten.", quote_brief(key))
@@ -313,7 +315,7 @@ class Component:
         return [path for packages in self.containers() for path in packages.get_indices_paths()]
 
     def lists_index(self, arch: str) -> bool:
-        """Report whether the root Release lists the index of `arch` in a form debkit reads.
+        """Report whether the root Release lists the index of `arch` in any form.
 
         Args:
             arch: The architecture of the slot.

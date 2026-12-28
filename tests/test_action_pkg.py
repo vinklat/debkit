@@ -1061,6 +1061,31 @@ def test_remove_changes_nothing_while_an_unselected_component_does_not_load(tmp_
 
 @pytest.mark.parametrize("op", _OPS)
 @patch("debkit.action.action_pkg.DebFile")
+def test_a_write_changes_nothing_while_a_selected_index_has_no_readable_form(
+    mock_debfile_cls: MagicMock, op: str, tmp_path: Path
+) -> None:
+    """Regression: `insert` started a new index over a held `.zst` (#77)."""
+    root = tmp_path / "repo"
+    write_dist(root, indices={"main/binary-amd64/Packages.zst": b"zstd"})
+    storage = StorageFS(str(root))
+    storage.delete(_PACKAGES)
+    held = {path: storage.get(path) for path in storage.list()}
+
+    removing = _make_remove_action("^foo$")
+    removing.target_repo = RepoRW(storage, make_params())
+    write = {
+        "insert": lambda: _insert_into_real_repo(tmp_path, mock_debfile_cls, "baz"),
+        "remove": removing.remove,
+    }[op]
+
+    with pytest.raises(ComponentException, match=r"Packages\.zst"):
+        write()
+
+    assert {path: storage.get(path) for path in storage.list()} == held
+
+
+@pytest.mark.parametrize("op", _OPS)
+@patch("debkit.action.action_pkg.DebFile")
 def test_a_write_leaves_no_release_entry_of_the_old_index(
     mock_debfile_cls: MagicMock, op: str, tmp_path: Path
 ) -> None:
@@ -1558,17 +1583,21 @@ def test_insert_of_an_identical_package_into_an_unnamed_component_saves_nothing(
 
 
 @pytest.mark.parametrize(
-    ("held", "recorded", "expected"),
-    [(b"not gzip", b"not gzip", ComponentException), (b"other", _OLD_INDEX, ChecksumException)],
-    ids=["undecodable", "wrong-digest"],
+    ("key", "held", "recorded", "expected"),
+    [
+        (_CONTRIB, b"not gzip", b"not gzip", ComponentException),
+        (_CONTRIB, b"other", _OLD_INDEX, ChecksumException),
+        ("contrib/binary-amd64/Packages.zst", b"zstd", b"zstd", ComponentException),
+    ],
+    ids=["undecodable", "wrong-digest", "unsupported-form"],
 )
 def test_insert_stops_on_an_unnamed_component_whose_index_does_not_load(
-    tmp_path: Path, held: bytes, recorded: bytes, expected: type[Exception]
+    tmp_path: Path, key: str, held: bytes, recorded: bytes, expected: type[Exception]
 ) -> None:
     """It stops before the transfer of the package and leaves the index as it was."""
     root = tmp_path / "repo"
-    write_dist(root, indices={_CONTRIB: recorded}, release_components="main contrib")
-    index = root / "dists/bookworm" / _CONTRIB
+    write_dist(root, indices={key: recorded}, release_components="main contrib")
+    index = root / "dists/bookworm" / key
     index.write_bytes(held)
     inserting = _staged_new(tmp_path)
 
