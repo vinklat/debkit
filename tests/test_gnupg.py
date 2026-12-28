@@ -368,6 +368,19 @@ def test_sign_sends_no_passphrase_when_empty(passphrase: str | None, sent: str |
     assert mock_gpg.sign.call_args.kwargs["passphrase"] == sent
 
 
+@pytest.mark.parametrize("detach", [False, True])
+def test_sign_refuses_text_verify_would_refuse(detach: bool) -> None:
+    """gpg signs an overlong line, and no later load would accept the signed Release."""
+    mock_gpg = _gpg_mock()
+    with patch("debkit.repo.gnupg.gnupg.GPG", return_value=mock_gpg):
+        gpg = _gnupg()
+        gpg.sign(b"x" * 19_993 + b"\n", detach=detach)
+        mock_gpg.sign.reset_mock()
+        with pytest.raises(GPGVerifyException, match="line longer than gpg verifies"):
+            gpg.sign(b"x" * 19_994 + b"\n", detach=detach)
+    mock_gpg.sign.assert_not_called()
+
+
 def test_cleartext_body_rejects_malformed_message() -> None:
     with pytest.raises(GPGVerifyException):
         cleartext_body(b"not pgp signed")

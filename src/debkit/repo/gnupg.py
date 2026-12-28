@@ -365,10 +365,15 @@ class GnuPG:
             data: Data to sign.
             detach: Detach signature. Defaults to False.
 
+        Raises:
+            GPGVerifyException: `verify` would refuse the text, so it is not signed.
+
         Returns:
             The signature as gpg wrote it, bytes so a clearsigned body keeps the encoding it
             was signed in; empty when gpg created none, e.g. on a wrong passphrase.
         """
+        # gpg would sign it, cutting an overlong line in the clearsigned copy
+        _refuse_partly_verified_text(data)
         if detach:
             logger.info("Generate detached GPG signature.")
         else:

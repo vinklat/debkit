@@ -6,7 +6,7 @@ import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from debian.deb822 import Deb822
@@ -15,7 +15,7 @@ from txstore import StorageFS, calc_digests
 
 from debkit._escape import quote_brief
 from debkit.repo import release as release_module
-from debkit.repo.gnupg import GPGVerifyException, cleartext_body
+from debkit.repo.gnupg import GnuPG, GPGVerifyException, cleartext_body
 from debkit.repo.hashes import ChecksumException, HexDigests
 from debkit.repo.index_selection import MAX_COMPONENT_SEGMENTS
 from debkit.repo.params import RepoParams
@@ -491,6 +491,21 @@ def test_save_refuses_an_empty_inline_signature_before_writing_inrelease() -> No
     r.setup(fields={"Origin": "test"})
 
     with pytest.raises(ReleaseWriteException, match="GnuPG sign error"):
+        r.save()
+
+    assert [call.args[0] for call in storage.put.call_args_list] == [f"{_ROOT}/Release"]
+
+
+def test_save_refuses_to_sign_text_that_would_not_verify() -> None:
+    """Regression: a merge of hundreds of components saved a Release no later load accepted."""
+    storage = MagicMock()
+    with patch("debkit.repo.gnupg.gnupg.GPG"):
+        gpg = GnuPG(".gnupg", "trustedkeys.gpg", None)
+    r = RootRelease(storage, _params(verify_gpg=True), gpg=gpg)
+    r.setup(fields={"Origin": "test"})
+    r.merge_components([f"component-{number:04}" for number in range(1_500)])
+
+    with pytest.raises(ReleaseWriteException, match="line longer than gpg verifies"):
         r.save()
 
     assert [call.args[0] for call in storage.put.call_args_list] == [f"{_ROOT}/Release"]
