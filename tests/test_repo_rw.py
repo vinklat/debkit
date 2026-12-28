@@ -183,7 +183,8 @@ def test_save_of_a_flat_repo_leaves_no_release_entry_of_the_old_index(tmp_path: 
     write_flat(tmp_path, "bookworm")
     base = tmp_path / "bookworm"
     with (base / "Release").open("a") as release:
-        release.write(f" {'0' * 64} 1 Packages\n {'0' * 64} 1 Packages.zst\n")
+        for key in ("Packages", "Packages.zst", "Packages.diff/Index"):
+            release.write(f" {'0' * 64} 1 {key}\n")
     params = _flat_params(tmp_path, ["amd64"], "bookworm")
     repo = RepoRW(StorageFS(str(tmp_path)), params)
     repo.load()
@@ -194,7 +195,8 @@ def test_save_of_a_flat_repo_leaves_no_release_entry_of_the_old_index(tmp_path: 
     reloaded = RepoRW(StorageFS(str(tmp_path)), params)
     reloaded.load()
     digests = reloaded.release.digests
-    assert set(digests) == {"Packages", "Packages.gz"}
+    assert set(digests) == {"Packages", "Packages.gz", "Packages.diff/Index"}
+    assert digests["Packages.diff/Index"]["SHA256"] == "0" * 64
     raw = gzip.decompress((base / "Packages.gz").read_bytes())
     assert digests["Packages"]["SHA256"] == hashlib.sha256(raw).hexdigest()
     assert not (base / "Packages").exists()
