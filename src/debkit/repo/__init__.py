@@ -432,16 +432,17 @@ class Repo:
 
         # a package index is remote metadata, so a stanza naming a path the signed Release
         # also covers would define that path's content instead of the GPG-rooted Release.
-        # The Release owns every key inside its digest block, keyed by the path it lists, and
-        # is checked against exactly the blocks that granted it that ownership
-        # -> [CRYPTO.md](CRYPTO.md#verification-order)
-        owned = [
-            release.digests[release_key]
-            for release in self._release_blocks()
-            if release_key in release.digests
-        ]
-        if owned:
-            return owned
+        # Only a path inside the layout (`indices_path(release_key) == filename`) names that
+        # index; a payload outside the layout whose bare path equals a Release key falls
+        # through to its own stanza -> [CRYPTO.md](CRYPTO.md#verification-order)
+        if self.params.indices_path(release_key) == filename:
+            owned = [
+                release.digests[release_key]
+                for release in self._release_blocks()
+                if release_key in release.digests
+            ]
+            if owned:
+                return owned
 
         # only paths outside every block fall to the containers, each keyed by the `Filename`
         # field it parsed, so this is one dict lookup and a path no index names simply misses.
@@ -600,8 +601,9 @@ class Repo:
             The paths that are not Release-owned.
         """
         ret: set[str] = set()
-        # one walk of the Release blocks, not one per package
-        owned_keys = self._release_keys()
+        # one walk of the Release blocks, not one per package; compared by storage path so a
+        # payload outside the layout whose bare path equals a Release key stays a payload
+        owned_paths = {self.params.indices_path(key) for key in self._release_keys()}
         # no digest block lists the root files. They are compared by storage path: `release_key`
         # also maps a payload named `Release` outside the layout to a root key, and that payload
         # must still be fetched and refused
@@ -612,7 +614,7 @@ class Repo:
             for path in paths:
                 if path in root_paths:
                     reason = "is a root Release file"
-                elif self.params.release_key(path) in owned_keys:
+                elif path in owned_paths:
                     reason = "is named by a Release digest block"
                 else:
                     ret.add(path)

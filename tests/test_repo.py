@@ -189,6 +189,40 @@ def test_verify_checksum_maps_a_non_package_index_through_the_release_key() -> N
 
 
 @pytest.mark.parametrize(
+    ("params", "bare_key", "index_path"),
+    [
+        (
+            make_params(dist="bookworm"),
+            "main/binary-amd64/Packages.gz",
+            "dists/bookworm/main/binary-amd64/Packages.gz",
+        ),
+        (make_params(flat=True, dist="bookworm"), "Packages.gz", "bookworm/Packages.gz"),
+    ],
+    ids=["componented", "flat-in-dir"],
+)
+def test_verify_checksum_and_size_keep_a_bare_release_key_payload_outside_the_layout(
+    params: RepoParams, bare_key: str, index_path: str
+) -> None:
+    """A payload outside the layout whose path equals a Release key uses its own stanza (#64)."""
+    repo = _repo(params)
+    repo.release.digests[bare_key] = {**_DIGEST, "Size": "10"}
+    comp = "/" if params.is_flat else "main"
+    repo.components[comp] = Component(repo.storage, repo.params, repo.release, comp)
+    repo.components[comp].packages = {
+        "amd64": make_packages(
+            repo.storage, repo.params, [make_package(bare_key, size=42, **_OTHER_DIGEST)]
+        )
+    }
+
+    assert repo.verify_checksum(bare_key, _OTHER_DIGEST) is True
+    assert repo.verify_checksum(bare_key, _DIGEST) is False
+    assert repo.max_recorded_size(bare_key) == 42
+    assert repo.verify_checksum(index_path, _DIGEST) is True
+    assert repo.max_recorded_size(index_path) == 10
+    assert repo._payload_files() == {bare_key}
+
+
+@pytest.mark.parametrize(
     "filename",
     [
         "pool/main/h/hello/hello_2.10-3.dsc",

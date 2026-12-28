@@ -15,6 +15,7 @@ release steps → [SETUP.md](SETUP.md#release).
 | Indices replaced before that fix | `debkit revert` undoes the `insert` while it is the last recorded change → [STORAGE.md](STORAGE.md#history-commands); otherwise insert the lost packages again. An `all` package returns only to the architectures the `Release` declares (#76) → [VALIDATION.md](VALIDATION.md#architectures). |
 | `check --fix` after such an `insert` | Restore the packages first, since it deletes their payloads. Name every component of the repository in its target URL and every architecture in `--architectures`, not only the restored ones: it deletes the files of any it leaves out (#76) → [CONFIG.md](CONFIG.md#check). |
 | Mirrors replaced before that fix | A `sync` that selects the same components and architectures as before restores the index too, and undoes the `insert`; add `--allow-release-rollback` while the source's `Date` is older than the `insert` (#76) → [CRYPTO.md](CRYPTO.md#release-freshness). |
+| Payload outside the layout matching a Release key | `sync`, `check`, and `remove` now match Release digest-block entries by full storage path (`indices_path(key)`) rather than bare Release key, so a payload outside the layout whose path equals a Release key, as `main/binary-amd64/Packages.gz`, is copied and verified as a payload instead of skipped or deleted (#64) → [VALIDATION.md](VALIDATION.md#index-selection). |
 
 ## 0.1.7 - 2026-12-28
 

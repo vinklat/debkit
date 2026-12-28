@@ -2250,3 +2250,89 @@ def test_check_follows_redirects_for_its_verified_target(monkeypatch: pytest.Mon
         action = ActionCheck(_sync_pars(command="check", fix=False, **_VERIFIED_REDIRECTS))
     assert seen == {_TARGET_ROOT: CDN_POLICY}
     assert action.target_repo.gpg is not None
+
+
+@pytest.mark.parametrize("flat", [False, True], ids=["componented", "flat-in-dir"])
+def test_sync_and_check_keep_a_payload_outside_the_layout_matching_a_release_key(
+    tmp_path: Path, flat: bool
+) -> None:
+    """Regression (#64): a stanza naming a bare Release key outside the layout was dropped as an
+    index during sync and purged by check --fix."""
+    src_root = tmp_path / "src"
+    tgt_root = tmp_path / "tgt"
+    payload_bytes = b"payload bytes"
+    payload_sha = hashlib.sha256(payload_bytes).hexdigest()
+
+    if flat:
+        bare_key = "Packages.gz"
+        index_rel = "bookworm/Packages.gz"
+        release_rel = "bookworm/Release"
+        stanza = (
+            f"Package: foo\nVersion: 1\nArchitecture: amd64\nFilename: {bare_key}\n"
+            f"Size: {len(payload_bytes)}\nSHA256: {payload_sha}\n"
+        )
+        index_bytes = gzip.compress(stanza.encode(), mtime=0)
+        release_bytes = (
+            f"Origin: t\nDate: {trees.DATE}\nArchitectures: amd64\nSHA256:\n"
+            f" {hashlib.sha256(index_bytes).hexdigest()} {len(index_bytes)} {bare_key}\n"
+        ).encode()
+        source_url = f"fs://{src_root} bookworm"
+        target_url = f"fs://{tgt_root} bookworm"
+    else:
+        bare_key = "main/binary-amd64/Packages.gz"
+        index_rel = f"dists/bookworm/{bare_key}"
+        release_rel = "dists/bookworm/Release"
+        stanza = (
+            f"Package: foo\nVersion: 1\nArchitecture: amd64\nFilename: {bare_key}\n"
+            f"Size: {len(payload_bytes)}\nSHA256: {payload_sha}\n"
+        )
+        index_bytes = gzip.compress(stanza.encode(), mtime=0)
+        release_bytes = (
+            f"Origin: t\nSuite: bookworm\nDate: {trees.DATE}\nArchitectures: amd64\n"
+            f"Components: main\nSHA256:\n"
+            f" {hashlib.sha256(index_bytes).hexdigest()} {len(index_bytes)} {bare_key}\n"
+        ).encode()
+        source_url = f"fs://{src_root} bookworm main"
+        target_url = f"fs://{tgt_root} bookworm main"
+
+    for rel, data in (
+        (bare_key, payload_bytes),
+        (index_rel, index_bytes),
+        (release_rel, release_bytes),
+    ):
+        (src_root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (src_root / rel).write_bytes(data)
+
+    ActionSync(
+        storage_namespace(
+            command="sync",
+            source_url=source_url,
+            target_url=target_url,
+            skip_verify=False,
+            skip_verify_gpg=True,
+            architectures="amd64",
+            indices_exclude="",
+            verify_existing=False,
+            indices_only=False,
+            allow_release_rollback=False,
+        ),
+        create_path=True,
+    ).sync()
+
+    assert (tgt_root / bare_key).read_bytes() == payload_bytes
+    assert (tgt_root / index_rel).read_bytes() == index_bytes
+
+    for fix in (False, True):
+        ok = ActionCheck(
+            storage_namespace(
+                command="check",
+                target_url=target_url,
+                skip_verify=False,
+                skip_verify_gpg=True,
+                architectures="amd64",
+                indices_exclude="",
+                fix=fix,
+            )
+        ).check()
+        assert ok is True
+        assert (tgt_root / bare_key).read_bytes() == payload_bytes
