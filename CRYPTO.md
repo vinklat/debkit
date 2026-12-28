@@ -34,7 +34,7 @@ Implemented by `GnuPG`, `cleartext_body`, and `canonical_text` in `repo/gnupg.py
 | `canonical_text(data)` | `data` with the line canonicalization of `cleartext_body`, so a detached `Release` compares with an `InRelease` body. |
 | `verify(data)` | `InRelease` verification: its signature is decoded and verified as a detached one over the signed text, as apt does; returns `cleartext_body(data)`. gpg never parses the message, since its own cleartext parser refuses files apt accepts and accepts files apt refuses. |
 | Signed text gpg gets from `verify(data)` | The body of `cleartext_body` with its trailing empty lines kept and no newline after the last line. |
-| Signature armor in `verify(data)` | Decoded by debkit: optional headers, an empty line, base64, and an optional checksum line, empty lines after the headers ignored; the checksum is `=` and four base64 characters, whose value is not checked, since the signature authenticates the content. |
+| Signature armor in `verify(data)` | Decoded by debkit: optional `Name: value` headers with a non-empty value, an empty line, strict base64, and an optional checksum line, empty lines after the headers ignored; the checksum is `=` and four base64 characters, whose value is not checked, since the signature authenticates the content. |
 | Decoded signature in `verify(data)` | gpg reads it as binary only (`--no-armor`), so one that is itself armored → `GPGVerifyException` (Read), as apt refuses it. |
 | `verify(data, detach_sign)` | Detached `Release` + `Release.gpg` verification; returns `data`. The signature is staged in a `tempfile.NamedTemporaryFile` removed when its context exits, even when staging it fails, because `python-gnupg` needs a path on disk. |
 | `Release.gpg` format in `verify(data, detach_sign)` | gpg reads it itself, armored or binary, and skips text around an armor and some junk inside it. apt may refuse such a file, but does not read it beside an `InRelease` that verifies, as in the nginx repository, whose `Release.gpg` is binary. |
@@ -63,7 +63,7 @@ Implemented by `GnuPG`, `cleartext_body`, and `canonical_text` in `repo/gnupg.py
 | gpg's closing `FAILURE` status | Does not refuse: gpg also reports it for a signature by a key outside the keyring. |
 | `verify`, invalid signature or malformed signed message | → `GPGVerifyException` (Read). |
 | Non-blank text after `-----END PGP SIGNATURE-----`, an unescaped `-` body line, or a message header that is not `Name: value` with a letters-only name and a non-empty value | → `GPGVerifyException` (Read). |
-| `verify(data)`, signature armor with a header that is not `Name: value` with a non-empty value, without an empty line before its data, or with data that is not strict base64, as with a junk line gpg would skip | → `GPGVerifyException` (Read). |
+| `verify(data)`, signature armor in any other format than the Signature armor row, as with a junk line gpg would skip | → `GPGVerifyException` (Read). |
 
 ## Checksums
 
