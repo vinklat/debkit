@@ -277,12 +277,18 @@ def test_verify_result_trusts_any_good_signature_unless_one_is_refusing(
 
 
 def test_verify_result_ignores_a_status_line_on_stderr() -> None:
-    """Regression: gpg's log on stderr quotes text of an unverified signature."""
+    """Regression: gpg's log on stderr quotes text of an unverified signature.
+
+    python-gnupg's own handler raises on the malformed line, in the thread that drains stderr,
+    and gpg can then hang.
+    """
     verified = _verified(_UNKNOWN)
 
     verified.handle_status(*_GOOD)
+    verified.handle_status("GOODSIG", "malformed")
 
     assert verified.refusal() == "no good signature among ERRSIG"
+    assert not verified
 
 
 @pytest.mark.parametrize("line_end", ["\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85"])

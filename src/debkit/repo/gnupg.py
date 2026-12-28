@@ -54,7 +54,8 @@ class _Verify(gnupg.Verify):  # type: ignore[misc]  # python-gnupg ships no type
 
     python-gnupg reads status lines from stderr, where gpg's log quotes text of an unverified
     signature, and ends a line at more bytes than gpg escapes, so a signature could forge one
-    -> [CRYPTO.md](CRYPTO.md#gpg). Its `valid` is never set here.
+    -> [CRYPTO.md](CRYPTO.md#gpg). The inherited `valid`, `username` and `bool()` carry no verdict;
+    read `refusal`.
 
     Attributes:
         data: What gpg wrote to stdout, set by python-gnupg.
@@ -63,7 +64,12 @@ class _Verify(gnupg.Verify):  # type: ignore[misc]  # python-gnupg ships no type
     data: bytes = b""
 
     def handle_status(self, key: str, value: str) -> None:
-        """Ignore a status line python-gnupg found on stderr: gpg writes none there."""
+        """Ignore a status line python-gnupg found on stderr, where only a signature forges one.
+
+        The override is needed: python-gnupg's own handler would set `valid` from the line, or
+        raise on a malformed one in the thread that drains stderr, and gpg then blocks forever
+        once that pipe is full.
+        """
 
     @property
     def statuses(self) -> list[tuple[str, str]]:
