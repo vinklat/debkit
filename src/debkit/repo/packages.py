@@ -83,11 +83,13 @@ def compressed_forms(keys: Iterable[str], plain_key: str) -> list[str]:
     Returns:
         The matching keys, in the order given.
     """
+    # built once: a root Release can list thousands of keys
+    prefix = f"{plain_key}."
     return [
         key
         for key in keys
         # `Packages.diff/Index` is an index of its own, not a form of this one
-        if key.startswith(f"{plain_key}.") and "/" not in key.removeprefix(plain_key)
+        if key.startswith(prefix) and "/" not in key.removeprefix(prefix)
     ]
 
 
