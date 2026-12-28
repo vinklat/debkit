@@ -324,6 +324,9 @@ is missing from the trusted keyring or has expired. Import the repository's curr
 debkit --log-level DEBUG sync
 ```
 
+`NODATA`, or a `Broken pipe` error in place of a reason, means that gpg could not read the
+signature, as when `Release.gpg` is cut short or is an HTML page, so importing a key does not help.
+
 **`Can't read repository.`** with a message about the `Signed file`, `Signed message`, or
 `Signature armor` means that the signed file itself is at fault, so importing a key does not help.
 Either the source made the file wrong, or someone changed it on the server or on the way to you. Try
