@@ -48,7 +48,7 @@ loop for filename in filenames
   opt archs empty
     ActionInsert -> ActionInsert: raise ActionException\n[before any transfer]
   end
-  ActionInsert -> Tgt: load_unloaded(component, archs)\n[held indices load() left out]
+  ActionInsert -> Tgt: load_unloaded(component, archs)\n[listed indices load() left out]
   Tgt --> ActionInsert: their snapshot, added to target_before
   ActionInsert -> Tgt: held_digests(pool_key)
   Tgt -> TStor: exists / read through [only if held]
