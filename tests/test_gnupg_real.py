@@ -81,6 +81,12 @@ def _gnupg(home: Path, passphrase: str | None = None) -> GnuPG:
     return GnuPG(str(home), KEYRING, passphrase)
 
 
+def _envelope(body: bytes, signature: bytes) -> bytes:
+    """Wrap a detached signature in a cleartext envelope, a blank line before the signature."""
+    assert signature.startswith(_SIGNATURE_BEGIN)
+    return b"-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\n" + body + b"\n" + signature
+
+
 @pytest.mark.parametrize(
     ("sign_key", "signer"),
     [(None, "first"), ("second@example.invalid", "second")],
@@ -329,6 +335,21 @@ def test_gnupg_verify_refuses_a_status_line_the_signature_forges(
         gpg.verify(_envelope(_DATA, _SIGNATURE_BEGIN + armor))
 
 
+def test_gnupg_verify_refuses_an_unreadable_signature_of_a_large_release(
+    homes: dict[str, Path],
+) -> None:
+    """Regression: gpg exits before it reads the text, here more than a pipe holds, and the
+    broken pipe escaped as a debkit bug."""
+    gpg = _gnupg(homes["signer"])
+    data = _DATA * 20_000
+    unreadable = _SIGNATURE_BEGIN + b"\n\n-----END PGP SIGNATURE-----\n"
+
+    with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
+        gpg.verify(data, detach_sign=unreadable)
+    with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
+        gpg.verify(_envelope(data, unreadable))
+
+
 def test_gnupg_sign_with_the_passphrase_unlocks_the_key(homes: dict[str, Path]) -> None:
     gpg = _gnupg(homes["locked"], passphrase="pw")
 
@@ -444,12 +465,6 @@ def test_release_load_refuses_a_release_signed_outside_the_keyring(
 
     with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
         loaded.load()
-
-
-def _envelope(body: bytes, signature: bytes) -> bytes:
-    """Wrap a detached signature in a cleartext envelope, a blank line before the signature."""
-    assert signature.startswith(_SIGNATURE_BEGIN)
-    return b"-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\n" + body + b"\n" + signature
 
 
 def _without_checksum(signed: bytes) -> bytes:

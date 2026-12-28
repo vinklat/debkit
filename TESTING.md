@@ -103,6 +103,7 @@ not copied here.
 | Crypto real gpg keyring | A signer outside the keyring, and a home whose `gpg.conf` would retrieve or import its key or add a keyring holding it. |
 | Crypto real gpg envelopes | An `InRelease` holding a detached signature or no armor checksum, which gpg can refuse inline, verifies with and without `Release.gpg` → [CRYPTO.md](CRYPTO.md#gpg). |
 | Crypto real gpg refusals | An `InRelease` signed outside the keyring beside a good `Release.gpg`, with an old signature, with a junk armor line gpg skips, or with a second armor in the first is refused → [CRYPTO.md](CRYPTO.md#gpg). |
+| Crypto real gpg large text | An unreadable signature of a text larger than a pipe holds is refused, as a `Release.gpg` and in an `InRelease` → [CRYPTO.md](CRYPTO.md#gpg). |
 | Crypto checksums | The checksum source order `Repo.verify_checksum` walks; hash-block parsing and `HexDigests` in `repo/hashes.py`. |
 | Crypto freshness | Each Release freshness rule. |
 

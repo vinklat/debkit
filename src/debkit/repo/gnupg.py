@@ -340,6 +340,9 @@ class GnuPG:
                 )
             except AttributeError as exc:
                 raise GPGVerifyException("GPG gnupg_home data error.") from exc
+            except BrokenPipeError as exc:
+                # gpg exits before it reads the data when it cannot read the signature
+                raise GPGVerifyException("GPG not valid signature!") from exc
 
         # any good signature verifies, whichever order gpg reports them in
         reason = verified.refusal()
