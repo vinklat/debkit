@@ -387,8 +387,9 @@ Deletes orphan files not referenced by any index and files with invalid checksum
 [VALIDATION.md](../../VALIDATION.md#index-loading). So is an index file in a form `insert` or
 `remove` does not write, such as `Packages.zst`, once one of them changed that index →
 [VALIDATION.md](../../VALIDATION.md#repository-index-paths). A check selects indices and packages
-the way a sync does, so pass it the same `--architectures` and `--indices-exclude` the mirror was
-synced with: anything outside them counts as an orphan and is deleted →
+the way a sync does, so name every component of the repository in the target URL, one you only used
+with `insert --component` included, and pass the same `--architectures` and `--indices-exclude` the
+mirror was synced with: anything outside them counts as an orphan and is deleted →
 [CONFIG.md](../../CONFIG.md#check). The deletions are recorded, so `revert` can undo them →
 [Transaction history](#transaction-history). A fix that leaves errors behind still commits its
 deletions and exits 1 → [STORAGE.md](../../STORAGE.md#transaction-outcome). A mirror synced with

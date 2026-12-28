@@ -69,7 +69,7 @@ is in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
 - An index the package goes to that the root Release lists and the target's load left out is loaded
   before the transfer, and joins the diff's snapshot, so the packages it already lists are kept and
   not reported as inserted; a held one that does not load discards the transaction. One that is
-  unlisted, or listed but not held, is started anew →
+  unlisted, or not held in a form debkit reads, is started anew →
   [VALIDATION.md](../../VALIDATION.md#index-loading).
 - An unlisted per-arch `Release` is never read, so it cannot stop a verified insert →
   [VALIDATION.md](../../VALIDATION.md#index-loading).
