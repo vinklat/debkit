@@ -237,11 +237,11 @@ skipped → [Index selection](#index-selection). `insert` calls it, `WRITABLE`, 
 | Insert into an unloaded index | Before the transfer of each package, `insert` loads every index the package goes to that its own load left out and the root Release lists, as one of a component the source string does not name or an arch the Release does not declare, and adds to it. | — |
 | Started index | `insert` starts a missing binary index with a fresh per-arch `Release`, written over any unlisted one and listed in the root Release; no other write touches an unlisted one. | — |
 | Unreadable index | An index that exists but does not decode, is held only in a form no codec reads, passes the size cap, or holds a bad `Sources` stanza, or one whose per-arch Release storage fails to read. | Strict or `check --fix` → `ComponentException` (Read) |
-| Unreadable binary index | The `WRITABLE` load of `insert` and `remove` stops on an unreadable index of a binary architecture, which they would otherwise replace, or delete what it lists. | → `ComponentException` (Read) |
+| Unreadable binary index | An unreadable index of a binary architecture stops the `WRITABLE` load of `insert` and `remove`: either command would otherwise replace that index or delete what it lists. | → `ComponentException` (Read) |
 | Index storage failure | Storage fails while probing for or reading a listed index: a backend failure, not an unreadable index, so every mode stops, the skipping ones included. | → `StorageException` (Generic) |
 | Index form storage cannot name | A listed form no codec reads, whose name storage cannot hold, is an index storage failure when no readable form of the index is held. | → `StorageException` (Generic) |
 | Skipped unreadable index | `list`, `dump`, `stats`, `check` without `--fix`, and the `sync` target, which plans from the source, skip an unreadable index with a warning naming its cause, such as a refused redirect. | Logged |
-| Sources index | A mirrored `Sources` index is never written, so the `WRITABLE` load of `insert` and `remove` skips an unreadable one; `remove` may still stop on it before it deletes → [Index selection](#index-selection). | Logged |
+| Sources index | A mirrored `Sources` index is never written, so the `WRITABLE` load of `insert` and `remove` skips an unreadable one; the later read by `remove` → [Index selection](#index-selection). | Logged |
 | Index digest | A digest mismatch is never skipped; the `sync` target resets instead → [Index selection](#index-selection). | → `ChecksumException` (Distrustful) |
 
 ## Field names
