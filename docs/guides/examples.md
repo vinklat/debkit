@@ -185,7 +185,12 @@ mirrored `Sources` index is read-only, so a matching source package is kept and 
 
 Mirrors a public repository into `debian` under the current working directory. The source `Release`
 is verified against the trusted keyring, as for [List packages](#list-packages); when it does not
-verify → [below](#when-a-signature-does-not-verify):
+verify → [below](#when-a-signature-does-not-verify).
+
+The user running debkit must be able to read every directory under the target. On a mounted disk,
+use a subdirectory such as `/srv/mirror/debian`, not the mount point, whose `lost+found` only root
+can read →
+[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#failure-semantics):
 
 ```bash
 export DEBKIT_SOURCE_URL="https://deb.debian.org/debian bookworm main contrib non-free"
@@ -433,10 +438,15 @@ debkit --target-url="debian" prune --orphans --dry-run
 ```
 
 A pruned transaction stays applied and stops being revertable; nothing in the repository itself
-changes. `--orphans` additionally removes hidden footmark objects that belong to no recorded
-transaction, which is how residue of an interrupted write is reclaimed. Use `--history-max-age=0` to
-switch pruning off → [CONFIG.md](../../CONFIG.md#global-flags). The full rule →
+changes. Use `--history-max-age=0` to switch pruning off →
+[CONFIG.md](../../CONFIG.md#global-flags). The full rule →
 [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#retention).
+
+`--orphans` additionally removes hidden footmark objects that belong to no recorded transaction, the
+residue of an interrupted write. After a write that failed with
+`The commit or its history record failed`, check the repository first: that residue can hold the
+only copy of a file →
+[txstore transactions guide](https://github.com/vinklat/txstore/blob/v0.1.8/docs/guides/transactions.md#save-what-exists-only-once).
 
 ## Further reading
 
