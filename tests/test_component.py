@@ -86,15 +86,16 @@ def test_component_load_storage_exception_skips_when_unreadable_may_be_skipped(
     )
 
 
-def test_component_load_storage_exception_stops_a_load_that_may_save() -> None:
-    """A fresh slot would overwrite the arch's index, so an unread Release stops the load."""
+@pytest.mark.parametrize("mode", [IndexLoad.WRITABLE, IndexLoad.PURGE])
+def test_component_load_storage_exception_stops_a_load_that_may_save(mode: IndexLoad) -> None:
+    """A save would overwrite the arch's index, and a purge would delete what it lists."""
     comp = _component()
     with patch("debkit.repo.component.Packages") as PackagesCls:
         pkgs_mock = MagicMock(spec=Packages(make_storage_mock(), make_params()))
         pkgs_mock.release.load_component.side_effect = StorageException("timeout")
         PackagesCls.return_value = pkgs_mock
         with pytest.raises(ComponentException, match="Cannot load 'main': 'amd64': timeout"):
-            comp.load(["amd64"])
+            comp.load(["amd64"], mode)
     assert comp.packages == {}
 
 
