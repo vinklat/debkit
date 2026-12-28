@@ -952,7 +952,8 @@ class RootRelease(Release):
         Raises:
             ChecksumException: Both `InRelease` and `Release` are present and their
                 contents differ.
-            GPGVerifyException: A signature present does not verify, or `InRelease` is malformed.
+            GPGVerifyException: A signature present does not verify, `InRelease` is malformed, or
+                gpg may not verify a signed file whole.
             ReleaseReadException: A root Release file is larger than `MAX_RELEASE_BYTES`.
 
         Returns:
@@ -999,7 +1000,8 @@ class RootRelease(Release):
             ReleaseNotFoundException: Neither a root `Release` nor an `InRelease` exists.
             ReleaseReadException: Signatures are checked and the root Release has none, or
                 it holds an unreadable line.
-            GPGVerifyException: A signature present does not verify, or `InRelease` is malformed.
+            GPGVerifyException: A signature present does not verify, `InRelease` is malformed, or
+                gpg may not verify a signed file whole.
             ChecksumException: `Release` and `InRelease` carry different content.
             StorageException: A root Release file exists but its storage fails to read.
         """
