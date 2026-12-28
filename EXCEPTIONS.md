@@ -36,7 +36,7 @@ statuses. Routing → [AGENTS.md](AGENTS.md#canonical-sources).
 | `StorageException` | `txstore` | Backend failure; its remapping at construction → [STORAGE.md](STORAGE.md#construction) |
 | `StorageNotFoundException` | `txstore` | Object missing on `get` / `get_stream`; subclass of `StorageException` |
 | `StorageNotSupportedException` | `txstore` | Operation a read-only, write-only, or non-transactional backend lacks; subclass of `StorageException` and `NotImplementedError` |
-| `StorageLockTimeoutException` | `txstore` | S3 history lock not acquired within txstore's acquire timeout → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.7/STORAGE.md#locking); subclass of `StorageException` |
+| `StorageLockTimeoutException` | `txstore` | S3 history lock not acquired within txstore's acquire timeout → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#locking); subclass of `StorageException` |
 
 ## CLI exit groups
 
