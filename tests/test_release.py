@@ -505,7 +505,7 @@ def test_save_refuses_to_sign_text_that_would_not_verify() -> None:
     r.setup(fields={"Origin": "test"})
     r.merge_components([f"component-{number:04}" for number in range(1_500)])
 
-    with pytest.raises(ReleaseWriteException, match="line longer than gpg verifies"):
+    with pytest.raises(ReleaseWriteException, match="root Release: it has a line longer than"):
         r.save()
 
     assert [call.args[0] for call in storage.put.call_args_list] == [f"{_ROOT}/Release"]

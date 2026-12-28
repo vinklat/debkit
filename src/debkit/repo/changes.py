@@ -90,7 +90,7 @@ class Changes(HexDigests):
             try:
                 enc_data = cleartext_body(enc_data)
             except GPGVerifyException as exc:
-                raise ChangesException(f"malformed signed file: {exc}") from exc
+                raise ChangesException(f"malformed signed file: {exc.reason}") from exc
         # Debian Policy 5.1: control data is UTF-8
         # -> [VALIDATION.md](VALIDATION.md#control-file-encoding)
         try:

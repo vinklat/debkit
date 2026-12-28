@@ -16,7 +16,7 @@ from txstore import SUPPORT_HASH_LIST, StorageNotFoundException, calc_digests
 
 from debkit._escape import quote_brief
 from debkit.repo.compress import SizeLimitError, read_capped
-from debkit.repo.gnupg import GPGVerifyException, canonical_text, cleartext_body
+from debkit.repo.gnupg import PartlyVerifiedTextError, canonical_text, cleartext_body
 from debkit.repo.hashes import (
     ChecksumException,
     HexDigests,
@@ -1053,8 +1053,8 @@ class RootRelease(Release):
             # written as gpg returned it: the body keeps the bytes the signature covers
             try:
                 signed = self.gpg.sign(enc_data, detach=detach)
-            except GPGVerifyException as exc:
-                raise ReleaseWriteException(f"refusing to sign the root Release. {exc}") from exc
+            except PartlyVerifiedTextError as exc:
+                raise ReleaseWriteException(f"refusing to sign the root Release: {exc}") from exc
             if not signed:
                 raise ReleaseWriteException(_GPG_ERR_MSG)
             logger.info(message)

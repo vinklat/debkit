@@ -22,6 +22,7 @@ from helpers.factories import make_clearsigned
 from debkit.repo.gnupg import (
     GnuPG,
     GPGVerifyException,
+    PartlyVerifiedTextError,
     _decode_armor,
     _Verify,
     canonical_text,
@@ -382,7 +383,7 @@ def test_sign_refuses_text_verify_would_refuse(detach: bool) -> None:
         gpg = _gnupg()
         gpg.sign(b"x" * 19_993 + b"\n", detach=detach)
         mock_gpg.sign.reset_mock()
-        with pytest.raises(GPGVerifyException, match="line longer than gpg verifies"):
+        with pytest.raises(PartlyVerifiedTextError, match="line longer than gpg verifies"):
             gpg.sign(b"x" * 19_994 + b"\n", detach=detach)
     mock_gpg.sign.assert_not_called()
 

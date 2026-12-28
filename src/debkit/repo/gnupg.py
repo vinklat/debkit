@@ -110,17 +110,23 @@ class GPGVerifyException(Exception):
     def __init__(self, message: str) -> None:
         """Initialize with error message."""
         super().__init__(f"Repo verify: {message}")
+        # without the prefix, for a caller that reports it in its own words
+        self.reason = message
 
 
-def _refuse_partly_verified_text(data: bytes) -> None:
-    """Refuse text of which gpg may hash only a part and still report a good signature.
+class PartlyVerifiedTextError(ValueError):
+    """Text not signed, since gpg may verify only a part of it."""
+
+
+def _partly_verified_reason(data: bytes) -> str | None:
+    """Why gpg may hash only a part of a text and still report a good signature.
 
     Args:
         data: The text a signature is checked over, or a whole cleartext signed message.
 
-    Raises:
-        GPGVerifyException: A line is longer than `MAX_SIGNED_LINE`, or the text holds a NUL or a
-            CR that does not end a line.
+    Returns:
+        What the text has, when a line is longer than `MAX_SIGNED_LINE` or it holds a NUL or a CR
+        that does not end a line; None when gpg verifies it whole.
     """
     # not one regex: a bounded repeat is quadratic on crafted input, and this runs before gpg
     start = 0
@@ -128,10 +134,11 @@ def _refuse_partly_verified_text(data: bytes) -> None:
         # the last line end in reach: every line before it is short enough
         end = data.rfind(b"\n", start, start + MAX_SIGNED_LINE + 1)
         if end < 0:
-            raise GPGVerifyException("Signed file has a line longer than gpg verifies.")
+            return "a line longer than gpg verifies"
         start = end + 1
     if _PARTLY_VERIFIED_BYTES_RE.search(data):
-        raise GPGVerifyException("Signed file has a NUL or a stray CR, which gpg may not verify.")
+        return "a NUL or a stray CR, which gpg may not verify"
+    return None
 
 
 def _canonical_lines(data: bytes) -> Iterator[bytes]:
@@ -351,7 +358,8 @@ class GnuPG:
             `data`, or the body of a cleartext signed message as `cleartext_body` returns it.
         """
         # the whole message, not only its signed text: splitting strips a CR that apt may refuse
-        _refuse_partly_verified_text(data)
+        if reason := _partly_verified_reason(data):
+            raise GPGVerifyException(f"Signed file has {reason}.")
         if detach_sign is not None:
             self._verify_detached(data, detach_sign)
             return data
@@ -365,7 +373,7 @@ class GnuPG:
         """Verify a detached signature with gpg.
 
         Args:
-            data: The signed data, which `_refuse_partly_verified_text` must have passed.
+            data: The signed data, which `_partly_verified_reason` must have passed.
             signature: The signature, armored or binary; gpg detects which.
             options: gpg options beside `VERIFY_ARGS`, as `--no-armor` to accept only a binary
                 signature.
@@ -406,14 +414,15 @@ class GnuPG:
             detach: Detach signature. Defaults to False.
 
         Raises:
-            GPGVerifyException: `verify` would refuse the text, so it is not signed.
+            PartlyVerifiedTextError: `verify` would refuse the text, so it is not signed.
 
         Returns:
             The signature as gpg wrote it, bytes so a clearsigned body keeps the encoding it
             was signed in; empty when gpg created none, e.g. on a wrong passphrase.
         """
         # gpg would sign it, cutting an overlong line in the clearsigned copy
-        _refuse_partly_verified_text(data)
+        if reason := _partly_verified_reason(data):
+            raise PartlyVerifiedTextError(f"it has {reason}")
         if detach:
             logger.info("Generate detached GPG signature.")
         else:
