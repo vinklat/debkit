@@ -817,6 +817,29 @@ def test_load_unloaded_keeps_the_flat_index_a_load_selected_no_binary_arch_of(
     assert _flat_packages(tmp_path) == ["upstream", "new"]
 
 
+@pytest.mark.parametrize(
+    ("held", "recorded", "expected"),
+    [
+        (b"not gzip", b"not gzip", ComponentException),
+        (gzip.compress(b"", mtime=0), gzip.compress(_FLAT_INDEX, mtime=0), ChecksumException),
+    ],
+    ids=["undecodable", "wrong-digest"],
+)
+def test_load_unloaded_refuses_a_held_index_that_does_not_load(
+    tmp_path: Path, held: bytes, recorded: bytes, expected: type[Exception]
+) -> None:
+    """An index it skipped would be replaced by the insert."""
+    key = "contrib/binary-amd64/Packages.gz"
+    write_dist(tmp_path, indices={key: recorded})
+    (tmp_path / "dists/bookworm" / key).write_bytes(held)
+    params = RepoParams("bookworm", ["main"], ["amd64"], verify_gpg=False)
+    repo = RepoRW(StorageFS(str(tmp_path)), params)
+    repo.load()
+
+    with pytest.raises(expected):
+        repo.load_unloaded("contrib", ["amd64"])
+
+
 def test_load_unloaded_of_a_new_repository_reads_and_logs_nothing(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

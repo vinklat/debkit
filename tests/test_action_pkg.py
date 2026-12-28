@@ -1583,6 +1583,33 @@ def test_insert_starts_the_index_of_an_unnamed_component_that_has_none(
 
 
 @pytest.mark.parametrize("held", [True, False], ids=["held-index", "no-index"])
+def test_insert_into_a_flat_index_the_load_left_out(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], held: bool
+) -> None:
+    """`Architectures: source` leaves the one `Packages` file out of the load."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    name, index = ("Packages", gzip.decompress(_OLD_INDEX)) if held else ("Sources", b"")
+    (root / name).write_bytes(index)
+    (root / "Release").write_text(
+        "Origin: x\nArchitectures: source\n"
+        f"SHA256:\n {hashlib.sha256(index).hexdigest()} {len(index)} {name}\n"
+    )
+    incoming = tmp_path / "in"
+    incoming.mkdir()
+    deb = make_deb(b"Package: new\nVersion: 1\nArchitecture: amd64\n")
+    (incoming / "new_1_amd64.deb").write_bytes(deb)
+    target = ["--target-url", f"fs://{root} /", "--skip-verify-gpg"]
+    upload = ["--deb-filename", "new_1_amd64.deb", "--incoming-url", f"fs://{incoming}"]
+
+    ActionInsert(parse_cli([*target, "insert", *upload])).insert()
+
+    names = re.findall(r"^Package: (\S+)$", (root / "Packages").read_text(), re.MULTILINE)
+    assert names == [*(["old"] if held else []), "new"]
+    assert "Inserted 1 packages." in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("held", [True, False], ids=["held-index", "no-index"])
 def test_insert_of_a_changes_into_an_unnamed_component_keeps_each_package(
     tmp_path: Path, held: bool
 ) -> None:
