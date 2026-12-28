@@ -86,7 +86,7 @@ class Changes(HexDigests):
             ChangesException: If a listed file is not a bare, safe file name.
             ChangesException: If a clearsigned file is malformed.
         """
-        if enc_data.startswith(CLEARSIGN_BEGIN.encode()):
+        if enc_data.startswith(CLEARSIGN_BEGIN):
             try:
                 enc_data = cleartext_body(enc_data)
             except GPGVerifyException as exc:

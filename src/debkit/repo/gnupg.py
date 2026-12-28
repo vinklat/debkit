@@ -18,12 +18,12 @@ logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
 
 
-CLEARSIGN_BEGIN = "-----BEGIN PGP SIGNED MESSAGE-----"
-SIGNATURE_BEGIN = "-----BEGIN PGP SIGNATURE-----"
-SIGNATURE_END = "-----END PGP SIGNATURE-----"
-CLEARSIGN_HEADER_RE = re.compile(r"[A-Za-z]+: ")
+CLEARSIGN_BEGIN = b"-----BEGIN PGP SIGNED MESSAGE-----"
+SIGNATURE_BEGIN = b"-----BEGIN PGP SIGNATURE-----"
+SIGNATURE_END = b"-----END PGP SIGNATURE-----"
+CLEARSIGN_HEADER_RE = re.compile(rb"[A-Za-z]+: ")
 # Signature headers are only dropped, so any name goes, as `X-Note` or `Key2`, which apt accepts
-SIGNATURE_HEADER_RE = re.compile(r"[^:]+: ")
+SIGNATURE_HEADER_RE = re.compile(rb"[^:]+: ")
 # the optional CRC-24 that ends an armor; Microsoft's signatures have none
 ARMOR_CHECKSUM_RE = re.compile(rb"=[A-Za-z0-9+/]{4}")
 # No gpg run fetches, locates, or imports a key, whatever a config file says; for verify this
@@ -38,8 +38,9 @@ VERIFY_ARGS = ("--no-options", "--status-fd", "1")
 # Under a text signature gpg hashes this many bytes of a line and ignores the rest: `MAX_LINELEN`
 # in its g10/textfilter.c, less its own line end -> [CRYPTO.md](CRYPTO.md#gpg)
 MAX_SIGNED_LINE = 19_993
-# It also drops NUL and CR from a line's end, and a CR may stand for a line end to a reader. Both
-# are refused anywhere in a line, though gpg signs one that other text follows
+# gpg also ignores NUL and CR at a line's end, and some readers end a line at a CR. Deliberately
+# stricter than gpg, which does hash both inside a line: any NUL is refused, and any CR but one
+# right before the newline
 _PARTLY_VERIFIED_BYTES_RE = re.compile(rb"\x00|\r(?!\n)")
 
 
@@ -160,10 +161,9 @@ def _take_until(lines: Iterator[bytes], end: bytes) -> bytes:
     raise GPGVerifyException("Signed message is not in correct format.")
 
 
-def _headers_match(pattern: re.Pattern[str], headers: bytes) -> bool:
+def _headers_match(pattern: re.Pattern[bytes], headers: bytes) -> bool:
     """Whether every line of `headers` matches `pattern`."""
-    # latin-1 maps every byte to one character, so no input fails to decode
-    return all(pattern.match(line.decode("latin-1")) for line in io.BytesIO(headers))
+    return all(pattern.match(line) for line in io.BytesIO(headers))
 
 
 def _split_cleartext(data: bytes) -> tuple[bytes, bytes]:
@@ -187,11 +187,11 @@ def _split_cleartext(data: bytes) -> tuple[bytes, bytes]:
         newline.
     """
     lines = _canonical_lines(data)
-    if next(lines, b"") != CLEARSIGN_BEGIN.encode():
+    if next(lines, b"") != CLEARSIGN_BEGIN:
         raise GPGVerifyException("Signed message is not in correct format.")
     headers = _take_until(lines, b"")
-    body = _take_until(lines, SIGNATURE_BEGIN.encode())
-    armor = _take_until(lines, SIGNATURE_END.encode())
+    body = _take_until(lines, SIGNATURE_BEGIN)
+    armor = _take_until(lines, SIGNATURE_END)
 
     if not _headers_match(CLEARSIGN_HEADER_RE, headers):
         raise GPGVerifyException("Signed message has invalid headers.")

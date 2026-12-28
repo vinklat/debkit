@@ -157,6 +157,7 @@ _PARTLY_VERIFIED = {
         *(pytest.param(t, b"sig", id=f"detached-{k}") for k, t in _PARTLY_VERIFIED.items()),
         # no inline form: before the signature armor this CR would end a line
         pytest.param(b"a: b\r", b"sig", id="detached-cr-at-end"),
+        pytest.param(b"x" * 19_994, b"sig", id="detached-long-last-line"),
         *(
             pytest.param(make_clearsigned(t), None, id=f"inline-{k}")
             for k, t in _PARTLY_VERIFIED.items()
@@ -174,7 +175,11 @@ def test_verify_refuses_text_gpg_may_verify_in_part(data: bytes, detach_sign: by
     mock_gpg.verify.assert_not_called()
 
 
-@pytest.mark.parametrize("text", [b"x" * 19_993 + b"\nc: d\n", b"a: b\r\n"], ids=["limit", "crlf"])
+@pytest.mark.parametrize(
+    "text",
+    [b"x" * 19_993 + b"\nc: d\n", b"a: b\n" + b"x" * 19_993, b"a: b\r\n"],
+    ids=["limit", "limit-at-end", "crlf"],
+)
 def test_verify_accepts_text_gpg_verifies_whole(text: bytes) -> None:
     with patch("debkit.repo.gnupg.gnupg.GPG", return_value=_gpg_mock()):
         assert _gnupg().verify(text, detach_sign=b"sig") == text
@@ -440,6 +445,11 @@ def test_canonical_text_drops_trailing_empty_lines(release: bytes) -> None:
     assert canonical_text(release) == _BODY
 
 
+def test_cleartext_body_ignores_latin_1_spaces_after_the_signature() -> None:
+    """`bytes.strip` keeps these, and would refuse a file whose last lines only look blank."""
+    assert cleartext_body(_SIGNED + b"\xa0\n\x85\n\x1c\n") == canonical_text(_BODY)
+
+
 def test_cleartext_body_keeps_a_blank_line_inside_the_body() -> None:
     """Only the trailing empty lines are dropped; a blank line between paragraphs is kept."""
     data = _SIGNED.replace(b"Origin: example\n", b"Origin: example\n\nLabel: x\n")
@@ -460,6 +470,7 @@ def test_cleartext_body_accepts_a_message_without_armor_headers() -> None:
 @pytest.mark.parametrize(
     "data",
     [
+        b"Unsigned: preamble\n" + _SIGNED,
         _SIGNED.replace(b"Origin: example\n", b"Origin: example\n-dashed\n"),
         _SIGNED.replace(b"Hash: SHA512\n", b"not a header\n"),
         _SIGNED.replace(b"Hash: SHA512\n", b"Hash: \n"),
@@ -467,6 +478,7 @@ def test_cleartext_body_accepts_a_message_without_armor_headers() -> None:
         _SIGNED.replace(b"-----END PGP SIGNATURE-----\n", b""),
     ],
     ids=[
+        "text-before-begin",
         "unescaped-dash",
         "bad-armor-header",
         "empty-header-value",
@@ -555,13 +567,22 @@ def test_decode_armor_returns_nothing_from_an_armor_without_data() -> None:
 
 
 @pytest.mark.parametrize(
-    ("body", "armor"),
-    [(b"ab\n" * 700_000, b"\nc2ln\n"), (b"a\n", b"\n" + b"AAAA\n" * 420_000)],
-    ids=["body", "armor"],
+    ("body", "headers", "armor", "trailer"),
+    [
+        (b"ab\n" * 700_000, b"", b"\nc2ln\n", b""),
+        (b"a\n", b"A: b\n" * 420_000, b"\nc2ln\n", b""),
+        (b"a\n", b"", b"\n" + b"AAAA\n" * 420_000, b""),
+        (b"a\n", b"", b"A: b\n" * 420_000 + b"\nc2ln\n", b""),
+        (b"a\n", b"", b"\nc2ln\n", b"\n" * 2_100_000),
+    ],
+    ids=["body", "headers", "armor", "armor-headers", "after-signature"],
 )
-def test_verify_parses_short_lines_in_little_memory(body: bytes, armor: bytes) -> None:
-    """A list of the lines of these 2 MiB took 28 to 116 MiB, before gpg checked anything."""
-    data = make_clearsigned(body).replace(b"\nsig\n", armor)
+def test_verify_parses_short_lines_in_little_memory(
+    body: bytes, headers: bytes, armor: bytes, trailer: bytes
+) -> None:
+    """A list of the lines of these 2 MiB takes 16 to 116 MiB, before gpg checks anything."""
+    data = make_clearsigned(body).replace(b"\nsig\n", armor) + trailer
+    data = data.replace(b"Hash: SHA512\n", b"Hash: SHA512\n" + headers)
     with patch("debkit.repo.gnupg.gnupg.GPG", return_value=_gpg_mock()):
         gpg = _gnupg()
         tracemalloc.start()
@@ -571,7 +592,7 @@ def test_verify_parses_short_lines_in_little_memory(body: bytes, armor: bytes) -
         finally:
             tracemalloc.stop()
 
-    assert peak < 16 * 2**20
+    assert peak < 12 * 2**20
 
 
 @pytest.mark.parametrize(
