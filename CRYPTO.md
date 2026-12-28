@@ -62,7 +62,7 @@ Implemented by `GnuPG`, `cleartext_body`, and `canonical_text` in `repo/gnupg.py
 | Several signatures | Valid when at least one is a good signature from the trusted keyring and none is bad; one by a key outside the keyring, by an expired or revoked key, or an expired signature neither verifies nor cancels a good one. gpg may stop at a signature whose key is missing before it checks the next one. |
 | `verify`, gpg reports unreadable or unexpected signature input (`NODATA`, `UNEXPECTED`, `ERROR`) | → `GPGVerifyException` (Read), even beside a good signature. |
 | `verify`, text gpg may verify only in part: a line over `MAX_SIGNED_LINE` (19 993 bytes, a CR included), a NUL, or a CR that does not end a line | → `GPGVerifyException` (Read), before gpg runs. Under a text signature gpg ignores the rest of such a line and the NUL and CR bytes at its end, so unsigned text would read as signed. |
-| Scope of that check | The whole `Release` or `InRelease` as served, dash-escaping and armor included, whatever the signature type, though a binary signature covers every byte. |
+| `verify`, scope of the partly verified text check | The whole `Release` or `InRelease` as served, dash-escaping and armor included, whatever the signature type, though a binary signature covers every byte. |
 | gpg's closing `FAILURE` status | Does not refuse: gpg also reports it for a signature by a key outside the keyring. |
 | `verify`, invalid signature or malformed signed message | → `GPGVerifyException` (Read). |
 | Non-blank text after `-----END PGP SIGNATURE-----`, an unescaped `-` body line, or a message header that is not `Name: value` with a letters-only name and a non-empty value | → `GPGVerifyException` (Read). |

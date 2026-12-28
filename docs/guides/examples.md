@@ -338,9 +338,11 @@ it.
 If `Can't read repository.` comes with `a line longer than gpg verifies` and the repository is your
 own, an `insert` or `remove` by an older debkit may have saved it that way, as with hundreds of
 components. Undo that change with `revert` in the storage that holds the broken file: after a failed
-`sync` that is the source, not your mirror. Name that storage with `--target-url`, and check with
-`log` and `revert --dry-run` first: `revert` undoes the last change there, so any later one, also to
-another dist, goes first and has to be made again → [Transaction history](#transaction-history).
+`sync` that is the source, not your mirror. Name that storage with `--target-url`. `revert` undoes
+the last change there, so any later one, also to another dist, goes first and has to be made again.
+`log` and `revert --dry-run` show only when each change was made, so after each `revert` run
+`debkit list` on the broken dist, and stop once it works →
+[Transaction history](#transaction-history).
 
 **`Can't write repository.`** with `a line longer than gpg verifies` means that debkit refused such
 a change before saving it. The repository is as it was, so do not revert anything: use fewer or
@@ -348,7 +350,8 @@ shorter component names, or put the packages in another dist.
 
 When the message starts with `Changes: malformed signed file:`, the fault is in the `.changes` file
 you passed to `insert`, not in the repository: sign or copy the upload again. If you set
-`DEBKIT_CHANGES_SHA256`, set it to the digest of the new file.
+`DEBKIT_CHANGES_SHA256`, set it to the digest of the new file, taken where the file was signed, not
+from the incoming storage.
 
 **`Distrustful object.`** with `Release and InRelease carry different content.` means that the two
 files are out of step, as when the source is being updated. Try again later; if it stays, tell the
