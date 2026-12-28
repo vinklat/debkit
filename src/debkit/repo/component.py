@@ -246,7 +246,7 @@ class Component:
         """Save all package sets (Packages objects) for all architectures.
 
         The root Release then describes only the saved content of each index: a form the save
-        did not write is unlisted -> [VALIDATION.md](VALIDATION.md#repository-index-paths).
+        has no digest for is unlisted -> [VALIDATION.md](VALIDATION.md#repository-index-paths).
 
         Returns:
             True if any package was saved, False otherwise.
@@ -260,21 +260,22 @@ class Component:
                 continue
 
             ret = True
-            saved = {
+            described = {
                 self.params.release_key(filename): digest for filename, digest in digests.items()
             }
-            self._unlist_stale_forms(self.params.release_key(packages.plain_indices_path), saved)
-            for key, digest in saved.items():
+            plain_key = self.params.release_key(packages.plain_indices_path)
+            self._unlist_stale_forms(plain_key, described)
+            for key, digest in described.items():
                 self.root_release.update_digests(key, digest)
 
         return ret
 
-    def _unlist_stale_forms(self, plain_key: str, saved: Collection[str]) -> None:
+    def _unlist_stale_forms(self, plain_key: str, described: Collection[str]) -> None:
         """Drop the Release entries of the compressed forms of an index a save left behind.
 
         Args:
             plain_key: The Release key of the uncompressed index.
-            saved: The Release keys the save has digests for.
+            described: The Release keys the save has digests for.
         """
         stale = [
             key
@@ -282,7 +283,7 @@ class Component:
             # `Packages.diff/Index` is an index of its own, not a form of this one
             if key.startswith(f"{plain_key}.")
             and "/" not in key.removeprefix(plain_key)
-            and key not in saved
+            and key not in described
         ]
         for key in stale:
             logger.info("Unlist %s: not rewritten.", quote_brief(key))
