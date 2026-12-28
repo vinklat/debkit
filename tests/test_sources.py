@@ -20,6 +20,7 @@ from debkit.repo.component import Component
 from debkit.repo.compress import codec_for
 from debkit.repo.packages import PackagesException
 from debkit.repo.params import RepoParams
+from debkit.repo.release import RootRelease
 from debkit.repo.sources import Sources
 
 _DIR = "pool/main/h/hello"
@@ -273,7 +274,7 @@ def test_sources_save_writes_nothing() -> None:
     src._parse_indices(_STANZA_3)
     src.modified = True
 
-    assert src.save() is None
+    assert src.save(RootRelease(src.storage, src.params)) is None
     cast(MagicMock, src.storage).put.assert_not_called()
 
 

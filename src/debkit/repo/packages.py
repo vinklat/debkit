@@ -406,11 +406,20 @@ class Packages:
         else:
             logger.info("Found %s packages.", pkgs_total)
 
-    def save(self) -> dict[str, dict[str, str]] | None:
+    @property
+    def plain_indices_path(self) -> str:
+        """The path of the uncompressed form of this index, whether storage holds it or not."""
+        return self.used_indices_path.removesuffix(codec_for(self.used_indices_path).suffix)
+
+    def save(self, root_release: RootRelease) -> dict[str, dict[str, str]] | None:
         """Write serialized content to every Packages indices file, each in its own codec.
 
+        Args:
+            root_release: The root release object; read only, the caller records the digests.
+
         Returns:
-            The filename and digests of the encoded data. If the Packages object has not been
+            The filename and digests of the encoded data, and of the uncompressed index when the
+            Release lists it and storage does not hold it. If the Packages object has not been
             modified, return None.
         """
         if not self.modified:
@@ -426,6 +435,12 @@ class Packages:
             logger.info("Save %s...", quote_brief(filename))
             self.storage.put(filename, enc_data)
             ret[filename] = calc_digests(enc_data)
+
+        # apt checks the decompressed index against the plain entry, published or not
+        # -> [VALIDATION.md](VALIDATION.md#repository-index-paths)
+        plain_path = self.plain_indices_path
+        if plain_path not in ret and self.params.release_key(plain_path) in root_release.digests:
+            ret[plain_path] = calc_digests(raw)
 
         # Per-arch Release is saved exactly once, not once per indices filename.
         rdigests = self.release.save()

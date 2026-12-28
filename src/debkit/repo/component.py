@@ -16,6 +16,8 @@ from debkit.repo.release import RootRelease
 from debkit.repo.sources import Sources
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from txstore import Storage
 
     from debkit.repo.package import Package
@@ -243,22 +245,48 @@ class Component:
     def save(self) -> bool:
         """Save all package sets (Packages objects) for all architectures.
 
+        The root Release then describes only the saved content of each index: a form the save
+        did not write is unlisted -> [VALIDATION.md](VALIDATION.md#repository-index-paths).
+
         Returns:
             True if any package was saved, False otherwise.
         """
         ret: bool = False
         # a container shared by several flat slots is saved once
         for packages in self.containers():
-            digests = packages.save()
+            digests = packages.save(self.root_release)
 
             if digests is None:
                 continue
 
             ret = True
-            for filename, digest in digests.items():
-                self.root_release.update_digests(self.params.release_key(filename), digest)
+            saved = {
+                self.params.release_key(filename): digest for filename, digest in digests.items()
+            }
+            self._unlist_stale_forms(self.params.release_key(packages.plain_indices_path), saved)
+            for key, digest in saved.items():
+                self.root_release.update_digests(key, digest)
 
         return ret
+
+    def _unlist_stale_forms(self, plain_key: str, saved: Collection[str]) -> None:
+        """Drop the Release entries of the compressed forms of an index a save left behind.
+
+        Args:
+            plain_key: The Release key of the uncompressed index.
+            saved: The Release keys the save has digests for.
+        """
+        stale = [
+            key
+            for key in self.root_release.digests
+            # `Packages.diff/Index` is an index of its own, not a form of this one
+            if key.startswith(f"{plain_key}.")
+            and "/" not in key.removeprefix(plain_key)
+            and key not in saved
+        ]
+        for key in stale:
+            logger.info("Unlist %s: not rewritten.", quote_brief(key))
+            del self.root_release.digests[key]
 
     def dump(self) -> dict[str, dict[str, Any]]:
         """Dump architectures containing Packages objects to a dict.

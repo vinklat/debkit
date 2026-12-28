@@ -5,6 +5,12 @@ release steps → [SETUP.md](SETUP.md#release).
 
 ## Unreleased
 
+| Change | Migration |
+| -- | -- |
+| Index forms `insert` and `remove` do not write | Both now refresh the `Release` entry of a `Packages` it lists and the repository does not hold, and unlist a form debkit cannot write, as `Packages.zst`; before, those entries kept describing the old index, and `apt update` could fail with `Hash Sum mismatch` (#72) → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
+| Repositories changed before that fix | The next `insert` or `remove` that changes the same index corrects it; a `sync` corrects a mirror too, and undoes the change (#72). |
+| Unlisted index files | An index file `insert` or `remove` unlisted stays in storage as an orphan: `check` reports it and fails until `check --fix` deletes it (#72) → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
+
 ## 0.1.7 - 2026-12-28
 
 Security fixes for forged `Release` content and signatures, `InRelease` files verified as apt does,

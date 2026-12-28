@@ -1059,6 +1059,49 @@ def test_remove_changes_nothing_while_an_unselected_component_does_not_load(tmp_
     assert TransactionHistory(storage).load() == []
 
 
+@pytest.mark.parametrize("op", _OPS)
+@patch("debkit.action.action_pkg.DebFile")
+def test_a_write_leaves_no_release_entry_of_the_old_index(
+    mock_debfile_cls: MagicMock, op: str, tmp_path: Path
+) -> None:
+    """Regression: a listed form the save did not write kept its old digest (#72)."""
+    plain = "main/binary-amd64/Packages"
+    untouched = {
+        "main/binary-arm64/Packages.gz": gzip.compress(b""),
+        "main/binary-arm64/Packages.zst": b"arm64 zst",
+        f"{plain}.diff/Index": b"pdiff index",
+    }
+    root = tmp_path / "repo"
+    write_dist(
+        root,
+        packages={"foo": "1", "bar": "1"},
+        indices={plain: None, f"{plain}.zst": b"old zst", **untouched},
+    )
+    storage = StorageFS(str(root))
+
+    if op == "insert":
+        _insert_into_real_repo(tmp_path, mock_debfile_cls, "baz")
+    else:
+        action = _make_remove_action("^foo$")
+        action.target_repo = RepoRW(storage, make_params())
+        action.remove()
+
+    repo = RepoRW(storage, make_params())
+    repo.load()
+    packed = storage.get(_PACKAGES)
+    expected = {
+        plain: gzip.decompress(packed),
+        f"{plain}.gz": packed,
+        **untouched,
+    }
+    listed = repo.release.digests
+    assert set(listed) == set(expected)
+    for key, content in expected.items():
+        assert listed[key]["SHA256"] == hashlib.sha256(content).hexdigest()
+        assert listed[key]["Size"] == str(len(content))
+    assert not storage.exists(f"dists/bookworm/{plain}")
+
+
 @patch("debkit.action.action_pkg.DebFile")
 def test_insert_built_by_its_constructor_hands_the_retention_to_the_transaction(
     mock_debfile_cls: MagicMock, tmp_path: Path

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import posixpath
 import re
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from txstore import is_unsafe_path
 
@@ -15,6 +15,9 @@ from debkit.repo.package import FILENAME_FIELD_KEY, Package
 from debkit.repo.packages import Packages, PackagesException
 from debkit.repo.params import is_safe_name
 from debkit.repo.stanza import FieldMap, parse_stanza
+
+if TYPE_CHECKING:
+    from debkit.repo.release import RootRelease
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -137,8 +140,11 @@ class Sources(Packages):
 
         return [Package(fields=record) for record in records.values()]
 
-    def save(self) -> dict[str, dict[str, str]] | None:
+    def save(self, root_release: RootRelease) -> dict[str, dict[str, str]] | None:
         """Write nothing: the mirrored `Sources` object is the only source of truth.
+
+        Args:
+            root_release: Ignored.
 
         Returns:
             Always `None`, the value `Component.save` reads as "nothing was written".
