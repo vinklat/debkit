@@ -222,10 +222,10 @@ inherits, through the decoders in `repo/compress.py`.
 ## Index loading
 
 Implemented by `Component.load()` in `repo/component.py`, called through `Repo.load()` with an
-`IndexLoad` mode: `STRICT` for the `sync` source and shared-root claims, `WRITABLE` for `insert`,
-`remove`, and `check --fix`, `READ_ONLY` for the rest. `remove` also calls `Component.load()`
-directly, `STRICT`, for the held componented indices its own load left out or skipped →
-[Index selection](#index-selection). `insert` calls it, `WRITABLE`, through
+`IndexLoad` mode: `STRICT` for the `sync` source and shared-root claims, `WRITABLE` for `insert` and
+`remove`, `PURGE` for `check --fix`, `READ_ONLY` for the rest. `remove` also calls
+`Component.load()` directly, `STRICT`, for the held componented indices its own load left out or
+skipped → [Index selection](#index-selection). `insert` calls it, `WRITABLE`, through
 `RepoRW.load_unloaded()`.
 
 | Rule | Constraint | Failure |
@@ -236,12 +236,12 @@ directly, `STRICT`, for the held componented indices its own load left out or sk
 | Unsupported index form | A form no codec reads, as `Packages.zst`, is ignored beside a held readable form of the same index. | — |
 | Insert into an unloaded index | Before the transfer of each package, `insert` loads every index the package goes to that its own load left out and the root Release lists, as one of a component the source string does not name or an arch the Release does not declare, and adds to it. | — |
 | Started index | `insert` starts a missing binary index with a fresh per-arch `Release`, written over any unlisted one and listed in the root Release; no other write touches an unlisted one. | — |
-| Unreadable index | An index that exists but does not decode, is held only in a form no codec reads, passes the size cap, or holds a bad `Sources` stanza, or one whose per-arch Release storage fails to read. | Strict → `ComponentException` (Read) |
-| Unreadable binary index | An unreadable index of a binary architecture stops `insert`, `remove`, and `check --fix`, which would replace that index or delete what it lists. | → `ComponentException` (Read) |
+| Unreadable index | An index that exists but does not decode, is held only in a form no codec reads, passes the size cap, or holds a bad `Sources` stanza, or one whose per-arch Release storage fails to read. | Strict or `check --fix` → `ComponentException` (Read) |
+| Unreadable binary index | An unreadable index of a binary architecture stops `insert` and `remove` too, which would replace that index or delete what it lists. | → `ComponentException` (Read) |
 | Index storage failure | Storage fails while probing for or reading a listed index: a backend failure, not an unreadable index, so every mode stops, the skipping ones included. | → `StorageException` (Generic) |
 | Index form storage cannot name | A listed form no codec reads, whose name storage cannot hold, is an index storage failure when no readable form of the index is held. | → `StorageException` (Generic) |
 | Skipped unreadable index | `list`, `dump`, `stats`, `check` without `--fix`, and the `sync` target, which plans from the source, skip an unreadable index with a warning naming its cause, such as a refused redirect. | Logged |
-| Sources index | A mirrored `Sources` index is never written, so every non-strict load skips an unreadable one. | Logged |
+| Sources index | A mirrored `Sources` index is never written, so `insert` and `remove` skip an unreadable one; `check --fix` stops on it, since it would delete the source packages it lists. | Logged |
 | Index digest | A digest mismatch is never skipped; the `sync` target resets instead → [Index selection](#index-selection). | → `ChecksumException` (Distrustful) |
 
 ## Field names

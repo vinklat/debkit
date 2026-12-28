@@ -156,7 +156,7 @@ def test_component_load_packages_failure_strict_raises() -> None:
             comp.load(["amd64"], IndexLoad.STRICT)
 
 
-@pytest.mark.parametrize("mode", [IndexLoad.WRITABLE, IndexLoad.READ_ONLY])
+@pytest.mark.parametrize("mode", [IndexLoad.WRITABLE, IndexLoad.PURGE, IndexLoad.READ_ONLY])
 def test_component_load_skips_an_arch_without_an_index(mode: IndexLoad) -> None:
     """An insert starts the index of an arch that has none yet."""
     comp = _component()
@@ -217,6 +217,19 @@ def test_component_load_skips_an_unreadable_sources_index() -> None:
         pkgs_mock.load.side_effect = PackagesException("carries no SHA digest")
         SourcesCls.return_value = pkgs_mock
         assert comp.load(["source"]) == 0
+    assert comp.packages == {}
+
+
+def test_component_load_for_a_purge_stops_on_an_unreadable_sources_index() -> None:
+    """A purge deletes what no loaded index lists, so it may not skip one."""
+    comp = _component()
+    with patch("debkit.repo.component.Sources") as SourcesCls:
+        SourcesCls.WRITABLE = Sources.WRITABLE
+        pkgs_mock = MagicMock(spec=Packages(make_storage_mock(), make_params()))
+        pkgs_mock.load.side_effect = PackagesException("carries no SHA digest")
+        SourcesCls.return_value = pkgs_mock
+        with pytest.raises(ComponentException, match="'source': Packages: carries no SHA digest"):
+            comp.load(["source"], IndexLoad.PURGE)
     assert comp.packages == {}
 
 

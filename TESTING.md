@@ -91,6 +91,7 @@ not copied here.
 | Insert unloaded index diff | An `insert` into a held index its load left out reports only the new package, and an identical package saves nothing → [VALIDATION.md](VALIDATION.md#index-loading). |
 | Insert unloaded index failure | An `insert` into a held index its load left out that does not decode, fails its digest, or has no readable form stops before the transfer of that package and leaves it unchanged → [VALIDATION.md](VALIDATION.md#index-loading). |
 | Unsupported index form | On a real root, `insert`, `remove`, and `check --fix` fail and change nothing while a selected index is held only as `Packages.zst`; `check` without `--fix` skips it → [VALIDATION.md](VALIDATION.md#index-loading). |
+| Check unreadable Sources | On a real root with `source` selected, `check --fix` fails and changes nothing while the `Sources` index is held only as `Sources.zst` or does not decode; `check` without `--fix` skips it → [VALIDATION.md](VALIDATION.md#index-loading). |
 | Write index forms | On a real root, componented and flat, no Release entry describes the old content of an index a save changed, and other indices keep their entries → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
 | Write uncompressed form | A loaded index's listed uncompressed form not held is refreshed and not written; a started index writes it → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
 | Write other forms, loaded index | A save of a loaded index unlists a held `.zst` and an `.xz` not held → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
