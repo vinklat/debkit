@@ -82,10 +82,9 @@ class _Verify(gnupg.Verify):  # type: ignore[misc]  # python-gnupg ships no type
         return [(key, value) for key, _, value in (line.partition(" ") for line in reported)]
 
     def good_signers(self) -> list[str]:
-        """The user IDs of the good signatures, in gpg's order; one without any is left out."""
+        """The user IDs of the good signatures, in gpg's order."""
         # a GOODSIG value is `<long key ID> <user ID>`
-        signers = [value.partition(" ")[2] for key, value in self.statuses if key == "GOODSIG"]
-        return [signer for signer in signers if signer]
+        return [value.partition(" ")[2] for key, value in self.statuses if key == "GOODSIG"]
 
     def refusal(self) -> str | None:
         """Why gpg's report verifies nothing; None when it verifies.

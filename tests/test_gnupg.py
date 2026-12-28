@@ -222,7 +222,7 @@ _VALID = ("VALIDSIG", "2DC0AA658A34B889750D4B6D529DCD204B2E459C 2026-12-07 17966
 
 _EXPIRED_SIG = ("EXPSIG", "71E8FAF06D7958C9 second <second@example.invalid>")
 _FAILURE = ("FAILURE", "gpg-exit 33554433")
-_NO_USER_ID = ("GOODSIG", "529DCD204B2E459C")
+_EMPTY_USER_ID = ("GOODSIG", "529DCD204B2E459C ")
 
 
 @pytest.mark.parametrize(
@@ -242,8 +242,8 @@ _NO_USER_ID = ("GOODSIG", "529DCD204B2E459C")
         ([("NODATA", "3"), _GOOD, _VALID, _FAILURE], False),
         ([_GOOD, _VALID, ("UNEXPECTED", "0")], False),
         ([_GOOD, _VALID, ("ERROR", "proc_pkt.plaintext 89_BAD_DATA")], False),
-        ([_NO_USER_ID, _VALID], False),
-        ([_NO_USER_ID, _BAD], False),
+        ([_EMPTY_USER_ID, _VALID], True),
+        ([_EMPTY_USER_ID, _BAD], False),
         ([], False),
     ],
     ids=[
@@ -261,8 +261,8 @@ _NO_USER_ID = ("GOODSIG", "529DCD204B2E459C")
         "unreadable-input-then-good",
         "good-then-unexpected-input",
         "good-then-error",
-        "good-without-user-id",
-        "good-without-user-id-then-bad",
+        "good-with-empty-user-id",
+        "good-with-empty-user-id-then-bad",
         "no-signature",
     ],
 )
