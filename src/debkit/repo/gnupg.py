@@ -11,7 +11,6 @@ import tempfile
 import gnupg
 
 from debkit._env import child_env
-from debkit._escape import quote_brief
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -30,7 +29,9 @@ ARMOR_CHECKSUM_RE = re.compile(r"=[A-Za-z0-9+/]{4}")
 GPG_OPTIONS = ("--no-auto-key-retrieve", "--no-auto-key-locate", "--no-auto-key-import")
 # Verify reads no gpg.conf, whose `keyring` lines would add keys that authenticate; signing still
 # reads it for `default-key` -> [CRYPTO.md](CRYPTO.md#gpg).
-VERIFY_ARGS = ("--no-options",)
+# Status lines go to stdout, away from the log on stderr, which quotes text of the signature; the
+# last `--status-fd` wins over the one python-gnupg passes. Not for signing, whose output is there.
+VERIFY_ARGS = ("--no-options", "--status-fd", "1")
 
 # Under a text signature gpg hashes this many bytes of a line and ignores the rest: `MAX_LINELEN`
 # in its g10/textfilter.c, less its own line end -> [CRYPTO.md](CRYPTO.md#gpg)
@@ -45,39 +46,40 @@ _SIGNATURE_VERDICTS = frozenset({"GOODSIG", "BADSIG", "EXPSIG", "EXPKEYSIG", "RE
 # a bad signature, or signature input gpg could not read as it expected, refuses the message
 # even beside a good signature; not `FAILURE`, which gpg also reports for a missing key
 _REFUSING_STATUSES = frozenset({"BADSIG", "NODATA", "UNEXPECTED", "ERROR"})
+_STATUS_PREFIX = "[GNUPG:] "
 
 
 class _Verify(gnupg.Verify):  # type: ignore[misc]  # python-gnupg ships no types
-    """python-gnupg's verify result, also recording every status line gpg reported.
+    """The verdict of a verify run with `VERIFY_ARGS`, read from gpg's stdout.
 
-    python-gnupg's `valid` keeps the verdict of the last status line only, so a good signature
-    followed by one from a key outside the keyring read as refused.
+    python-gnupg reads status lines from stderr, where gpg's log quotes text of an unverified
+    signature, and ends a line at more bytes than gpg escapes, so a signature could forge one
+    -> [CRYPTO.md](CRYPTO.md#gpg). Its `valid` is never set here.
 
     Attributes:
-        statuses: Each status keyword and its value, in gpg's order.
-        unparsed: The status lines python-gnupg could not parse.
+        data: What gpg wrote to stdout, set by python-gnupg.
     """
 
-    def __init__(self, gpg: gnupg.GPG) -> None:
-        """Start a result with no status."""
-        super().__init__(gpg)
-        self.statuses: list[tuple[str, str]] = []
-        self.unparsed: list[str] = []
+    data: bytes = b""
 
     def handle_status(self, key: str, value: str) -> None:
-        """Record the status line, then let python-gnupg handle it."""
-        self.statuses.append((key, value))
-        # python-gnupg unpacks a verdict as `<key ID> <user ID>` and raises on one token, in its
-        # reader thread, which then drops every later line, a bad signature's included
-        try:
-            super().handle_status(key, value)
-        except ValueError:
-            self.unparsed.append(f"{key} {value}")
+        """Ignore a status line python-gnupg found on stderr: gpg writes none there."""
+
+    @property
+    def statuses(self) -> list[tuple[str, str]]:
+        """Each status keyword and its value, in gpg's order."""
+        # only at `\n`, the line end gpg escapes in a value; `splitlines` splits at more
+        lines = self.data.decode("latin-1").split("\n")
+        reported = [
+            line.removeprefix(_STATUS_PREFIX) for line in lines if line.startswith(_STATUS_PREFIX)
+        ]
+        return [(key, value) for key, _, value in (line.partition(" ") for line in reported)]
 
     def good_signers(self) -> list[str]:
-        """The user IDs of the good signatures, in gpg's order."""
+        """The user IDs of the good signatures, in gpg's order; one without any is left out."""
         # a GOODSIG value is `<long key ID> <user ID>`
-        return [value.partition(" ")[2] for key, value in self.statuses if key == "GOODSIG"]
+        signers = [value.partition(" ")[2] for key, value in self.statuses if key == "GOODSIG"]
+        return [signer for signer in signers if signer]
 
     def refusal(self) -> str | None:
         """Why gpg's report verifies nothing; None when it verifies.
@@ -85,8 +87,6 @@ class _Verify(gnupg.Verify):  # type: ignore[misc]  # python-gnupg ships no type
         A signature by a key outside the trusted keyring, by an expired or revoked key, or an
         expired signature is not good, yet does not cancel a good one -> [CRYPTO.md](CRYPTO.md#gpg).
         """
-        if self.unparsed:
-            return f"unparsed status {quote_brief(self.unparsed[0])}"
         refusing = [key for key, _ in self.statuses if key in _REFUSING_STATUSES]
         if refusing:
             return ", ".join(refusing)

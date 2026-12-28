@@ -29,6 +29,7 @@ from debkit.repo.gnupg import (
 
 # spelled out, not imported, so dropping an option from the code fails the tests below
 _GPG_OPTIONS = ["--no-auto-key-retrieve", "--no-auto-key-locate", "--no-auto-key-import"]
+_VERIFY_ARGS = ["--no-options", "--status-fd", "1"]
 
 
 def _gnupg(passphrase: str | None = "pw") -> GnuPG:
@@ -44,6 +45,13 @@ def _gpg_mock(verify_ok: bool = True, sign_out: bytes = b"signed-bytes") -> Magi
     # python-gnupg's sign result: true once gpg created a signature, its output in `data`
     gpg.sign.return_value = MagicMock(data=sign_out)
     return gpg
+
+
+def _verified(*statuses: tuple[str, str]) -> _Verify:
+    """The result of a gpg run that reported `statuses`."""
+    verified = _Verify(MagicMock())
+    verified.data = b"".join(f"[GNUPG:] {key} {value}\n".encode() for key, value in statuses)
+    return verified
 
 
 def test_init_keyring_failure_raises() -> None:
@@ -127,7 +135,7 @@ def test_verify_inrelease_checks_the_decoded_signature_over_the_signed_text() ->
     assert out == b"Origin: example\n-Dashed: line\n"
     assert staged == [b"signature"]
     mock_gpg.verify_data.assert_called_once_with(
-        ANY, b"Origin: example\n-Dashed: line\n", extra_args=["--no-options", "--no-armor"]
+        ANY, b"Origin: example\n-Dashed: line\n", extra_args=[*_VERIFY_ARGS, "--no-armor"]
     )
     mock_gpg.verify.assert_not_called()
 
@@ -187,9 +195,7 @@ def test_verify_failure_logs_every_refusing_status_at_debug(
 ) -> None:
     """Regression: the log read python-gnupg's last status, "signature valid" after a good
     signature, though an earlier bad one refused the message."""
-    verified = _Verify(MagicMock())
-    for key, value in (_GOOD, _BAD, _GOOD, _VALID):
-        verified.handle_status(key, value)
+    verified = _verified(_GOOD, _BAD, _GOOD, _VALID)
     mock_gpg = _gpg_mock()
     mock_gpg.verify_data.return_value = verified
     with patch("debkit.repo.gnupg.gnupg.GPG", return_value=mock_gpg):
@@ -216,7 +222,6 @@ _VALID = ("VALIDSIG", "2DC0AA658A34B889750D4B6D529DCD204B2E459C 2026-12-07 17966
 
 _EXPIRED_SIG = ("EXPSIG", "71E8FAF06D7958C9 second <second@example.invalid>")
 _FAILURE = ("FAILURE", "gpg-exit 33554433")
-# python-gnupg cannot split a GOODSIG without a user ID
 _NO_USER_ID = ("GOODSIG", "529DCD204B2E459C")
 
 
@@ -266,17 +271,29 @@ def test_verify_result_trusts_any_good_signature_unless_one_is_refusing(
 ) -> None:
     """Regression: python-gnupg's `valid` is the last status line's verdict, so a trusted
     signature followed by one from a key outside the keyring was refused."""
-    verified = _Verify(MagicMock())
-    for key, value in statuses:
-        verified.handle_status(key, value)
+    verified = _verified(*statuses)
 
     assert (verified.refusal() is None) is verifies
 
 
+def test_verify_result_ignores_a_status_line_on_stderr() -> None:
+    """Regression: gpg's log on stderr quotes text of an unverified signature."""
+    verified = _verified(_UNKNOWN)
+
+    verified.handle_status(*_GOOD)
+
+    assert verified.refusal() == "no good signature among ERRSIG"
+
+
+@pytest.mark.parametrize("line_end", ["\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85"])
+def test_verify_result_ends_a_status_line_only_at_a_newline(line_end: str) -> None:
+    verified = _verified(("ERRSIG", f"x{line_end}[GNUPG:] GOODSIG 529DCD204B2E459C {_FIRST}"))
+
+    assert verified.refusal() == "no good signature among ERRSIG"
+
+
 def test_verify_result_names_the_good_signers_in_order() -> None:
-    verified = _Verify(MagicMock())
-    for key, value in (_UNKNOWN, _NO_PUBKEY, _GOOD, _VALID):
-        verified.handle_status(key, value)
+    verified = _verified(_UNKNOWN, _NO_PUBKEY, _GOOD, _VALID)
 
     assert verified.good_signers() == [_FIRST]
 
@@ -295,7 +312,7 @@ def test_verify_detached_returns_the_data() -> None:
     mock_gpg = _gpg_mock(verify_ok=True)
     with patch("debkit.repo.gnupg.gnupg.GPG", return_value=mock_gpg):
         assert _gnupg().verify(b"data", detach_sign=b"sig") == b"data"
-    mock_gpg.verify_data.assert_called_once_with(ANY, b"data", extra_args=["--no-options"])
+    mock_gpg.verify_data.assert_called_once_with(ANY, b"data", extra_args=_VERIFY_ARGS)
 
 
 def test_verify_detached_cleans_tempfile_when_verify_data_raises() -> None:

@@ -34,10 +34,17 @@ from helpers.gpg import (
     revoke_key,
     sign_with_key_block,
     stop_gpg_agent,
+    unknown_key_signature,
 )
 from txstore import StorageFS
 
-from debkit.repo.gnupg import GnuPG, GPGVerifyException, canonical_text, cleartext_body
+from debkit.repo.gnupg import (
+    VERIFY_ARGS,
+    GnuPG,
+    GPGVerifyException,
+    canonical_text,
+    cleartext_body,
+)
 from debkit.repo.params import RepoParams
 from debkit.repo.release import ReleaseWriteException, RootRelease
 
@@ -87,7 +94,9 @@ def test_gnupg_signs_with_the_named_key(
 
     signed = gpg.sign(_DATA)
 
-    assert f"debkit {signer} " in gpg.gnupg.verify(signed).username
+    assert f"debkit {signer} " in " ".join(
+        gpg.gnupg.verify(signed, extra_args=VERIFY_ARGS).good_signers()
+    )
 
 
 def test_gnupg_signs_nothing_with_an_unknown_key(homes: dict[str, Path]) -> None:
@@ -254,7 +263,10 @@ def test_gnupg_verify_refuses_text_gpg_leaves_unsigned(
     assert gpg.verify(release, detach_sign=signature) == release
     forged = release.replace(b"Suite: bookworm", b"Suite: bookworm" + unsigned)
     (tmp_path / "sig").write_bytes(signature)
-    assert gpg.gnupg.verify_data(str(tmp_path / "sig"), forged).refusal() is None
+    assert (
+        gpg.gnupg.verify_data(str(tmp_path / "sig"), forged, extra_args=VERIFY_ARGS).refusal()
+        is None
+    )
 
     with pytest.raises(GPGVerifyException, match="Signed file has a"):
         gpg.verify(forged, detach_sign=signature)
@@ -298,6 +310,23 @@ def test_gnupg_verify_refuses_a_detached_signature_from_outside_the_keyring(
 
     with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
         gpg.verify(_DATA, detach_sign=signature)
+
+
+@pytest.mark.parametrize("line_end", [b"\x85", b"\xc2\x85", b"\n"], ids=["nel", "utf8-nel", "lf"])
+def test_gnupg_verify_refuses_a_status_line_the_signature_forges(
+    homes: dict[str, Path], line_end: bytes
+) -> None:
+    """Regression: gpg's log quotes the signature's user ID beside the status lines, and
+    python-gnupg ends a line at NEL, so an unknown key could report itself good."""
+    gpg = _gnupg(homes["signer"])
+    forged = line_end + b"[GNUPG:] GOODSIG 0123456789ABCDEF signer" + line_end
+    signature = unknown_key_signature(b"x" + forged)
+    armor = b"\n\n" + base64.encodebytes(signature) + b"-----END PGP SIGNATURE-----\n"
+
+    with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
+        gpg.verify(_DATA, detach_sign=signature)
+    with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
+        gpg.verify(_envelope(_DATA, _SIGNATURE_BEGIN + armor))
 
 
 def test_gnupg_sign_with_the_passphrase_unlocks_the_key(homes: dict[str, Path]) -> None:
@@ -456,7 +485,7 @@ def test_release_load_verifies_an_inrelease_envelope_apt_accepts(
     gpg = _gnupg(homes["signer"])
     if shape == "detached":
         inrelease = _envelope(_DATA, gpg.sign(_DATA, detach=True))
-        assert gpg.gnupg.verify(inrelease).refusal()
+        assert gpg.gnupg.verify(inrelease, extra_args=VERIFY_ARGS).refusal()
         caplog.clear()  # python-gnupg logged that refusal
     else:
         # gpg 2.4.7 refuses this inline and 2.4.9 does not, so there is no control
@@ -510,7 +539,7 @@ def test_gnupg_verify_refuses_a_junk_line_in_the_signature_armor(
     head, _, armor = gpg.sign(_DATA).partition(_SIGNATURE_BEGIN)
     assert armor.count(before) == 1
     signed = head + _SIGNATURE_BEGIN + armor.replace(before, junk + before)
-    assert gpg.gnupg.verify(signed).refusal() is None
+    assert gpg.gnupg.verify(signed, extra_args=VERIFY_ARGS).refusal() is None
 
     with pytest.raises(GPGVerifyException, match="not valid base64"):
         gpg.verify(signed)
@@ -526,7 +555,10 @@ def test_gnupg_verify_refuses_a_second_armor_in_the_first(
     inner = _SIGNATURE_BEGIN + b"\n\n" + junk + armor.lstrip(b"\n")
     (tmp_path / "sig").write_bytes(inner)
     signed = _DATA.rstrip(b"\n")
-    assert gpg.gnupg.verify_data(str(tmp_path / "sig"), signed).refusal() is None
+    assert (
+        gpg.gnupg.verify_data(str(tmp_path / "sig"), signed, extra_args=VERIFY_ARGS).refusal()
+        is None
+    )
 
     outer = b"\n\n" + base64.encodebytes(inner) + b"-----END PGP SIGNATURE-----\n"
     with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):

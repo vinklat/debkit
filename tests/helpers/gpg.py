@@ -108,6 +108,23 @@ def clearsign_with_keys(home: Path, data: bytes, *names: str, at: str | None = N
     return _gpg(home, *clock, "--clearsign", *users, data=data)
 
 
+def unknown_key_signature(user_id: bytes) -> bytes:
+    """A binary signature packet by a key no home holds, naming `user_id` as its signer.
+
+    Built by hand, since the gpg CLI takes no control character in a user ID. gpg looks the key up
+    before it checks the numbers, so they are made up.
+    """
+    created = b"\x05\x02" + (1_733_000_000).to_bytes(4, "big")
+    issuer = b"\x09\x10" + b"\xaa" * 8
+    signer = bytes([len(user_id) + 1, 28]) + user_id
+    number = (256).to_bytes(2, "big") + b"\x80" + b"\x01" * 31
+    hashed, unhashed = created + signer, issuer
+    # version 4, text signature, EdDSA, SHA-512
+    body = b"\x04\x01\x16\x0a" + len(hashed).to_bytes(2, "big") + hashed
+    body += len(unhashed).to_bytes(2, "big") + unhashed + b"\0\0" + number * 2
+    return b"\xc2\xff" + len(body).to_bytes(4, "big") + body
+
+
 def revoke_key(home: Path, name: str) -> None:
     """Revoke the key of `name` in `home` with the certificate gpg wrote when it made the key."""
     listing = _gpg(home, "--with-colons", "--list-keys", name).decode().splitlines()

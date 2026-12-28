@@ -53,11 +53,12 @@ Implemented by `GnuPG`, `cleartext_body`, and `canonical_text` in `repo/gnupg.py
 | `sign` creates no signature | Empty when gpg reports none created, as on a wrong passphrase, even though a failed clearsign prints its armor; `Release.save` refuses it → `ReleaseWriteException` (Write). |
 | Key retrieval | gpg runs with `--no-auto-key-retrieve`, `--no-auto-key-locate`, and `--no-auto-key-import`, so no gpg run fetches, locates, or imports a key, whatever a config file says; for verify they back up `--no-options` below. |
 | Verify and `gpg.conf` | Verify runs with `--no-options`, so a `keyring` or `primary-keyring` line in the home's `gpg.conf` adds no key that authenticates; only the trusted keyring does. |
+| gpg status lines in `verify` | Read from gpg's stdout (`--status-fd 1`) and split only at `\n`, which gpg escapes in a value. Its log on stderr quotes the user ID an unverified signature names, and python-gnupg ends a line there at more bytes than gpg escapes, so a signature could forge a `GOODSIG`. |
 | gpg version | `--no-auto-key-import` needs the GnuPG minimum → [SETUP.md](SETUP.md#prerequisites-and-install); an older gpg rejects it when `GnuPG` opens, before any verify or sign → `GPGVerifyException` (Read). |
 | Keyring cannot be loaded | → `GPGVerifyException` (Read). |
 | The `gpg` binary cannot be run | python-gnupg raises `OSError` → `GPGVerifyException` (Read). |
 | Several signatures | Valid when at least one is a good signature from the trusted keyring and none is bad; one by a key outside the keyring, by an expired or revoked key, or an expired signature neither verifies nor cancels a good one. gpg may stop at a signature whose key is missing before it checks the next one. |
-| `verify`, gpg reports unreadable or unexpected signature input (`NODATA`, `UNEXPECTED`, `ERROR`), or a status line python-gnupg cannot parse | → `GPGVerifyException` (Read), even beside a good signature. |
+| `verify`, gpg reports unreadable or unexpected signature input (`NODATA`, `UNEXPECTED`, `ERROR`) | → `GPGVerifyException` (Read), even beside a good signature. |
 | `verify`, text gpg may verify only in part: a line over `MAX_SIGNED_LINE` (19 993 bytes, a CR included), a NUL, or a CR that does not end a line | → `GPGVerifyException` (Read), before gpg runs. Under a text signature gpg ignores the rest of such a line and the NUL and CR bytes at its end, so unsigned text would read as signed. |
 | gpg's closing `FAILURE` status | Does not refuse: gpg also reports it for a signature by a key outside the keyring. |
 | `verify`, invalid signature or malformed signed message | → `GPGVerifyException` (Read). |
