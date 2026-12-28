@@ -274,6 +274,32 @@ def test_packages_load_again_reads_the_same_files(tmp_path: Path, first: str) ->
     assert len(pkgs) == 1
 
 
+@pytest.mark.parametrize(
+    ("flat", "key", "listed"),
+    [
+        (False, "main/binary-amd64/Packages", True),
+        (False, "main/binary-amd64/Packages.gz", True),
+        (False, "main/binary-amd64/Packages.xz", True),
+        (False, "main/binary-amd64/Packages.zst", False),
+        (False, "main/binary-amd64/Packages.diff/Index", False),
+        (False, "main/binary-amd64/Release", False),
+        (False, "main/binary-arm64/Packages.gz", False),
+        (False, "contrib/binary-amd64/Packages.gz", False),
+        (True, "Packages.gz", True),
+        (True, "Sources.gz", False),
+    ],
+)
+def test_packages_is_listed_reads_only_the_release(flat: bool, key: str, listed: bool) -> None:
+    """A listed file counts whether storage holds it or not, so nothing is probed."""
+    pkgs = _new_packages(params=make_params(flat=flat))
+    root = MagicMock(spec=Release)
+    root.digests = {key: {}}
+
+    assert pkgs.is_listed(root, "main", "amd64") is listed
+
+    _storage(pkgs).exists.assert_not_called()
+
+
 def test_packages_find_packages_file_raises_when_release_empty() -> None:
     pkgs = _new_packages()
     root = MagicMock(spec=Release)

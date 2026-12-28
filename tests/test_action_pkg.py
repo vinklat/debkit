@@ -1609,6 +1609,37 @@ def test_insert_into_a_flat_index_the_load_left_out(
     assert "Inserted 1 packages." in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("archs", [("arm64", "riscv64"), ("riscv64", "arm64")])
+def test_insert_of_a_changes_into_undeclared_archs_of_a_flat_index(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], archs: tuple[str, str]
+) -> None:
+    """Each arch slot joins the one index an earlier `.deb` of the upload already changed."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    index = gzip.decompress(_OLD_INDEX)
+    (root / "Packages").write_bytes(index)
+    (root / "Release").write_text(
+        "Origin: x\nArchitectures: amd64\n"
+        f"SHA256:\n {hashlib.sha256(index).hexdigest()} {len(index)} Packages\n"
+    )
+    incoming = tmp_path / "in"
+    incoming.mkdir()
+    changes = f"Format: 1.8\nArchitecture: {' '.join(archs)}\nChecksums-Sha256:\n"
+    for arch in archs:
+        data = make_deb(f"Package: new-{arch}\nVersion: 1\nArchitecture: {arch}\n".encode())
+        (incoming / f"new_1_{arch}.deb").write_bytes(data)
+        changes += f" {hashlib.sha256(data).hexdigest()} {len(data)} new_1_{arch}.deb\n"
+    (incoming / "up.changes").write_text(changes)
+    target = ["--target-url", f"fs://{root} /", "--skip-verify-gpg"]
+    upload = ["--changes-filename", "up.changes", "--incoming-url", f"fs://{incoming}"]
+
+    ActionInsert(parse_cli([*target, "insert", *upload])).insert()
+
+    names = re.findall(r"^Package: (\S+)$", (root / "Packages").read_text(), re.MULTILINE)
+    assert names == ["old", *(f"new-{arch}" for arch in archs)]
+    assert "Inserted 2 packages." in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("held", [True, False], ids=["held-index", "no-index"])
 def test_insert_of_a_changes_into_an_unnamed_component_keeps_each_package(
     tmp_path: Path, held: bool

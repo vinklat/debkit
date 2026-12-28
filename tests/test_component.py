@@ -407,6 +407,20 @@ def test_container_for_maps_a_binary_arch_to_packages(arch: str) -> None:
     assert container_for(arch) is Packages
 
 
+@pytest.mark.parametrize(
+    ("arch", "listed"), [("amd64", True), (SOURCE_ARCH, True), ("arm64", False)]
+)
+def test_component_lists_index_asks_the_container_of_the_arch(arch: str, listed: bool) -> None:
+    comp = _component()
+    _root_release(comp).digests = {
+        "main/binary-amd64/Packages.gz": {},
+        "main/source/Sources.xz": {},
+        "contrib/binary-arm64/Packages.gz": {},
+    }
+
+    assert comp.lists_index(arch) is listed
+
+
 def test_component_insert_pkg_refuses_the_read_only_source_index() -> None:
     """A mirrored `Sources` index is read-only, so the insert is refused, not written."""
     comp = _component()
