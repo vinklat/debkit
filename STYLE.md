@@ -108,7 +108,7 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
 | Digests | Reuse txstore's `ChecksumOpen` for in-flight calculation → [CRYPTO.md](CRYPTO.md#checksums). |
 | Lookups | Avoid repeated full scans when a stable key lookup is available. |
 | Remote-sized input | A lookup over remote Release fields or keys stays linear in their total length: walk a key by `/` segment; never slice a key at every `/` or try each name in turn. |
-| Signature check | Split, canonicalize, and decode a signed message line by line, never into a list of its lines: it is unverified, and short lines make such a list take tens of times its size. |
+| Signature check | Never split a signed message into a list of its lines; walk the lines lazily or work on the whole buffer: it is unverified, and short lines make such a list take tens of times its size. |
 
 ## Maintenance
 

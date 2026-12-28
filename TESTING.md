@@ -95,7 +95,7 @@ not copied here.
 | Remove index ownership | In a flat layout, in a directory and at the root, `remove` drops a stanza naming a root Release file, held or not, or a Release-listed index, and keeps the file → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Validation | Every documented boundary rule, success and failure. |
 | Crypto GPG | GPG verify and sign paths and the skip-verify branches. |
-| Crypto root signatures | A refused `InRelease` is refused with and without a good `Release.gpg`, and a refused `Release.gpg` beside a good `InRelease` → [CRYPTO.md](CRYPTO.md#gpg). |
+| Crypto root signatures | A root Release load fails on an `InRelease` that does not verify, with and without a good `Release.gpg`, and on a `Release.gpg` that does not verify beside a good `InRelease` → [CRYPTO.md](CRYPTO.md#gpg). |
 | Crypto signature armor | Each armor decoding rule, success and failure, and the exact text and signature gpg gets → [CRYPTO.md](CRYPTO.md#gpg). |
 | Crypto real gpg | `tests/test_gnupg_real.py` on throwaway homes from `tests/helpers/gpg.py`: clearsigned and detached, tampered data, right and wrong passphrase, and the message framing `GnuPG.verify` refuses. |
 | Crypto signed text | Each rule on text gpg may verify only in part, success and failure; with real gpg, the last byte of the longest accepted line is signed, and text it would leave unsigned beside a good signature is refused in a `Release` and an `InRelease` → [CRYPTO.md](CRYPTO.md#gpg). |

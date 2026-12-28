@@ -335,13 +335,20 @@ Either the source made the file wrong, or someone changed it on the server or on
 again later; if it stays, tell the repository's owner. Do not turn GPG verification off to get past
 it.
 
-If it is your own repository and the message says `a line longer than gpg verifies`, an `insert` or
-`remove` by an older debkit may have saved it, as with hundreds of components. If that was the last
-change, undo it with `debkit revert` → [Transaction history](#transaction-history). debkit now
-refuses such a change with `Can't write repository.` and leaves the repository as it was.
+If `Can't read repository.` comes with `a line longer than gpg verifies` and the repository is your
+own, an `insert` or `remove` by an older debkit may have saved it that way, as with hundreds of
+components. Undo that change with `revert` in the storage that holds the broken file: after a failed
+`sync` that is the source, not your mirror. Name that storage with `--target-url`, and check with
+`log` and `revert --dry-run` first: `revert` undoes the last change there, so any later one, also to
+another dist, goes first and has to be made again → [Transaction history](#transaction-history).
+
+**`Can't write repository.`** with `a line longer than gpg verifies` means that debkit refused such
+a change before saving it. The repository is as it was, so do not revert anything: use fewer or
+shorter component names, or put the packages in another dist.
 
 When the message starts with `Changes: malformed signed file:`, the fault is in the `.changes` file
-you passed to `insert`, not in the repository: sign or copy the upload again.
+you passed to `insert`, not in the repository: sign or copy the upload again. If you set
+`DEBKIT_CHANGES_SHA256`, set it to the digest of the new file.
 
 **`Distrustful object.`** with `Release and InRelease carry different content.` means that the two
 files are out of step, as when the source is being updated. Try again later; if it stays, tell the
