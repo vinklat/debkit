@@ -88,7 +88,8 @@ not copied here.
 | Insert pool object pass | Identical bytes into another dist pass, and so does a re-insert after `check --fix` deleted a corrupt object no index records → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Write index forms | On a real root, componented and flat, no Release entry describes the old content of an index a save changed, and other indices keep their entries → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
 | Write uncompressed form | A loaded index's listed uncompressed form not held is refreshed and not written; a started index writes it → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
-| Write other forms | A held `.zst` and an `.xz` not held are unlisted for a loaded index, and both, not held, for a started one → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
+| Write other forms, loaded index | A save of a loaded index unlists a held `.zst` and an `.xz` not held → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
+| Write other forms, started index | A save starting an index unlists a listed `.zst` and `.xz`, neither held → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
 | Remove shared root | On a real root holding another dist, `remove` keeps a payload it lists, deletes one only the own dist lists, and keeps every payload while its index is missing → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Remove shared payload | On a real root, `remove` keeps a payload another loaded index still lists, `check` then finds nothing missing, and removing the last stanza deletes it → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Remove unselected index | On a real componented root, `remove` keeps a payload listed by an own index of an unselected component, a nested one, an undeclared architecture, or `source`, and deletes it while that index is absent → [VALIDATION.md](VALIDATION.md#index-selection). |
