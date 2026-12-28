@@ -1890,6 +1890,24 @@ def test_check_never_deletes_what_an_index_in_an_unsupported_form_lists(
     assert _objects(tmp_path) == held
 
 
+@pytest.mark.parametrize("suffix", [".zst", "."], ids=["zst", "empty-ext"])
+def test_check_fix_keeps_the_payloads_of_a_dist_whose_index_has_no_readable_form(
+    tmp_path: Path, suffix: str
+) -> None:
+    """Regression: `Packages.` was no index of the other dist, so its payloads were orphans."""
+    write_dist(tmp_path, detached_signature=True)
+    write_dist(tmp_path, "trixie", {"bar": "1"})
+    index = tmp_path / "dists/trixie/main/binary-amd64/Packages.gz"
+    index.rename(index.with_name(f"Packages{suffix}"))
+    release = tmp_path / "dists/trixie/Release"
+    release.write_text(release.read_text().replace("Packages.gz", f"Packages{suffix}"))
+    held = _objects(tmp_path)
+
+    assert _check_action(StorageFS(str(tmp_path)), fix=True).check() is True
+
+    assert _objects(tmp_path) == held
+
+
 def test_check_fix_cannot_repair_a_missing_payload(tmp_path: Path) -> None:
     _write_tree(tmp_path, "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     (tmp_path / "pool/main/f/foo/foo_2_amd64.deb").unlink()

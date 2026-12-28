@@ -50,10 +50,10 @@ _BINARY_DIR = rf"{re.escape(BINARY_DIR_PREFIX)}(?P<arch>[^/]+)"
 _SOURCE_DIR = re.escape(SOURCE_ARCH)
 
 # a binary or source index below its component, `binary-<arch>/Packages[.<ext>]` or
-# `source/Sources[.<ext>]`
+# `source/Sources[.<ext>]`; `<ext>` may be empty, as `packages.compressed_forms` reads a form
 _INDEX_TAIL = (
     rf"(?:{_BINARY_DIR}/{re.escape(BINARY_INDEX_NAME)}"
-    rf"|{_SOURCE_DIR}/{re.escape(SOURCE_INDEX_NAME)})(?:\.[^/]+)?"
+    rf"|{_SOURCE_DIR}/{re.escape(SOURCE_INDEX_NAME)})(?:\.[^/]*)?"
 )
 
 # a listed index key read without component names: its head is everything before the index

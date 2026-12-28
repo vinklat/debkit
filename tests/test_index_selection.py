@@ -640,12 +640,13 @@ def test_ends_in_index_dir_matches_a_trailing_index_directory(name: str, expecte
     [
         ("main/binary-amd64/Packages", "main", "amd64"),
         ("main/binary-amd64/Packages.xz", "main", "amd64"),
+        ("main/binary-amd64/Packages.", "main", "amd64"),
         ("updates/main/binary-arm64/Packages", "updates/main", "arm64"),
         ("main/debug/source/Sources.gz", "main/debug", None),
         # the tail holds one `/`, so a key reads its head before the last two segments
         ("main/binary-amd64/binary-s390x/Packages", "main/binary-amd64", "s390x"),
     ],
-    ids=["binary", "compressed", "slash-head", "nested-source", "index-dir-head"],
+    ids=["binary", "compressed", "empty-ext", "slash-head", "nested-source", "index-dir-head"],
 )
 def test_parse_listed_index_reads_the_head_and_arch_before_the_index_tail(
     key: str, head: str, arch: str | None
