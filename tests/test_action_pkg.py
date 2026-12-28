@@ -1116,6 +1116,7 @@ def test_insert_starting_an_index_unlists_the_forms_it_did_not_write(
     repo = RepoRW(StorageFS(str(root)), make_params(verify_digests=True))
     repo.load()
     assert {key for key in repo.release.digests if key.startswith(index)} == {index, f"{index}.gz"}
+    assert (root / "dists/bookworm" / index).exists()
     assert [pkg.fields["Package"] for pkg in repo.get_packages()] == ["baz"]
 
 

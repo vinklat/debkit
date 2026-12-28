@@ -8,6 +8,7 @@ inside one transaction. Rules are owned by [STYLE.md](../../STYLE.md#layers) (ac
 [VALIDATION.md](../../VALIDATION.md#package-pattern-matching) (pattern rules),
 [VALIDATION.md](../../VALIDATION.md#field-names) (field names compared),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which index files load),
+[VALIDATION.md](../../VALIDATION.md#repository-index-paths) (index forms a save writes),
 [VALIDATION.md](../../VALIDATION.md#index-selection) (which payloads are deleted),
 [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics) (no-match semantics),
 [STORAGE.md](../../STORAGE.md#construction) (redirect scope, missing target),
@@ -43,6 +44,9 @@ is in [examples.md](../guides/examples.md#remove-packages).
   listed by every binary arch index, and only when no index `remove` consults still lists it →
   [VALIDATION.md](../../VALIDATION.md#index-selection). The rewritten indices reach storage only
   through `target.save()`, and only when the diff is non-empty.
+- `target.save()` leaves no root Release entry describing the old content of an index it changed: it
+  may refresh or unlist the entry of a form it does not write, and an unlisted file stays in storage
+  → [VALIDATION.md](../../VALIDATION.md#repository-index-paths).
 - The target URL may name fewer components than the Release lists, and `Architectures` fewer
   architectures. When no loaded index of a componented layout still lists a dropped payload,
   `RepoRW._unloaded_payloads()` loads every index storage holds that the first load left out or
@@ -73,15 +77,16 @@ is in [examples.md](../guides/examples.md#remove-packages).
 `tests/test_argtypes.py` covers pattern parsing, length, and compilation; `tests/test_action_pkg.py`
 covers the no-match `ActionException`, a missing target left uncreated, the transaction wiring, a
 peer's removal committed while the run waited for the lock, a removal that leaves an unlisted
-per-arch `Release` untouched, with and without digest verification, and one discarded because an
-unselected component does not load; `tests/test_packages.py` covers `Packages.remove()`, a pattern
-key in any case, and its filename-safety check; `tests/test_repo_rw.py` removes an `all` payload
-from a real `StorageFS`, keeps a payload another loaded or unloaded index still lists, one another
-dist lists, and an index a flat stanza names, deletes nothing while a held index does not load, and
-lists no storage in a flat layout; `tests/test_action.py` covers that only a target opened with a
-`GnuPG` follows redirects, the note `recorded_write` leaves for each transaction outcome, and the
-`Transaction closed.` log; `tests/test_cli_main.py` covers the dispatch without `create_path`, how
-the CLI reports the notes and the Lock group a lock timeout exits through →
+per-arch `Release` untouched, with and without digest verification, one that leaves no Release entry
+of the old index, and one discarded because an unselected component does not load;
+`tests/test_packages.py` covers `Packages.remove()`, a pattern key in any case, and its
+filename-safety check; `tests/test_repo_rw.py` removes an `all` payload from a real `StorageFS`,
+keeps a payload another loaded or unloaded index still lists, one another dist lists, and an index a
+flat stanza names, deletes nothing while a held index does not load, and lists no storage in a flat
+layout; `tests/test_action.py` covers that only a target opened with a `GnuPG` follows redirects,
+the note `recorded_write` leaves for each transaction outcome, and the `Transaction closed.` log;
+`tests/test_cli_main.py` covers the dispatch without `create_path`, how the CLI reports the notes
+and the Lock group a lock timeout exits through →
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
 [TESTING.md](../../TESTING.md#required-coverage).
 
@@ -91,6 +96,7 @@ the CLI reports the notes and the Lock group a lock timeout exits through →
   [VALIDATION.md](../../VALIDATION.md#package-pattern-matching),
   [VALIDATION.md](../../VALIDATION.md#field-names),
   [VALIDATION.md](../../VALIDATION.md#index-loading),
+  [VALIDATION.md](../../VALIDATION.md#repository-index-paths),
   [VALIDATION.md](../../VALIDATION.md#index-selection),
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics),
   [STORAGE.md](../../STORAGE.md#construction), [STORAGE.md](../../STORAGE.md#transactions),
