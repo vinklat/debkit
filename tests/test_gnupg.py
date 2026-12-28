@@ -366,6 +366,16 @@ def test_sign_returns_the_bytes_gpg_wrote() -> None:
         assert _gnupg().sign(b"payload") == signed
 
 
+def test_sign_refuses_a_message_verify_would_refuse() -> None:
+    """gpg's dash-escaping took a line that fitted over the limit."""
+    signed = make_clearsigned(b"- -" + b"x" * 19_991 + b"\n")
+    with (
+        patch("debkit.repo.gnupg.gnupg.GPG", return_value=_gpg_mock(sign_out=signed)),
+        pytest.raises(PartlyVerifiedTextError, match="once signed it has a line longer"),
+    ):
+        _gnupg().sign(b"-" + b"x" * 19_991 + b"\n")
+
+
 @pytest.mark.parametrize(("passphrase", "sent"), [("", None), (None, None), ("pw", "pw")])
 def test_sign_sends_no_passphrase_when_empty(passphrase: str | None, sent: str | None) -> None:
     """An empty passphrase must not reach gpg, which would read the data's first line as one."""

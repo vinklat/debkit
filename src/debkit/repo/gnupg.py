@@ -414,7 +414,7 @@ class GnuPG:
             detach: Detach signature. Defaults to False.
 
         Raises:
-            PartlyVerifiedTextError: `verify` would refuse the text, so it is not signed.
+            PartlyVerifiedTextError: `verify` would refuse the text, or the message signed inline.
 
         Returns:
             The signature as gpg wrote it, bytes so a clearsigned body keeps the encoding it
@@ -442,4 +442,7 @@ class GnuPG:
         # `str()` would decode with python-gnupg's latin-1 default, and an encode back to UTF-8
         # then changes every non-ASCII byte of the signed body
         data_out: bytes = signed_data.data
+        # gpg escapes a line that starts with `-` or `From `, which can take it over the limit
+        if not detach and (reason := _partly_verified_reason(data_out)):
+            raise PartlyVerifiedTextError(f"once signed it has {reason}")
         return data_out

@@ -42,6 +42,7 @@ from debkit.repo.gnupg import (
     VERIFY_ARGS,
     GnuPG,
     GPGVerifyException,
+    PartlyVerifiedTextError,
     canonical_text,
     cleartext_body,
 )
@@ -443,6 +444,19 @@ def test_gnupg_verify_undoes_dash_escaping_gpg_applied(homes: dict[str, Path]) -
     assert b"\n- -Dashed: line\n" in signed
 
     assert gpg.verify(signed) == cleartext_body(signed) == data
+
+
+@pytest.mark.parametrize("start", [b"-", b"From "])
+def test_gnupg_signs_only_an_escaped_line_that_verifies(
+    homes: dict[str, Path], start: bytes
+) -> None:
+    """Escaping adds two bytes to the line, and `verify` checks the message with them."""
+    gpg = _gnupg(homes["signer"])
+    longest = start.ljust(19_991, b"x") + b"\n"
+    assert gpg.verify(gpg.sign(longest)) == longest
+
+    with pytest.raises(PartlyVerifiedTextError, match="once signed"):
+        gpg.sign(start.ljust(19_992, b"x") + b"\n")
 
 
 def test_gnupg_verify_crlf_signed_message_returns_the_canonical_body(

@@ -52,6 +52,7 @@ Implemented by `GnuPG`, `cleartext_body`, and `canonical_text` in `repo/gnupg.py
 | `sign` encoding | A clearsigned body keeps the encoding it was signed in. |
 | `sign` creates no signature | Empty when gpg reports none created, as on a wrong passphrase, even though a failed clearsign prints its armor; `Release.save` refuses it → `ReleaseWriteException` (Write). |
 | `sign`, text `verify` would refuse as partly verified | Refused before gpg runs, since no later load would accept it; `Release.save` → `ReleaseWriteException` (Write). |
+| `sign`, a clearsigned message `verify` would refuse as partly verified | Refused the same way after gpg ran: escaping a line that starts with `-` or `From ` adds two bytes, which can take it over the limit. |
 | Key retrieval | gpg runs with `--no-auto-key-retrieve`, `--no-auto-key-locate`, and `--no-auto-key-import`, so no gpg run fetches, locates, or imports a key, whatever a config file says; for verify they back up `--no-options` below. |
 | Verify and `gpg.conf` | Verify runs with `--no-options`, so a `keyring` or `primary-keyring` line in the home's `gpg.conf` adds no key that authenticates; only the trusted keyring does. |
 | gpg status lines in `verify` | Read from gpg's stdout (`--status-fd 1`) and split only at `\n`, which gpg escapes in a value. Its log on stderr quotes the user ID an unverified signature names, and python-gnupg ends a line there at more bytes than gpg escapes, so a signature could forge a `GOODSIG`. |
