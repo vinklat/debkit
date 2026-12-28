@@ -53,6 +53,8 @@ Restructuring a user would not see.
 | `IndexKind` value object owning the arch directory, index name, container class, and writability, replacing the `SOURCE_ARCH` comparisons | A second index kind is written, or `insert` of source packages starts | [STRUCTURE.md](STRUCTURE.md#dependencies) |
 | `insert` reads each `.deb` control from the stored copy after its `.changes` digest check, so the index stanza and the verified payload come from one read | The pool key no longer needs the control before the transfer | [CRYPTO.md](CRYPTO.md#verification-failures) |
 | `Layout` value object (componented, flat, rootless flat) owning the index prefix, component slot, component Release, `Components` field, pool-key rules, and a flat layout's one index shared by every arch slot under the empty arch, replacing the `is_flat`/`is_real_dist` branches and the identity dedup in `Component.containers()` | A new layout is added, or the `IndexKind` work starts | [VALIDATION.md](VALIDATION.md#repository-index-paths) |
+| `GnuPG.verify` split into an inline and a detached method, and `RootRelease._verify_gpg` with it, instead of the optional `detach_sign` that selects the mode | A second production caller of `GnuPG.verify`, or a rule only a detached `Release.gpg` needs | [CRYPTO.md](CRYPTO.md#gpg) |
+| Cleartext message parsing (`cleartext_body`, `canonical_text`, the armor decoding) moved out of `repo/gnupg.py` into its own module with its own format error | A third caller of `cleartext_body` outside `repo/gnupg.py`, or another signed file format is read | [STRUCTURE.md](STRUCTURE.md#layout) |
 
 ## Known deviations
 

@@ -27,21 +27,22 @@ Implemented by `GnuPG`, `cleartext_body`, and `canonical_text` in `repo/gnupg.py
 
 | Operation | Behavior |
 | -- | -- |
-| `cleartext_body(data)` | The signed body of one cleartext message as gpg canonicalizes it, without checking the signature: trailing spaces, tabs, and CR stripped from every line, each line newline-terminated, armor headers dropped, dash-escaping undone. gpg authenticates nothing else. |
-| Trailing empty lines | `canonical_text`, and so `cleartext_body`, drops them, though gpg signs them: they carry nothing in a deb822 file, so an `InRelease` whose signer left a blank line before `-----BEGIN PGP SIGNATURE-----` matches its `Release`. |
+| `cleartext_body(data)` | The signed body of one cleartext message, without checking the signature: trailing spaces, tabs, and CR stripped from every line, each line newline-terminated, message headers dropped, dash-escaping undone. The signature covers nothing else. |
+| Trailing empty lines | `canonical_text`, and so `cleartext_body`, drops them, though the signature covers them: they carry nothing in a deb822 file, so an `InRelease` whose signer left a blank line before `-----BEGIN PGP SIGNATURE-----` matches its `Release`. |
 | Trailing empty lines and trust | Dropping only removes text, so no unsigned byte is added. |
 | `cleartext_body` encoding | Works on bytes, so the body keeps its encoding. |
 | `canonical_text(data)` | `data` with the line canonicalization of `cleartext_body`, so a detached `Release` compares with an `InRelease` body. |
-| `verify(data)` | Inline `InRelease` verification; returns `cleartext_body(data)`. |
+| `verify(data)` | `InRelease` verification: its signature is decoded and verified as a detached one over the signed text, as apt does; returns `cleartext_body(data)`. gpg never parses the message, since its own cleartext parser refuses files apt accepts and accepts files apt refuses. |
+| Signed text gpg gets from `verify(data)` | The body of `cleartext_body` with its trailing empty lines kept and no newline after the last line. |
+| Signature armor in `verify(data)` | Decoded by debkit: optional `Name: value` headers with a non-empty value, an empty line, strict base64, and an optional checksum line, empty lines after the headers ignored; the checksum is `=` and four base64 characters, whose value is not checked, since the signature authenticates the content. |
+| Decoded signature in `verify(data)` | gpg reads it as binary only (`--no-armor`), so one that is itself armored → `GPGVerifyException` (Read), as apt refuses it. |
 | `verify(data, detach_sign)` | Detached `Release` + `Release.gpg` verification; returns `data`. The signature is staged in a `tempfile.NamedTemporaryFile` removed when its context exits, even when staging it fails, because `python-gnupg` needs a path on disk. |
+| `Release.gpg` format in `verify(data, detach_sign)` | gpg reads it itself, armored or binary, and skips text around an armor and some junk inside it. apt may refuse such a file, but does not read it beside an `InRelease` that verifies, as in the nginx repository, whose `Release.gpg` is binary. |
 | Root Release load | Fetches every root `Release`, `Release.gpg`, and `InRelease` present once and keeps their bytes and digests → [Verification order](#verification-order). |
-| Root Release load, GPG verification on | Checks the inline and the detached form alike when both are present, since `sync` mirrors both. |
-| Root Release load, `InRelease` that `verify` refuses beside a verified `Release.gpg` | Loads with a warning, whatever the refusal except the framing in the next row, since gpg refuses cleartext envelopes apt accepts; the body comparison below still applies. |
-| Root Release load, the same `InRelease` with framing `cleartext_body` refuses | → `GPGVerifyException` (Read). |
+| Root Release load, GPG verification on | Each of the inline and the detached form present must verify, and neither stands in for the other, since `sync` mirrors both and apt prefers `InRelease`. |
 | Root Release load, `Release.gpg` without `Release` | Signs nothing: skipped with a warning, so it is neither fetched nor mirrored. |
 | Root Release load, GPG verification on, neither `Release.gpg` nor `InRelease` present | → `ReleaseReadException` (Read). |
 | Root Release load, `InRelease` and `Release` both present | With GPG verification on, the `InRelease` body differs from `canonical_text` of the `Release` → `ChecksumException` (Distrustful): freshness reads one form, `sync` mirrors both, and apt prefers `InRelease`. |
-| Mirrored `InRelease` with a refused signature | `sync` copies it as served, so apt clients of the mirror judge its signature themselves; one the source repairs later → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Signature mode | `RootRelease.signature_mode` is the one place the GPG switch and the `GnuPG` combine: `VERIFY_AND_SIGN` (switch on, `GnuPG` set), `READ_SIGNED_UNVERIFIED` (switch on, no `GnuPG`: the `sync` target), `OFF` (`--skip-verify-gpg`). |
 | Root Release load in `READ_SIGNED_UNVERIFIED` or `OFF` | No signature file is required, and an `InRelease` it parses is read through `cleartext_body`, unverified; `READ_SIGNED_UNVERIFIED` parses `InRelease` over a `Release` without `Release.gpg`, as the verified source does. |
 | Root Release save | Writes the layout's root `Release` from `indices_path()` whichever form the load read, then signs it into `InRelease` and `Release.gpg` or removes both; a per-component Release is never signed. |
@@ -50,16 +51,22 @@ Implemented by `GnuPG`, `cleartext_body`, and `canonical_text` in `repo/gnupg.py
 | `sign(data, detach=False)` | Returns the signature (inline or detached) used when writing Release metadata, as the bytes gpg wrote. |
 | `sign` encoding | A clearsigned body keeps the encoding it was signed in. |
 | `sign` creates no signature | Empty when gpg reports none created, as on a wrong passphrase, even though a failed clearsign prints its armor; `Release.save` refuses it → `ReleaseWriteException` (Write). |
+| `sign`, text `verify` would refuse as partly verified | Refused before gpg runs, since no later load would accept it; `Release.save` → `ReleaseWriteException` (Write). |
+| `sign`, a clearsigned message `verify` would refuse as partly verified | Refused after gpg ran, since escaping a line that starts with `-` or `From ` adds two bytes, which can take it over the limit; `Release.save` → `ReleaseWriteException` (Write). |
 | Key retrieval | gpg runs with `--no-auto-key-retrieve`, `--no-auto-key-locate`, and `--no-auto-key-import`, so no gpg run fetches, locates, or imports a key, whatever a config file says; for verify they back up `--no-options` below. |
 | Verify and `gpg.conf` | Verify runs with `--no-options`, so a `keyring` or `primary-keyring` line in the home's `gpg.conf` adds no key that authenticates; only the trusted keyring does. |
+| gpg status lines in `verify` | Read from gpg's stdout (`--status-fd 1`) and split only at `\n`, which gpg escapes in a value. Its log on stderr quotes the user ID an unverified signature names, and python-gnupg ends a line there at more bytes than gpg escapes, so a signature could forge a `GOODSIG`. |
 | gpg version | `--no-auto-key-import` needs the GnuPG minimum → [SETUP.md](SETUP.md#prerequisites-and-install); an older gpg rejects it when `GnuPG` opens, before any verify or sign → `GPGVerifyException` (Read). |
 | Keyring cannot be loaded | → `GPGVerifyException` (Read). |
 | The `gpg` binary cannot be run | python-gnupg raises `OSError` → `GPGVerifyException` (Read). |
 | Several signatures | Valid when at least one is a good signature from the trusted keyring and none is bad; one by a key outside the keyring, by an expired or revoked key, or an expired signature neither verifies nor cancels a good one. gpg may stop at a signature whose key is missing before it checks the next one. |
-| `verify`, gpg reports unreadable or unexpected signature input (`NODATA`, `UNEXPECTED`, `ERROR`), or a status line python-gnupg cannot parse | → `GPGVerifyException` (Read), even beside a good signature. |
+| `verify`, gpg reports unreadable or unexpected signature input (`NODATA`, `UNEXPECTED`, `ERROR`) | → `GPGVerifyException` (Read), even beside a good signature. |
+| `verify`, text gpg may verify only in part: a line over `MAX_SIGNED_LINE` (19 993 bytes, a CR included), a NUL, or a CR that does not end a line | → `GPGVerifyException` (Read), before gpg runs. Under a text signature gpg ignores the rest of such a line and the NUL and CR bytes at its end, so unsigned text would read as signed. |
+| `verify`, scope of the partly verified text check | The whole `Release` or `InRelease` as served, dash-escaping and armor included, whatever the signature type, though a binary signature covers every byte. |
 | gpg's closing `FAILURE` status | Does not refuse: gpg also reports it for a signature by a key outside the keyring. |
 | `verify`, invalid signature or malformed signed message | → `GPGVerifyException` (Read). |
-| Non-blank text after `-----END PGP SIGNATURE-----`, an unescaped `-` body line, or an armor header that is not `Name: value` with a letters-only name and a non-empty value | → `GPGVerifyException` (Read). |
+| Non-blank text after `-----END PGP SIGNATURE-----`, an unescaped `-` body line, or a message header that is not `Name: value` with a letters-only name and a non-empty value | → `GPGVerifyException` (Read). |
+| `verify(data)`, signature armor in any other format than the Signature armor row, as with a junk line gpg would skip | → `GPGVerifyException` (Read). |
 
 ## Checksums
 
@@ -142,16 +149,15 @@ what an older Release no longer lists.
 | `insert --deb-filename` payload | No manifest lists it, so it is never verified. |
 | `insert` signed `.changes` | Parsed from its `cleartext_body`; its signature is not verified, so `--changes-sha256` is the only check on the file. |
 | `insert` trust in the incoming storage | Trusted like `--deb-filename` input: whoever can write it can publish, since an unpinned `.changes` only shows the upload is consistent with itself. Pin `--changes-sha256` from a channel the uploader cannot write; uploader signatures → [ROADMAP.md](ROADMAP.md#features). |
-| `insert` `.changes` with malformed armor | → `ChangesException` (Read). |
+| `insert` `.changes`, malformed signed message | → `ChangesException` (Read). |
 | Corrupted target indices during `sync` | Logged, target reset, sync proceeds and copies every selected index again → [VALIDATION.md](VALIDATION.md#index-selection); a reset target lists no package for `--verify-existing` to check. |
-| GPG verification | Refusals and the `InRelease` fallback → [GPG](#gpg). |
+| GPG verification | Refusals → [GPG](#gpg). |
 
 ## Implementation rules
 
 - Stream payloads; never load a package only to digest it → [STYLE.md](STYLE.md#performance).
 - A verification failure stops the operation with a typed exception; never degrade to a warning
-  outside the cases in [Verification failures](#verification-failures) and the `InRelease` fallback
-  → [GPG](#gpg).
+  outside the cases in [Verification failures](#verification-failures).
 - Use txstore's digest helpers for normalization and comparison and `repo/hashes.py` for hash-block
   parsing; callers do not reimplement them.
 

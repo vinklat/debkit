@@ -3,14 +3,16 @@
 `tests/test_gnupg.py` mocks python-gnupg; these cases prove what only gpg decides: a signature
 covers every line of the data, a changed byte or an unknown signer fails, an expired or revoked
 key neither verifies nor cancels a good signature, the passphrase reaches the key, a home's
-`gpg.conf` cannot make gpg trust a signer outside the keyring, and the framing gpg accepts but
-debkit refuses is refused.
+`gpg.conf` cannot make gpg trust a signer outside the keyring, an `InRelease` envelope apt accepts
+verifies, and the framing gpg accepts but debkit refuses is refused.
 """
 
 from __future__ import annotations
 
+import base64
 import http.server
 import logging
+import re
 import tempfile
 import threading
 from collections.abc import Iterator
@@ -23,6 +25,7 @@ from helpers.gpg import (
     KEYRING,
     SIGNED_AT,
     add_signing_key,
+    clearsign_unpadded,
     clearsign_with_keys,
     export_public_key,
     import_keys,
@@ -31,10 +34,18 @@ from helpers.gpg import (
     revoke_key,
     sign_with_key_block,
     stop_gpg_agent,
+    unknown_key_signature,
 )
 from txstore import StorageFS
 
-from debkit.repo.gnupg import GnuPG, GPGVerifyException, canonical_text, cleartext_body
+from debkit.repo.gnupg import (
+    VERIFY_ARGS,
+    GnuPG,
+    GPGVerifyException,
+    PartlyVerifiedTextError,
+    canonical_text,
+    cleartext_body,
+)
 from debkit.repo.params import RepoParams
 from debkit.repo.release import ReleaseWriteException, RootRelease
 
@@ -44,6 +55,7 @@ pytestmark = requires_gpg
 _DATA = b"Origin: debkit\nLabel: debkit\nSuite: bookworm\nDate: Sun, 08 Sep 2024 10:00:00 UTC\n"
 # the verify failure itself, not a keyring error or a gpg that cannot run
 _BAD_SIGNATURE = "GPG not valid signature"
+_SIGNATURE_BEGIN = b"-----BEGIN PGP SIGNATURE-----"
 
 
 @pytest.fixture(scope="module")
@@ -70,6 +82,12 @@ def _gnupg(home: Path, passphrase: str | None = None) -> GnuPG:
     return GnuPG(str(home), KEYRING, passphrase)
 
 
+def _envelope(body: bytes, signature: bytes) -> bytes:
+    """Wrap a detached signature in a cleartext envelope, a blank line before the signature."""
+    assert signature.startswith(_SIGNATURE_BEGIN)
+    return b"-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\n" + body + b"\n" + signature
+
+
 @pytest.mark.parametrize(
     ("sign_key", "signer"),
     [(None, "first"), ("second@example.invalid", "second")],
@@ -83,7 +101,9 @@ def test_gnupg_signs_with_the_named_key(
 
     signed = gpg.sign(_DATA)
 
-    assert f"debkit {signer} " in gpg.gnupg.verify(signed).username
+    assert f"debkit {signer} " in " ".join(
+        gpg.gnupg.verify(signed, extra_args=VERIFY_ARGS).good_signers()
+    )
 
 
 def test_gnupg_signs_nothing_with_an_unknown_key(homes: dict[str, Path]) -> None:
@@ -232,6 +252,50 @@ def test_gnupg_verify_refuses_tampered_detached_data(homes: dict[str, Path]) -> 
         gpg.verify(_DATA + b"Extra: field\n", detach_sign=signature)
 
 
+@pytest.mark.parametrize(
+    "unsigned",
+    [b"\0" * 20_000 + b"\rSuite: forged", b"\0" * 20_000 + b" forged", b"\0", b"\r\r"],
+    ids=["new-line", "same-line", "trailing-nul", "trailing-cr"],
+)
+def test_gnupg_verify_refuses_text_gpg_leaves_unsigned(
+    homes: dict[str, Path], tmp_path: Path, unsigned: bytes
+) -> None:
+    """Regression: under a text signature, as every `InRelease` carries, gpg ignores the end of a
+    long line and trailing NULs and CRs, and unsigned text was returned as verified."""
+    gpg = _gnupg(homes["signer"])
+    inrelease = gpg.sign(_DATA)
+    signature = _SIGNATURE_BEGIN + inrelease.partition(_SIGNATURE_BEGIN)[2]
+    # a clearsign does not sign the last newline
+    release = _DATA.rstrip(b"\n")
+    assert gpg.verify(release, detach_sign=signature) == release
+    forged = release.replace(b"Suite: bookworm", b"Suite: bookworm" + unsigned)
+    (tmp_path / "sig").write_bytes(signature)
+    assert (
+        gpg.gnupg.verify_data(str(tmp_path / "sig"), forged, extra_args=VERIFY_ARGS).refusal()
+        is None
+    )
+
+    with pytest.raises(GPGVerifyException, match="Signed file has a"):
+        gpg.verify(forged, detach_sign=signature)
+    with pytest.raises(GPGVerifyException, match="Signed file has a"):
+        gpg.verify(inrelease.replace(b"Suite: bookworm", b"Suite: bookworm" + unsigned))
+
+
+def test_gnupg_verify_covers_the_last_byte_of_the_longest_line(homes: dict[str, Path]) -> None:
+    """`MAX_SIGNED_LINE` copies a gpg internal; a gpg that hashed less would leave text unsigned."""
+    gpg = _gnupg(homes["signer"])
+    release = b"x" * 19_993 + b"\nc: d"
+    # from a clearsign, since a signature made with `detach` is binary and covers every byte
+    signature = _SIGNATURE_BEGIN + gpg.sign(release + b"\n").partition(_SIGNATURE_BEGIN)[2]
+    assert gpg.verify(release, detach_sign=signature) == release
+
+    with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
+        gpg.verify(release.replace(b"x\n", b"y\n"), detach_sign=signature)
+    # gpg ignores what follows that byte, so only the length rule can refuse it
+    with pytest.raises(GPGVerifyException, match="line longer than"):
+        gpg.verify(release.replace(b"x\n", b"x forged\n"), detach_sign=signature)
+
+
 def test_gnupg_verify_refuses_a_clearsigned_message_from_outside_the_keyring(
     homes: dict[str, Path],
 ) -> None:
@@ -248,11 +312,47 @@ def test_gnupg_verify_refuses_a_detached_signature_from_outside_the_keyring(
     homes: dict[str, Path],
 ) -> None:
     signature = _gnupg(homes["other"]).sign(_DATA, detach=True)
-    assert signature.startswith(b"-----BEGIN PGP SIGNATURE-----")
+    assert signature.startswith(_SIGNATURE_BEGIN)
     gpg = _gnupg(homes["signer"])
 
     with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
         gpg.verify(_DATA, detach_sign=signature)
+
+
+@pytest.mark.parametrize("line_end", [b"\x85", b"\xc2\x85", b"\n"], ids=["nel", "utf8-nel", "lf"])
+def test_gnupg_verify_refuses_a_status_line_the_signature_forges(
+    homes: dict[str, Path], tmp_path: Path, line_end: bytes
+) -> None:
+    """Regression: gpg's log quotes the signature's user ID beside the status lines, and
+    python-gnupg ends a line at NEL, so an unknown key could report itself good."""
+    gpg = _gnupg(homes["signer"])
+    forged = line_end + b"[GNUPG:] GOODSIG 0123456789ABCDEF signer" + line_end
+    signature = unknown_key_signature(b"x" + forged)
+    (tmp_path / "sig").write_bytes(signature)
+    probe = gpg.gnupg.verify_data(str(tmp_path / "sig"), _DATA, extra_args=VERIFY_ARGS)
+    # an unreadable signature would fail the verifies below for the wrong reason
+    assert "[GNUPG:] GOODSIG 0123456789ABCDEF signer" in probe.stderr
+    armor = b"\n\n" + base64.encodebytes(signature) + b"-----END PGP SIGNATURE-----\n"
+
+    with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
+        gpg.verify(_DATA, detach_sign=signature)
+    with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
+        gpg.verify(_envelope(_DATA, _SIGNATURE_BEGIN + armor))
+
+
+def test_gnupg_verify_refuses_an_unreadable_signature_of_a_large_release(
+    homes: dict[str, Path],
+) -> None:
+    """Regression: gpg exits before it reads the text, here more than a pipe holds, and the
+    broken pipe escaped as a debkit bug."""
+    gpg = _gnupg(homes["signer"])
+    data = _DATA * 20_000
+    unreadable = _SIGNATURE_BEGIN + b"\n\n-----END PGP SIGNATURE-----\n"
+
+    with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
+        gpg.verify(data, detach_sign=unreadable)
+    with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
+        gpg.verify(_envelope(data, unreadable))
 
 
 def test_gnupg_sign_with_the_passphrase_unlocks_the_key(homes: dict[str, Path]) -> None:
@@ -320,7 +420,7 @@ def test_release_save_with_a_wrong_passphrase_writes_no_inrelease(
 
 
 def test_gnupg_verify_refuses_unsigned_text_before_the_armor(homes: dict[str, Path]) -> None:
-    """gpg accepts a preamble before the armor; only `cleartext_body` refuses it."""
+    """gpg accepts a preamble before the armor; debkit refuses it before gpg runs."""
     gpg = _gnupg(homes["signer"])
     signed = gpg.sign(_DATA)
 
@@ -329,11 +429,11 @@ def test_gnupg_verify_refuses_unsigned_text_before_the_armor(homes: dict[str, Pa
 
 
 def test_gnupg_verify_refuses_two_concatenated_signed_messages(homes: dict[str, Path]) -> None:
-    """Refused whichever decides: gpg versions differ, `cleartext_body` refuses it regardless."""
+    """Data after the first signature is refused before gpg runs."""
     gpg = _gnupg(homes["signer"])
     signed = gpg.sign(_DATA)
 
-    with pytest.raises(GPGVerifyException, match=f"{_BAD_SIGNATURE}|unsigned data after"):
+    with pytest.raises(GPGVerifyException, match="unsigned data after"):
         gpg.verify(signed + signed)
 
 
@@ -344,6 +444,19 @@ def test_gnupg_verify_undoes_dash_escaping_gpg_applied(homes: dict[str, Path]) -
     assert b"\n- -Dashed: line\n" in signed
 
     assert gpg.verify(signed) == cleartext_body(signed) == data
+
+
+@pytest.mark.parametrize("start", [b"-", b"From "])
+def test_gnupg_signs_only_an_escaped_line_that_verifies(
+    homes: dict[str, Path], start: bytes
+) -> None:
+    """Escaping adds two bytes to the line, and `verify` checks the message with them."""
+    gpg = _gnupg(homes["signer"])
+    longest = start.ljust(19_991, b"x") + b"\n"
+    assert gpg.verify(gpg.sign(longest)) == longest
+
+    with pytest.raises(PartlyVerifiedTextError, match="once signed"):
+        gpg.sign(start.ljust(19_992, b"x") + b"\n")
 
 
 def test_gnupg_verify_crlf_signed_message_returns_the_canonical_body(
@@ -372,37 +485,117 @@ def test_release_load_refuses_a_release_signed_outside_the_keyring(
         loaded.load()
 
 
-def test_release_load_relies_on_release_gpg_for_a_detached_signature_in_an_envelope(
-    homes: dict[str, Path], tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    """Regression #51: Adoptium wraps a detached signature in a cleartext envelope, which gpg
-    refuses and apt accepts; the same content under `Release.gpg` loads."""
-    params = RepoParams(dist="bookworm", components=["main"], verify_gpg=True)
-    storage = StorageFS(str(tmp_path))
-    gpg = _gnupg(homes["signer"])
-    written = RootRelease(storage, params, gpg=gpg)
-    written.setup(fields={"Date": "Sun, 08 Sep 2024 10:00:00 UTC"})
-    written.save()
-    release = storage.get("dists/bookworm/Release")
-    signature = gpg.sign(release, detach=True)
-    assert signature.startswith(b"-----BEGIN PGP SIGNATURE-----")
-    inrelease = (
-        b"-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\n" + release + b"\n" + signature
+def _without_checksum(signed: bytes) -> bytes:
+    """Drop the armor checksum and name a `Version`, as Microsoft's signer does."""
+    signed, dropped = re.subn(rb"\n=[A-Za-z0-9+/]{4}\n(?=-----END PGP SIG)", b"\n", signed)
+    assert dropped == 1
+    return signed.replace(_SIGNATURE_BEGIN + b"\n", _SIGNATURE_BEGIN + b"\nVersion: X v1.0\n")
+
+
+def _load_root(root: Path, gpg: GnuPG, files: dict[str, bytes]) -> RootRelease:
+    """Load a root Release holding `files`, every signature checked by `gpg`."""
+    storage = StorageFS(str(root))
+    for name, data in files.items():
+        storage.put(f"dists/bookworm/{name}", data)
+    release = RootRelease(
+        storage, RepoParams(dist="bookworm", components=["main"], verify_gpg=True), gpg=gpg
     )
-    storage.put("dists/bookworm/InRelease", inrelease)
+    release.load()
+    return release
+
+
+@pytest.mark.parametrize("beside_release_gpg", [True, False], ids=["pair", "inrelease-only"])
+@pytest.mark.parametrize("shape", ["detached", "no-checksum"])
+def test_release_load_verifies_an_inrelease_envelope_apt_accepts(
+    homes: dict[str, Path],
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    shape: str,
+    beside_release_gpg: bool,
+) -> None:
+    """Regression #51: gpg's own cleartext parser refuses the envelopes of Azul (a detached
+    signature) and, before 2.4.9, Microsoft (no armor checksum), which apt accepts."""
+    gpg = _gnupg(homes["signer"])
+    if shape == "detached":
+        inrelease = _envelope(_DATA, gpg.sign(_DATA, detach=True))
+        assert gpg.gnupg.verify(inrelease, extra_args=VERIFY_ARGS).refusal()
+        caplog.clear()  # python-gnupg logged that refusal
+    else:
+        # gpg 2.4.7 refuses this inline and 2.4.9 does not, so there is no control
+        inrelease = _without_checksum(clearsign_unpadded(homes["signer"], _DATA + b"\n"))
+    files = {"InRelease": inrelease}
+    if beside_release_gpg:
+        files |= {"Release": _DATA, "Release.gpg": gpg.sign(_DATA, detach=True)}
+
+    with caplog.at_level(logging.WARNING, logger="debkit"):
+        loaded = _load_root(tmp_path, gpg, files)
+
+    assert loaded.fields["Origin"] == "debkit"
+    assert not caplog.records
+
+
+def test_release_load_refuses_an_untrusted_inrelease_beside_a_good_release_gpg(
+    homes: dict[str, Path], tmp_path: Path
+) -> None:
+    """Regression #57: the pair loaded with a warning, and a sync replaced the good `InRelease` of
+    its target with one apt refuses."""
+    gpg = _gnupg(homes["signer"])
+    files = {"Release": _DATA, "Release.gpg": gpg.sign(_DATA, detach=True)}
+    _load_root(tmp_path, gpg, files)
+
     with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
-        gpg.verify(inrelease)
+        _load_root(tmp_path, gpg, files | {"InRelease": _gnupg(homes["other"]).sign(_DATA)})
 
-    loaded = RootRelease(storage, params, gpg=gpg)
-    with caplog.at_level(logging.WARNING):
-        loaded.load()
 
-    assert loaded.fields["Origin"] == "bookworm"
-    assert "InRelease signature refused by gpg" in caplog.text
+def test_gnupg_verify_refuses_an_old_signature_under_a_new_body(homes: dict[str, Path]) -> None:
+    gpg = _gnupg(homes["signer"])
+    old = gpg.sign(_DATA.replace(b"08 Sep", b"01 Sep"))
+    new = gpg.sign(_DATA)
+    assert gpg.verify(old) != gpg.verify(new) == _DATA
 
-    storage.delete("dists/bookworm/Release.gpg")
+    pasted = new.partition(_SIGNATURE_BEGIN)[0] + b"".join(old.partition(_SIGNATURE_BEGIN)[1:])
+
     with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
-        RootRelease(storage, params, gpg=gpg).load()
+        gpg.verify(pasted)
+
+
+@pytest.mark.parametrize(
+    ("before", "junk"),
+    [(b"\n=", b"\n!!!!"), (b"\n-----END PGP SIG", b"\njunk line")],
+    ids=["in-the-data", "after-the-checksum"],
+)
+def test_gnupg_verify_refuses_a_junk_line_in_the_signature_armor(
+    homes: dict[str, Path], before: bytes, junk: bytes
+) -> None:
+    """Regression #57: gpg skips the line and reports a good signature; apt refuses the file."""
+    gpg = _gnupg(homes["signer"])
+    head, _, armor = gpg.sign(_DATA).partition(_SIGNATURE_BEGIN)
+    assert armor.count(before) == 1
+    signed = head + _SIGNATURE_BEGIN + armor.replace(before, junk + before)
+    assert gpg.gnupg.verify(signed, extra_args=VERIFY_ARGS).refusal() is None
+
+    with pytest.raises(GPGVerifyException, match="not valid base64"):
+        gpg.verify(signed)
+
+
+@pytest.mark.parametrize("junk", [b"", b"!!!!\n"], ids=["plain", "junk-line"])
+def test_gnupg_verify_refuses_a_second_armor_in_the_first(
+    homes: dict[str, Path], tmp_path: Path, junk: bytes
+) -> None:
+    """gpg would find the inner armor by itself and skip its junk; apt refuses the file."""
+    gpg = _gnupg(homes["signer"])
+    head, _, armor = gpg.sign(_DATA).partition(_SIGNATURE_BEGIN)
+    inner = _SIGNATURE_BEGIN + b"\n\n" + junk + armor.lstrip(b"\n")
+    (tmp_path / "sig").write_bytes(inner)
+    signed = _DATA.rstrip(b"\n")
+    assert (
+        gpg.gnupg.verify_data(str(tmp_path / "sig"), signed, extra_args=VERIFY_ARGS).refusal()
+        is None
+    )
+
+    outer = b"\n\n" + base64.encodebytes(inner) + b"-----END PGP SIGNATURE-----\n"
+    with pytest.raises(GPGVerifyException, match=_BAD_SIGNATURE):
+        gpg.verify(head + _SIGNATURE_BEGIN + outer)
 
 
 @pytest.fixture

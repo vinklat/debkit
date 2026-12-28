@@ -230,7 +230,7 @@ def test_parse_reads_a_clearsigned_file_through_its_signed_body() -> None:
 
 def test_parse_malformed_clearsigned_file_raises() -> None:
     blob = b"-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\n" + _CHANGES_BLOB
-    with pytest.raises(ChangesException, match="malformed signed file"):
+    with pytest.raises(ChangesException, match="malformed signed file: Signed message"):
         Changes(_storage_with(blob)).parse(blob)
 
 

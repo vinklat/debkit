@@ -302,49 +302,56 @@ checks what a name resolves to, so an allowed host pointing inside your network 
 
 A repository signs its `Release` in one or both of two ways: `Release.gpg` is a separate signature
 of the `Release` file, and `InRelease` is a copy of the `Release` with the signature inside. Unless
-you turn GPG verification off, debkit checks every one it finds. When both are there, `Release.gpg`
-has the last word on trust, and the two files must say the same → [CRYPTO.md](../../CRYPTO.md#gpg):
+you turn GPG verification off, debkit checks every one it finds, and each must be good. An
+`InRelease` must also say the same as a `Release` beside it → [CRYPTO.md](../../CRYPTO.md#gpg):
 
-| `Release.gpg` | `InRelease` signature | `InRelease` content | Result |
-| -- | -- | -- | -- |
-| good | good | same as `Release` | read |
-| good | refused | same as `Release` | read, with a warning |
-| good | good or refused | differs from `Release` | stops: `Distrustful object.` |
-| good | good or refused | malformed, as with text after the signature | stops: `Can't read repository.` |
-| refused | any | any | stops: `Can't read repository.` |
+| Signatures | `InRelease` content | Result |
+| -- | -- | -- |
+| all good | same as `Release`, or only one of `Release` and `InRelease` exists | read |
+| all good | differs from `Release` | stops: `Distrustful object.` |
+| one refused, or an `InRelease` malformed, as with text after the signature | any | stops: `Can't read repository.` |
+| none | — | stops: `Can't read repository.` |
 
-With only one of the two, that signature must be good, and an `InRelease` must still say the same as
-a `Release` beside it, or debkit stops with `Distrustful object.` With neither signature, debkit
-stops with `Can't read repository.` Every command that reads a repository follows these rules,
-except for the target of a `sync`, which is read unverified. A `sync` that stops leaves the target
-unchanged.
-
-**The warning.** gpg refused the `InRelease` signature, so debkit relies on `Release.gpg` and goes
-on. Often gpg refuses a file layout that apt accepts, but the `InRelease` may also be signed with a
-key that has expired or is missing from your trusted keyring; import a missing key first. The second
-message is one log line, wrapped here:
-
-```text
-WARNING gpg returned a non-zero error code: 1
-WARNING dists/bookworm/InRelease signature refused by gpg, and apt may refuse it too; its content
-matches the Release verified by dists/bookworm/Release.gpg.
-```
-
-The packages are still verified, but the `InRelease` is copied as it is, so run `apt-get update`
-against the mirror once to see whether apt accepts it. If apt refuses it, the source has to repair
-it, and your next `sync` copies the repaired file →
-[VALIDATION.md](../../VALIDATION.md#index-selection).
+Every command that reads a repository follows these rules, except for the target of a `sync`, which
+is read unverified. A `sync` that stops leaves the target unchanged.
 
 **`Can't read repository.`** with `GPG not valid signature!` most often means that the signing key
 is missing from the trusted keyring or has expired. Import the repository's current key, the way the
 [quick start](../../README.md#quick-start) does. gpg's own reason is logged at debug level, where
-`ERRSIG` usually means a missing key, `EXPKEYSIG` an expired one, and `BADSIG` a changed file. With
-only an `InRelease`, `ERRSIG`, `BADSIG`, or `NODATA` can also mean a file layout that apt accepts
-and gpg refuses, which no key fixes:
+`ERRSIG` usually means a missing key, `EXPKEYSIG` an expired one, and `BADSIG` a changed file:
 
 ```bash
 debkit --log-level DEBUG sync
 ```
+
+`NODATA`, or a `Broken pipe` error in place of a reason, means that gpg could not read the
+signature, as when `Release.gpg` is cut short or is an HTML page. Importing a key does not help
+there, nor with `BADSIG`: try again later, and if it stays, tell the repository's owner. Do not turn
+GPG verification off to get past it.
+
+**`Can't read repository.`** with a message about the `Signed file`, `Signed message`, or
+`Signature armor` means that the signed file itself is at fault, so importing a key does not help.
+Either the source made the file wrong, or someone changed it on the server or on the way to you. Try
+again later; if it stays, tell the repository's owner. Do not turn GPG verification off to get past
+it.
+
+If `Can't read repository.` comes with `a line longer than gpg verifies` and the repository is your
+own, an `insert` or `remove` by an older debkit may have saved it that way, as with hundreds of
+components. Undo that change with `revert` in the storage that holds the broken file: after a failed
+`sync` that is the source, not your mirror. Name that storage with `--target-url`. `revert` undoes
+the last change there, so any later one, also to another dist, goes first and has to be made again.
+`log` and `revert --dry-run` show only when each change was made, so after each `revert` run
+`debkit list` on the broken dist, and stop once it works →
+[Transaction history](#transaction-history).
+
+**`Can't write repository.`** with `a line longer than gpg verifies` means that debkit refused such
+a change before saving it. The repository is as it was, so do not revert anything: use fewer or
+shorter component names, or put the packages in another dist.
+
+When the message starts with `Changes: malformed signed file:`, the fault is in the `.changes` file
+you passed to `insert`, not in the repository: sign or copy the upload again. If you set
+`DEBKIT_CHANGES_SHA256`, set it to the digest of the new file, taken where the file was signed, not
+from the incoming storage.
 
 **`Distrustful object.`** with `Release and InRelease carry different content.` means that the two
 files are out of step, as when the source is being updated. Try again later; if it stays, tell the

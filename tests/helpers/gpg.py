@@ -87,6 +87,17 @@ def sign_with_key_block(home: Path, data: bytes) -> bytes:
     return _gpg(home, "--clearsign", "--include-key-block", data=data)
 
 
+def clearsign_unpadded(home: Path, data: bytes) -> bytes:
+    """Clearsign `data` so that the signature's base64 ends without `=` padding, as Microsoft's
+    does: a notation varies the signature's length."""
+    for length in range(12):
+        notation = f"n@example.invalid={'x' * length}"
+        signed = _gpg(home, "--clearsign", "--sig-notation", notation, data=data)
+        if b"=\n=" not in signed:
+            return signed
+    raise AssertionError("no unpadded signature")
+
+
 def clearsign_with_keys(home: Path, data: bytes, *names: str, at: str | None = None) -> bytes:
     """Clearsign `data` once with each key of `home` that `names` names, in that order.
 
@@ -95,6 +106,23 @@ def clearsign_with_keys(home: Path, data: bytes, *names: str, at: str | None = N
     clock = ["--faked-system-time", at] if at else []
     users = [arg for name in names for arg in ("--local-user", name)]
     return _gpg(home, *clock, "--clearsign", *users, data=data)
+
+
+def unknown_key_signature(user_id: bytes) -> bytes:
+    """A binary signature packet by a key no home holds, naming `user_id` as its signer.
+
+    Built by hand, since the gpg CLI takes no control character in a user ID. gpg looks the key up
+    before it checks the numbers, so they are made up.
+    """
+    created = b"\x05\x02" + (1_733_000_000).to_bytes(4, "big")
+    issuer = b"\x09\x10" + b"\xaa" * 8
+    signer = bytes([len(user_id) + 1, 28]) + user_id
+    number = (256).to_bytes(2, "big") + b"\x80" + b"\x01" * 31
+    hashed, unhashed = created + signer, issuer
+    # version 4, text signature, EdDSA, SHA-512
+    body = b"\x04\x01\x16\x0a" + len(hashed).to_bytes(2, "big") + hashed
+    body += len(unhashed).to_bytes(2, "big") + unhashed + b"\0\0" + number * 2
+    return b"\xc2\xff" + len(body).to_bytes(4, "big") + body
 
 
 def revoke_key(home: Path, name: str) -> None:

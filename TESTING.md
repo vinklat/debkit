@@ -95,10 +95,17 @@ not copied here.
 | Remove index ownership | In a flat layout, in a directory and at the root, `remove` drops a stanza naming a root Release file, held or not, or a Release-listed index, and keeps the file → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Validation | Every documented boundary rule, success and failure. |
 | Crypto GPG | GPG verify and sign paths and the skip-verify branches. |
-| Crypto `InRelease` fallback | A refused `InRelease` signature loads with a warning beside a verified `Release.gpg`, and is refused with a different body, malformed framing, or no `Release.gpg`; a `Release.gpg` that fails is refused beside a good `InRelease` → [CRYPTO.md](CRYPTO.md#gpg). |
-| Crypto real gpg | `tests/test_gnupg_real.py` on throwaway homes from `tests/helpers/gpg.py`: clearsigned and detached, tampered data, right and wrong passphrase, and the armor framing `cleartext_body` refuses. |
+| Crypto root signatures | A root Release load fails on an `InRelease` that does not verify, with and without a good `Release.gpg`, and on a `Release.gpg` that does not verify beside a good `InRelease` → [CRYPTO.md](CRYPTO.md#gpg). |
+| Crypto signature armor | Each armor decoding rule, success and failure, and the exact text and signature gpg gets → [CRYPTO.md](CRYPTO.md#gpg). |
+| Crypto real gpg | `tests/test_gnupg_real.py` on throwaway homes from `tests/helpers/gpg.py`: clearsigned and detached, tampered data, right and wrong passphrase, and the message framing `GnuPG.verify` refuses. |
+| Crypto signed text | Each rule on text gpg may verify only in part, success and failure; with real gpg, the last byte of the longest accepted line is signed, and text it would leave unsigned beside a good signature is refused in a `Release` and an `InRelease` → [CRYPTO.md](CRYPTO.md#gpg). |
+| Crypto signing text | Text `verify` would refuse as partly verified is refused before gpg signs it, and the save writes no signature; a line gpg's escaping takes over the limit is refused, and the longest that stays within it verifies → [CRYPTO.md](CRYPTO.md#gpg). |
+| Crypto signature check memory | Checking the signature of a file of many short lines takes memory that stays a small multiple of its size: headers, body, armor, and the lines after the signature → [STYLE.md](STYLE.md#performance). |
+| Crypto status lines | A status line on stderr, or behind a line end other than `\n`, is ignored; with real gpg, a signature by an unknown key whose user ID holds a `GOODSIG` line is refused as a `Release.gpg` and in an `InRelease` → [CRYPTO.md](CRYPTO.md#gpg). |
 | Crypto real gpg keyring | A signer outside the keyring, and a home whose `gpg.conf` would retrieve or import its key or add a keyring holding it. |
-| Crypto real gpg fallback | A detached signature in a cleartext envelope, with and without `Release.gpg` → [CRYPTO.md](CRYPTO.md#gpg). |
+| Crypto real gpg envelopes | An `InRelease` holding a detached signature or no armor checksum, which gpg can refuse inline, verifies with and without `Release.gpg` → [CRYPTO.md](CRYPTO.md#gpg). |
+| Crypto real gpg refusals | An `InRelease` signed outside the keyring beside a good `Release.gpg`, with an old signature, with a junk armor line gpg skips, or with a second armor in the first is refused → [CRYPTO.md](CRYPTO.md#gpg). |
+| Crypto real gpg large text | An unreadable signature of a text larger than a pipe holds is refused, as a `Release.gpg` and in an `InRelease` → [CRYPTO.md](CRYPTO.md#gpg). |
 | Crypto checksums | The checksum source order `Repo.verify_checksum` walks; hash-block parsing and `HexDigests` in `repo/hashes.py`. |
 | Crypto freshness | Each Release freshness rule. |
 
