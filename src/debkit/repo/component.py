@@ -308,15 +308,6 @@ class Component:
         """
         return [path for packages in self.containers() for path in packages.get_indices_paths()]
 
-    def setup(self, archs: list[str]) -> None:
-        """Setup the component.
-
-        Args:
-            archs: The list of architectures.
-        """
-        for arch in archs:
-            self.packages[arch] = self._new_slot(arch)
-
     def _new_slot(self, arch: str) -> Packages:
         """Get a fresh container for `arch`, or the one a flat layout already holds.
 

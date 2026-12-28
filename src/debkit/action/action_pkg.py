@@ -292,6 +292,7 @@ class ActionInsert(ActionPkgWrite):
                 in the target.
             ChecksumException: If a transferred `.deb` does not match its `.changes` digest,
                 or is larger than the `Size` it lists.
+            ComponentException: If an index the insert would change exists but does not load.
         """
         # process deb files
         changes: Changes | None = None
@@ -320,6 +321,8 @@ class ActionInsert(ActionPkgWrite):
                     )
                 package = debfile_obj.get_package()
                 archs = self._target_archs(filename, package, binary_archs)
+                # part of the state before the insert, so the diff reports only the new package
+                target_before.update(self.target_repo.load_unloaded(self.component, archs))
 
                 pool_key = package.get_filename()
                 held = self.target_repo.held_digests(pool_key)

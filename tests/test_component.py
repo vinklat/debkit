@@ -377,16 +377,8 @@ def test_component_remove_pkg_returns_false_when_only_the_source_container_is_lo
 
 
 # ---------------------------------------------------------------------------
-# setup / insert_pkg
+# insert_pkg
 # ---------------------------------------------------------------------------
-
-
-def test_component_setup_creates_packages_per_arch() -> None:
-    comp = _component()
-    with patch("debkit.repo.component.Packages") as PackagesCls:
-        PackagesCls.side_effect = lambda *a, **kw: MagicMock()
-        comp.setup(["amd64", "arm64"])
-    assert set(comp.packages) == {"amd64", "arm64"}
 
 
 def test_component_insert_pkg_on_unknown_arch_creates_packages() -> None:
@@ -413,16 +405,6 @@ def test_container_for_maps_the_source_arch_to_sources() -> None:
 @pytest.mark.parametrize("arch", ["amd64", "arm64", "all"])
 def test_container_for_maps_a_binary_arch_to_packages(arch: str) -> None:
     assert container_for(arch) is Packages
-
-
-def test_component_setup_builds_a_sources_container_for_the_source_arch() -> None:
-    """`Packages.setup` names its file through the layout, so a binary container would
-    write a binary index into the canonical `Sources` path the next load cannot parse.
-    """
-    comp = _component()
-    comp.setup([SOURCE_ARCH])
-
-    assert isinstance(comp.packages[SOURCE_ARCH], Sources)
 
 
 def test_component_insert_pkg_refuses_the_read_only_source_index() -> None:
