@@ -9,6 +9,7 @@ together. Rules are owned by [STYLE.md](../../STYLE.md#layers) (action layer),
 [VALIDATION.md](../../VALIDATION.md#filename-safety) (upload names),
 [VALIDATION.md](../../VALIDATION.md#field-names) (control and `.changes` field names),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which index files load),
+[VALIDATION.md](../../VALIDATION.md#repository-index-paths) (index forms a save writes),
 [CRYPTO.md](../../CRYPTO.md#verification-failures) (`.changes` and payload digests),
 [VALIDATION.md](../../VALIDATION.md#object-sizes) (payload size caps),
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups) (exit groups),
@@ -61,6 +62,9 @@ is in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
 - `transfer_from` is the only path that writes package content; index files (`Packages`, `Release`,
   and its signatures) are emitted by `target.save()` only when the diff is non-empty →
   [CRYPTO.md](../../CRYPTO.md#gpg).
+- `target.save()` leaves no root Release entry describing the old content of an index it changed: it
+  may refresh or unlist the entry of a form it does not write, and an unlisted file stays in storage
+  → [VALIDATION.md](../../VALIDATION.md#repository-index-paths).
 - An unlisted per-arch `Release` is never read, so it cannot stop a verified insert →
   [VALIDATION.md](../../VALIDATION.md#index-loading).
 - Any in-loop failure (corrupt `.deb`, transport error, digest mismatch) discards every staged
@@ -92,13 +96,13 @@ other bytes under a held pool key on a real `StorageFS` and keeps a peer's inser
 the run waited for the lock; `tests/test_action_pkg.py` also refuses a `.deb` past the `Size` its
 checked `.changes` lists, takes one at that size, and leaves an unchecked `.changes` or a bare
 `.deb` uncapped; `tests/test_action_pkg.py` leaves an unlisted per-arch `Release` untouched and
-replaces one when the insert starts the arch's index; `tests/test_debfile.py` covers the capped
-whole-file read of a backend that cannot seek; `tests/test_repo_rw.py` covers `transfer_from`
-forwarding the cap; `tests/test_action_pkg.py` covers that the target follows redirects and the
-incoming upload never does; `tests/test_action.py` covers the note `recorded_write` leaves for each
-transaction outcome and the `Transaction closed.` log; `tests/test_cli_main.py` covers how the CLI
-reports the notes and the Lock group a lock timeout exits through →
-[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
+replaces one when the insert starts the arch's index, and leaves no Release entry of the old index;
+`tests/test_debfile.py` covers the capped whole-file read of a backend that cannot seek;
+`tests/test_repo_rw.py` covers `transfer_from` forwarding the cap; `tests/test_action_pkg.py` covers
+that the target follows redirects and the incoming upload never does; `tests/test_action.py` covers
+the note `recorded_write` leaves for each transaction outcome and the `Transaction closed.` log;
+`tests/test_cli_main.py` covers how the CLI reports the notes and the Lock group a lock timeout
+exits through → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
 [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
@@ -108,6 +112,7 @@ reports the notes and the Lock group a lock timeout exits through →
   [VALIDATION.md](../../VALIDATION.md#filename-safety),
   [VALIDATION.md](../../VALIDATION.md#field-names),
   [VALIDATION.md](../../VALIDATION.md#index-loading),
+  [VALIDATION.md](../../VALIDATION.md#repository-index-paths),
   [CRYPTO.md](../../CRYPTO.md#verification-failures),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),
   [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups), [STORAGE.md](../../STORAGE.md#construction),

@@ -279,7 +279,9 @@ def test_component_save_no_modified_returns_false() -> None:
 
 def test_component_save_propagates_digests_to_root_release() -> None:
     comp = _component()
+    _root_release(comp).digests = {}
     p_mock = MagicMock()
+    p_mock.plain_indices_path = "dists/bookworm/main/binary-amd64/Packages"
     p_mock.save.return_value = {
         "dists/bookworm/main/binary-amd64/Packages.xz": {"SHA256": "aa"},
     }
@@ -294,13 +296,30 @@ def test_component_save_propagates_digests_to_root_release() -> None:
 def test_component_save_strips_the_flat_dist_prefix_from_release_keys() -> None:
     """A flat repo keys its Release entries without the `<dist>/` path prefix."""
     comp = _component(params=make_params(flat=True))
+    _root_release(comp).digests = {}
     p_mock = MagicMock()
+    p_mock.plain_indices_path = "bookworm/Packages"
     p_mock.save.return_value = {"bookworm/Packages.gz": {"SHA256": "aa"}}
     comp.packages = {"amd64": p_mock}
 
     assert comp.save() is True
     args, _ = _root_release(comp).update_digests.call_args
     assert args[0] == "Packages.gz"
+
+
+def test_component_save_unlists_the_flat_index_forms_it_did_not_write() -> None:
+    """Only other forms of the saved index go; a listed `Sources` or pdiff index stays (#72)."""
+    comp = _component(params=make_params(flat=True))
+    kept = ["Packages.gz", "Packages.diff/Index", "Sources.zst"]
+    _root_release(comp).digests = {key: {"SHA256": "old"} for key in [*kept, "Packages.zst"]}
+    p_mock = MagicMock()
+    p_mock.plain_indices_path = "bookworm/Packages"
+    p_mock.save.return_value = {"bookworm/Packages.gz": {"SHA256": "new"}}
+    comp.packages = {"amd64": p_mock}
+
+    assert comp.save() is True
+
+    assert list(_root_release(comp).digests) == kept
 
 
 # ---------------------------------------------------------------------------

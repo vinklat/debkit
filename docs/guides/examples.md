@@ -384,12 +384,15 @@ debkit check
 
 Deletes orphan files not referenced by any index and files with invalid checksums. The signed root
 `Release` decides what is an index, so a per-arch `Release` it does not list is an orphan too →
-[VALIDATION.md](../../VALIDATION.md#index-loading). A check selects indices and packages the way a
-sync does, so pass it the same `--architectures` and `--indices-exclude` the mirror was synced with:
-anything outside them counts as an orphan and is deleted → [CONFIG.md](../../CONFIG.md#check). The
-deletions are recorded, so `revert` can undo them → [Transaction history](#transaction-history). A
-fix that leaves errors behind still commits its deletions and exits 1 →
-[STORAGE.md](../../STORAGE.md#transaction-outcome). A mirror synced with `source` needs:
+[VALIDATION.md](../../VALIDATION.md#index-loading). So is an index file in a form `insert` or
+`remove` does not write, such as `Packages.zst`, once one of them changed that index →
+[VALIDATION.md](../../VALIDATION.md#repository-index-paths). A check selects indices and packages
+the way a sync does, so pass it the same `--architectures` and `--indices-exclude` the mirror was
+synced with: anything outside them counts as an orphan and is deleted →
+[CONFIG.md](../../CONFIG.md#check). The deletions are recorded, so `revert` can undo them →
+[Transaction history](#transaction-history). A fix that leaves errors behind still commits its
+deletions and exits 1 → [STORAGE.md](../../STORAGE.md#transaction-outcome). A mirror synced with
+`source` needs:
 
 ```bash
 debkit check --fix --architectures amd64,arm64,source

@@ -178,6 +178,30 @@ def test_load_of_a_real_release_logs_its_dropped_tokens_capped_once_per_reposito
     assert caplog.messages == [f"'../changed' {dropped}"]
 
 
+def test_save_of_a_flat_repo_leaves_no_release_entry_of_the_old_index(tmp_path: Path) -> None:
+    """A flat Release lists its index forms without the directory prefix (#72)."""
+    write_flat(tmp_path, "bookworm")
+    base = tmp_path / "bookworm"
+    with (base / "Release").open("a") as release:
+        for key in ("Packages", "Packages.zst", "Packages.diff/Index"):
+            release.write(f" {'0' * 64} 1 {key}\n")
+    params = _flat_params(tmp_path, ["amd64"], "bookworm")
+    repo = RepoRW(StorageFS(str(tmp_path)), params)
+    repo.load()
+
+    repo.insert_pkg("main", "amd64", make_package("pool/n/new/new_1_amd64.deb", Package="new"))
+    repo.save()
+
+    reloaded = RepoRW(StorageFS(str(tmp_path)), params)
+    reloaded.load()
+    digests = reloaded.release.digests
+    assert set(digests) == {"Packages", "Packages.gz", "Packages.diff/Index"}
+    assert digests["Packages.diff/Index"]["SHA256"] == "0" * 64
+    raw = gzip.decompress((base / "Packages.gz").read_bytes())
+    assert digests["Packages"]["SHA256"] == hashlib.sha256(raw).hexdigest()
+    assert not (base / "Packages").exists()
+
+
 def test_save_leaves_the_release_when_no_component_saved() -> None:
     repo, release = _repo()
     untouched = MagicMock()

@@ -391,7 +391,7 @@ def test_packages_setup_flat_writes_no_component_release() -> None:
     pkgs.setup("main", "")
     pkgs.insert(make_package("pool/main/f/foo/foo_1.0_amd64.deb"))
 
-    ret = pkgs.save()
+    ret = pkgs.save(RootRelease(pkgs.storage, pkgs.params))
 
     assert pkgs.release.filename is None
     assert ret is not None
@@ -609,7 +609,7 @@ def test_packages_load_refuses_an_index_that_is_not_utf_8(tmp_path: Path) -> Non
 
 def test_packages_save_not_modified_returns_none() -> None:
     pkgs = _new_packages()
-    assert pkgs.save() is None
+    assert pkgs.save(RootRelease(pkgs.storage, pkgs.params)) is None
     _storage(pkgs).put.assert_not_called()
 
 
@@ -629,7 +629,7 @@ def test_packages_save_writes_each_indices_and_release_once() -> None:
     pkgs.release.filename = "dists/bookworm/main/binary-amd64/Release"
     pkgs.release.save.return_value = {"SHA256": "rr"}
 
-    ret = pkgs.save()
+    ret = pkgs.save(RootRelease(pkgs.storage, pkgs.params))
 
     assert _storage(pkgs).put.call_count == 2
     pkgs.release.save.assert_called_once()  # regression: was called once per file
@@ -654,7 +654,7 @@ def test_packages_save_rewrites_the_uncompressed_index_the_release_lists(tmp_pat
     pkgs.load(root, "main", "amd64")
 
     pkgs.insert(make_package("pool/main/b/bar/bar_1.0_amd64.deb", SHA256="aa"))
-    ret = pkgs.save()
+    ret = pkgs.save(root)
 
     plain_path = "dists/bookworm/main/binary-amd64/Packages"
     assert ret is not None
@@ -663,6 +663,35 @@ def test_packages_save_rewrites_the_uncompressed_index_the_release_lists(tmp_pat
     assert gzip.decompress(storage.get(f"{plain_path}.gz")) == written
     assert b"bar_1.0_amd64.deb" in written
     assert ret[plain_path] == calc_digests(written)
+
+
+@pytest.mark.parametrize("suffix", [".gz", ".xz"])
+def test_packages_save_describes_an_unheld_plain_index_only_when_listed(
+    tmp_path: Path, suffix: str
+) -> None:
+    """The plain form's digest is returned for a Release that lists it; no file is written (#72)."""
+    storage = StorageFS(str(tmp_path))
+    params = make_params(verify_digests=True)
+    plain_path = "dists/bookworm/main/binary-amd64/Packages"
+    packed = codec_for(suffix).compress(make_packages_block("foo").encode())
+    storage.put(f"{plain_path}{suffix}", packed)
+    root = RootRelease(storage, params)
+    root.update_digests(f"main/binary-amd64/Packages{suffix}", calc_digests(packed))
+    pkgs = Packages(storage, params)
+    pkgs.load(root, "main", "amd64")
+    pkgs.insert(make_package("pool/main/b/bar/bar_1.0_amd64.deb", SHA256="aa"))
+
+    unlisted = pkgs.save(root)
+    root.update_digests("main/binary-amd64/Packages", {"SHA256": "old"})
+    listed = pkgs.save(root)
+
+    assert unlisted is not None
+    assert set(unlisted) == {f"{plain_path}{suffix}"}
+    assert listed is not None
+    assert listed[plain_path] == calc_digests(
+        codec_for(suffix).decompress(storage.get(f"{plain_path}{suffix}"), 4096)
+    )
+    assert not storage.exists(plain_path)
 
 
 # ---------------------------------------------------------------------------

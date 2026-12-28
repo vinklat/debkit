@@ -5,6 +5,12 @@ release steps → [SETUP.md](SETUP.md#release).
 
 ## Unreleased
 
+| Change | Migration |
+| -- | -- |
+| Index forms `insert` and `remove` do not write | When the `Release` lists a plain `Packages` that the repository does not hold, both now refresh its entry. They unlist every other form they do not write, as a `Packages.zst`, or a `Packages.xz` the repository does not hold. Before, those entries kept describing the old index, and `apt update` could fail with `Hash Sum mismatch` (#72) → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
+| Repositories changed before that fix | The next `insert` or `remove` that changes the same index corrects it. A `sync` corrects a mirror too, and undoes the change; add `--allow-release-rollback` while the source's `Date` is older than the change (#72) → [CRYPTO.md](CRYPTO.md#release-freshness). |
+| Unlisted index files | An index file `insert` or `remove` unlisted stays in storage as an orphan: `check` reports it and fails until `check --fix` deletes it (#72) → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
+
 ## 0.1.7 - 2026-12-28
 
 Security fixes for forged `Release` content and signatures, `InRelease` files verified as apt does,

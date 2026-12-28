@@ -74,7 +74,11 @@ Built by `RepoParams.indices_path()` from the layout prefix, component, and inne
 | No dist | None, as in `<component>/binary-<arch>/Packages[.<compression>]` |
 | Architecture directory | `binary-<arch>/` for a binary architecture, `source/` for the source one; built by `RepoParams.arch_dir()` |
 | Package index inner path | `Packages` and `Sources` compose `arch_dir()` and `index_name()` into one inner path, read and write alike |
-| Compression preference | `Packages` and `Sources` discovery follows the codec order in `repo/compress.py`, the uncompressed index last; a save rewrites every form discovery found |
+| Compression preference | `Packages` and `Sources` discovery follows the codec order in `repo/compress.py`, the uncompressed index last |
+| Index forms on save | A `Packages` save rewrites every form discovery found; one starting an index writes `Packages` and `Packages.gz`. |
+| Uncompressed form not held | A save of a loaded `Packages` index refreshes the Release entry of an uncompressed index the Release lists and storage does not hold, without writing the file. |
+| Form not rewritten | A `Packages` save unlists every other form of the index, as `Packages.zst`, and leaves its file in storage. |
+| Diff index | `Packages.diff/Index` is not a form of `Packages`, so a save keeps its Release entry. |
 | Release files | Root `Release`, `Release.gpg`, and `InRelease`, and the per-component `Release` under the architecture directory (`binary-<arch>/` or `source/`), come from `indices_path()`, read and write alike |
 | Component Release | Only a componented repo reads or writes a per-component `Release`; its component and architecture are non-empty; an empty one is a programming error, an uncaught `ValueError`. |
 | Flat component | A flat layout has one component slot: the first `Components` token kept by the [Release `Components` token](#debian-source-strings) and [index selection](#index-selection) token rules, `/` when none is kept; further tokens are dropped, logged as a warning. Insert joins it whatever `--component` says. |
