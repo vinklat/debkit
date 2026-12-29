@@ -857,7 +857,7 @@ def test_sync_keeps_an_index_the_source_lists_but_no_longer_selects(
 
 def _write_two_components(base: Path, date: str) -> None:
     """Write bookworm with `foo` in `main` and `con` in `contrib`, both listed by the Release;
-    the `contrib` index also in a form debkit does not read."""
+    the `contrib` index also in a form debkit does not read, and beside a per-arch Release."""
     write_dist(base, packages={"con": "1"}, component="contrib")
     contrib = "contrib/binary-amd64/Packages.gz"
     index = (base / _PREFIX / contrib).read_bytes()
@@ -865,14 +865,21 @@ def _write_two_components(base: Path, date: str) -> None:
         base,
         date=date,
         detached_signature=True,
-        indices={contrib: index, "contrib/binary-amd64/Packages.zst": b"zst"},
+        indices={
+            contrib: index,
+            "contrib/binary-amd64/Packages.zst": b"zst",
+            "contrib/binary-amd64/Release": b"Component: contrib\nArchitecture: amd64\n",
+        },
         release_components="main contrib",
     )
 
 
 @pytest.mark.parametrize(
     ("excludes", "deleted_forms"),
-    [([], {"Packages.gz", "Packages.zst"}), (["*/Packages.zst"], {"Packages.gz"})],
+    [
+        ([], {"Packages.gz", "Packages.zst", "Release"}),
+        (["*/Packages.zst"], {"Packages.gz", "Release"}),
+    ],
     ids=["every-form", "one-form-excluded"],
 )
 def test_sync_deletes_a_parsed_index_with_the_payloads_the_source_url_leaves_out(
@@ -898,15 +905,18 @@ def test_sync_deletes_a_parsed_index_with_the_payloads_the_source_url_leaves_out
     assert _sync_copies(action()) == []
 
 
-def test_sync_keeps_an_excluded_index_a_dropped_flat_stanza_named(tmp_path: Path) -> None:
-    """Only the old target Release lists the index, so the stanza passed for a dropped package."""
+@pytest.mark.parametrize("lister", ["src", "tgt"], ids=["source-lists", "target-lists"])
+def test_sync_keeps_an_excluded_index_a_dropped_flat_stanza_named(
+    tmp_path: Path, lister: str
+) -> None:
+    """One Release alone lists the index, so the stanza passed for a dropped package."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
-    # a name the package file rule accepts, so only the target Release tells it from a payload
+    # a name the package file rule accepts, so only that Release tells it from a payload
     name, contents = "icons-64x64.tar.gz", b"icons"
     write_flat(src, "stable", date=_NEWER)
     write_flat(tgt, "stable", date=_OLDER, stanza_path=f"stable/{name}")
     (tgt / "stable" / name).write_bytes(contents)
-    with (tgt / "stable/Release").open("ab") as release:
+    with (tmp_path / lister / "stable/Release").open("ab") as release:
         digest = hashlib.sha256(contents).hexdigest()
         release.write(f" {digest} {len(contents)} {name}\n".encode())
     action = _flat_fs_action(src, tgt, "stable")

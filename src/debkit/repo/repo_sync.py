@@ -171,9 +171,10 @@ class RepoSync(Repo):
     ) -> set[str]:
         """Collect the held indices the target's own Release answers for and the source dropped.
 
-        No claim of another dist is read: an index lies in the own `dists/<dist>/`, which no other
-        dist can claim, and a flat layout shares its root with none
-        -> [VALIDATION.md](VALIDATION.md#index-selection).
+        No claim of another dist is read: a componented index lies in the own `dists/<dist>/`,
+        which no other dist can claim, and the shared root rules do not apply to a flat layout
+        -> [VALIDATION.md](VALIDATION.md#index-selection). A flat Release can therefore name
+        another repository's file -> [ROADMAP.md](ROADMAP.md#known-deviations).
 
         Args:
             indices: Every index path the index set holds.
@@ -185,11 +186,11 @@ class RepoSync(Repo):
         """
         # only what the target's own indices name; an orphan is left to `check --fix`
         own_indices = target_repo.own_index_paths() & existing_files
-        target_parsed: set[str] = set()
-        parsed_plain: set[str] = set()
-        for component in target_repo.components.values():
-            target_parsed.update(component.get_indices_paths())
-            parsed_plain.update(pkgs.plain_indices_path for pkgs in component.containers())
+        target_parsed = {
+            plain_form(path)
+            for component in target_repo.components.values()
+            for path in component.get_indices_paths()
+        }
         # a new head or architecture can narrow the source's selection alone, so a path its
         # Release still lists stays even when the run no longer selects it, except one the target
         # parsed, in every form: the payloads only it names are dropped. One pass over the keys,
@@ -197,12 +198,14 @@ class RepoSync(Repo):
         source_listed = {
             entry.path
             for entry in self.release.listed_indices()
-            if plain_form(entry.path) not in parsed_plain
+            if plain_form(entry.path) not in target_parsed
         }
-        # no digest block lists the root Release files, only the index set holds them; a path
-        # the old target Release listed as an index can be a source payload now
-        source_keeps = set(indices) | (source_listed - target_parsed) | self._payload_files()
-        return own_indices - source_keeps
+        # `listed_indices` leaves out a root Release file a digest block names, so only the index
+        # set, what the load found, keeps one
+        dropped = own_indices - set(indices) - source_listed
+        # a path the old target Release listed as an index can be a source payload now; the
+        # package scan is worth it only when something is left to delete
+        return dropped - self._payload_files() if dropped else dropped
 
     def _plan_payloads(
         self,

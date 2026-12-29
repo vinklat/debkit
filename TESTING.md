@@ -155,7 +155,7 @@ surface rather than a single module:
 | `test_package.py` | Package contracts → [Package contracts](#package-contracts). |
 | `test_repo_package.py` | `repo/package.py`. |
 | `test_hashes.py` | `repo/hashes.py`: hash-block parsing and `HexDigests`. |
-| `test_repo_rw.py` | `repo/repo_rw.py`, and `repo/shared_root.py`, whose claims and `ConsistencyLists` `RepoRW` exposes. |
+| `test_repo_rw.py` | `repo/repo_rw.py`, and `repo/shared_root.py`, whose claims `RepoRW` exposes. |
 | `test_logging.py` | `_logging.py`, and the escaping of `_escape.py` through plain and JSON log lines. |
 | `test_action_history.py` | `log` / `revert` / `prune` wiring: brief and JSON output, dry run, guards. |
 | `test_check_docs.py` | Contract-doc checker, loaded from `scripts/check_docs.py` by path. |

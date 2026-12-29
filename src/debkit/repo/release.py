@@ -945,7 +945,7 @@ class RootRelease(Release):
     def _load_root_files(self, use_inrelease: bool) -> bytes:
         """Fetch every root Release file once and check each signature present.
 
-        No digest block lists these files, so their bytes and digests are recorded here: a
+        No digest block vouches for these files, so their bytes and digests are recorded here: a
         sync writes the bytes this load fetched, never a second fetch of them
         -> [CRYPTO.md](CRYPTO.md#verification-order).
 

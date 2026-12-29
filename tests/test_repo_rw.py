@@ -950,7 +950,7 @@ def test_check_never_reports_an_unpublished_root_file_a_flat_stanza_names_as_mis
     assert repo.check() == CheckReport([], [], 0, 0)
 
 
-@pytest.mark.parametrize("name", ["Release", "InRelease", "Contents-amd64.gz"])
+@pytest.mark.parametrize("name", ["Release", "InRelease", "icons-64x64.tar.gz"])
 @pytest.mark.parametrize("dist", ["bookworm", "/"], ids=["in-a-directory", "at-the-root"])
 def test_remove_pkg_keeps_an_index_a_flat_stanza_names(
     tmp_path: Path, dist: str, name: str
@@ -958,12 +958,13 @@ def test_remove_pkg_keeps_an_index_a_flat_stanza_names(
     """Regression (#65): `remove` deleted the index the removed stanza named, or failed on an
     `InRelease` the repository does not hold."""
     base = tmp_path if dist == "/" else tmp_path / dist
-    contents = b"contents"
+    # a name the package file rule accepts, so only the Release tells it from a payload
+    index, contents = "icons-64x64.tar.gz", b"icons"
     write_flat(tmp_path, dist, stanza_path=str((base / name).relative_to(tmp_path)))
-    (base / "Contents-amd64.gz").write_bytes(contents)
+    (base / index).write_bytes(contents)
     with (base / "Release").open("a") as release:
         digest = hashlib.sha256(contents).hexdigest()
-        release.write(f" {digest} {len(contents)} Contents-amd64.gz\n")
+        release.write(f" {digest} {len(contents)} {index}\n")
     held = {path: path.read_bytes() for path in base.iterdir()}
 
     params = _flat_params(tmp_path, ["amd64"], dist)
@@ -976,8 +977,8 @@ def test_remove_pkg_keeps_an_index_a_flat_stanza_names(
     reloaded = RepoRW(StorageFS(str(tmp_path)), params)
     reloaded.load()
     assert [pkg.fields["Package"] for pkg in reloaded.get_packages()] == ["pkg0"]
-    assert (base / "Contents-amd64.gz").read_bytes() == contents
-    assert "Contents-amd64.gz" in (base / "Release").read_text()
+    assert (base / index).read_bytes() == contents
+    assert index in (base / "Release").read_text()
     assert reloaded.check() == CheckReport([], [], 0, 0)
 
 
@@ -1745,7 +1746,7 @@ def test_shared_root_counts_a_dist_that_did_not_load_past_the_cap_of_unsafe_ones
 
 
 def test_consistency_lists_of_a_flat_layout_on_an_unlisted_storage_share_no_root() -> None:
-    """A flat layout has no `dists/` tree, so no other dist can claim anything."""
+    """A flat layout has no `dists/` tree, so the shared root rules do not apply."""
     repo = RepoRW(
         make_storage_mock(list_raises=StorageNotSupportedException("list")), make_params(flat=True)
     )

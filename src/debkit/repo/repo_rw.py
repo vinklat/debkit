@@ -24,7 +24,6 @@ from debkit.repo.component import Component, IndexLoad
 from debkit.repo.params import FLAT_COMPONENT, SOURCE_ARCH
 from debkit.repo.release import ROOT_RELEASE_KEYS
 from debkit.repo.shared_root import (
-    ConsistencyLists,
     SharedRoot,
     listed_slots,
     shared_root_claims,
@@ -42,6 +41,20 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
+
+
+class ConsistencyLists(NamedTuple):
+    """What `RepoRW.consistency_lists` found in the repository's own storage listing.
+
+    Attributes:
+        missing: Payloads and parsed component indices the listing lacks, sorted.
+        orphans: Listed paths that no index and no other dist claims, sorted.
+        shared: What the other dists sharing the root claim, from the same listing.
+    """
+
+    missing: list[str]
+    orphans: list[str]
+    shared: SharedRoot
 
 
 class CheckReport(NamedTuple):
@@ -118,9 +131,9 @@ class RepoRW(Repo):
         Several arch indices list one `all` payload, so each payload is deleted once, and only
         when no index of the own dist still lists it, loaded or not; a flat layout consults only
         its loaded ones. A payload another dist sharing the root lists is kept, and so is every
-        payload while another dist's claims are unknown. A path that is an index or a root Release
-        file is no payload and is kept. The indices the load left out are read only when no loaded
-        one still lists a dropped payload
+        payload while another dist's claims are unknown. A path that is an index, a root Release
+        file, or not named like a package file is no payload and is kept. The indices the load
+        left out are read only when no loaded one still lists a dropped payload
         -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
@@ -155,7 +168,8 @@ class RepoRW(Repo):
             return True
 
         # every index is read before the first delete, so one that does not load deletes nothing;
-        # a flat remove consults only its loaded indices and shares no root, so it needs no listing
+        # a flat remove consults only its loaded indices and the shared root rules do not apply to
+        # it, so it needs no listing
         held = None if self.params.is_flat else self.held_paths()
         unlisted -= self._unloaded_payloads(held)
         shared = self.shared_root(held)

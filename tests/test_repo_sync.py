@@ -300,7 +300,10 @@ def test_build_sync_lists_reads_the_shared_root_claims_only_to_delete_or_overwri
     claims = MagicMock(wraps=tgt.shared_root)
     monkeypatch.setattr(tgt, "shared_root", claims)
 
-    src.build_sync_lists(tgt)
+    _, delete_list, _ = src.build_sync_lists(tgt)
+
+    dropped = "dists/bookworm/main/dropped"
+    assert (dropped in delete_list) == (dropped in tgt_list)
 
     if with_digests is None:
         claims.assert_not_called()
@@ -696,7 +699,7 @@ def test_build_sync_lists_release_listed_index_filtered_by_exclude_glob() -> Non
 
 
 def test_build_sync_lists_root_release_files_always_included() -> None:
-    """Release, Release.gpg and InRelease are not listed in their own digest block."""
+    """Release, Release.gpg and InRelease are copied though the digest block lists none."""
     pkg = make_package("p1.deb")
     src, tgt = _two_repos(
         src_components={"main": {"amd64": [pkg]}},
@@ -1975,58 +1978,60 @@ def test_build_sync_lists_keeps_debian_installer_objects_the_target_holds() -> N
 
 def test_build_sync_lists_skips_a_payload_the_release_owns() -> None:
     """A stanza naming a dropped index must not smuggle it in as a package."""
-    di_index = _entry("main/debian-installer/binary-amd64/Packages.gz")
-    rogue = make_package(di_index.path)
+    index = _entry("main/dep11/icons-64x64.tar.gz")
+    rogue = make_package(index.path)
     src, tgt = _two_repos(
         src_components={"main": {"amd64": [rogue]}},
         tgt_components={"main": {"amd64": []}},
         tgt_list=list(INDICES),
-        listed=[di_index],
+        listed=[index],
+        indices_exclude=["main/dep11/*"],
     )
 
     copy_list, _, _ = src.build_sync_lists(tgt)
 
-    assert di_index.path not in copy_list
+    assert index.path not in copy_list
 
 
 def test_build_sync_lists_skips_a_payload_a_component_release_owns() -> None:
     """A component Release owns its keys as the root does, so its block counts too."""
-    di_index = _entry("main/debian-installer/binary-amd64/Packages.gz")
-    rogue = make_package(di_index.path)
+    index = _entry("main/dep11/icons-64x64.tar.gz")
+    rogue = make_package(index.path)
     src, tgt = _two_repos(
         src_components={"main": {"amd64": [rogue]}},
         tgt_components={"main": {"amd64": []}},
         tgt_list=list(INDICES),
     )
-    src.components["main"].packages["amd64"].release.digests = {
-        di_index.key: dict(di_index.digests)
-    }
+    src.components["main"].packages["amd64"].release.digests = {index.key: dict(index.digests)}
 
     copy_list, _, _ = src.build_sync_lists(tgt)
 
-    assert di_index.path not in copy_list
+    assert index.path not in copy_list
 
 
 def test_build_sync_lists_keeps_a_held_payload_the_release_owns() -> None:
     """The index set decides the unselected index, so a stanza naming it deletes nothing."""
-    di_index = _entry("main/debian-installer/binary-amd64/Packages.gz")
-    rogue = make_package(di_index.path)
+    index = _entry("main/dep11/icons-64x64.tar.gz")
+    rogue = make_package(index.path)
+    older = make_package(index.path, SHA256="b" * 64)
     src, tgt = _two_repos(
         src_components={"main": {"amd64": [rogue]}},
-        tgt_components={"main": {"amd64": [rogue]}},
-        tgt_list=[di_index.path, *INDICES],
-        listed=[di_index],
+        tgt_components={"main": {"amd64": [older]}},
+        tgt_list=[index.path, *INDICES],
+        listed=[index],
+        indices_exclude=["main/dep11/*"],
         same_hash=True,
     )
 
-    _, delete_list, _ = src.build_sync_lists(tgt)
+    copy_list, delete_list, _ = src.build_sync_lists(tgt)
 
+    assert index.path not in copy_list
     assert delete_list == []
 
 
 def test_build_sync_lists_keeps_a_selected_index_a_vanished_target_stanza_named() -> None:
     """The index set keeps a selected index, so removing the stanza must not delete it."""
-    index = _entry("main/binary-amd64/Packages.gz")
+    index = _entry("main/dep11/icons-64x64.tar.gz")
     rogue = make_package(index.path)
     src, tgt = _two_repos(
         src_components={"main": {"amd64": []}},
@@ -2043,18 +2048,19 @@ def test_build_sync_lists_keeps_a_selected_index_a_vanished_target_stanza_named(
 
 def test_build_sync_lists_keeps_an_unselected_index_a_vanished_target_stanza_named() -> None:
     """A vanished stanza is no reason to delete an index the source Release still lists."""
-    di_index = _entry("main/debian-installer/binary-amd64/Packages.gz")
-    rogue = make_package(di_index.path)
+    index = _entry("main/dep11/icons-64x64.tar.gz")
+    rogue = make_package(index.path)
     src, tgt = _two_repos(
         src_components={"main": {"amd64": []}},
         tgt_components={"main": {"amd64": [rogue]}},
-        tgt_list=[di_index.path, *INDICES],
-        listed=[di_index],
+        tgt_list=[index.path, *INDICES],
+        listed=[index],
+        indices_exclude=["main/dep11/*"],
     )
 
     copy_list, delete_list, _ = src.build_sync_lists(tgt)
 
-    assert di_index.path not in copy_list
+    assert index.path not in copy_list
     assert delete_list == []
 
 
@@ -2062,8 +2068,8 @@ def test_build_sync_lists_keeps_an_unselected_index_a_vanished_target_stanza_nam
 def test_build_sync_lists_keeps_a_root_release_a_vanished_flat_target_stanza_named(
     rootless: bool,
 ) -> None:
-    """Regression (#63): no digest block lists the root Release, so the sync copied it as an index
-    and then deleted it as a package the source dropped."""
+    """Regression (#63): the digest block did not list the root Release, so the sync copied it as
+    an index and then deleted it as a package the source dropped."""
     release = "Release" if rootless else "bookworm/Release"
     src, tgt = _two_repos(
         src_components={"/": {"amd64": []}},
@@ -2102,7 +2108,7 @@ def test_build_sync_lists_never_copies_an_unpublished_root_file_a_flat_source_st
 
     assert copy_list == [release]
     assert delete_list == ([unpublished] if held else [])
-    assert f"'{unpublished}' is a root Release file, not a package" in caplog.messages
+    assert f"'{unpublished}' has no package file suffix, not a package" in caplog.messages
 
 
 def test_payload_the_release_owns_is_reported_once_per_run(

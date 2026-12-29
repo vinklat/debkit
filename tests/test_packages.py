@@ -61,7 +61,7 @@ def _storage(pkgs: Packages) -> MagicMock:
     ],
     ids=["plain", "compressed", "dotted-dist", "flat-root", "pdiff"],
 )
-def test_plain_form_inverts_compressed_forms(key: str, plain: str) -> None:
+def test_plain_form_agrees_with_compressed_forms(key: str, plain: str) -> None:
     """A pdiff index is an index of its own, not a form of the one it patches."""
     assert plain_form(key) == plain
     assert compressed_forms([key], plain) == ([] if key == plain else [key])

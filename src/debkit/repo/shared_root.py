@@ -114,21 +114,8 @@ class SharedRoot(NamedTuple):
         return all(has_sha(record) and compare_digests(record, digests) for record in records)
 
 
-class ConsistencyLists(NamedTuple):
-    """What `RepoRW.consistency_lists` found in the repository's own storage listing.
-
-    Attributes:
-        missing: Payloads and parsed component indices the listing lacks, sorted.
-        orphans: Listed paths that no index and no other dist claims, sorted.
-        shared: What the other dists sharing the root claim, from the same listing.
-    """
-
-    missing: list[str]
-    orphans: list[str]
-    shared: SharedRoot
-
-
-# a flat layout has no `dists/` tree, so no other dist shares its root
+# a flat layout has no `dists/` tree, so the shared root rules do not apply to it, though other
+# dists may share its root -> [VALIDATION.md](VALIDATION.md#index-selection)
 _FLAT_ROOT = SharedRoot("", frozenset(), complete=True, recorded={})
 
 
