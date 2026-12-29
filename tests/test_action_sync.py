@@ -1004,6 +1004,31 @@ def test_sync_deletes_only_its_own_tree_while_another_dist_does_not_load(
     assert not (tmp_path / "tgt" / _PREFIX / "main/stale-index").exists()
 
 
+@pytest.mark.parametrize("skipped_by", ["indices-only", "unloadable-neighbour"])
+def test_sync_leaves_a_payload_whose_deletion_an_earlier_sync_skipped(
+    tmp_path: Path, skipped_by: str
+) -> None:
+    """The indices that named the payload are replaced, so only `check --fix` deletes it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_tree(src, _NEWER, "3")
+    _write_tree(tgt, _OLDER, "2")
+    neighbour = tgt / "dists/bullseye/Release"
+    first = _fs_action(StorageFS(str(src)), tgt)
+    if skipped_by == "indices-only":
+        first.indices_only = True
+    else:
+        neighbour.parent.mkdir()
+        neighbour.write_bytes(b"SHA256:\n " + b"0" * 64 + b" 1 main/binary-amd64/Packages\n")
+
+    assert _sync_deletes(first, tgt) == set()
+    neighbour.unlink(missing_ok=True)
+
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == set()
+    held = _objects(tgt).keys()
+    assert _check_action(StorageFS(str(tgt)), fix=True).check() is True
+    assert held - _objects(tgt).keys() == {payload_path("foo", "2")}
+
+
 def test_sync_deletes_a_dropped_payload_beside_a_dist_declaring_an_arch_it_has_no_index_for(
     tmp_path: Path,
 ) -> None:

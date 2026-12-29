@@ -63,6 +63,7 @@ not copied here.
 | Repo classes | Parse and serialize round-trips, mutation invariants, checksum decisions, sync/diff behavior; the `Sources` expansion into one record per payload file and its refusal to write. |
 | Sync index set | A Release-listed index present at the source is copied, one absent there is skipped, and one already in the target is not deleted. |
 | Sync deletion | On a real target root, a sync deletes exactly the dropped paths the target's indices named, and keeps unrelated files, a flat or componented neighbour, and a nested dist; an index the selection leaves out is kept by a sync, whether or not the source still lists it or a dropped stanza named it, and purged by `check --fix` → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync deletion transitions | A parsed index goes with its payloads when only the target selects it; a path that turns from a listed index into a payload is kept; a payload whose deletion a sync skipped stays until `check --fix` → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync index filters | The component, architecture, invalid-architecture-directory, and exclude-glob filters each drop an entry; the exclude glob reaches a component-discovered index while the root Release files survive it. |
 | Sync source indices | Source indices follow the `source` selection, and an index directory nothing parses is dropped. |
 | Sync index safety | An unsafe Release-listed path is dropped and logged; the source is never listed or probed. |
@@ -146,7 +147,7 @@ surface rather than a single module:
 | `test_package.py` | Package contracts → [Package contracts](#package-contracts). |
 | `test_repo_package.py` | `repo/package.py`. |
 | `test_hashes.py` | `repo/hashes.py`: hash-block parsing and `HexDigests`. |
-| `test_repo_rw.py` | `repo/repo_rw.py`, and `repo/shared_root.py`, whose claims and reconciliation lists `RepoRW` exposes. |
+| `test_repo_rw.py` | `repo/repo_rw.py`, and `repo/shared_root.py`, whose claims and `ConsistencyLists` `RepoRW` exposes. |
 | `test_logging.py` | `_logging.py`, and the escaping of `_escape.py` through plain and JSON log lines. |
 | `test_action_history.py` | `log` / `revert` / `prune` wiring: brief and JSON output, dry run, guards. |
 | `test_check_docs.py` | Contract-doc checker, loaded from `scripts/check_docs.py` by path. |
