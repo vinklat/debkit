@@ -143,7 +143,7 @@ what an older Release no longer lists.
 | `check` payload digest mismatch | Logged and counted as an error; `--fix` deletes the object and counts it fixed unless another dist sharing the root may record its bytes → [VALIDATION.md](VALIDATION.md#index-selection). An unfixed error fails the check → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups). |
 | `sync --verify-existing` payload digest mismatch | Without `--indices-only`, logged and, under the same shared-root rule, deleted inside the sync's transaction, so the sync copies it again. |
 | `sync --verify-existing` kept payload | A corrupt payload the shared-root rule keeps is logged as not deleted; overwriting it follows the shared-root replace rule → [VALIDATION.md](VALIDATION.md#index-selection). |
-| `sync --verify-existing --indices-only` payload digest mismatch | Logged as not deleted: the run copies no payload, so it deletes none. |
+| `sync --verify-existing --indices-only` payload digest mismatch | Each is logged, and a final warning counts the failures not deleted: the run copies no payload, so it deletes none. |
 | `insert` `.changes` file | A `.changes` file whose SHA256 differs from `--changes-sha256` → `ChecksumException` (Distrustful). |
 | `insert --changes-filename` payload | Each transferred `.deb` is compared with its `Checksums-Sha256` entry unless digest verification is off, before the pool object rule → [VALIDATION.md](VALIDATION.md#filename-safety); a mismatch → `ChecksumException` (Distrustful). |
 | `insert --changes-filename` payload mismatch | The transaction discards the staged transfer → [STORAGE.md](STORAGE.md#transactions). |
