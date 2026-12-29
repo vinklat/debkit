@@ -368,7 +368,8 @@ repository's owner, since one of the files may have been changed after signing.
 
 Checks every existing target package before syncing and fixes corrupted files →
 [CRYPTO.md](../../CRYPTO.md#verification-failures). This reads every package, so it is far more data
-intensive than a plain sync.
+intensive than a plain sync. With `--indices-only` it reports corrupted files and leaves them in
+place.
 
 ```bash
 debkit sync --verify-existing
