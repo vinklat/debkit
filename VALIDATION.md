@@ -131,10 +131,11 @@ probed.
 | Compression forms | Every compression of an index the Release lists is its own entry, uncompressed included; the rules above never prefer one form, so the mirror serves every form its signed Release names | — |
 | Unpublished entry | A selected path the source does not publish stays in the set, so it is never deleted from the target | — |
 | Sync deletion | A sync deletes only a held path the target's own indices named and the source's do not: a payload of a loaded index, an index the target's root Release lists under the run's selection, or a root Release file | — |
-| Sync deletion in a shared root | The shared root rows below limit the deletion of a payload, never of an own index, which no other dist can claim | — |
+| Sync deletion in a shared root | The shared root rows below limit the deletion of a payload, never of an index, which lies in the own `dists/<dist>/` | — |
 | Sync deletion of indices only | `--indices-only` deletes the same indices and root Release files as a full sync, and no payload | — |
 | Sync deletion of a listed index | An index the source's root Release lists is never deleted, even when a head or architecture new in that Release takes it out of the selection, except under the parsed index row | — |
-| Sync deletion of a parsed index | An index the target load parsed and the source selection leaves out, as one of a component only the target URL names, is deleted in every form the target's root Release lists and no exclude glob matches, even when the source's lists it too, since the payloads only it names are deleted | — |
+| Sync deletion of a parsed index | An index the target load parsed and the source selection leaves out, as one of a component only the target URL names, is deleted in every form the target's root Release lists and no exclude glob matches, even when the source's lists it too, since a full sync deletes the payloads only it names | — |
+| Sync deletion beside a parsed Release | A per-arch `Release` the target load parsed counts as a parsed index, and every listed file named after it, as `Release.gpg`, goes with it | — |
 | Sync orphans | A sync keeps every other held path, as one no index names, or one only an index outside the selection, skipped as unreadable, or of an unloaded target names; `check --fix` alone purges orphans → [CONFIG.md](CONFIG.md#check) | — |
 | Skipped payload deletion | A dropped payload a sync does not delete, under `--indices-only` or the shared root unknown row, becomes an orphan: the new indices no longer name it, so no later sync deletes it | — |
 | Payload shared by indices | Under the sync deletion row, a payload dropped from one source index stays while another selected one lists it, as an `all` payload removed from one architecture | — |

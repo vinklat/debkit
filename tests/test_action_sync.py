@@ -857,7 +857,8 @@ def test_sync_keeps_an_index_the_source_lists_but_no_longer_selects(
 
 def _write_two_components(base: Path, date: str) -> None:
     """Write bookworm with `foo` in `main` and `con` in `contrib`, both listed by the Release;
-    the `contrib` index also in a form debkit does not read, and beside a per-arch Release."""
+    the `contrib` index also in a form debkit does not read, and beside a per-arch Release with a
+    signature."""
     write_dist(base, packages={"con": "1"}, component="contrib")
     contrib = "contrib/binary-amd64/Packages.gz"
     index = (base / _PREFIX / contrib).read_bytes()
@@ -869,6 +870,7 @@ def _write_two_components(base: Path, date: str) -> None:
             contrib: index,
             "contrib/binary-amd64/Packages.zst": b"zst",
             "contrib/binary-amd64/Release": b"Component: contrib\nArchitecture: amd64\n",
+            "contrib/binary-amd64/Release.gpg": b"signature",
         },
         release_components="main contrib",
     )
@@ -877,8 +879,8 @@ def _write_two_components(base: Path, date: str) -> None:
 @pytest.mark.parametrize(
     ("excludes", "deleted_forms"),
     [
-        ([], {"Packages.gz", "Packages.zst", "Release"}),
-        (["*/Packages.zst"], {"Packages.gz", "Release"}),
+        ([], {"Packages.gz", "Packages.zst", "Release", "Release.gpg"}),
+        (["*/Packages.zst"], {"Packages.gz", "Release", "Release.gpg"}),
     ],
     ids=["every-form", "one-form-excluded"],
 )
@@ -1415,26 +1417,6 @@ def test_sync_without_a_selection_mirrors_a_nested_index_only_when_components_na
 
     assert (tmp_path / "tgt" / _PREFIX / "main/binary-amd64/Packages.gz").exists()
     assert (tmp_path / "tgt" / _PREFIX / _NESTED_INDEX).exists() is mirrored
-
-
-def test_sync_keeps_a_nested_component_index_the_target_holds(tmp_path: Path) -> None:
-    """A nested component index an earlier sync mirrored is left to `check --fix`."""
-    src = tmp_path / "src"
-    write_dist(
-        src,
-        packages={"foo": "3"},
-        detached_signature=True,
-        release_components="main main/debug",
-        indices={_NESTED_INDEX: b"debug"},
-    )
-    held = tmp_path / "tgt" / _PREFIX / _NESTED_INDEX
-    held.parent.mkdir(parents=True)
-    held.write_bytes(b"debug")
-
-    _fs_action(StorageFS(str(src)), tmp_path / "tgt").sync()
-
-    assert (tmp_path / "tgt" / _PREFIX / "main/binary-amd64/Packages.gz").exists()
-    assert held.exists()
 
 
 @pytest.mark.parametrize("fix", [False, True], ids=["sync", "sync-then-check-fix"])
@@ -2200,8 +2182,15 @@ def test_check_treats_a_nested_component_index_as_an_orphan(
         "main/source/Sources.gz",
         "main/debian-installer/binary-amd64/Packages.gz",
         "main/binary-x86_64/Packages.gz",
+        _NESTED_INDEX,
     ],
-    ids=["excluded", "unselected-source", "debian-installer", "invalid-arch-directory"],
+    ids=[
+        "excluded",
+        "unselected-source",
+        "debian-installer",
+        "invalid-arch-directory",
+        "nested-component",
+    ],
 )
 def test_only_check_fix_purges_an_index_the_selection_leaves_out(
     tmp_path: Path, key: str, source_lists: bool

@@ -172,9 +172,10 @@ class RepoSync(Repo):
         """Collect the held indices the target's own Release answers for and the source dropped.
 
         No claim of another dist is read: a componented index lies in the own `dists/<dist>/`,
-        which no other dist can claim, and the shared root rules do not apply to a flat layout
+        and the shared root rules do not apply to a flat layout
         -> [VALIDATION.md](VALIDATION.md#index-selection). A flat Release can therefore name
-        another repository's file -> [ROADMAP.md](ROADMAP.md#known-deviations).
+        another repository's file, and only a dist nested in or around the own one can need a
+        dropped index -> [ROADMAP.md](ROADMAP.md#known-deviations).
 
         Args:
             indices: Every index path the index set holds.
@@ -193,8 +194,8 @@ class RepoSync(Repo):
         }
         # a new head or architecture can narrow the source's selection alone, so a path its
         # Release still lists stays even when the run no longer selects it, except one the target
-        # parsed, in every form: the payloads only it names are dropped. One pass over the keys,
-        # not one per parsed index
+        # parsed, in every form: a full sync deletes the payloads only it names. One pass over the
+        # keys, not one per parsed index
         source_listed = {
             entry.path
             for entry in self.release.listed_indices()

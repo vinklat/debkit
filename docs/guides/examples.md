@@ -230,9 +230,10 @@ sync mirrors them there → [VALIDATION.md](../../VALIDATION.md#filename-safety)
 A dist nested in another's tree, as `dists/bookworm/mongodb-org/8.0/` in `dists/bookworm/`, is not
 protected like a dist beside it. A sync of the outer dist writes the packages its index places under
 the nested tree over the nested dist's copies. A sync or `remove` of any dist of the root deletes a
-package it drops even if the nested dist still lists it. A `check --fix` can delete the nested dist
-itself → [Check and fix](#check-and-fix), [ROADMAP.md](../../ROADMAP.md#known-deviations). Sync such
-dists into separate target roots.
+package it drops even if the nested dist still lists it, and a sync of either deletes an index file
+it drops that the other still lists. A `check --fix` can delete the nested dist itself →
+[Check and fix](#check-and-fix), [ROADMAP.md](../../ROADMAP.md#known-deviations). Sync such dists
+into separate target roots.
 
 Source packages are mirrored only when you select the `source` architecture, which brings both the
 `Sources` indices and every `.dsc`, `.orig.tar.*`, and `.debian.tar.*` payload they name:

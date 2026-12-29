@@ -76,9 +76,9 @@ filtered by selection rules and by what the source actually publishes.
 - A sync deletes by name, not by complement → [VALIDATION.md](../../VALIDATION.md#index-selection).
   `RepoSync._dropped_indices()` plans the indices apart from the payloads, from
   `RepoRW.own_index_paths()`. Before, a sync took unrelated files and other repositories of the same
-  root. Keeping an index the target parsed, as one of a component only the target URL names, would
-  leave objects that 404 and make every later sync copy the indices again. What becomes of a held
-  copy no longer selected → [VALIDATION.md](../../VALIDATION.md#index-selection).
+  root. If a full sync kept an index the target parsed, as one of a component only the target URL
+  names, it would leave objects that 404 and make every later sync copy the indices again. What
+  becomes of a held copy no longer selected → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - `Repo._get_indices()` keeps a listed path the source does not publish, so its absence there never
   reads as a drop. Which held indices a sync keeps, and why an absent one does not force the index
   pass → [VALIDATION.md](../../VALIDATION.md#index-selection).
