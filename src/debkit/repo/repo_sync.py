@@ -169,7 +169,7 @@ class RepoSync(Repo):
     def _dropped_indices(
         self, indices: Collection[str], target_repo: RepoRW, existing_files: set[str]
     ) -> set[str]:
-        """Collect the held indices the target's own Release answers for and the source dropped.
+        """Collect the held indices of the target's own Release the source dropped or outdated.
 
         No claim of another dist is read: a componented index lies in the own `dists/<dist>/`,
         and a flat one sits in the flat directory itself, under an index name
@@ -193,8 +193,8 @@ class RepoSync(Repo):
         }
         # a new head or architecture can narrow the source's selection alone, so a path its
         # Release still lists stays even when the run no longer selects it, except one the target
-        # parsed, in every form: a full sync deletes the payloads only it names. One pass over the
-        # keys, not one per parsed index
+        # parsed, in every form: a full sync deletes the payloads only it names, and except a stale
+        # one, below. One pass over the keys, not one per parsed index
         source_kept = {
             entry.path
             for entry in self.release.listed_indices()
@@ -203,9 +203,39 @@ class RepoSync(Repo):
         # `listed_indices` leaves out a root Release file a digest block names, so only the index
         # set, what the load found, keeps one
         dropped = own_indices - set(indices) - source_kept
+        dropped |= self._stale_indices(indices, target_repo, existing_files)
         # a path the old target Release listed as an index can be a source payload now; the
         # package scan is worth it only when something is left to delete
         return dropped - self._payload_files() if dropped else dropped
+
+    def _stale_indices(
+        self, indices: Collection[str], target_repo: RepoRW, existing_files: set[str]
+    ) -> set[str]:
+        """Collect the held indices no run selects whose bytes the new Release contradicts.
+
+        A sync does not refresh an index its selection leaves out, while the Release it copies may
+        record other digests for it. Kept, it fails every later load that reads it, as `list` or
+        `check --fix` -> [VALIDATION.md](VALIDATION.md#index-loading). The two root Releases tell,
+        so no object is read.
+
+        Args:
+            indices: Every index path the index set holds.
+            target_repo: The target repo to sync with.
+            existing_files: Paths the target listing returned.
+
+        Returns:
+            The unselected index paths both root Releases list with digests that do not agree.
+        """
+        target_listed = target_repo.release.digests
+        return {
+            entry.path
+            for entry in self.release.listed_indices()
+            if entry.path in existing_files
+            and entry.path not in indices
+            and entry.key in target_listed
+            and self.params.is_index_key(entry.key)
+            and not target_repo.release_agrees(entry.path, entry.digests)
+        }
 
     def _plan_payloads(
         self,

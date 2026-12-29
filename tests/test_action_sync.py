@@ -659,6 +659,10 @@ def test_sync_never_touches_a_file_a_flat_release_lists_that_is_no_index(
 
     # the target's own Release lists the file now, the source's no longer does
     assert key in (tgt / dist.strip("/") / "Release").read_text()
+    # both list it, with other digests, as for a stale index
+    write_flat(src, dist, date=_OLDER, indices={key: b"evil again"})
+    sync()
+    (src / path).unlink()
     write_flat(src, dist, date=_NEWER)
     sync()
     assert key not in (tgt / dist.strip("/") / "Release").read_text()
@@ -2369,6 +2373,80 @@ def test_only_check_fix_purges_an_index_the_selection_leaves_out(
     held = _objects(tgt).keys()
     assert check.check() is True
     assert held - _objects(tgt).keys() == {f"{_PREFIX}/{key}"}
+
+
+def _write_two_archs(base: Path, version: str, date: str) -> None:
+    """Write bookworm with `foo` at `version` for amd64 and armhf, each index as `.gz` and `.xz`."""
+    write_dist(base, packages={"foo": version}, detached_signature=True)
+    index = gzip.decompress((base / _PREFIX / "main/binary-amd64/Packages.gz").read_bytes())
+    armhf = index.replace(b"Architecture: amd64", b"Architecture: armhf")
+    write_dist(
+        base,
+        packages={"foo": version},
+        date=date,
+        detached_signature=True,
+        indices={
+            "main/binary-amd64/Packages.xz": lzma.compress(index),
+            "main/binary-armhf/Packages.gz": gzip.compress(armhf, mtime=0),
+            "main/binary-armhf/Packages.xz": lzma.compress(armhf),
+        },
+    )
+    release = base / _PREFIX / "Release"
+    release.write_bytes(
+        release.read_bytes().replace(b"Architectures: amd64\n", b"Architectures: amd64 armhf\n")
+    )
+
+
+@pytest.mark.parametrize("indices_only", [False, True], ids=["full", "indices-only"])
+@pytest.mark.parametrize(
+    ("archs", "excludes", "stale"),
+    [
+        (("amd64",), [], {"binary-armhf/Packages.gz", "binary-armhf/Packages.xz"}),
+        (
+            ("amd64", "armhf"),
+            ["*/Packages.xz"],
+            {"binary-amd64/Packages.xz", "binary-armhf/Packages.xz"},
+        ),
+    ],
+    ids=["dropped-architecture", "excluded-form"],
+)
+def test_sync_deletes_an_unselected_index_the_source_changed(
+    tmp_path: Path,
+    archs: tuple[str, ...],
+    excludes: list[str],
+    stale: set[str],
+    indices_only: bool,
+) -> None:
+    """The new Release lists it with other digests, so every command that loaded the mirror
+    failed as distrustful, `check --fix` with the same glob included."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_two_archs(src, "1", _OLDER)
+    _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "armhf")).sync()
+    held = _objects(tgt).keys()
+
+    def action() -> ActionSync:
+        sync = _fs_action(StorageFS(str(src)), tgt, archs=archs)
+        sync.indices_only = indices_only
+        for repo in (sync.source_repo, sync.target_repo):
+            repo.params.indices_exclude = excludes
+        return sync
+
+    # the source still lists the same bytes, so the mirror stays consistent with them held
+    action().sync()
+    assert _objects(tgt).keys() == held
+
+    _write_two_archs(src, "2", _NEWER)
+    action().sync()
+
+    paths = {f"{_PREFIX}/main/{path}" for path in stale}
+    assert held - _objects(tgt).keys() - {payload_path("foo", "1")} == paths
+    # as `list`, `insert`, and `remove` load it, with every architecture and no glob
+    RepoRW(StorageFS(str(tgt)), RepoParams("bookworm", ["main"])).load()
+    # one sync without `--indices-only` settles the payloads, and the check the same selection reads
+    _fs_action(StorageFS(str(src)), tgt, archs=archs).sync()
+    check = _check_action(StorageFS(str(tgt)), fix=True, archs=archs)
+    check.target_repo.params.indices_exclude = excludes
+    assert check.check() is True
 
 
 def _check_with_undecodable_index(tmp_path: Path, *, fix: bool) -> ActionCheck:

@@ -114,7 +114,7 @@ never probed.
 | Selection without a source string | The root Release `Components` tokens are the selected names, so a nested component one names is mirrored | — |
 | Directory without indices | A directory no listed binary or source index sits directly below nests nothing; unless the selection names it, its keys stay under the component above it, as `main/i18n` keeps the translations of `main` | — |
 | Listed index below a directory | A binary or source index the Release lists directly below `main/i18n` nests it like any head, whether or not the index exists | — |
-| Nested directory orphans | Keys of a directory nested that way leave `main`, so a held copy falls under the sync orphans row | — |
+| Nested directory orphans | Keys of a directory nested that way leave `main`, so a held copy falls under the stale index and sync orphans rows | — |
 | Index directory component | A `Components` token with a `/` whose last segment is an index directory, `binary-<arch>` or `source`, as `main/binary-amd64`, is not a component, so it cannot claim a file the component above it loads | → dropped, logged as a warning |
 | Index directory head | A listed head ending in an index directory nests its longest prefix not ending in one, when that prefix is below a selected component: `main/x/binary-amd64` nests `main/x`, `main/binary-amd64` nests nothing | — |
 | Component depth | A `Components` token deeper than `MAX_COMPONENT_SEGMENTS` (8) `/` segments is not a component | → dropped, logged as a warning |
@@ -132,13 +132,14 @@ never probed.
 | Unparsed index scope | The unparsed-index rule is structural, so an exclude glob cannot switch it off | — |
 | Compression forms | Every compression of an index the Release lists is its own entry, uncompressed included; the rules above never prefer one form, so the mirror serves every form its signed Release names | — |
 | Unpublished entry | A selected path the source does not publish stays in the set; its deletion follows the sync deletion of a listed index row | — |
-| Sync deletion | Except under the parsed index row, a sync deletes only a held path the target's own indices named and the source's do not: a payload of a loaded index, an index the target's root Release lists under the run's selection, or a root Release file | — |
+| Sync deletion | Except under the parsed and stale index rows, a sync deletes only a held path the target's own indices named and the source's do not: a payload of a loaded index, an index the target's root Release lists under the run's selection, or a root Release file | — |
 | Sync deletion in a shared root | The shared root rows below limit the deletion of a payload, never of an index, which lies in the own `dists/<dist>/` or directly in the flat directory | — |
 | Sync deletion of indices only | `--indices-only` deletes the same indices and root Release files as a full sync, and no payload | — |
-| Sync deletion of a listed index | An index the source's root Release lists is never deleted, even when a head or architecture new in that Release takes it out of the selection, except under the parsed index row | — |
+| Sync deletion of a listed index | An index the source's root Release lists is never deleted, even when a head or architecture new in that Release takes it out of the selection, except under the parsed and stale index rows | — |
 | Sync deletion of a parsed index | An index the target load parsed and the source selection leaves out, as one of a component only the target URL names, is deleted even when the source's root Release lists it, since a full sync deletes the payloads only that index names | — |
 | Sync deletion of parsed index forms | A parsed index is deleted in every form the target's root Release lists and no exclude glob matches | — |
 | Sync deletion beside a parsed Release | A per-arch `Release` the target load parsed counts as a parsed index, and every listed file named after it, as `Release.gpg`, goes with it | — |
+| Sync deletion of a stale index | A held index the run does not select is deleted when both root Releases list it with digests that do not agree: the sync copies the new Release and not the index, so every load that reads it would fail → [Index loading](#index-loading) | — |
 | Sync orphans | A sync keeps every other held path: one no index names, or one named only by an index that is outside the selection, was skipped as unreadable, or belongs to a target that did not load; `check --fix` alone purges orphans → [CONFIG.md](CONFIG.md#check) | — |
 | Skipped payload deletion | A dropped payload a sync does not delete, under `--indices-only` or the shared root unknown row, becomes an orphan: the new indices no longer name it, so no later sync deletes it | — |
 | Payload shared by indices | Under the sync deletion row, a payload dropped from one source index stays while another selected one lists it, as an `all` payload removed from one architecture | — |
@@ -189,7 +190,7 @@ never probed.
 | Match target | The path as the root Release lists it, relative to the layout prefix | — |
 | Matching | Case-sensitive; `*` crosses `/` | — |
 | Scope | Every candidate index, discovered while parsing as well as listed in the Release; the root `Release`, `Release.gpg`, and `InRelease` are never filtered | — |
-| Effect | An excluded index is not mirrored; a held copy falls under the sync orphans row → [Index selection](#index-selection) | — |
+| Effect | An excluded index is not mirrored; a held copy falls under the stale index and sync orphans rows → [Index selection](#index-selection) | — |
 
 ## Object sizes
 
@@ -333,7 +334,7 @@ checks below constrain both; unsafe names fail before any storage mutation.
 | Payload file name | A stanza path is a payload only when it ends, in exact case, like a binary package (`.deb`, `.udeb`, `.ddeb`) or a source package file (`.dsc`, `.diff.gz`, `.tar.<ext>`, `.tar.<ext>.asc`, `.git`, `.gitshallow`); `is_package_file()`. Any other may be anyone's file in a shared root. | Dropped from the package set and logged |
 | Payload file name effect | A path that rule refuses is never copied, verified, counted missing, or deleted as a payload; its stanza stays in the index, and `check --fix` still reads a held file no index claims as an orphan. | — |
 | Own-tree payload | A `Packages` stanza `Filename` under the exact own `dists/<dist>/`, compared in exact case, that ends like a binary package under the payload file name row is a payload, as Docker, MongoDB, pgAdmin, and Proxmox place them; `RepoParams.is_own_tree_payload()`. | — |
-| Own-tree payload suffix | Assumed, not checked: Debian names no index, Release, signature, or `by-hash` key with an own-tree payload suffix; a `Filename` a componented Release lists stays an index whatever its suffix → [Index selection](#index-selection). | — |
+| Own-tree payload suffix | Assumed, not checked: Debian names no index, Release, signature, or `by-hash` key with an own-tree payload suffix; a `Filename` a Release lists follows the payload naming an index row → [Index selection](#index-selection). | — |
 | `Sources` payload | Stanza `Directory`, each listed file name, and the joined payload key → [Sources stanzas](#sources-stanzas). | → `PackagesException` (Read) |
 | Insert `Package` name | The `.deb` control `Package` field is present and a Debian Policy name, `^[a-z0-9][a-z0-9+.-]+$`, checked before the transfer. | → `DebFileException` (Read) |
 | Insert source name | The control `Source` field, a trailing ` (<version>)` stripped, else the `Package` field, is a Debian Policy name as above, checked before the transfer. | → `DebFileException` (Read) |

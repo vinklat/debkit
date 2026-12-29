@@ -28,7 +28,7 @@ Src -> Src: _plan_payloads: repair missing payloads, delete those\nthe package d
 Src -> Tgt: shared_root(listing): load every other dists/<dist>/ unverified
 note right: a payload removal keeps what another dist claims;\none that does not load limits deletion to the own dists/<dist>/;\na payload another dist pins is overwritten only with the bytes it holds
 
-Src -> Src: _dropped_indices: delete the held indices the target's own\nRelease names and the source's does not, the parsed ones the\nsource does not select, and a root Release file the source\ndoes not publish (RepoRW.own_index_paths)
+Src -> Src: _dropped_indices: delete the held indices the target's own\nRelease names and the source's does not, the parsed ones the\nsource does not select, the unselected ones it lists with other\ndigests, and a root Release file the source\ndoes not publish (RepoRW.own_index_paths)
 
 Src -> Src: _indices_to_copy(forced, can_list)
 alt a package or Release content change, --indices-only, or a known published index the target lacks, forces the pass

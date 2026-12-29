@@ -221,16 +221,22 @@ that form, since matching runs on the whole path:
 debkit sync --indices-exclude '*/Contents-all,*/Contents-amd64,*/Contents-arm64'
 ```
 
-A sync does not copy an excluded index, but keeps a copy the target already holds →
-[VALIDATION.md](../../VALIDATION.md#index-exclude-globs). To delete it, run `check --fix` with the
-same selection as the sync → [Check and fix](#check-and-fix).
+A sync does not copy an excluded index. It keeps a copy the target already holds until the source
+changes that index, and then deletes it, since the new `Release` no longer matches the old copy →
+[VALIDATION.md](../../VALIDATION.md#index-selection). To delete it sooner, run `check --fix` with
+the same selection as the sync → [Check and fix](#check-and-fix).
 
 Several dists can share one target root, as in the Debian archive: sync each into the same URL with
 its own dist; a sync whose source and target name different dists fails. So does one whose target
 URL leaves out the components while the source URL names them: without components, a URL means a
 flat repository → [VALIDATION.md](../../VALIDATION.md#debian-source-strings). A sync removes only
 what its own dist drops, and keeps every other dist's `dists/<dist>/` tree and the `pool/` files
-that dist lists → [VALIDATION.md](../../VALIDATION.md#index-selection).
+that dist lists → [VALIDATION.md](../../VALIDATION.md#index-selection). Name the same components in
+both URLs: a sync also deletes a component that only the target URL names, with its packages.
+
+A sync of a flat repository does not read what the dists beside it list, so it can overwrite or
+delete a package file they share → [ROADMAP.md](../../ROADMAP.md#known-deviations). Give a flat
+repository its own target root.
 
 Some repositories keep their binary packages under their own `dists/<dist>/` instead of `pool/`; a
 sync mirrors them there → [VALIDATION.md](../../VALIDATION.md#filename-safety).
@@ -403,16 +409,20 @@ debkit check
 Do not run this on a storage root that also holds a flat repository, a dist nested in another's
 tree, as `dists/bookworm/updates/` in `dists/bookworm/`, or files that belong to no repository:
 everything the checked repository does not list is deleted, and in a flat repository also a file its
-`Release` lists that is neither an index nor a package, as an `archive.key`. Only other dists
-directly under `dists/`, and the packages they list, are kept, and not even those when the checked
-repository is flat. Checking the outer dist deletes the nested one, and checking any other dist can
-delete packages that only the nested one lists → [ROADMAP.md](../../ROADMAP.md#known-deviations).
+`Release` lists that is neither an index nor a package, as an `archive.key` →
+[VALIDATION.md](../../VALIDATION.md#filename-safety). Only other dists directly under `dists/`, and
+the packages they list, are kept, and not even those when the checked repository is flat →
+[VALIDATION.md](../../VALIDATION.md#index-selection). Checking the outer dist deletes the nested
+one, and checking any other dist can delete packages that only the nested one lists →
+[ROADMAP.md](../../ROADMAP.md#known-deviations).
 
 Deletes orphan files not referenced by any index and files with invalid checksums. A `sync` leaves
-orphans in place, so run this after you stop mirroring a component, an architecture, or an index:
-until then `apt update` can fail with `Hash Sum mismatch` on an index left behind. Run it also after
-a `sync --indices-only`, once a full `sync` has followed: no later `sync` deletes the packages the
-source dropped in between → [VALIDATION.md](../../VALIDATION.md#index-selection). The signed root
+orphans in place, so run this after you stop mirroring a component, an architecture, or an index.
+Run it also after a `sync --indices-only`, once a full `sync` has followed: no later `sync` deletes
+the packages the source dropped in between → [VALIDATION.md](../../VALIDATION.md#index-selection).
+Beside another dist that lacks an index its `Release` lists, as a mirror of fewer architectures,
+neither a sync nor a check deletes leftover `pool/` packages, and a check does not report them; a
+warning names that dist → [VALIDATION.md](../../VALIDATION.md#index-selection). The signed root
 `Release` decides what is an index, so a per-arch `Release` it does not list is an orphan too →
 [VALIDATION.md](../../VALIDATION.md#index-loading). So is an index file in a form `insert` or
 `remove` does not write, such as `Packages.zst`, once one of them changed that index →

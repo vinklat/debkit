@@ -80,6 +80,11 @@ filtered by selection rules and by what the source actually publishes.
   root. If a full sync kept an index the target parsed, as one of a component only the target URL
   names, it would leave objects that 404 and make every later sync copy the indices again. What
   becomes of a held copy no longer selected → [VALIDATION.md](../../VALIDATION.md#index-selection).
+- `RepoSync._stale_indices()` adds the unselected indices the source changed. A sync that kept a
+  dropped architecture's `Packages.gz` beside a new `Release` left a mirror that `list`, `insert`,
+  and `remove` refused, and with an excluded `Packages.xz` even `check --fix`, since a load ignores
+  the globs → [VALIDATION.md](../../VALIDATION.md#index-loading). Comparing the two root Releases
+  costs no round trip → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - `Repo._get_indices()` keeps a selected index the source lists but does not publish, so its absence
   there never reads as a drop. A listed root Release file is no such index: a sync deletes a held
   one the source load did not find. Which held indices a sync keeps, and why an absent one does not
@@ -202,10 +207,10 @@ that neither mirrors nor deletes one under an invalid `binary-<name>/` directory
 replaced signature, with digests verified or not, the one that leaves a signature replaced after the
 load to the next sync, the one that fails when the source lost its only signature by the re-read,
 the one that writes the verified `Release` whatever a copy is served, the one that only deletes a
-dropped root file, the ones that keep or delete a root file a flat repository's stanza names, and
-the ones that keep a file a flat `Release` lists under no index name; `tests/test_repo_rw.py` covers
-the check that does not report such a file as missing; `tests/test_repo_sync.py` covers the index
-set, skip, deletion, and flat-layout behavior in `build_sync_lists`, its capped,
+dropped root file, the ones that keep a file a flat `Release` lists under no index name, and the
+ones that keep or delete a root file a flat repository's stanza names; `tests/test_repo_rw.py`
+covers the check that does not report such a root file as missing; `tests/test_repo_sync.py` covers
+the index set, skip, deletion, and flat-layout behavior in `build_sync_lists`, its capped,
 once-per-repository, and quoted unsafe-path warnings, and the transfer skip in `sync`;
 `tests/test_argparser.py` and `tests/test_action_sync.py` cover the flag and its hand-off to both
 repo params; `tests/test_repo.py` covers `max_recorded_size` across Release blocks;
@@ -220,8 +225,8 @@ holds, and the check that reads one as an orphan; `tests/test_params.py` covers
 `tests/test_action_sync.py` mirroring, keeping, and deleting own-tree payloads;
 `tests/test_params.py` covers `is_package_file`, `tests/test_repo_rw.py` the remove and the check
 that leave a file alone that is no package, and `tests/test_action_sync.py` the sync that keeps such
-a file, unrelated files, and neighbours, the one that deletes a parsed index with its payloads,
-`--indices-only`, and the orphans only `check --fix` purges →
+a file, unrelated files, and neighbours, the one that deletes a parsed index with its payloads, the
+one that deletes a stale index, `--indices-only`, and the orphans only `check --fix` purges →
 [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
