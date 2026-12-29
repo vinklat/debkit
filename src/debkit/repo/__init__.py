@@ -590,7 +590,7 @@ class Repo:
 
         Release-owned means a root Release file, which no digest block lists, or a path a
         Release digest block lists. Either is an index, not a payload: the index set alone
-        decides whether it is copied or purged, so index selection and the payload copy and
+        decides whether it is copied or deleted, so index selection and the payload copy and
         removal cannot disagree -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:

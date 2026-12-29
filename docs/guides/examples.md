@@ -389,8 +389,15 @@ debkit check
 
 ### Check and fix
 
-Deletes orphan files not referenced by any index and files with invalid checksums. The signed root
-`Release` decides what is an index, so a per-arch `Release` it does not list is an orphan too →
+Do not run this on a storage root that also holds a flat repository, or files that belong to no
+repository: everything the checked repository does not list is deleted. Only other dists under
+`dists/`, and the packages they list, are kept, and not even those when the checked repository is
+flat.
+
+Deletes orphan files not referenced by any index and files with invalid checksums. A `sync` leaves
+orphans in place, so run this after you stop mirroring an architecture or an index. Until then
+`apt update` can fail with `Hash Sum mismatch` on an index left that way. The signed root `Release`
+decides what is an index, so a per-arch `Release` it does not list is an orphan too →
 [VALIDATION.md](../../VALIDATION.md#index-loading). So is an index file in a form `insert` or
 `remove` does not write, such as `Packages.zst`, once one of them changed that index →
 [VALIDATION.md](../../VALIDATION.md#repository-index-paths). A check selects indices and packages

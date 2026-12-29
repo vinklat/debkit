@@ -73,12 +73,16 @@ filtered by selection rules and by what the source actually publishes.
 - A target reset after a checksum failure settles nothing: its stored metadata was written with the
   bytes the failed check distrusts, so every index it holds is copied again →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
-- A listed path stays in the set whether or not the source publishes it, so the orphan pass cannot
-  delete a target object the source Release truthfully lists. Its absence from the target is
-  expected and does not force the index pass; only a path a parse proved can do that. A run with
-  nothing else to sync therefore copies and writes nothing, and an entry the source 404ed once is
-  recovered by the next forced pass or by `--indices-only` →
-  [VALIDATION.md](../../VALIDATION.md#index-selection).
+- A sync deletes by name, not by complement: only a path the target's own indices named and the
+  source's do not, plus a root Release file the source does not publish
+  (`RepoRW.own_index_paths()`). Before, it deleted every listed path it did not recognise, so it
+  took unrelated files and other repositories of the same root. What no index names is left to
+  `check --fix` → [VALIDATION.md](../../VALIDATION.md#index-selection).
+- A listed path stays in the set whether or not the source publishes it, so a sync cannot delete a
+  target object the source Release truthfully lists. Its absence from the target is expected and
+  does not force the index pass; only a path a parse proved can do that. A run with nothing else to
+  sync therefore copies and writes nothing, and an entry the source 404ed once is recovered by the
+  next forced pass or by `--indices-only` → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - The root `Release`, `Release.gpg`, and `InRelease` files the load found are not listed in their
   own digest block, so they map to no digests and always copy when the index pass runs →
   [VALIDATION.md](../../VALIDATION.md#repository-index-paths). When only a signature was replaced,
@@ -102,19 +106,19 @@ filtered by selection rules and by what the source actually publishes.
 - A Release token such as `x86_64` fails the token rule, so it is never a known architecture and the
   token match cannot see `binary-x86_64/`. Before, its indices were mirrored whatever
   `--architectures` selected, and one that did not match its Release failed the sync. The directory
-  name is therefore checked on its own, and an existing target purges those indices on its next
-  sync. The mirrored Release still lists them, so `shared_root_claims()` passes over one the target
-  does not hold; otherwise the dist would read as damaged and hold back every other dist of its root
-  → [VALIDATION.md](../../VALIDATION.md#index-selection).
+  name is therefore checked on its own, and `check --fix` purges a copy an existing target holds.
+  The mirrored Release still lists them, so `shared_root_claims()` passes over one the target does
+  not hold; otherwise the dist would read as damaged and hold back every other dist of its root →
+  [VALIDATION.md](../../VALIDATION.md#index-selection).
 - Source indices follow the `source` architecture: `<component>/source/` keys, flat `Sources*`
   files, and `-source` tokens are mirrored only when it is selected, so a mirror never carries a
-  `Sources` index whose payloads it lacks. An existing target purges them when the selection drops →
+  `Sources` index whose payloads it lacks. When the selection drops, `check --fix` purges them →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
 - `debian-installer` indices are never mirrored, for the same reason. `Packages` opens only
   `<component>/binary-<arch>/Packages*` and `<component>/source/Sources*`, so a d-i stanza is never
   parsed and its `.udeb` payloads never join the package set: mirroring the index would leave apt
-  reading one whose objects 404. An existing target purges the index together with those payloads on
-  the first sync after the rule lands → [VALIDATION.md](../../VALIDATION.md#index-selection).
+  reading one whose objects 404. `check --fix` purges an index an existing target holds together
+  with those payloads → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - Two more shapes carry that content from outside the directory, so each is matched on its own.
   `installer-<arch>/` image trees are a directory segment naming an architecture the repository
   knows: the Release lists their `MD5SUMS` and `SHA256SUMS` manifests, not the netboot images beside
@@ -124,27 +128,27 @@ filtered by selection rules and by what the source actually publishes.
   [VALIDATION.md](../../VALIDATION.md#index-selection).
 - The component segment is a name the repository chose, so the structural rules read only the path
   below it. Before, a component such as `extra-armhf` lost every index under it whenever `armhf` was
-  known but unselected, and the orphan pass then purged them from the target →
+  known but unselected, and the sync then deleted them from the target →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
 - A component nested below a selected one, as `main/debug` below a source string selecting `main`,
   has no `Component` loading its payloads. Before, its indices split at `main` and were mirrored, so
   apt read indices whose objects 404. The split now also reads the heads of listed indices, with the
   parser `shared_root` claims with, so `main/debug` stays out of that sync whether or not
-  `Components` names it, and an existing target purges its indices on its next sync. Heads are
+  `Components` names it, and `check --fix` purges its indices from an existing target. Heads are
   remote, so the selection rules limit what they can change →
   [VALIDATION.md](../../VALIDATION.md#index-selection); a head that is a selected component followed
   only by index directories is a known gap → [ROADMAP.md](../../ROADMAP.md#known-deviations).
 - A parsed stanza cannot put a dropped index back. A `Filename` a Release digest block also lists is
   an index whatever names it, so it leaves the package set and the rules above settle it alone:
   otherwise a d-i stanza naming its own `Packages.gz` would copy that index as an ordinary payload,
-  and the orphan pass would spare it for being a package. No digest block lists the root Release
+  and `check --fix` would spare it for being a package. No digest block lists the root Release
   files, so in a flat repository, where a stanza can name them, they are matched by storage path;
   before, a sync could delete the `Release` it had just copied. A Release lists no pool object, and
   own-tree payloads rest on an assumed suffix rule, so no real payload is dropped →
   [VALIDATION.md](../../VALIDATION.md#index-selection),
   [VALIDATION.md](../../VALIDATION.md#filename-safety).
 - A binary package under the own `dists/<dist>/` is a payload, so a source that keeps its packages
-  there is not read as empty, which would purge the mirror →
+  there is not read as empty, which would delete every mirrored package →
   [VALIDATION.md](../../VALIDATION.md#filename-safety). The prefix test cannot tell a dist nested in
   the own tree from the own one → [ROADMAP.md](../../ROADMAP.md#known-deviations).
 - `by-hash/` objects are not mirrored because the Release does not list them. apt falls back to the
@@ -154,19 +158,20 @@ filtered by selection rules and by what the source actually publishes.
   [CRYPTO.md](../../CRYPTO.md#verification-order). With digests checked, the same blocks cap the
   copy: an index past the largest `Size` they list is refused, and one a block lists with no usable
   `Size` copies uncapped → [VALIDATION.md](../../VALIDATION.md#object-sizes).
-- Excluding an index with `--indices-exclude` also purges it from the target, because an object
-  outside the index set and outside the package set is an orphan, unless another dist sharing the
-  target root claims it → [VALIDATION.md](../../VALIDATION.md#index-selection). The globs reach
-  every candidate, including the `Packages` files found while parsing, so a glob wide enough to
-  match one produces a target apt cannot use →
+- Excluding an index with `--indices-exclude` leaves a copy the target holds in place, because the
+  globs filter the target's index set too. It is then an orphan `check --fix` purges, unless another
+  dist sharing the target root claims it → [VALIDATION.md](../../VALIDATION.md#index-selection). The
+  globs reach every candidate, including the `Packages` files found while parsing, so a glob wide
+  enough to match one produces a target apt cannot use →
   [VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
 - A Release-listed key that `is_unsafe_path()` rejects is dropped with a warning rather than
   raising, so one malformed or hostile record cannot stop a mirror →
   [VALIDATION.md](../../VALIDATION.md#filename-safety); the warnings are capped and logged once per
   repository → [STYLE.md](../../STYLE.md#logging).
 - Only a file the root Release lists loads, so a per-arch `Release` it does not list never joins the
-  index set: a sync neither mirrors it nor keeps one an earlier sync left on the target, and a check
-  reads one the target holds as an orphan → [VALIDATION.md](../../VALIDATION.md#index-loading).
+  index set: a sync neither mirrors it nor deletes one an earlier sync left on the target, and a
+  check reads one the target holds as an orphan →
+  [VALIDATION.md](../../VALIDATION.md#index-loading).
 
 ## Testing notes
 
@@ -183,15 +188,15 @@ the last of a field repeated in another case; `tests/test_index_selection.py` co
 and replace decisions, nested and capped heads included; `tests/test_repo.py` covers the index set
 leaving out a component nested below a selected one, the pinned index-directory deviation, and the
 dropped index-directory and too-deep `Components` tokens, and `tests/test_action_sync.py` the sync
-that neither mirrors nor keeps its indices, the check that reads one as an orphan, and the sync that
-neither mirrors nor keeps one under an invalid `binary-<name>/` directory;
+that neither mirrors nor deletes its indices, the check that reads one as an orphan, and the sync
+that neither mirrors nor deletes one under an invalid `binary-<name>/` directory;
 `tests/test_action_sync.py` also covers the sync that copies only the root Release files for a
 replaced signature, with digests verified or not, the one that leaves a signature replaced after the
 load to the next sync, the one that fails when the source lost its only signature by the re-read,
-the one that writes the verified `Release` whatever a copy is served, the one that only purges a
-dropped root file, and the ones that keep or purge a root file a flat repository's stanza names;
+the one that writes the verified `Release` whatever a copy is served, the one that only deletes a
+dropped root file, and the ones that keep or delete a root file a flat repository's stanza names;
 `tests/test_repo_rw.py` covers the check that does not report such a file as missing;
-`tests/test_repo_sync.py` covers the index set, skip, purge, and flat-layout behavior in
+`tests/test_repo_sync.py` covers the index set, skip, deletion, and flat-layout behavior in
 `build_sync_lists`, its capped, once-per-repository, and quoted unsafe-path warnings, and the
 transfer skip in `sync`; `tests/test_argparser.py` and `tests/test_action_sync.py` cover the flag
 and its hand-off to both repo params; `tests/test_repo.py` covers `max_recorded_size` across Release
@@ -199,7 +204,7 @@ blocks; `tests/test_repo_sync.py` covers the transfer cap and its refusal withou
 file written from its loaded bytes, and the payload sharing its Release key;
 `tests/test_action_sync.py` refuses a loaded index past its recorded `Size` at the source load,
 before any copy; `tests/test_release.py` covers the `load_component` skip of an unlisted per-arch
-`Release`, and `tests/test_action_sync.py` covers the sync that neither mirrors one nor keeps one
+`Release`, and `tests/test_action_sync.py` covers the sync that neither mirrors one nor deletes one
 the target holds, and the check that reads one as an orphan; `tests/test_params.py` covers
 `is_own_tree_payload` and pins the nested-dist deviation, `tests/test_packages.py` and
 `tests/test_sources.py` the own-tree exemption and its `Sources` refusal, and

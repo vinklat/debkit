@@ -16,7 +16,7 @@ from debkit._escape import brief_error, quote_brief
 from debkit.repo import IndexTarget, Repo
 from debkit.repo.hashes import ChecksumException, refuse_past_recorded_size
 from debkit.repo.log_cap import CappedLines, named_first
-from debkit.repo.shared_root import SharedRoot, missing_and_unclaimed
+from debkit.repo.shared_root import SharedRoot
 
 if TYPE_CHECKING:
     from debkit.repo.package import Package
@@ -179,8 +179,9 @@ class RepoSync(Repo):
             can_list: Whether `existing_files` is a real listing of the target.
 
         Returns:
-            Payloads to copy, repairs included, and payloads to delete, orphans included; both
-            sorted.
+            Payloads to copy, repairs included, and the payloads and indices to delete; both
+            sorted. A path the target's own indices do not name is never deleted
+            -> [VALIDATION.md](VALIDATION.md#index-selection).
         """
         all_pkg_files = self._payload_files()
         copy_pkg_files = diff.get_filenames_to_copy() & all_pkg_files
@@ -189,14 +190,15 @@ class RepoSync(Repo):
         # -> [VALIDATION.md](VALIDATION.md#index-selection)
         remove_pkg_files = self._drop_release_owned(diff.get_filenames_to_remove()) - all_pkg_files
 
-        # missing packages a previous failed sync left, and orphans; an unlisted target
-        # proves neither
+        # missing packages a previous failed sync left, and indices the source dropped; an
+        # unlisted target proves neither
         repair_files: set[str] = set()
-        purge_files: set[str] = set()
+        dropped_indices: set[str] = set()
         if can_list:
-            repair_files, purge_files = missing_and_unclaimed(
-                all_pkg_files, indices, existing_files, planned=copy_pkg_files | remove_pkg_files
-            )
+            repair_files = all_pkg_files - copy_pkg_files - existing_files
+            # only what the target's own indices name; an orphan is left to `check --fix`
+            own_indices = target_repo.own_index_paths() & existing_files
+            dropped_indices = own_indices - set(indices) - all_pkg_files
         source_digests = self._source_digests(diff.get_pkgs_to_copy())
         copy_pkg_files = self._reduce_copies(
             source_digests, copy_pkg_files, target_repo, existing_files
@@ -206,9 +208,9 @@ class RepoSync(Repo):
         # another dist sharing the root keeps its tree and the payloads it lists, and the bytes
         # its indices pin; reading those claims loads every other dist, so only a pass that
         # deletes or overwrites a held payload reads them
-        if can_list and (purge_files or remove_pkg_files or replaced):
+        if can_list and (dropped_indices or remove_pkg_files or replaced):
             shared = target_repo.shared_root(existing_files, with_digests=bool(replaced))
-            purge_files = {file for file in purge_files if shared.deletable(file)}
+            dropped_indices = {file for file in dropped_indices if shared.deletable(file)}
             remove_pkg_files = {file for file in remove_pkg_files if shared.deletable(file)}
             copy_pkg_files -= _settle_overwrites(shared, replaced, target_repo)
         # files a previous failed sync never got to delete
@@ -218,9 +220,9 @@ class RepoSync(Repo):
         logger.info("     to copy: %d packages", len(copy_pkg_files))
         logger.info("   to remove: %d packages", len(remove_pkg_files))
         logger.info("   to repair: %d objects (corrupted or missing)", len(repair_files))
-        logger.info("    to purge: %d objects (orphans)", len(purge_files))
+        logger.info("   to remove: %d indices", len(dropped_indices))
 
-        return sorted(copy_pkg_files | repair_files), sorted(remove_pkg_files | purge_files)
+        return sorted(copy_pkg_files | repair_files), sorted(remove_pkg_files | dropped_indices)
 
     @staticmethod
     def _source_digests(packages: list[Package]) -> dict[str, dict[str, str]]:
@@ -312,7 +314,7 @@ class RepoSync(Repo):
             )
 
         if not forced:
-            # a root file only the target holds is purged as an orphan, so it calls for no copy
+            # a root file only the target holds is deleted, so it calls for no copy
             if self.release.root_digests.items() <= target_repo.release.root_digests.items():
                 return []
             # the same Release content lists the same indices, so only the root files are copied

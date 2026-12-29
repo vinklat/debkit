@@ -275,7 +275,7 @@ class ActionSync(Action):
         so it only reports -> [CRYPTO.md](CRYPTO.md#verification-failures).
         """
         logger.info("---------- Verify target repo packages...")
-        # orphans are left alone; the plan's payload pass, which `--indices-only` skips, purges them
+        # orphans are left alone, as a sync leaves them; only `check --fix` purges them
         report = self.target_repo.verify_payloads(fix=not self.indices_only)
         if report.failed > report.fixed:
             logger.warning(

@@ -22,11 +22,11 @@ from debkit._escape import brief_error, quote_brief
 from debkit.repo import Repo
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.params import FLAT_COMPONENT, SOURCE_ARCH
+from debkit.repo.release import ROOT_RELEASE_KEYS
 from debkit.repo.shared_root import (
     ConsistencyLists,
     SharedRoot,
     listed_slots,
-    missing_and_unclaimed,
     shared_root_claims,
     unlisted_shared_root,
 )
@@ -409,6 +409,22 @@ class RepoRW(Repo):
         """
         return shared_root_claims(self.storage, self.params, existing, with_digests=with_digests)
 
+    def own_index_paths(self) -> set[str]:
+        """Name the index paths this repository's own Release answers for, held or not.
+
+        apt prefers a stale `InRelease` to a new `Release`, so a root file counts even when the
+        load did not find it -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Returns:
+            Every root Release file path, whether or not the load found the file, and, when the
+            root Release loaded, the index set `Repo._get_indices` selects from it.
+        """
+        paths = {self.params.indices_path(name) for name in ROOT_RELEASE_KEYS}
+        # an unloaded Release names nothing, and selecting from it would log its missing fields
+        if self.release.is_loaded:
+            paths |= self._get_indices().keys()
+        return paths
+
     def consistency_lists(
         self, payloads: set[str], *, with_digests: bool = False
     ) -> ConsistencyLists:
@@ -434,7 +450,8 @@ class RepoRW(Repo):
             return ConsistencyLists([], [], unlisted_shared_root(self.params))
 
         indices = self._get_indices()
-        missing, orphans = missing_and_unclaimed(payloads, indices, existing_files)
+        missing = payloads - existing_files
+        orphans = existing_files - payloads - indices.keys()
         shared = self.shared_root(existing_files, with_digests=with_digests)
         orphans = {file for file in orphans if shared.deletable(file)}
         parsed = {
