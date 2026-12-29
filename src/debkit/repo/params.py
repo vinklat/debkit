@@ -44,11 +44,12 @@ _SOURCE_PACKAGE_FILE = re.compile(
     r"[^/]\.(?:dsc|diff\.gz|tar\.[a-z0-9]+(?:\.asc)?|git|gitshallow)\Z"
 )
 
-# The indices of a flat layout, in any compressed form, with no `/`: its Release sits in a directory
-# that can hold other content -> [VALIDATION.md](VALIDATION.md#filename-safety).
+# The indices of a flat layout, plain or compressed, whether or not debkit reads the form, with no
+# `/`: its Release sits in a directory that can hold other content
+# -> [VALIDATION.md](VALIDATION.md#filename-safety).
 _FLAT_INDEX_KEY = re.compile(
-    rf"(?:{BINARY_INDEX_NAME}|{SOURCE_INDEX_NAME}"
-    r"|(?:Contents|Translation|Components|Commands|icons)-[^/.\s]+)(?:\.[^/\s]+)?"
+    rf"(?:{BINARY_INDEX_NAME}|{SOURCE_INDEX_NAME}|(?:Contents|Translation|Commands)-[^/.\s]+"
+    r"|Components-[^/.\s]+\.yml|icons-[^/.\s]+\.tar)(?:\.(?:gz|bz2|xz|lzma|lz4|zst))?"
 )
 
 # The component key of a flat repository whose Release names no `Components`: a flat

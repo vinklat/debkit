@@ -199,13 +199,19 @@ export DEBKIT_TARGET_URL="debian bookworm main contrib non-free"
 debkit sync
 ```
 
-Every index the source `Release` lists is mirrored for the selected components and architectures:
-`Packages`, `Contents`, `Translation` files, dep11 metadata, and `Commands`. Trim the set with
-exclude globs when the mirror does not need all of it:
+In a repository with components, every index the source `Release` lists is mirrored for the selected
+components and architectures: `Packages`, `Contents`, `Translation` files, dep11 metadata, and
+`Commands`. Trim the set with exclude globs when the mirror does not need all of it:
 
 ```bash
 debkit sync --indices-exclude '*/i18n/*,*/dep11/icons-*'
 ```
+
+Two kinds of file are skipped with a warning. From a flat repository, whose URL names no component,
+a sync mirrors only the listed files named like an index and not in a subdirectory, so not
+`md5sum.txt` or `dep11/`. From any repository, it skips a package whose file name does not end like
+a Debian one, as `.ipk`, though the mirrored index still lists it →
+[VALIDATION.md](../../VALIDATION.md#filename-safety).
 
 Every compression the source publishes is mirrored too, uncompressed forms included →
 [VALIDATION.md](../../VALIDATION.md#index-selection). A glob that names the bare file drops only
@@ -222,9 +228,9 @@ same selection as the sync → [Check and fix](#check-and-fix).
 Several dists can share one target root, as in the Debian archive: sync each into the same URL with
 its own dist; a sync whose source and target name different dists fails. So does one whose target
 URL leaves out the components while the source URL names them: without components, a URL means a
-flat repository. A sync removes only what its own dist drops, and keeps every other dist's
-`dists/<dist>/` tree and the `pool/` files that dist lists →
-[VALIDATION.md](../../VALIDATION.md#index-selection).
+flat repository → [VALIDATION.md](../../VALIDATION.md#debian-source-strings). A sync removes only
+what its own dist drops, and keeps every other dist's `dists/<dist>/` tree and the `pool/` files
+that dist lists → [VALIDATION.md](../../VALIDATION.md#index-selection).
 
 Some repositories keep their binary packages under their own `dists/<dist>/` instead of `pool/`; a
 sync mirrors them there → [VALIDATION.md](../../VALIDATION.md#filename-safety).

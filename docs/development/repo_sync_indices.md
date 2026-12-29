@@ -26,6 +26,7 @@ names, own-tree payloads kept), [STYLE.md](../../STYLE.md#logging) (capped warni
 | Path safety | txstore | `is_unsafe_path()` rejects an unsafe index key → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Source payloads | `repo/sources.py` | `Sources` expands each stanza into one package per payload file |
 | Payload paths | `repo/__init__.py`, `repo/params.py` | `Repo._keep_payloads()` filters binary and source stanza paths, with `is_package_file()` for the name → [VALIDATION.md](../../VALIDATION.md#index-selection) |
+| Flat index names | `repo/params.py`, `repo/__init__.py` | `RepoParams.is_index_key()` reports whether a listed key can be an index of the layout; `Repo._get_indices()` and `Repo._keep_payloads()` apply it → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Index tree payloads | `repo/params.py`, `repo/packages.py`, `repo/sources.py` | `RepoParams.is_index_tree_key()` reports a key under `dists/`: `Packages` drops and logs the stanza unless `RepoParams.is_own_tree_payload()` exempts it, `Sources` refuses its `Directory` → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Manifest | `repo/release.py` | `IndexEntry`, `Release.listed_indices()` over the digest block; `select_from_release()` → `ReleaseSelection`: the selected components and archs, the root Release `declared` tokens, and the `listed` index-path architectures → [VALIDATION.md](../../VALIDATION.md#architectures); it logs nothing → [STYLE.md](../../STYLE.md#logging) |
 | Selection | `repo/index_selection.py` | `IndexSelection.selects()` applies the selection rules to one key; `ComponentNames` splits it into its component and the rest, which the structural rules read → [VALIDATION.md](../../VALIDATION.md#index-selection) |
@@ -135,11 +136,12 @@ filtered by selection rules and by what the source actually publishes.
   [VALIDATION.md](../../VALIDATION.md#index-selection); a head that is a selected component followed
   only by index directories is a known gap → [ROADMAP.md](../../ROADMAP.md#known-deviations).
 - A parsed stanza cannot put a dropped index back. A `Filename` at the storage path of a key a
-  Release digest block lists is an index whatever names it, so it leaves the package set and the
-  rules above settle it alone: otherwise a d-i stanza naming its own `Packages.gz` would copy that
-  index as an ordinary payload, and `check --fix` would spare it for being a package. A digest block
-  need not list the root Release files, which a flat repository's stanza can name; the file name
-  rule below drops those. Before, a sync could delete the `Release` it had just copied. A Release
+  Release digest block lists is an index whatever names it, except in a flat layout, where the key
+  must also pass the index name rule below. An index leaves the package set and the rules above
+  settle it alone: otherwise a d-i stanza naming its own `Packages.gz` would copy that index as an
+  ordinary payload, and `check --fix` would spare it for being a package. A digest block need not
+  list the root Release files, which a flat repository's stanza can name; the file name rule below
+  drops those. Before, a sync could delete the `Release` it had just copied. A componented Release
   lists no pool object, own-tree payloads rest on an assumed suffix rule, and `release_key` returns
   a path outside the layout as is, so `_keep_payloads()` also compares the key's storage path: no
   real payload is dropped → [VALIDATION.md](../../VALIDATION.md#index-selection),

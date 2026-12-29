@@ -65,7 +65,7 @@ not copied here.
 | Sync deletion | On a real target root, a sync deletes exactly the dropped paths the target's indices named, and keeps unrelated files, a flat or componented neighbour, and a nested dist → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync unselected index | An index the selection leaves out is kept by a sync, whether or not the source still lists it or a dropped stanza named it, and purged by `check --fix` → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Payload file names | A sync leaves a held file that a `Packages` or `Sources` stanza names under no package file name untouched, with `--verify-existing` and after the stanza is gone → [VALIDATION.md](VALIDATION.md#filename-safety). |
-| Flat index names | In a flat layout, in a directory and at the root, a sync leaves a held file its `Release` lists under no index name untouched, with `--indices-only` and after the entry is gone; a listed index is still mirrored and deleted → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Flat index names | In a flat layout, in a directory and at the root, a sync leaves a held file its `Release` lists under no index name, or an index name with another suffix, untouched, with `--indices-only` and after the entry is gone; a listed index is still mirrored and deleted → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Flat listed package | In a flat layout, a package its `Release` lists too is copied, deleted once dropped, and deleted by `remove` → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Payload file names, remove and check | `remove` drops a stanza naming no package file and keeps the file, and `check` neither verifies such a file nor reports it missing → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Sync dist | A source and target naming different dists, componented or flat, are refused with no target created → [VALIDATION.md](VALIDATION.md#debian-source-strings). |
@@ -86,7 +86,7 @@ not copied here.
 | Sync new signature | When only a signature file is replaced, only the root files are copied, with digests verified or not, even when the source stopped serving a held index, and the next sync copies nothing. |
 | Sync signature replaced mid-sync | A signature file replaced after the load by one that still verifies does not fail the sync and waits for the next one. |
 | Sync failed re-read | A source that no longer loads after a pass fails the run → [VALIDATION.md](VALIDATION.md#index-selection) and leaves a transactional target unchanged → [STORAGE.md](STORAGE.md#transaction-outcome). |
-| Sync dropped root file | A root Release file the source drops is deleted; when the kept root files are unchanged, neither that sync nor the next copies anything. |
+| Sync dropped root file | A root Release file the source drops is deleted; when the kept root files are unchanged, neither that sync nor the next copies anything → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync dropped root file, reset target | A root Release file the source does not publish is deleted from a target reset as corrupt too → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync index ownership | A stanza naming a Release-listed index is neither copied nor removed as a package, whichever side holds it → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Payload spelled like an index key | A payload at the storage root whose path reads like a listed key is copied, kept by `check --fix`, and deleted once dropped → [VALIDATION.md](VALIDATION.md#index-selection). |

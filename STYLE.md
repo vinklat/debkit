@@ -92,8 +92,8 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   dist names and the dists failing to load, since a failure past the cap is only counted.
 - Log the root Release token walks of every `Repo` selection (`load`, `get_archs`, the mirror index
   set) through `Repo._select`, each line once per repository; the selection query
-  (`release.select_from_release`) logs nothing. Log an unsafe index path the root Release lists once
-  per repository too.
+  (`release.select_from_release`) logs nothing. Log once per repository too: an unsafe index path or
+  a non-index path the root Release lists, and a non-package path in an index.
 - A Release token reader returns why it dropped a token as a `DropReason`, whose value is the
   wording `Repo` logs, so the reader's tests compare reasons and the wording lives in one place.
 - Log only a Release's identifying, date, and selection fields on load (`release.py`

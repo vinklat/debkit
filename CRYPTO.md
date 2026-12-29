@@ -120,8 +120,8 @@ Otherwise it returns `False`; callers differ → [Verification failures](#verifi
 
 Implemented by `RootRelease.check_fresh_against()` in `repo/release.py`; `sync` runs it before each
 pass builds its transfer lists, when GPG verification is on and `--allow-release-rollback` is not
-set. A signature proves who signed a Release, not that it is current, and a sync deletes the target
-packages an older Release does not list.
+set. A signature proves who signed a Release, not that it is current, and a sync from an older one
+can delete newer packages → [VALIDATION.md](VALIDATION.md#index-selection).
 
 | Condition | Result |
 | -- | -- |

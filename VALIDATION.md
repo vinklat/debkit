@@ -100,9 +100,10 @@ its Release-listed path rather than a built one.
 
 Implemented by `IndexSelection.selects()` in `repo/index_selection.py`;
 `RootRelease.component_tokens()` applies the index directory and depth token rules to the
-`Components` field. The sync index set is the Release-listed paths, filtered by these rules and by
-the exclude globs below. Publication is settled per entry by its transfer; the source is never
-probed.
+`Components` field. The sync index set is the Release-listed paths, filtered by these rules, by the
+exclude globs below, and by the unsafe-key and flat index name rules →
+[Filename safety](#filename-safety). Publication is settled per entry by its transfer; the source is
+never probed.
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
@@ -121,7 +122,7 @@ probed.
 | Cut head | A cut head owns the keys under it, so a selected component of any depth keeps its nested ones, and the names a key splits against stay within `MAX_COMPONENT_SEGMENTS` segments of the deepest selected component | — |
 | Component selection | A key is selected only when its component is selected, so `main/debug` stays out of a source string selecting `main`; a key with a `/` under no selected or nested component is dropped | — |
 | Selected index directory | A name the source string selects splits like any other, whatever its last segment, so selecting `main/source` beside `main` gives it `main/source/Sources*` | A strict load of it finds no index of its own → `ComponentException` (Read) |
-| No component | A key with no `/`, or any key of a flat repository, belongs to no component and passes | — |
+| No component | A key with no `/`, or any key of a flat repository, belongs to no component, so the component rules pass it; which flat keys are indices → [Filename safety](#filename-safety) | — |
 | Known architectures | The selected architectures plus every root Release token the Release token rule keeps, whatever `--architectures` selects → [Architectures](#architectures) | — |
 | Architecture token | A `-<arch>` run ending at `.`, `/`, or the key end, matched only against the known architectures; where several end at one token the longest owns it | — |
 | Invalid architecture directory | A key under a `binary-<name>/` directory whose `<name>` is empty or fails the token rule, as `binary-x86_64/`, is dropped, since `--architectures` can never select it → [Architectures](#architectures) | — |
@@ -135,9 +136,10 @@ probed.
 | Sync deletion in a shared root | The shared root rows below limit the deletion of a payload, never of an index, which lies in the own `dists/<dist>/` or directly in the flat directory | — |
 | Sync deletion of indices only | `--indices-only` deletes the same indices and root Release files as a full sync, and no payload | — |
 | Sync deletion of a listed index | An index the source's root Release lists is never deleted, even when a head or architecture new in that Release takes it out of the selection, except under the parsed index row | — |
-| Sync deletion of a parsed index | An index the target load parsed and the source selection leaves out, as one of a component only the target URL names, is deleted in every form the target's root Release lists and no exclude glob matches, even when the source's lists it too, since a full sync deletes the payloads only it names | — |
+| Sync deletion of a parsed index | An index the target load parsed and the source selection leaves out, as one of a component only the target URL names, is deleted even when the source's root Release lists it, since a full sync deletes the payloads only that index names | — |
+| Sync deletion of parsed index forms | A parsed index is deleted in every form the target's root Release lists and no exclude glob matches | — |
 | Sync deletion beside a parsed Release | A per-arch `Release` the target load parsed counts as a parsed index, and every listed file named after it, as `Release.gpg`, goes with it | — |
-| Sync orphans | A sync keeps every other held path, as one no index names, or one only an index outside the selection, skipped as unreadable, or of an unloaded target names; `check --fix` alone purges orphans → [CONFIG.md](CONFIG.md#check) | — |
+| Sync orphans | A sync keeps every other held path: one no index names, or one named only by an index that is outside the selection, was skipped as unreadable, or belongs to a target that did not load; `check --fix` alone purges orphans → [CONFIG.md](CONFIG.md#check) | — |
 | Skipped payload deletion | A dropped payload a sync does not delete, under `--indices-only` or the shared root unknown row, becomes an orphan: the new indices no longer name it, so no later sync deletes it | — |
 | Payload shared by indices | Under the sync deletion row, a payload dropped from one source index stays while another selected one lists it, as an `all` payload removed from one architecture | — |
 | Remove payload deletion | In a componented layout, `remove` deletes the payload of a dropped stanza only when no binary or source index of the own dist that the Release lists and storage holds still lists it, whether or not the source string or `Architectures` selects that index | — |
@@ -172,7 +174,8 @@ probed.
 | Signature replaced mid-sync | The re-read after a pass compares the Release content alone, so a signature replaced after the load by one that still verifies is left to the next sync | — |
 | Later pass | A pass after the source changed mid-sync reloads the target through the transaction first, so agreement compares against the Release the previous pass staged | — |
 | Unsettled source | A source whose Release hash still differs after `MAX_UPDATED_REPO_RETRIES` (4) passes is not read again: the run commits the last pass, which matches the Release it loaded | Logged as a warning |
-| Payload naming an index | A stanza `Filename` that is the storage path of a key a Release digest block lists, in a flat layout one under the flat index name row → [Filename safety](#filename-safety), is an index, not a payload: it leaves the package set, so the rules above alone decide whether it is copied or deleted and selection cannot disagree with the payload copy → [CRYPTO.md](CRYPTO.md#verification-order) | Dropped from the package set and logged |
+| Payload naming an index | A stanza `Filename` that is the storage path of a key a Release digest block lists is an index, not a payload; in a flat layout, only a key the flat index name row accepts → [Filename safety](#filename-safety) | Dropped from the package set and logged |
+| Payload naming an index effect | The rules above alone decide whether that path is copied or deleted, so selection cannot disagree with the payload copy → [CRYPTO.md](CRYPTO.md#verification-order) | — |
 | Payload spelled like an index key | A stanza `Filename` outside the layout that only reads like a listed key, as `main/dep11/icons-64x64.tar.gz` at the storage root, is a payload | — |
 | Payload naming a root Release file | A stanza `Filename` naming the root `Release`, `InRelease`, or `Release.gpg`, as a flat repository's can, names no package file → [Filename safety](#filename-safety); the root Release file rows above decide its copy and deletion | — |
 | Remove of a non-package path | `remove` drops a stanza that names an index, under the payload naming an index row, or no package file → [Filename safety](#filename-safety), and keeps the file | Logged |
@@ -321,7 +324,8 @@ checks below constrain both; unsafe names fail before any storage mutation.
 | Unsafe key | txstore's `is_unsafe_path()`, shared by every caller below → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.8/VALIDATION.md#filename-safety). | — |
 | `Packages.remove()` | Matched package filename passes the unsafe-key rule. | → `PackagesException` (Read) |
 | `RepoSync` index set | Release-listed index key and path pass the unsafe-key rule. | Entry dropped from the index set and logged |
-| Flat index name | In a flat layout, a key the root Release lists is an index only when it holds no `/` and is `Packages`, `Sources`, or `Contents-*`, `Translation-*`, `Components-*`, `Commands-*`, or `icons-*`, in any compressed form; `RepoParams.is_index_key()`. | Entry dropped from the index set and logged |
+| Flat index name | In a flat layout, a key the root Release lists is an index only when it holds no `/` and is `Packages`, `Sources`, `Contents-*`, `Translation-*`, `Commands-*`, `Components-*.yml`, or `icons-*.tar`, where `*` holds no `.`, plain or compressed; `RepoParams.is_index_key()`. | Entry dropped from the index set and logged |
+| Flat index suffix | Compressed means one of `.gz`, `.bz2`, `.xz`, `.lzma`, `.lz4`, or `.zst` after that name, whether or not debkit reads the form; any other suffix, as in `Packages.gpg`, names no index. | As the flat index name row |
 | Flat index name effect | A key that rule refuses is never copied or deleted as an index, since the flat directory may hold other content, at the storage root every other repository; a package file a stanza names there is a payload. | — |
 | `Packages` index parse | Stanza `Filename`, POSIX-normalized, passes `is_safe_name()`: not empty, not `.`, and the unsafe-key rule. | Stanza dropped from the container and logged |
 | Index tree | In a componented layout, a stanza `Filename` or `Directory` is not `dists` nor under `dists/`, where every dist sharing the root keeps its Release and indices; a `Packages` own-tree payload is exempt, a `Sources` `Directory` never is. | `Packages`: stanza dropped and logged; `Sources` → `PackagesException` (Read) |

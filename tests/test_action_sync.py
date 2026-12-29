@@ -617,11 +617,19 @@ def test_sync_deletes_a_dropped_inrelease_a_flat_stanza_still_names(
     [
         ("noble", "archive-key.gpg"),
         ("/", "archive-key.gpg"),
+        ("/", "Packages.gpg"),
         ("/", "dists/bullseye/Release"),
         ("/", "dists/bullseye/main/binary-amd64/Packages.gz"),
         ("/", payload_path("foo", "1")),
     ],
-    ids=["key-in-a-directory", "key-at-the-root", "release", "packages", "pool-payload"],
+    ids=[
+        "key-in-a-directory",
+        "key-at-the-root",
+        "index-suffix",
+        "release",
+        "packages",
+        "pool-payload",
+    ],
 )
 def test_sync_never_touches_a_file_a_flat_release_lists_that_is_no_index(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, dist: str, key: str, indices_only: bool
@@ -631,7 +639,7 @@ def test_sync_never_touches_a_file_a_flat_release_lists_that_is_no_index(
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     write_dist(tgt, "bullseye", detached_signature=True)
     path = key if dist == "/" else f"{dist}/{key}"
-    if key == "archive-key.gpg":
+    if key.endswith(".gpg"):
         (tgt / path).parent.mkdir(exist_ok=True)
         (tgt / path).write_bytes(b"unrelated")
     held = _objects(tgt)
