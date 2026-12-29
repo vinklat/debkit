@@ -679,6 +679,21 @@ def test_sync_mirrors_and_deletes_an_index_a_flat_release_lists(
 
 
 @_FLAT_LAYOUTS
+def test_check_fix_deletes_a_file_the_own_flat_release_lists_that_is_no_index(
+    tmp_path: Path, dist: str, prefix: str
+) -> None:
+    write_flat(tmp_path, dist, indices={"archive.key": b"key", "Contents-amd64.gz": b"contents"})
+    held = _objects(tmp_path)
+    target = _flat_fs_action(tmp_path, tmp_path, dist).target_repo
+    target.load(IndexLoad.PURGE)
+
+    report = target.check(fix=True)
+
+    assert report.orphans == [f"{prefix}archive.key"]
+    assert _objects(tmp_path).keys() == held.keys() - {f"{prefix}archive.key"}
+
+
+@_FLAT_LAYOUTS
 def test_sync_mirrors_and_deletes_a_package_a_flat_release_lists_too(
     tmp_path: Path, dist: str, prefix: str
 ) -> None:
@@ -1060,18 +1075,31 @@ def test_sync_and_check_fix_keep_a_payload_spelled_like_a_release_key(tmp_path: 
     assert (tgt / _PREFIX / _ICONS).read_bytes() == b"icons index"
 
 
-def test_sync_keeps_a_payload_only_the_old_target_release_listed(tmp_path: Path) -> None:
+def test_sync_keeps_a_flat_payload_only_the_old_target_release_listed(tmp_path: Path) -> None:
     """The old Release listed the package as an index, the new one leaves it to its stanza."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
-    write_flat(src, "stable", date=_NEWER)
-    write_flat(tgt, "stable", date=_OLDER)
-    payload = (tgt / "stable/foo_1_amd64.deb").read_bytes()
-    with (tgt / "stable/Release").open("ab") as release:
-        digest = hashlib.sha256(payload).hexdigest()
-        release.write(f" {digest} {len(payload)} foo_1_amd64.deb\n".encode())
+    # a name both the package file rule and the flat index name rule accept
+    name, payload = "icons-64x64.tar.gz", payload_bytes("1")
+    write_flat(src, "stable", date=_NEWER, stanza_path=f"stable/{name}")
+    (src / "stable" / name).write_bytes(payload)
+    write_flat(tgt, "stable", date=_OLDER, indices={name: payload})
 
     assert _sync_deletes(_flat_fs_action(src, tgt, "stable"), tgt) == set()
-    assert (tgt / "stable/Release").read_bytes() == (src / "stable/Release").read_bytes()
+    assert _objects(tgt) == _objects(src)
+
+
+def test_sync_keeps_an_own_tree_payload_only_the_old_target_release_listed(tmp_path: Path) -> None:
+    """As in a flat layout, for a package kept under `dists/<dist>/`."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    key, payload = "main/binary-amd64/foo_1_amd64.deb", payload_bytes("1")
+    index_key, stanza = _packages_naming(f"{_PREFIX}/{key}", payload)
+    index: dict[str, bytes | None] = {index_key: gzip.compress(stanza, mtime=0)}
+    write_dist(src, date=_NEWER, detached_signature=True, indices=index)
+    (src / _PREFIX / key).write_bytes(payload)
+    write_dist(tgt, date=_OLDER, detached_signature=True, indices={**index, key: payload})
+
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == set()
+    assert (tgt / _PREFIX / key).read_bytes() == payload
 
 
 def test_sync_deletes_a_stale_inrelease_of_a_target_reset_as_corrupt(tmp_path: Path) -> None:

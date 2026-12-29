@@ -1238,6 +1238,30 @@ def test_build_sync_lists_logs_an_unsafe_index_path_once_per_repository(
     assert caplog.text.count("is an unsafe index path") == 1
 
 
+def test_build_sync_lists_caps_the_flat_non_index_warnings_once_per_repository(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A flat Release can list many files that are no index; a later pass logs none, not even the
+    keys only counted → STYLE.md#logging."""
+    foreign = [_entry(f"key{i:02}.gpg", prefix="bookworm") for i in range(LINES_MAX + 2)]
+    src, tgt = _two_repos(
+        src_components={"/": {"amd64": []}},
+        tgt_components={"/": {"amd64": []}},
+        tgt_list=list(FLAT_INDICES),
+        listed=foreign,
+        flat=True,
+    )
+
+    with caplog.at_level(logging.WARNING):
+        src.build_sync_lists(tgt)
+        src.build_sync_lists(tgt)
+
+    assert caplog.text.count("is no index of a flat repository") == LINES_MAX
+    assert [m for m in caplog.messages if "not logged" in m] == [
+        not_logged(2, "non-index paths in flat Release")
+    ]
+
+
 def test_build_sync_lists_unsafe_release_key_is_logged_brief(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

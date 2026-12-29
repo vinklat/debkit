@@ -195,14 +195,14 @@ class RepoSync(Repo):
         # Release still lists stays even when the run no longer selects it, except one the target
         # parsed, in every form: a full sync deletes the payloads only it names. One pass over the
         # keys, not one per parsed index
-        source_listed = {
+        source_kept = {
             entry.path
             for entry in self.release.listed_indices()
             if plain_form(entry.path) not in target_parsed
         }
         # `listed_indices` leaves out a root Release file a digest block names, so only the index
         # set, what the load found, keeps one
-        dropped = own_indices - set(indices) - source_listed
+        dropped = own_indices - set(indices) - source_kept
         # a path the old target Release listed as an index can be a source payload now; the
         # package scan is worth it only when something is left to delete
         return dropped - self._payload_files() if dropped else dropped
@@ -466,13 +466,15 @@ class RepoSync(Repo):
     def sync(self, target_repo: RepoRW, plan: SyncPlan) -> None:
         """Sync this repo with another repo.
 
-        Either every object transfers or the sync raises: a target that holds a new
+        Either every planned object transfers or the sync raises: a target that holds a new
         root `Release` describing objects it never received would advertise content
         it cannot serve. The caller wraps the run in a transaction, so raising leaves
         the target at its previous consistent state
         -> [STORAGE.md](STORAGE.md#transactions). An `unproven` path the source lacks
         is the one exception: the source serves it no more than the target will
-        -> [VALIDATION.md](VALIDATION.md#index-selection).
+        -> [VALIDATION.md](VALIDATION.md#index-selection). The plan leaves out a stanza path
+        that is no package file, though the copied index still lists it
+        -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
         Args:
             target_repo: The target repo to sync with.

@@ -402,10 +402,11 @@ debkit check
 
 Do not run this on a storage root that also holds a flat repository, a dist nested in another's
 tree, as `dists/bookworm/updates/` in `dists/bookworm/`, or files that belong to no repository:
-everything the checked repository does not list is deleted. Only other dists directly under
-`dists/`, and the packages they list, are kept, and not even those when the checked repository is
-flat. Checking the outer dist deletes the nested one, and checking any other dist can delete
-packages that only the nested one lists → [ROADMAP.md](../../ROADMAP.md#known-deviations).
+everything the checked repository does not list is deleted, and in a flat repository also a file its
+`Release` lists that is neither an index nor a package, as an `archive.key`. Only other dists
+directly under `dists/`, and the packages they list, are kept, and not even those when the checked
+repository is flat. Checking the outer dist deletes the nested one, and checking any other dist can
+delete packages that only the nested one lists → [ROADMAP.md](../../ROADMAP.md#known-deviations).
 
 Deletes orphan files not referenced by any index and files with invalid checksums. A `sync` leaves
 orphans in place, so run this after you stop mirroring a component, an architecture, or an index:

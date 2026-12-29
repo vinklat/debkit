@@ -253,6 +253,7 @@ def test_is_package_file_refuses_any_other_name(path: str) -> None:
         ("Commands-amd64.xz", True),
         ("icons-64x64.tar.gz", True),
         ("Packages.zst", True),
+        ("Sources.lz4", True),
         ("Components-amd64.yml", True),
         ("icons-64x64.tar", True),
         ("Packages.gpg", False),

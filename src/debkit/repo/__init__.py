@@ -446,7 +446,7 @@ class Repo:
 
         # only paths outside every block fall to the containers, each keyed by the `Filename`
         # field it parsed, so this is one dict lookup and a path no index names simply misses.
-        # A suffix gate here would have to track every compression `dpkg-source` emits
+        # No suffix gate here: `_keep_payloads` already drops a path without a package file suffix
         return [
             record
             for component in self.components.values()
