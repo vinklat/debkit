@@ -38,6 +38,12 @@ SOURCE_INDEX_NAME = "Sources"
 # whose suffix names no metadata -> [VALIDATION.md](VALIDATION.md#filename-safety).
 _BINARY_PACKAGE_SUFFIXES = (".deb", ".udeb", ".ddeb")
 
+# The files of a source package, as the `dpkg-source` formats name them; `.asc` signs an upstream
+# tarball -> [VALIDATION.md](VALIDATION.md#filename-safety).
+_SOURCE_PACKAGE_FILE = re.compile(
+    r"[^/]\.(?:dsc|diff\.gz|tar\.[a-z0-9]+(?:\.asc)?|git|gitshallow)\Z"
+)
+
 # The component key of a flat repository whose Release names no `Components`: a flat
 # layout holds one index set, so it has exactly one component slot.
 FLAT_COMPONENT = "/"
@@ -71,6 +77,22 @@ def is_safe_name(name: str) -> bool:
         True when the name is non-empty, not `.`, and passes the unsafe-key rule.
     """
     return name not in ("", ".") and not is_unsafe_path(name)
+
+
+def is_package_file(path: str) -> bool:
+    """Report whether a payload key ends like a binary or source package file.
+
+    A `Filename` or `Directory` is remote metadata, so one naming any other file, as a key or
+    another repository's `Release`, could overwrite it in a shared root
+    -> [VALIDATION.md](VALIDATION.md#filename-safety).
+
+    Args:
+        path: A POSIX-normalized payload key.
+
+    Returns:
+        True for a binary package suffix or a source package one, compared in exact case.
+    """
+    return path.endswith(_BINARY_PACKAGE_SUFFIXES) or _SOURCE_PACKAGE_FILE.search(path) is not None
 
 
 def pool_path(comp: str | None, source: str, filename: str) -> str:

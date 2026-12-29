@@ -80,7 +80,7 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
 - Make each of the three hooks, when it fails itself (as on a second interrupt), write one fixed
   `--- Logging error:` line instead of raising into Python's unescaped fallback.
 - Log a walk over untrusted records that warns per record before any work (root Release tokens and
-  listed index paths, index stanzas, Release-owned paths in indices, source digests, shared-root
+  listed index paths, index stanzas, non-package paths in indices, source digests, shared-root
   dists) through `log_cap.CappedLines`: at most `LINES_MAX` (10) lines, then one counting the rest.
 - Name the first `LINES_MAX` records in an error or summary naming such records (held payloads a
   sync would overwrite, the shared-root dists kept, the payloads a sync still failed after its

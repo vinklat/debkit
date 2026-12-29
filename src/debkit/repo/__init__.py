@@ -19,7 +19,7 @@ from debkit.repo.index_selection import ComponentNames, IndexSelection
 from debkit.repo.log_cap import CappedLines
 from debkit.repo.package import PackageException
 from debkit.repo.packages import diff_packages
-from debkit.repo.params import RepoParams
+from debkit.repo.params import RepoParams, is_package_file
 from debkit.repo.release import (
     ROOT_RELEASE_KEYS,
     DroppedToken,
@@ -578,46 +578,51 @@ class Repo:
         return not (is_unsafe_path(entry.key) or is_unsafe_path(entry.path))
 
     def _payload_files(self) -> set[str]:
-        """Collect the parsed payload paths, dropping the Release-owned ones.
+        """Collect the parsed payload paths -> `_keep_payloads`.
 
         Returns:
-            Paths of every parsed package that is not Release-owned.
+            Paths of every parsed package whose stanza path is a payload.
         """
-        return self._drop_release_owned(str(pkg) for pkg in self.get_packages())
+        return self._keep_payloads(str(pkg) for pkg in self.get_packages())
 
-    def _drop_release_owned(self, paths: Iterable[str]) -> set[str]:
-        """Drop the Release-owned stanza paths.
+    def _keep_payloads(self, paths: Iterable[str]) -> set[str]:
+        """Drop the stanza paths that are no payload: Release-owned, or not a package file.
 
         Release-owned means a root Release file, which no digest block lists, or a path a
         Release digest block lists. Either is an index, not a payload: the index set alone
         decides whether it is copied or deleted, so index selection and the payload copy and
         removal cannot disagree -> [VALIDATION.md](VALIDATION.md#index-selection).
 
+        A path that does not end like a package file may be anyone's, as a key or another
+        repository's `Release`, so it is never copied, verified, or deleted as a payload
+        -> [VALIDATION.md](VALIDATION.md#filename-safety).
+
         Args:
             paths: Stanza paths, as `str(Package)` gives them.
 
         Returns:
-            The paths that are not Release-owned.
+            The paths that are payloads.
         """
         ret: set[str] = set()
         # one walk of the Release blocks, not one per package
         owned_keys = self._release_keys()
         # no digest block lists the root files. They are compared by storage path: `release_key`
-        # also maps a payload named `Release` outside the layout to a root key, and that payload
-        # must still be fetched and refused
+        # also maps a `Release` outside the layout to a root key, and that one is another file
         root_paths = {self.params.indices_path(name) for name in ROOT_RELEASE_KEYS}
 
-        # a hostile index can name many Release-owned paths
-        with CappedLines(logger, "Release-owned paths in indices") as owned:
+        # a hostile index can name many such paths
+        with CappedLines(logger, "non-package paths in indices") as refused:
             for path in paths:
                 if path in root_paths:
                     reason = "is a root Release file"
                 elif self.params.release_key(path) in owned_keys:
                     reason = "is named by a Release digest block"
+                elif not is_package_file(path):
+                    reason = "has no package file suffix"
                 else:
                     ret.add(path)
                     continue
-                if self._first_report(("Release-owned", path)):
-                    owned.add("%s %s, not a package", quote_brief(path), reason)
+                if self._first_report(("non-package", path)):
+                    refused.add("%s %s, not a package", quote_brief(path), reason)
 
         return ret

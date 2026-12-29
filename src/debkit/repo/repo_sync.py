@@ -222,9 +222,9 @@ class RepoSync(Repo):
         # a vanished stanza naming an index must not delete what the index set keeps, and a
         # payload dropped from one arch index stays while another source index lists it
         # -> [VALIDATION.md](VALIDATION.md#index-selection)
-        dropped_payloads = self._drop_release_owned(diff.get_filenames_to_remove()) - all_pkg_files
+        dropped_payloads = self._keep_payloads(diff.get_filenames_to_remove()) - all_pkg_files
         # nor may a stanza delete an index only the target's Release lists
-        remove_pkg_files = target_repo._drop_release_owned(dropped_payloads)
+        remove_pkg_files = target_repo._keep_payloads(dropped_payloads)
 
         # missing packages a previous failed sync left; an unlisted target proves none
         repair_files = all_pkg_files - copy_pkg_files - existing_files if can_list else set()

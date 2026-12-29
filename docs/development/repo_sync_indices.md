@@ -25,7 +25,7 @@ kept), [STYLE.md](../../STYLE.md#logging) (capped warnings),
 | Layout inverse | `repo/params.py` | `RepoParams.release_key()` maps a storage path back to its Release key |
 | Path safety | txstore | `is_unsafe_path()` rejects an unsafe index key → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Source payloads | `repo/sources.py` | `Sources` expands each stanza into one package per payload file |
-| Release-owned paths | `repo/__init__.py` | `Repo._drop_release_owned()` keeps a binary or source stanza path that is an index or a root Release file out of the package set → [VALIDATION.md](../../VALIDATION.md#index-selection) |
+| Payload paths | `repo/__init__.py` | `Repo._keep_payloads()` keeps a binary or source stanza path that is an index, a root Release file, or no package file (`is_package_file()`) out of the package set → [VALIDATION.md](../../VALIDATION.md#index-selection) |
 | Index tree payloads | `repo/params.py`, `repo/packages.py`, `repo/sources.py` | `RepoParams.is_index_tree_key()` reports a key under `dists/`: `Packages` drops and logs the stanza unless `RepoParams.is_own_tree_payload()` exempts it, `Sources` refuses its `Directory` → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Manifest | `repo/release.py` | `IndexEntry`, `Release.listed_indices()` over the digest block; `select_from_release()` → `ReleaseSelection`: the selected components and archs, the root Release `declared` tokens, and the `listed` index-path architectures → [VALIDATION.md](../../VALIDATION.md#architectures); it logs nothing → [STYLE.md](../../STYLE.md#logging) |
 | Selection | `repo/index_selection.py` | `IndexSelection.selects()` applies the selection rules to one key; `ComponentNames` splits it into its component and the rest, which the structural rules read → [VALIDATION.md](../../VALIDATION.md#index-selection) |
@@ -149,6 +149,11 @@ filtered by selection rules and by what the source actually publishes.
   before, a sync could delete the `Release` it had just copied. A Release lists no pool object, and
   own-tree payloads rest on an assumed suffix rule, so no real payload is dropped →
   [VALIDATION.md](../../VALIDATION.md#index-selection),
+  [VALIDATION.md](../../VALIDATION.md#filename-safety).
+- A stanza path that does not end like a package file is no payload either. Before, a source could
+  name a file of the target root it has no part in, as a key or a flat repository's `Release`, so
+  the sync overwrote it and a later one deleted it. The rule sits in this filter, not in the parser:
+  a stanza the parser drops would vanish from an index that `insert` or `remove` rewrites →
   [VALIDATION.md](../../VALIDATION.md#filename-safety).
 - A binary package under the own `dists/<dist>/` is a payload, so a source that keeps its packages
   there is not read as empty, which would delete every mirrored package →

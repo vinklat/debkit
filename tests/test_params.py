@@ -14,6 +14,7 @@ from debkit.repo.params import (
     SOURCE_ARCH,
     RepoParams,
     RepoParamsException,
+    is_package_file,
     is_valid_arch,
     pool_path,
     remove_prefix_from_path,
@@ -192,6 +193,52 @@ def test_is_own_tree_payload_names_only_binary_packages_in_the_own_tree(
     p.is_flat = is_flat
 
     assert p.is_own_tree_payload(path) is expected
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "foo_1_amd64.deb",
+        "foo_1_amd64.udeb",
+        "foo-dbgsym_1_amd64.ddeb",
+        "foo_1-1.dsc",
+        "foo_1-1.diff.gz",
+        "foo_1.orig.tar.gz",
+        "foo_1.orig-docs.tar.xz",
+        "foo_1-1.debian.tar.zst",
+        "foo_1.orig.tar.gz.asc",
+        "foo_1.tar.bz2",
+        "foo_1.git",
+        "foo_1.gitshallow",
+    ],
+)
+def test_is_package_file_accepts_the_names_debian_gives_package_files(name: str) -> None:
+    assert is_package_file(f"pool/main/f/foo/{name}")
+    assert is_package_file(name)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "Release",
+        "InRelease",
+        "stable/Release.gpg",
+        "stable/Packages.gz",
+        "archive-key.gpg",
+        "archive-key.asc",
+        "index.html",
+        "pool/f/foo.DEB",
+        "pool/f/foo.deb.html",
+        "pool/f/foo.deb/index.html",
+        "pool/f/foo.tar.gz/index.html",
+        "pool/f/foo.tar.gz\n",
+        "pool/f/foodeb",
+        "pool/f/foo",
+        "site/.git",
+    ],
+)
+def test_is_package_file_refuses_any_other_name(path: str) -> None:
+    assert not is_package_file(path)
 
 
 def test_is_own_tree_payload_pins_the_deviation_reading_a_nested_dist_tree_as_the_parents() -> None:

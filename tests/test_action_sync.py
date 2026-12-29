@@ -502,27 +502,66 @@ def test_sync_writes_the_root_release_it_verified_not_the_one_a_copy_is_served(
     assert (tmp_path / "tgt" / payload_path("foo", "3")).exists()
 
 
-def test_sync_refuses_a_payload_sharing_the_root_release_key(tmp_path: Path) -> None:
-    """A stanza `Filename: Release` maps to the root file's Release key, yet names another path:
-    it is fetched as a payload, never written from the loaded Release, and refused."""
+def _packages_naming(path: str, data: bytes) -> tuple[str, bytes]:
+    """The key and content of a `Packages` index whose one stanza names `path`."""
+    return "main/binary-amd64/Packages.gz", (
+        f"Package: evil\nVersion: 1\nArchitecture: amd64\nFilename: {path}\n"
+        f"Size: {len(data)}\nSHA256: {hashlib.sha256(data).hexdigest()}\n"
+    ).encode()
+
+
+def _sources_naming(path: str, data: bytes) -> tuple[str, bytes]:
+    """The key and content of a `Sources` index whose one stanza names `path`."""
+    directory, _, name = path.rpartition("/")
+    return "main/source/Sources.gz", (
+        f"Package: evil\nVersion: 1\nDirectory: {directory}\n"
+        f"Checksums-Sha256:\n {hashlib.sha256(data).hexdigest()} {len(data)} {name}\n"
+    ).encode()
+
+
+@pytest.mark.parametrize(
+    ("index_naming", "path"),
+    [
+        (_packages_naming, "archive-key.gpg"),
+        (_packages_naming, "Release"),
+        (_packages_naming, "stable/Release"),
+        (_sources_naming, "stable/Release"),
+        (_sources_naming, "site/index.html"),
+    ],
+    ids=["key", "root-release-key", "flat-release", "sources-flat-release", "sources-web-page"],
+)
+def test_sync_never_touches_a_file_a_stanza_names_that_is_no_package(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    index_naming: Callable[[str, bytes], tuple[str, bytes]],
+    path: str,
+) -> None:
+    """Regression (#90): the sync overwrote the file with the source's bytes, and deleted it once
+    the source dropped the stanza."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
-    payload = b"payload"
-    stanza = (
-        "Package: evil\nVersion: 1\nArchitecture: amd64\nFilename: Release\n"
-        f"Size: {len(payload)}\nSHA256: {hashlib.sha256(payload).hexdigest()}\n"
-    )
-    index = gzip.compress(stanza.encode(), mtime=0)
-    write_dist(src, detached_signature=True, indices={"main/binary-amd64/Packages.gz": index})
-    (src / "Release").write_bytes(payload)
-    _write_tree(tgt, "Tue, 01 Sep 2026 00:00:00 UTC", "2")
-    before = _objects(tgt)
-    source = _RecordingFS(str(src))
+    key, stanza = index_naming(path, b"evil")
+    index = gzip.compress(stanza, mtime=0)
+    write_dist(src, date=_OLDER, detached_signature=True, indices={key: index})
+    for root, data in ((src, b"evil"), (tgt, b"unrelated")):
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_bytes(data)
 
-    with pytest.raises(ChecksumException, match="Content verify mismatch in 'Release'"):
-        _fs_action(source, tgt).sync()
+    def sync(*, verify_existing: bool = False) -> None:
+        archs = ("amd64", "source") if key.startswith("main/source/") else ("amd64",)
+        action = _fs_action(StorageFS(str(src)), tgt, archs=archs)
+        action.verify_existing = verify_existing
+        action.sync()
+        assert (tgt / path).read_bytes() == b"unrelated"
 
-    assert source.transferred == ["Release"]
-    assert _objects(tgt) == before
+    with caplog.at_level(logging.WARNING):
+        sync()
+    assert f"'{path}' has no package file suffix, not a package" in caplog.messages
+    # the target's own index names the file now, with other digests
+    sync(verify_existing=True)
+
+    # the source drops the stanza
+    write_dist(src, date=_NEWER, detached_signature=True, indices={key: gzip.compress(b"")})
+    sync()
 
 
 def _flat_fs_action(src: Path, tgt: Path, dist: str) -> ActionSync:

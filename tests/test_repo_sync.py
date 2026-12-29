@@ -2130,7 +2130,7 @@ def test_payload_the_release_owns_is_reported_once_per_run(
 def test_build_sync_lists_caps_the_release_owned_payload_warnings_once_per_repository(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A hostile index can name many Release-owned paths; a later pass logs none, not even the
+    """A hostile index can name many paths that are no package; a later pass logs none, not even the
     paths only counted → STYLE.md#logging."""
     owned = [_entry(f"main/i18n/Translation-x{i:02}.bz2") for i in range(LINES_MAX + 2)]
     rogues = [make_package(entry.path) for entry in owned]
@@ -2148,7 +2148,7 @@ def test_build_sync_lists_caps_the_release_owned_payload_warnings_once_per_repos
 
     assert caplog.text.count("named by a Release digest block") == LINES_MAX
     assert [m for m in caplog.messages if "not logged" in m] == [
-        not_logged(2, "Release-owned paths in indices")
+        not_logged(2, "non-package paths in indices")
     ]
 
 

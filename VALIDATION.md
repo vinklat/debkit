@@ -170,7 +170,7 @@ probed.
 | Unsettled source | A source whose Release hash still differs after `MAX_UPDATED_REPO_RETRIES` (4) passes is not read again: the run commits the last pass, which matches the Release it loaded | Logged as a warning |
 | Payload naming an index | A stanza `Filename` a Release digest block also lists is an index, not a payload: it leaves the package set, so the rules above alone decide whether it is copied or deleted and selection cannot disagree with the payload copy → [CRYPTO.md](CRYPTO.md#verification-order) | Dropped from the package set and logged |
 | Payload naming a root Release file | A stanza `Filename` that is the storage path of the root `Release`, `InRelease`, or `Release.gpg`, as a flat repository's can be, is not a payload, whether or not the load found the file; the root Release file rows above decide its copy and deletion | Dropped from the package set and logged |
-| Remove of a Release-owned path | `remove` drops a stanza naming an index or a root Release file, as the two rows above define them, and keeps the file | Logged |
+| Remove of a non-package path | `remove` drops a stanza naming an index or a root Release file, as the two rows above define them, or no package file → [Filename safety](#filename-safety), and keeps the file | Logged |
 
 ## Index exclude globs
 
@@ -318,6 +318,8 @@ checks below constrain both; unsafe names fail before any storage mutation.
 | `RepoSync` index set | Release-listed index key and path pass the unsafe-key rule. | Entry dropped from the index set and logged |
 | `Packages` index parse | Stanza `Filename`, POSIX-normalized, passes `is_safe_name()`: not empty, not `.`, and the unsafe-key rule. | Stanza dropped from the container and logged |
 | Index tree | In a componented layout, a stanza `Filename` or `Directory` is not `dists` nor under `dists/`, where every dist sharing the root keeps its Release and indices; a `Packages` own-tree payload is exempt, a `Sources` `Directory` never is. | `Packages`: stanza dropped and logged; `Sources` → `PackagesException` (Read) |
+| Payload file name | A stanza path is a payload only when it ends, in exact case, like a binary package (`.deb`, `.udeb`, `.ddeb`) or a source package file (`.dsc`, `.diff.gz`, `.tar.<ext>`, `.tar.<ext>.asc`, `.git`, `.gitshallow`); `is_package_file()`. Any other may be anyone's file in a shared root. | Dropped from the package set and logged |
+| Payload file name effect | A path that rule refuses is never copied, verified, counted missing, or deleted as a payload; its stanza stays in the index, and `check --fix` still reads a held file no index claims as an orphan. | — |
 | Own-tree payload | A `Packages` stanza `Filename` under the exact own `dists/<dist>/` and ending `.deb`, `.udeb`, or `.ddeb`, both compared in exact case, is a payload, as Docker, MongoDB, pgAdmin, and Proxmox place them; `RepoParams.is_own_tree_payload()`. | — |
 | Own-tree payload suffix | Assumed, not checked: Debian names no index, Release, signature, or `by-hash` key with an own-tree payload suffix; a `Filename` a Release lists stays an index whatever its suffix → [Index selection](#index-selection). | — |
 | `Sources` payload | Stanza `Directory`, each listed file name, and the joined payload key → [Sources stanzas](#sources-stanzas). | → `PackagesException` (Read) |
