@@ -203,7 +203,16 @@ class RepoSync(Repo):
             # a new head or architecture can narrow the source's selection alone, so a path its
             # Release still lists stays even when the run no longer selects it
             source_listed = {entry.path for entry in self.release.listed_indices()}
-            dropped_indices = own_indices - set(indices) - source_listed - all_pkg_files
+            # except one the target parsed: the diff drops the payloads it names
+            target_parsed = {
+                path
+                for component in target_repo.components.values()
+                for path in component.get_indices_paths()
+            }
+            # no digest block lists the root Release files, only the index set holds them; a path
+            # the old target Release listed as an index can be a source payload now
+            source_keeps = set(indices) | (source_listed - target_parsed) | all_pkg_files
+            dropped_indices = own_indices - source_keeps
         source_digests = self._source_digests(diff.get_pkgs_to_copy())
         copy_pkg_files = self._reduce_copies(
             source_digests, copy_pkg_files, target_repo, existing_files

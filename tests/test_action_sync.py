@@ -816,6 +816,41 @@ def test_sync_keeps_an_index_the_source_lists_but_no_longer_selects(
     assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == set()
 
 
+def _write_two_components(base: Path, date: str) -> None:
+    """Write bookworm with `foo` in `main` and `con` in `contrib`, both listed by the Release."""
+    write_dist(base, packages={"con": "1"}, component="contrib")
+    contrib = "contrib/binary-amd64/Packages.gz"
+    index = (base / _PREFIX / contrib).read_bytes()
+    write_dist(
+        base,
+        date=date,
+        detached_signature=True,
+        indices={contrib: index},
+        release_components="main contrib",
+    )
+
+
+def test_sync_deletes_a_parsed_index_with_the_payloads_the_source_url_leaves_out(
+    tmp_path: Path,
+) -> None:
+    """The source still lists `contrib`; keeping only its index named a payload just deleted, and
+    every later sync copied the indices again."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_two_components(src, _NEWER)
+    _write_two_components(tgt, _OLDER)
+
+    def action() -> ActionSync:
+        sync = _fs_action(StorageFS(str(src)), tgt, components=("main", "contrib"))
+        sync.source_repo.params.components = ["main"]
+        return sync
+
+    assert _sync_deletes(action(), tgt) == {
+        payload_path("con", "1", "contrib"),
+        f"{_PREFIX}/contrib/binary-amd64/Packages.gz",
+    }
+    assert _sync_copies(action()) == []
+
+
 def test_sync_keeps_an_excluded_index_a_dropped_flat_stanza_named(tmp_path: Path) -> None:
     """Only the old target Release lists the index, so the stanza passed for a dropped package."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
