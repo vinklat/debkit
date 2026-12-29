@@ -488,7 +488,7 @@ class Repo:
 
         The root `Release`, `Release.gpg`, and `InRelease` files carry no digests, even
         when the digest block names one, and are never filtered. A listed key that
-        would escape the storage root is dropped
+        would escape the storage root, or that names no index of a flat layout, is dropped
         -> [VALIDATION.md](VALIDATION.md#filename-safety). Nothing is probed
         -> [VALIDATION.md](VALIDATION.md#index-selection).
 
@@ -523,8 +523,11 @@ class Repo:
                     continue
                 ret[path] = IndexTarget(self.release.digests.get(key), known_published=True)
 
-        # a hostile Release can list many unsafe keys within its size cap
-        with CappedLines(logger, "unsafe index paths in Release") as unsafe:
+        # a hostile Release can list many such keys within its size cap
+        with (
+            CappedLines(logger, "unsafe index paths in Release") as unsafe,
+            CappedLines(logger, "non-index paths in flat Release") as foreign,
+        ):
             for entry in self.release.listed_indices():
                 if entry.path in ret:
                     continue
@@ -536,6 +539,14 @@ class Repo:
                     if self._first_report(("unsafe index", entry.key)):
                         unsafe.add(
                             "%s listed in Release is an unsafe index path. Skipped.",
+                            quote_brief(entry.key),
+                        )
+                    continue
+
+                if not self.params.is_index_key(entry.key):
+                    if self._first_report(("non-index", entry.key)):
+                        foreign.add(
+                            "%s listed in Release is no index of a flat repository. Skipped.",
                             quote_brief(entry.key),
                         )
                     continue
@@ -592,7 +603,8 @@ class Repo:
         The storage path of a key a Release digest block lists is an index, not a payload: the
         index set alone decides whether it is copied or deleted, so index selection and the
         payload copy and removal cannot disagree
-        -> [VALIDATION.md](VALIDATION.md#index-selection).
+        -> [VALIDATION.md](VALIDATION.md#index-selection). A listed key the index set refuses in a
+        flat layout, as a package, is no index, so its stanza decides.
 
         A path that does not end like a package file may be anyone's, as a key or another
         repository's `Release`, so it is never copied, verified, or deleted as a payload. That
@@ -607,14 +619,14 @@ class Repo:
         """
         ret: set[str] = set()
         # one walk of the Release blocks, not one per package
-        owned_keys = self._release_keys()
+        index_keys = {key for key in self._release_keys() if self.params.is_index_key(key)}
 
         # a hostile index can name many such paths
         with CappedLines(logger, "non-package paths in indices") as refused:
             for path in paths:
                 key = self.params.release_key(path)
                 # a payload outside the layout may be spelled like the key of an index
-                if key in owned_keys and self.params.indices_path(key) == path:
+                if key in index_keys and self.params.indices_path(key) == path:
                     reason = "is named by a Release digest block"
                 elif not is_package_file(path):
                     reason = "has no package file suffix"

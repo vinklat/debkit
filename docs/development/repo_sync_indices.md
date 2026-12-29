@@ -149,6 +149,13 @@ filtered by selection rules and by what the source actually publishes.
   so the sync overwrote it and a later one deleted it. The rule sits in this filter, not in the
   parser: a stanza the parser drops would vanish from an index that `insert` or `remove` rewrites →
   [VALIDATION.md](../../VALIDATION.md#filename-safety).
+- The index name rule for a flat layout guards the same files from the `Release` side. A flat
+  `Release` sits in a directory it does not own, so before, one listing `archive-key.gpg` or, at the
+  storage root, `dists/bullseye/Release` made the sync overwrite that file and a later one delete
+  it. `_get_indices()` applies the rule to source and target alike, so neither side can name such a
+  file. `_keep_payloads()` applies it too: a package the `Release` lists beside its stanza would
+  otherwise be neither index nor payload, and leave the mirror →
+  [VALIDATION.md](../../VALIDATION.md#filename-safety).
 - A binary package under the own `dists/<dist>/` is a payload, so a source that keeps its packages
   there is not read as empty, which would delete every mirrored package →
   [VALIDATION.md](../../VALIDATION.md#filename-safety). The prefix test cannot tell a dist nested in
@@ -175,8 +182,8 @@ filtered by selection rules and by what the source actually publishes.
 `tests/test_release.py` covers `listed_indices` across the three layouts, keeps the last of a field
 repeated in another case, does not repair a continuation across an empty line, and reads
 `Components`, `Architectures`, and a hash block named in any case and writes the block in the
-`Algorithms` spelling; `tests/test_params.py` covers the `indices_path` / `release_key` round trip;
-`is_unsafe_path` is txstore's and tested there →
+`Algorithms` spelling; `tests/test_params.py` covers the `indices_path` / `release_key` round trip
+and the flat index names; `is_unsafe_path` is txstore's and tested there →
 [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.8/VALIDATION.md#filename-safety);
 `tests/test_sources.py` covers the `Sources` expansion, reads its field names in any case, and keeps
 the last of a field repeated in another case; `tests/test_index_selection.py` covers
@@ -191,18 +198,19 @@ that neither mirrors nor deletes one under an invalid `binary-<name>/` directory
 replaced signature, with digests verified or not, the one that leaves a signature replaced after the
 load to the next sync, the one that fails when the source lost its only signature by the re-read,
 the one that writes the verified `Release` whatever a copy is served, the one that only deletes a
-dropped root file, and the ones that keep or delete a root file a flat repository's stanza names;
-`tests/test_repo_rw.py` covers the check that does not report such a file as missing;
-`tests/test_repo_sync.py` covers the index set, skip, deletion, and flat-layout behavior in
-`build_sync_lists`, its capped, once-per-repository, and quoted unsafe-path warnings, and the
-transfer skip in `sync`; `tests/test_argparser.py` and `tests/test_action_sync.py` cover the flag
-and its hand-off to both repo params; `tests/test_repo.py` covers `max_recorded_size` across Release
-blocks; `tests/test_repo_sync.py` covers the transfer cap and its refusal without retry, the root
-file written from its loaded bytes, and the payload sharing its Release key;
-`tests/test_action_sync.py` refuses a loaded index past its recorded `Size` at the source load,
-before any copy; `tests/test_release.py` covers the `load_component` skip of an unlisted per-arch
-`Release`, and `tests/test_action_sync.py` covers the sync that neither mirrors one nor deletes one
-the target holds, and the check that reads one as an orphan; `tests/test_params.py` covers
+dropped root file, the ones that keep or delete a root file a flat repository's stanza names, and
+the ones that keep a file a flat `Release` lists under no index name; `tests/test_repo_rw.py` covers
+the check that does not report such a file as missing; `tests/test_repo_sync.py` covers the index
+set, skip, deletion, and flat-layout behavior in `build_sync_lists`, its capped,
+once-per-repository, and quoted unsafe-path warnings, and the transfer skip in `sync`;
+`tests/test_argparser.py` and `tests/test_action_sync.py` cover the flag and its hand-off to both
+repo params; `tests/test_repo.py` covers `max_recorded_size` across Release blocks;
+`tests/test_repo_sync.py` covers the transfer cap and its refusal without retry, the root file
+written from its loaded bytes, and the payload sharing its Release key; `tests/test_action_sync.py`
+refuses a loaded index past its recorded `Size` at the source load, before any copy;
+`tests/test_release.py` covers the `load_component` skip of an unlisted per-arch `Release`, and
+`tests/test_action_sync.py` covers the sync that neither mirrors one nor deletes one the target
+holds, and the check that reads one as an orphan; `tests/test_params.py` covers
 `is_own_tree_payload` and pins the nested-dist deviation, `tests/test_packages.py` and
 `tests/test_sources.py` the own-tree exemption and its `Sources` refusal, and
 `tests/test_action_sync.py` mirroring, keeping, and deleting own-tree payloads;

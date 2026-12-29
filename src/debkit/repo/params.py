@@ -44,6 +44,13 @@ _SOURCE_PACKAGE_FILE = re.compile(
     r"[^/]\.(?:dsc|diff\.gz|tar\.[a-z0-9]+(?:\.asc)?|git|gitshallow)\Z"
 )
 
+# The indices of a flat layout, in any compressed form, with no `/`: its Release sits in a directory
+# that can hold other content -> [VALIDATION.md](VALIDATION.md#filename-safety).
+_FLAT_INDEX_KEY = re.compile(
+    rf"(?:{BINARY_INDEX_NAME}|{SOURCE_INDEX_NAME}"
+    r"|(?:Contents|Translation|Components|Commands|icons)-[^/.\s]+)(?:\.[^/\s]+)?"
+)
+
 # The component key of a flat repository whose Release names no `Components`: a flat
 # layout holds one index set, so it has exactly one component slot.
 FLAT_COMPONENT = "/"
@@ -309,6 +316,22 @@ class RepoParams:
             -> [VALIDATION.md](VALIDATION.md#repository-index-paths).
         """
         return "" if self.is_flat or not self.dist else f"dists/{self.dist}"
+
+    def is_index_key(self, key: str) -> bool:
+        """Report whether a key a root Release lists can be an index of this layout.
+
+        A componented Release reaches only its own `dists/<dist>/`. A flat one sits in a directory
+        that can hold other content, at the storage root every other repository, so listing a file
+        does not make it an index -> [VALIDATION.md](VALIDATION.md#filename-safety).
+
+        Args:
+            key: Path as the Release lists it, relative to the layout prefix.
+
+        Returns:
+            True in a componented layout; in a flat one, for a key with no `/` that is named like
+            an index, which a root Release file is not.
+        """
+        return not self.is_flat or _FLAT_INDEX_KEY.fullmatch(key) is not None
 
     def is_index_tree_key(self, path: str) -> bool:
         """Report whether a payload key lands in the `dists/` tree of a componented layout.

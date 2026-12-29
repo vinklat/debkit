@@ -172,10 +172,9 @@ class RepoSync(Repo):
         """Collect the held indices the target's own Release answers for and the source dropped.
 
         No claim of another dist is read: a componented index lies in the own `dists/<dist>/`,
-        and the shared root rules do not apply to a flat layout
-        -> [VALIDATION.md](VALIDATION.md#index-selection). A flat Release can therefore name
-        another repository's file, and only a dist nested in or around the own one can need a
-        dropped index -> [ROADMAP.md](ROADMAP.md#known-deviations).
+        and a flat one sits in the flat directory itself, under an index name
+        -> [VALIDATION.md](VALIDATION.md#filename-safety). Only a dist nested in or around the own
+        one can need a dropped index -> [ROADMAP.md](ROADMAP.md#known-deviations).
 
         Args:
             indices: Every index path the index set holds.

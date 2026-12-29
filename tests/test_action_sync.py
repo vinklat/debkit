@@ -26,7 +26,7 @@ from helpers.storage import (
     seed_history,
     storage_namespace,
 )
-from helpers.trees import payload_path, write_dist, write_flat
+from helpers.trees import payload_bytes, payload_path, write_dist, write_flat
 from txstore import (
     HistoryRetention,
     Storage,
@@ -609,6 +609,88 @@ def test_sync_deletes_a_dropped_inrelease_a_flat_stanza_still_names(
 
     assert _objects(tgt) == _objects(src)
     assert _sync_copies(_flat_fs_action(src, tgt, dist)) == []
+
+
+@pytest.mark.parametrize("indices_only", [False, True], ids=["full", "indices-only"])
+@pytest.mark.parametrize(
+    ("dist", "key"),
+    [
+        ("noble", "archive-key.gpg"),
+        ("/", "archive-key.gpg"),
+        ("/", "dists/bullseye/Release"),
+        ("/", "dists/bullseye/main/binary-amd64/Packages.gz"),
+        ("/", payload_path("foo", "1")),
+    ],
+    ids=["key-in-a-directory", "key-at-the-root", "release", "packages", "pool-payload"],
+)
+def test_sync_never_touches_a_file_a_flat_release_lists_that_is_no_index(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, dist: str, key: str, indices_only: bool
+) -> None:
+    """Regression (#91): the sync overwrote the file with the source's bytes, and deleted it once
+    the source stopped listing it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(tgt, "bullseye", detached_signature=True)
+    path = key if dist == "/" else f"{dist}/{key}"
+    if key == "archive-key.gpg":
+        (tgt / path).parent.mkdir(exist_ok=True)
+        (tgt / path).write_bytes(b"unrelated")
+    held = _objects(tgt)
+
+    def sync() -> None:
+        action = _flat_fs_action(src, tgt, dist)
+        action.indices_only = indices_only
+        action.sync()
+        assert held.items() <= _objects(tgt).items()
+
+    write_flat(src, dist, date=_OLDER, indices={key: b"evil"})
+    with caplog.at_level(logging.WARNING):
+        sync()
+    assert f"'{key}' listed in Release is no index of a flat repository. Skipped." in (
+        caplog.messages
+    )
+
+    # the target's own Release lists the file now, the source's no longer does
+    assert key in (tgt / dist.strip("/") / "Release").read_text()
+    write_flat(src, dist, date=_NEWER)
+    sync()
+    assert key not in (tgt / dist.strip("/") / "Release").read_text()
+
+
+@_FLAT_LAYOUTS
+def test_sync_mirrors_and_deletes_an_index_a_flat_release_lists(
+    tmp_path: Path, dist: str, prefix: str
+) -> None:
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_flat(src, dist, date=_OLDER, indices={"Contents-amd64.gz": b"contents"})
+    _flat_fs_action(src, tgt, dist).sync()
+    assert _objects(tgt) == _objects(src)
+
+    write_flat(src, dist, date=_NEWER)
+
+    assert _sync_deletes(_flat_fs_action(src, tgt, dist), tgt) == {f"{prefix}Contents-amd64.gz"}
+
+
+@_FLAT_LAYOUTS
+def test_sync_mirrors_and_deletes_a_package_a_flat_release_lists_too(
+    tmp_path: Path, dist: str, prefix: str
+) -> None:
+    """The `Release` lists it as no index, so its stanza alone decides (#91)."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    bar = "bar_1_amd64.deb"
+    # the extra stanza of `write_flat` records the bytes of version 1
+    write_flat(
+        src,
+        dist,
+        date=_OLDER,
+        stanza_path=f"{prefix}{bar}",
+        indices={bar: payload_bytes("1")},
+    )
+    _flat_fs_action(src, tgt, dist).sync()
+    assert _objects(tgt) == _objects(src)
+
+    write_flat(src, dist, date=_NEWER)
+
+    assert _sync_deletes(_flat_fs_action(src, tgt, dist), tgt) == {f"{prefix}{bar}"}
 
 
 @pytest.mark.parametrize("separator", [b"\n\n\n", b"\r\n\r\n"], ids=["blank-run", "crlf-blank"])

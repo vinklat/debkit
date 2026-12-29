@@ -25,7 +25,7 @@ from helpers import trees
 from helpers.factories import make_package, make_params, make_repo_rw, make_storage_mock
 from helpers.logs import not_logged
 from helpers.storage import CDN_POLICY
-from helpers.trees import payload_path, write_dist, write_flat
+from helpers.trees import payload_bytes, payload_path, write_dist, write_flat
 from txstore import (
     StorageException,
     StorageFS,
@@ -980,6 +980,19 @@ def test_remove_pkg_keeps_an_index_a_flat_stanza_names(
     assert (base / index).read_bytes() == contents
     assert index in (base / "Release").read_text()
     assert reloaded.check() == CheckReport([], [], 0, 0)
+
+
+@pytest.mark.parametrize("dist", ["bookworm", "/"], ids=["in-a-directory", "at-the-root"])
+def test_remove_pkg_deletes_a_package_a_flat_release_lists_too(tmp_path: Path, dist: str) -> None:
+    """A flat `Release` listing a package makes it no index (#91)."""
+    name = "foo_1_amd64.deb"
+    write_flat(tmp_path, dist, indices={name: payload_bytes("1")})
+    repo = RepoRW(StorageFS(str(tmp_path)), _flat_params(tmp_path, ["amd64"], dist))
+    repo.load()
+
+    assert repo.remove_pkg({"Package": re.compile("^pkg0$")}) is True
+
+    assert not (tmp_path / dist.strip("/") / name).exists()
 
 
 def test_remove_pkg_keeps_a_file_a_stanza_names_that_is_no_package(tmp_path: Path) -> None:

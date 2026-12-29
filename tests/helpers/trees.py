@@ -85,7 +85,12 @@ def write_dist(
 
 
 def write_flat(
-    base: Path, dist: str = "/", *, date: str = DATE, stanza_path: str | None = None
+    base: Path,
+    dist: str = "/",
+    *,
+    date: str = DATE,
+    stanza_path: str | None = None,
+    indices: dict[str, bytes] | None = None,
 ) -> None:
     """Write a flat repository of one package `foo` under `base`, with a placeholder signature.
 
@@ -94,6 +99,7 @@ def write_flat(
         dist: The directory the repository sits in, or `/` for the storage root.
         date: The `Release` `Date`.
         stanza_path: A `Filename` one more stanza names; no file is written for it.
+        indices: More files the `Release` lists, key → content, written too.
     """
     prefix = "" if dist == "/" else f"{dist}/"
     payload = payload_bytes("1")
@@ -106,15 +112,16 @@ def write_flat(
         ).encode(),
         mtime=0,
     )
+    listed = {"Packages.gz": index, **(indices or {})}
+    block = "".join(
+        f" {hashlib.sha256(data).hexdigest()} {len(data)} {key}\n" for key, data in listed.items()
+    )
     files = {
         "foo_1_amd64.deb": payload,
-        "Packages.gz": index,
-        "Release": (
-            f"Origin: t\nDate: {date}\nArchitectures: amd64\nSHA256:\n"
-            f" {hashlib.sha256(index).hexdigest()} {len(index)} Packages.gz\n"
-        ).encode(),
+        **listed,
+        "Release": (f"Origin: t\nDate: {date}\nArchitectures: amd64\nSHA256:\n{block}").encode(),
         "Release.gpg": b"signature",
     }
-    (base / prefix).mkdir(parents=True, exist_ok=True)
     for name, data in files.items():
+        (base / prefix / name).parent.mkdir(parents=True, exist_ok=True)
         (base / prefix / name).write_bytes(data)

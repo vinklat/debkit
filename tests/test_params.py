@@ -241,6 +241,41 @@ def test_is_package_file_refuses_any_other_name(path: str) -> None:
     assert not is_package_file(path)
 
 
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        ("Packages", True),
+        ("Packages.gz", True),
+        ("Sources.lzma", True),
+        ("Contents-amd64.gz", True),
+        ("Translation-en.bz2", True),
+        ("Components-amd64.yml.gz", True),
+        ("Commands-amd64.xz", True),
+        ("icons-64x64.tar.gz", True),
+        ("archive-key.gpg", False),
+        ("foo_1_amd64.deb", False),
+        ("Packages-old", False),
+        ("PackagesX.gz", False),
+        ("packages.gz", False),
+        ("Contents-", False),
+        ("md5sum.txt", False),
+        ("Packages.gz/x", False),
+        ("Packages\n", False),
+        ("main/binary-amd64/Packages.gz", False),
+        ("dists/bookworm/Release", False),
+        ("i18n/Translation-en.bz2", False),
+    ],
+)
+def test_is_index_key_limits_a_flat_layout_to_index_names_in_its_directory(
+    key: str, expected: bool
+) -> None:
+    params = RepoParams(dist="/")
+    # a componented Release reaches only its own dist
+    assert params.is_index_key(key)
+    params.is_flat = True
+    assert params.is_index_key(key) is expected
+
+
 def test_is_own_tree_payload_pins_the_deviation_reading_a_nested_dist_tree_as_the_parents() -> None:
     """Pins the known deviation: a nested dist's tree lies under the parent's prefix, so the
     parent reads its packages as its own (#32); remove with its row
