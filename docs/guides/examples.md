@@ -229,10 +229,10 @@ the same selection as the sync → [Check and fix](#check-and-fix).
 Several dists can share one target root, as in the Debian archive: sync each into the same URL with
 its own dist; a sync whose source and target name different dists fails. So does one whose target
 URL leaves out the components while the source URL names them: without components, a URL means a
-flat repository → [VALIDATION.md](../../VALIDATION.md#debian-source-strings). A sync removes only
-what its own dist drops, and keeps every other dist's `dists/<dist>/` tree and the `pool/` files
-that dist lists → [VALIDATION.md](../../VALIDATION.md#index-selection). Name the same components in
-both URLs: a sync also deletes a component that only the target URL names, with its packages.
+flat repository → [VALIDATION.md](../../VALIDATION.md#debian-source-strings). A sync keeps every
+other dist's `dists/<dist>/` tree and the `pool/` files that dist lists →
+[VALIDATION.md](../../VALIDATION.md#index-selection). Name the same components in both URLs: a sync
+also deletes a component that only the target URL names, with its packages.
 
 A sync of a flat repository does not read what the dists beside it list, so it can overwrite or
 delete a package file they share → [ROADMAP.md](../../ROADMAP.md#known-deviations). Give a flat
@@ -245,7 +245,8 @@ A dist nested in another's tree, as `dists/bookworm/mongodb-org/8.0/` in `dists/
 protected like a dist beside it. A sync of the outer dist writes the packages its index places under
 the nested tree over the nested dist's copies. A sync or `remove` of any dist of the root deletes a
 package it drops even if the nested dist still lists it, and a sync of either deletes an index file
-it drops that the other still lists. A `check --fix` can delete the nested dist itself →
+the other still lists, when it drops that file, or does not select it and its source lists another
+version than the one held. A `check --fix` can delete the nested dist itself →
 [Check and fix](#check-and-fix), [ROADMAP.md](../../ROADMAP.md#known-deviations). Sync such dists
 into separate target roots.
 
@@ -416,14 +417,15 @@ the packages they list, are kept, and not even those when the checked repository
 one, and checking any other dist can delete packages that only the nested one lists →
 [ROADMAP.md](../../ROADMAP.md#known-deviations).
 
-Deletes orphan files not referenced by any index and files with invalid checksums. A `sync` leaves
-orphans in place, so run this after you stop mirroring a component, an architecture, or an index.
-Run it also after a `sync --indices-only`, once a full `sync` has followed: no later `sync` deletes
-the packages the source dropped in between → [VALIDATION.md](../../VALIDATION.md#index-selection).
-Beside another dist that lacks an index its `Release` lists, as a mirror of fewer architectures,
-neither a sync nor a check deletes leftover `pool/` packages, and a check does not report them; a
-warning names that dist → [VALIDATION.md](../../VALIDATION.md#index-selection). The signed root
-`Release` decides what is an index, so a per-arch `Release` it does not list is an orphan too →
+Deletes orphan files not referenced by any index and files with invalid checksums. After you stop
+mirroring a component, an architecture, or an index, a `sync` leaves its packages in place, and its
+index files until the source changes them, so run this then. Run it also after a
+`sync --indices-only`, once a full `sync` has followed: no later `sync` deletes the packages the
+source dropped in between → [VALIDATION.md](../../VALIDATION.md#index-selection). Beside another
+dist that lacks an index its `Release` lists, as a mirror of fewer architectures, neither a sync nor
+a check deletes leftover `pool/` packages, and a check does not report them; a warning names that
+dist → [VALIDATION.md](../../VALIDATION.md#index-selection). The signed root `Release` decides what
+is an index, so a per-arch `Release` it does not list is an orphan too →
 [VALIDATION.md](../../VALIDATION.md#index-loading). So is an index file in a form `insert` or
 `remove` does not write, such as `Packages.zst`, once one of them changed that index →
 [VALIDATION.md](../../VALIDATION.md#repository-index-paths). A check selects indices and packages

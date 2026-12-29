@@ -25,7 +25,7 @@ names, own-tree payloads kept), [STYLE.md](../../STYLE.md#logging) (capped warni
 | Layout inverse | `repo/params.py` | `RepoParams.release_key()` maps a storage path back to its Release key |
 | Path safety | txstore | `is_unsafe_path()` rejects an unsafe index key → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Source payloads | `repo/sources.py` | `Sources` expands each stanza into one package per payload file |
-| Payload paths | `repo/__init__.py`, `repo/params.py` | `Repo._keep_payloads()` filters binary and source stanza paths, with `is_package_file()` for the name → [VALIDATION.md](../../VALIDATION.md#index-selection) |
+| Payload paths | `repo/__init__.py`, `repo/params.py` | `Repo._keep_payloads()` filters binary and source stanza paths → [VALIDATION.md](../../VALIDATION.md#index-selection), with `is_package_file()` for the name → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Flat index names | `repo/params.py`, `repo/__init__.py` | `RepoParams.is_index_key()` reports whether a listed key can be an index of the layout; `Repo._get_indices()` and `Repo._keep_payloads()` apply it → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Index tree payloads | `repo/params.py`, `repo/packages.py`, `repo/sources.py` | `RepoParams.is_index_tree_key()` reports a key under `dists/`: `Packages` drops and logs the stanza unless `RepoParams.is_own_tree_payload()` exempts it, `Sources` refuses its `Directory` → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Manifest | `repo/release.py` | `IndexEntry`, `Release.listed_indices()` over the digest block; `select_from_release()` → `ReleaseSelection`: the selected components and archs, the root Release `declared` tokens, and the `listed` index-path architectures → [VALIDATION.md](../../VALIDATION.md#architectures); it logs nothing → [STYLE.md](../../STYLE.md#logging) |
@@ -83,8 +83,10 @@ filtered by selection rules and by what the source actually publishes.
 - `RepoSync._stale_indices()` adds the unselected indices the source changed. A sync that kept a
   dropped architecture's `Packages.gz` beside a new `Release` left a mirror that `list`, `insert`,
   and `remove` refused, and with an excluded `Packages.xz` even `check --fix`, since a load ignores
-  the globs → [VALIDATION.md](../../VALIDATION.md#index-loading). Comparing the two root Releases
-  costs no round trip → [VALIDATION.md](../../VALIDATION.md#index-selection).
+  the globs → [VALIDATION.md](../../VALIDATION.md#index-exclude-globs). The target's Release alone
+  cannot condemn an index: it is older than the bytes once the sync of a nested dist refreshed them,
+  and records nothing after a reset. It can only spare the read →
+  [VALIDATION.md](../../VALIDATION.md#index-selection).
 - `Repo._get_indices()` keeps a selected index the source lists but does not publish, so its absence
   there never reads as a drop. A listed root Release file is no such index: a sync deletes a held
   one the source load did not find. Which held indices a sync keeps, and why an absent one does not

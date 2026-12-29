@@ -139,7 +139,8 @@ never probed.
 | Sync deletion of a parsed index | An index the target load parsed and the source selection leaves out, as one of a component only the target URL names, is deleted even when the source's root Release lists it, since a full sync deletes the payloads only that index names | — |
 | Sync deletion of parsed index forms | A parsed index is deleted in every form the target's root Release lists and no exclude glob matches | — |
 | Sync deletion beside a parsed Release | A per-arch `Release` the target load parsed counts as a parsed index, and every listed file named after it, as `Release.gpg`, goes with it | — |
-| Sync deletion of a stale index | A held index the run does not select is deleted when both root Releases list it with digests that do not agree: the sync copies the new Release and not the index, so every load that reads it would fail → [Index loading](#index-loading) | — |
+| Sync deletion of a stale index | A held index the run does not select is deleted when its bytes do not match the digests the source's root Release lists for it: the sync copies the new Release and not the index, so every load that reads it would fail → [Index loading](#index-loading) | — |
+| Stale index check | The held bytes are read only when the target's root Release does not record the source's digests for the index; one it does record is kept unread | — |
 | Sync orphans | A sync keeps every other held path: one no index names, or one named only by an index that is outside the selection, was skipped as unreadable, or belongs to a target that did not load; `check --fix` alone purges orphans → [CONFIG.md](CONFIG.md#check) | — |
 | Skipped payload deletion | A dropped payload a sync does not delete, under `--indices-only` or the shared root unknown row, becomes an orphan: the new indices no longer name it, so no later sync deletes it | — |
 | Payload shared by indices | Under the sync deletion row, a payload dropped from one source index stays while another selected one lists it, as an `all` payload removed from one architecture | — |
@@ -190,6 +191,7 @@ never probed.
 | Match target | The path as the root Release lists it, relative to the layout prefix | — |
 | Matching | Case-sensitive; `*` crosses `/` | — |
 | Scope | Every candidate index, discovered while parsing as well as listed in the Release; the root `Release`, `Release.gpg`, and `InRelease` are never filtered | — |
+| Load | A load ignores the globs, so a held excluded index is still read and verified → [Index loading](#index-loading) | — |
 | Effect | An excluded index is not mirrored; a held copy falls under the stale index and sync orphans rows → [Index selection](#index-selection) | — |
 
 ## Object sizes

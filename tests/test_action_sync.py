@@ -659,7 +659,7 @@ def test_sync_never_touches_a_file_a_flat_release_lists_that_is_no_index(
 
     # the target's own Release lists the file now, the source's no longer does
     assert key in (tgt / dist.strip("/") / "Release").read_text()
-    # both list it, with other digests, as for a stale index
+    # both list it, and the held bytes match neither, as for a stale index
     write_flat(src, dist, date=_OLDER, indices={key: b"evil again"})
     sync()
     (src / path).unlink()
@@ -2447,6 +2447,62 @@ def test_sync_deletes_an_unselected_index_the_source_changed(
     check = _check_action(StorageFS(str(tgt)), fix=True, archs=archs)
     check.target_repo.params.indices_exclude = excludes
     assert check.check() is True
+
+
+@pytest.mark.parametrize("case", ["reset-target", "relisted"])
+def test_sync_deletes_a_stale_index_the_target_release_does_not_settle(
+    tmp_path: Path, case: str
+) -> None:
+    """A target reset as corrupt records no digest, nor does a Release that never listed the
+    index, so only the held bytes tell; kept, the index failed every later load that read it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_two_archs(src, "1", _OLDER)
+    _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "armhf")).sync()
+    main = tgt / _PREFIX / "main"
+    if case == "reset-target":
+        (main / "binary-amd64/Packages.gz").write_bytes(b"corrupt")
+        (main / "binary-amd64/Packages.xz").write_bytes(b"corrupt")
+    else:
+        # the source drops armhf for one sync, and lists it again below
+        write_dist(tgt, date=_OLDER, detached_signature=True)
+    assert (main / "binary-armhf/Packages.gz").exists()
+
+    _write_two_archs(src, "2", _NEWER)
+    _fs_action(StorageFS(str(src)), tgt, archs=("amd64",)).sync()
+
+    assert not any("binary-armhf" in path for path in _objects(tgt))
+    RepoRW(StorageFS(str(tgt)), RepoParams("bookworm", ["main"])).load()
+
+
+@pytest.mark.parametrize("indices_only", [False, True], ids=["full", "indices-only"])
+def test_sync_keeps_an_unselected_index_that_already_holds_the_new_bytes(
+    tmp_path: Path, indices_only: bool
+) -> None:
+    """The sync of a nested dist refreshed it first, so only the outer target Release is old."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    nested = "bookworm/mongodb-org/8.0"
+    key = "mongodb-org/8.0/main/binary-amd64/Packages.gz"
+
+    def write(version: str, date: str) -> None:
+        write_dist(src, nested, {"mongo": version}, date=date, detached_signature=True)
+        index = (src / _PREFIX / key).read_bytes()
+        write_dist(src, date=date, detached_signature=True, indices={key: index})
+
+    def action(dist: str) -> ActionSync:
+        sync = _fs_action(StorageFS(str(src)), tgt)
+        sync.indices_only = indices_only
+        for repo in (sync.source_repo, sync.target_repo):
+            repo.params.dist = dist
+        return sync
+
+    write("1", _OLDER)
+    action("bookworm").sync()
+    action(nested).sync()
+    write("2", _NEWER)
+    action(nested).sync()
+
+    assert _sync_deletes(action("bookworm"), tgt) == set()
+    assert (tgt / _PREFIX / key).read_bytes() == (src / _PREFIX / key).read_bytes()
 
 
 def _check_with_undecodable_index(tmp_path: Path, *, fix: bool) -> ActionCheck:

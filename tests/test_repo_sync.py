@@ -2043,6 +2043,7 @@ def test_build_sync_lists_keeps_a_held_payload_the_release_owns() -> None:
         tgt_components={"main": {"amd64": [older]}},
         tgt_list=[index.path, *INDICES],
         listed=[index],
+        tgt_listed=[index],
         indices_exclude=["main/dep11/*"],
         same_hash=True,
     )
@@ -2079,6 +2080,7 @@ def test_build_sync_lists_keeps_an_unselected_index_a_vanished_target_stanza_nam
         tgt_components={"main": {"amd64": [rogue]}},
         tgt_list=[index.path, *INDICES],
         listed=[index],
+        tgt_listed=[index],
         indices_exclude=["main/dep11/*"],
     )
 

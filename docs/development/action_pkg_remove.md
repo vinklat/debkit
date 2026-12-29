@@ -58,7 +58,8 @@ is in [examples.md](../guides/examples.md#remove-packages).
   `SharedRoot.deletable()` allows. That loads every other dist, as a sync does, and shares one
   listing of the root with the check above → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - `Repo._keep_payloads()` filters the paths of the dropped stanzas before the deletes; which paths
-  are no payload → [VALIDATION.md](../../VALIDATION.md#index-selection).
+  are no payload → [VALIDATION.md](../../VALIDATION.md#index-selection) (listed indices),
+  [VALIDATION.md](../../VALIDATION.md#filename-safety) (file names).
 - An unlisted per-arch `Release` is never read, so it cannot stop a removal →
   [VALIDATION.md](../../VALIDATION.md#index-loading).
 - Which of its storages follow redirects → [STORAGE.md](../../STORAGE.md#construction) (Redirect

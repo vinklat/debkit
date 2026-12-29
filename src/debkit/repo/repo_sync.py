@@ -211,12 +211,13 @@ class RepoSync(Repo):
     def _stale_indices(
         self, indices: Collection[str], target_repo: RepoRW, existing_files: set[str]
     ) -> set[str]:
-        """Collect the held indices no run selects whose bytes the new Release contradicts.
+        """Collect the held indices this run does not select whose bytes the new Release refuses.
 
         A sync does not refresh an index its selection leaves out, while the Release it copies may
         record other digests for it. Kept, it fails every later load that reads it, as `list` or
-        `check --fix` -> [VALIDATION.md](VALIDATION.md#index-loading). The two root Releases tell,
-        so no object is read.
+        `check --fix` -> [VALIDATION.md](VALIDATION.md#index-loading). An object is read only when
+        the target's own Release does not record the new digests already: that Release may be
+        older than the bytes, or name no digest after a reset.
 
         Args:
             indices: Every index path the index set holds.
@@ -224,17 +225,16 @@ class RepoSync(Repo):
             existing_files: Paths the target listing returned.
 
         Returns:
-            The unselected index paths both root Releases list with digests that do not agree.
+            The unselected index paths the source Release lists with digests the held bytes fail.
         """
-        target_listed = target_repo.release.digests
         return {
             entry.path
             for entry in self.release.listed_indices()
             if entry.path in existing_files
             and entry.path not in indices
-            and entry.key in target_listed
             and self.params.is_index_key(entry.key)
             and not target_repo.release_agrees(entry.path, entry.digests)
+            and not compare_digests(entry.digests, target_repo.held_digests(entry.path) or {})
         }
 
     def _plan_payloads(
