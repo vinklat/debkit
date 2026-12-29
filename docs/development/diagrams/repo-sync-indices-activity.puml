@@ -15,7 +15,9 @@ Release each slot loaded; only Release-listed
 files load, so known published);
 
 partition "release.listed_indices()" {
-  repeat :entry = next digest block record;
+  repeat
+    :entry = next digest block record
+    (one naming a root Release file is left out);
     if (already in indices?) then (yes)
       :skip;
     else (no)

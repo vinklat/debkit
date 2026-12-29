@@ -80,9 +80,10 @@ filtered by selection rules and by what the source actually publishes.
   root. If a full sync kept an index the target parsed, as one of a component only the target URL
   names, it would leave objects that 404 and make every later sync copy the indices again. What
   becomes of a held copy no longer selected → [VALIDATION.md](../../VALIDATION.md#index-selection).
-- `Repo._get_indices()` keeps a listed path the source does not publish, so its absence there never
-  reads as a drop. Which held indices a sync keeps, and why an absent one does not force the index
-  pass → [VALIDATION.md](../../VALIDATION.md#index-selection).
+- `Repo._get_indices()` keeps a selected index the source lists but does not publish, so its absence
+  there never reads as a drop. A listed root Release file is no such index: a sync deletes a held
+  one the source load did not find. Which held indices a sync keeps, and why an absent one does not
+  force the index pass → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - The root `Release`, `Release.gpg`, and `InRelease` files the load found map to no digests, even
   when a digest block names one, so they always copy when the index pass runs →
   [VALIDATION.md](../../VALIDATION.md#index-selection). When only a signature was replaced, they
@@ -138,13 +139,14 @@ filtered by selection rules and by what the source actually publishes.
 - A parsed stanza cannot put a dropped index back. A `Filename` at the storage path of a key a
   Release digest block lists is an index whatever names it, except in a flat layout, where the key
   must also pass the index name rule below. An index leaves the package set and the rules above
-  settle it alone: otherwise a d-i stanza naming its own `Packages.gz` would copy that index as an
-  ordinary payload, and `check --fix` would spare it for being a package. A digest block need not
-  list the root Release files, which a flat repository's stanza can name; the file name rule below
-  drops those. Before, a sync could delete the `Release` it had just copied. A componented Release
-  lists no pool object, own-tree payloads rest on an assumed suffix rule, and `release_key` returns
-  a path outside the layout as is, so `_keep_payloads()` also compares the key's storage path: no
-  real payload is dropped → [VALIDATION.md](../../VALIDATION.md#index-selection),
+  settle it alone: otherwise a flat stanza naming an excluded `icons-64x64.tar.gz`, which the file
+  name rule below accepts, would copy that index as an ordinary payload, and `check --fix` would
+  spare it for being a package. A digest block need not list the root Release files, which a flat
+  repository's stanza can name; that file name rule drops those. Before, a sync could delete the
+  `Release` it had just copied. A componented Release lists no pool object, own-tree payloads rest
+  on an assumed suffix rule, and `release_key` returns a path outside the layout as is, so
+  `_keep_payloads()` also compares the key's storage path: no real payload is dropped →
+  [VALIDATION.md](../../VALIDATION.md#index-selection),
   [VALIDATION.md](../../VALIDATION.md#filename-safety).
 - The file name rule for payloads guards the files of others in a shared root. Before, a source
   could name a file of the target root it has no part in, as a key or a flat repository's `Release`,
