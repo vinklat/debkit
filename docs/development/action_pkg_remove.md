@@ -80,13 +80,13 @@ per-arch `Release` untouched, with and without digest verification, one that lea
 of the old index, and one discarded because an unselected component does not load;
 `tests/test_packages.py` covers `Packages.remove()`, a pattern key in any case, and its
 filename-safety check; `tests/test_repo_rw.py` removes an `all` payload from a real `StorageFS`,
-keeps a payload another loaded or unloaded index still lists, one another dist lists, and an index a
-flat stanza names, deletes nothing while a held index does not load, and lists no storage in a flat
-layout; `tests/test_action.py` covers that only a target opened with a `GnuPG` follows redirects,
-the note `recorded_write` leaves for each transaction outcome, and the `Transaction closed.` log;
-`tests/test_cli_main.py` covers the dispatch without `create_path`, how the CLI reports the notes
-and the Lock group a lock timeout exits through →
-[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
+keeps a payload another loaded or unloaded index still lists, one another dist lists, an index a
+flat stanza names, and a file a stanza names that is no package, deletes nothing while a held index
+does not load, and lists no storage in a flat layout; `tests/test_action.py` covers that only a
+target opened with a `GnuPG` follows redirects, the note `recorded_write` leaves for each
+transaction outcome, and the `Transaction closed.` log; `tests/test_cli_main.py` covers the dispatch
+without `create_path`, how the CLI reports the notes and the Lock group a lock timeout exits through
+→ [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
 [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts

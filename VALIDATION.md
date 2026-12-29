@@ -164,7 +164,7 @@ probed.
 | Root Release file added | A root `Release`, `InRelease`, or `Release.gpg` the source publishes and the target lacks forces the index pass | — |
 | Root Release file listed | A root `Release`, `InRelease`, or `Release.gpg` a digest block names is no listed index: only whether the source load found the file decides its copy and deletion | — |
 | Root Release file dropped | A root `Release`, `InRelease`, or `Release.gpg` the source does not publish is deleted from the target, whether or not the target load found it, since apt prefers a stale `InRelease` to a new `Release` | — |
-| Root Release file dropped alone | A drop that leaves the parsed `Release` content the same copies nothing | — |
+| Root Release file dropped alone | A drop that leaves the parsed `Release` content and the bytes of the kept root files the same copies nothing | — |
 | Root Release file copy | A root `Release`, `InRelease`, or `Release.gpg` is not fetched again to copy it, so one the source replaces or stops publishing after the load does not fail the transfer → [CRYPTO.md](CRYPTO.md#verification-order) | — |
 | Failed re-read | The re-read after a pass loads and verifies the source as the first load does, so a source that no longer loads fails the run → [STORAGE.md](STORAGE.md#transaction-outcome) | As the first load: root files → [CRYPTO.md](CRYPTO.md#gpg), indices → [Index loading](#index-loading) |
 | Signature replaced mid-sync | The re-read after a pass compares the Release content alone, so a signature replaced after the load by one that still verifies is left to the next sync | — |

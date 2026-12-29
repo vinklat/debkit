@@ -67,7 +67,8 @@ not copied here.
 | Payload file names | A sync leaves a held file that a `Packages` or `Sources` stanza names under no package file name untouched, with `--verify-existing` and after the stanza is gone → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Payload file names, remove and check | `remove` drops a stanza naming no package file and keeps the file, and `check` neither verifies such a file nor reports it missing → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Sync deletion of a parsed index | A parsed index goes with its payloads, in every listed form no exclude glob matches, when only the target selects it → [VALIDATION.md](VALIDATION.md#index-selection). |
-| Sync deletion transitions | A root Release file the source lists but does not publish is deleted; a path that turns from a listed index into a payload is kept → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync deletion of a listed root file | A root Release file the source lists but does not publish is deleted → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync index turned payload | A path that turns from a listed index into a payload is kept → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync deletion of indices only | `--indices-only` deletes dropped indices, also beside a dist that does not load → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync skipped payload deletion | A payload whose deletion a sync skipped stays until `check --fix` → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync index filters | The component, architecture, invalid-architecture-directory, and exclude-glob filters each drop an entry; the exclude glob reaches a component-discovered index while the root Release files survive it. |
@@ -77,7 +78,7 @@ not copied here.
 | Sync flat layouts | The flat layouts round-trip their prefix through `release_key`. |
 | Sync index copying | An index whose target digests match is skipped, and a stale one is recopied. |
 | Sync root Release copy | The root Release files are written as the bytes their load fetched, whatever a later fetch would return, with digests verified or not, and only when both signed forms agree → [CRYPTO.md](CRYPTO.md#verification-order). |
-| Sync root Release key | A payload outside the layout that shares a root file's Release key is fetched, never written from the root file's bytes, and with digests verified it is refused → [CRYPTO.md](CRYPTO.md#verification-order). |
+| Sync root Release key | A transfer planned by hand for a file outside the layout that shares a root file's Release key fetches it, never writes the root file's bytes, and with digests verified refuses it; no stanza can plan one → [CRYPTO.md](CRYPTO.md#verification-order). |
 | Sync forced indices | A source Release hash change forces indices with no package diff. |
 | Sync new signature | When only a signature file is replaced, only the root files are copied, with digests verified or not, even when the source stopped serving a held index, and the next sync copies nothing. |
 | Sync signature replaced mid-sync | A signature file replaced after the load by one that still verifies does not fail the sync and waits for the next one. |

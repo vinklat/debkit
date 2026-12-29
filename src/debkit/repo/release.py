@@ -968,8 +968,8 @@ class RootRelease(Release):
                 fetched[path] = read_capped(self.storage, path, MAX_RELEASE_BYTES)
             except SizeLimitError as exc:
                 raise ReleaseReadException(f"{exc}.") from exc
-        # by storage path: `release_key` also maps a payload named `Release` outside the layout
-        # to a root key, and that payload must not get these bytes
+        # by storage path: `release_key` also maps a `Release` outside the layout to a root
+        # key, and that one is another file
         self.root_files = fetched
         raw = {self.params.release_key(path): data for path, data in fetched.items()}
         self.root_digests = {key: calc_digests(data) for key, data in raw.items()}

@@ -229,10 +229,10 @@ sync mirrors them there → [VALIDATION.md](../../VALIDATION.md#filename-safety)
 
 A dist nested in another's tree, as `dists/bookworm/mongodb-org/8.0/` in `dists/bookworm/`, is not
 protected like a dist beside it. A sync of the outer dist writes the packages its index places under
-the nested tree over the nested dist's copies, and deletes a package it drops even if the nested
-dist still lists it. A `check --fix` can delete the nested dist itself →
-[Check and fix](#check-and-fix), [ROADMAP.md](../../ROADMAP.md#known-deviations). Sync such dists
-into separate target roots.
+the nested tree over the nested dist's copies. A sync or `remove` of any dist of the root deletes a
+package it drops even if the nested dist still lists it. A `check --fix` can delete the nested dist
+itself → [Check and fix](#check-and-fix), [ROADMAP.md](../../ROADMAP.md#known-deviations). Sync such
+dists into separate target roots.
 
 Source packages are mirrored only when you select the `source` architecture, which brings both the
 `Sources` indices and every `.dsc`, `.orig.tar.*`, and `.debian.tar.*` payload they name:
@@ -399,10 +399,10 @@ flat. Checking the outer dist deletes the nested one, and checking any other dis
 packages that only the nested one lists → [ROADMAP.md](../../ROADMAP.md#known-deviations).
 
 Deletes orphan files not referenced by any index and files with invalid checksums. A `sync` leaves
-orphans in place, so run this after you stop mirroring a component, an architecture, or an index.
-Run it also after a `sync --indices-only`, once a full `sync` has followed: no later `sync` deletes
-the packages the source dropped in between → [VALIDATION.md](../../VALIDATION.md#index-selection).
-Until then `apt update` can fail with `Hash Sum mismatch` on an index left that way. The signed root
+orphans in place, so run this after you stop mirroring a component, an architecture, or an index:
+until then `apt update` can fail with `Hash Sum mismatch` on an index left behind. Run it also after
+a `sync --indices-only`, once a full `sync` has followed: no later `sync` deletes the packages the
+source dropped in between → [VALIDATION.md](../../VALIDATION.md#index-selection). The signed root
 `Release` decides what is an index, so a per-arch `Release` it does not list is an orphan too →
 [VALIDATION.md](../../VALIDATION.md#index-loading). So is an index file in a form `insert` or
 `remove` does not write, such as `Packages.zst`, once one of them changed that index →
