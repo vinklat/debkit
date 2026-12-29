@@ -26,7 +26,7 @@ names, own-tree payloads kept), [STYLE.md](../../STYLE.md#logging) (capped warni
 | Path safety | txstore | `is_unsafe_path()` rejects an unsafe index key → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Source payloads | `repo/sources.py` | `Sources` expands each stanza into one package per payload file |
 | Payload paths | `repo/__init__.py`, `repo/params.py` | `Repo.only_payloads()` filters binary and source stanza paths → [VALIDATION.md](../../VALIDATION.md#index-selection), with `is_package_file()` for the name → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
-| Flat index names | `repo/params.py`, `repo/__init__.py` | `RepoParams.is_index_key()` reports whether a listed key can be an index of the layout; `Repo._get_indices()` and `Repo.only_payloads()` apply it → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
+| Flat index names | `repo/params.py`, `repo/__init__.py`, `repo/repo_sync.py` | `RepoParams.is_index_key()` reports whether a listed key can be an index of the layout; `Repo._get_indices()`, `Repo.only_payloads()`, and `RepoSync._stale_indices()` apply it → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Index tree payloads | `repo/params.py`, `repo/packages.py`, `repo/sources.py` | `RepoParams.is_index_tree_key()` reports a key under `dists/`: `Packages` drops and logs the stanza unless `RepoParams.is_own_tree_payload()` exempts it, `Sources` refuses its `Directory` → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Manifest | `repo/release.py` | `IndexEntry`, `Release.listed_indices()` over the digest block; `select_from_release()` → `ReleaseSelection`: the selected components and archs, the root Release `declared` tokens, and the `listed` index-path architectures → [VALIDATION.md](../../VALIDATION.md#architectures); it logs nothing → [STYLE.md](../../STYLE.md#logging) |
 | Selection | `repo/index_selection.py` | `IndexSelection.selects()` applies the selection rules to one key; `ComponentNames` splits it into its component and the rest, which the structural rules read → [VALIDATION.md](../../VALIDATION.md#index-selection) |
@@ -164,8 +164,9 @@ filtered by selection rules and by what the source actually publishes.
   `Release` sits in a directory it does not own, so before, one listing `archive-key.gpg` or, at the
   storage root, `dists/bullseye/Release` made the sync overwrite that file and a later one delete
   it. `_get_indices()` applies the rule to source and target alike, so neither side can name such a
-  file. `only_payloads()` applies it too: a package the `Release` lists beside its stanza would
-  otherwise be neither index nor payload, and leave the mirror →
+  file. `_stale_indices()` reads the source's digest block itself, so it applies the rule again.
+  `only_payloads()` applies it too: a package the `Release` lists beside its stanza would otherwise
+  be neither index nor payload, and leave the mirror →
   [VALIDATION.md](../../VALIDATION.md#filename-safety).
 - A binary package under the own `dists/<dist>/` is a payload, so a source that keeps its packages
   there is not read as empty, which would delete every mirrored package →

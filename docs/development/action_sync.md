@@ -34,10 +34,10 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
 
 ## Details that matter
 
-- The source and target must name the same dist →
+- The source and target must name the same dist, with components in both URLs or in neither →
   [VALIDATION.md](../../VALIDATION.md#debian-source-strings). Objects keep their source path, so the
-  target's own dist would read as dropped and be deleted. `ActionSync` compares the two before it
-  opens a storage, so a refused run creates no target.
+  target's own indices would otherwise read as dropped and be deleted. `ActionSync` compares the
+  root `Release` paths before it opens a storage, so a refused run creates no target.
 - `maybe_transaction` holds `history_lock` for the whole body, bulk transfers included, so a
   concurrent writer on the same root waits and — on S3 — fails after txstore's lock acquire timeout
   → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#locking), exiting

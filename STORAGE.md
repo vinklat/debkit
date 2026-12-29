@@ -83,7 +83,7 @@ exit group.
 
 | Command | Rule |
 | -- | -- |
-| Scope | `log`, `revert`, and `prune` address the storage root: the `--target-url` dist and component fields are optional and select nothing; one holding `@` is still refused → [VALIDATION.md](VALIDATION.md#debian-source-strings). |
+| Scope | `log`, `revert`, and `prune` address the storage root: the `--target-url` dist and component fields are optional and select nothing; one holding `@` → `RepoParamsException` (Generic) → [VALIDATION.md](VALIDATION.md#debian-source-strings). |
 | Guard | A non-transactional backend → `ActionException` (Generic). |
 | `log` | Lists `{id, timestamp}` records in file order; `-o json` prints the array as the history file stores it. |
 | `revert` | Reverts the latest recorded transaction; empty history → `ActionException` (Generic). `--dry-run` names it without reverting. |
