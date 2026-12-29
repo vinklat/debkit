@@ -2010,6 +2010,7 @@ def test_check_treats_a_nested_component_index_as_an_orphan(
     assert (tmp_path / _PREFIX / "main/binary-amd64/Packages.gz").exists()
 
 
+@pytest.mark.parametrize("source_lists", [True, False], ids=["source-lists", "source-drops"])
 @pytest.mark.parametrize(
     "key",
     [
@@ -2020,15 +2021,23 @@ def test_check_treats_a_nested_component_index_as_an_orphan(
     ],
     ids=["excluded", "unselected-source", "debian-installer", "invalid-arch-directory"],
 )
-def test_check_fix_purges_a_listed_index_the_selection_leaves_out(tmp_path: Path, key: str) -> None:
-    """A sync keeps such an index, so the check has to find and delete it."""
-    write_dist(tmp_path, detached_signature=True, indices={key: b"index"})
-    held = _objects(tmp_path).keys()
-    action = _check_action(StorageFS(str(tmp_path)), fix=True)
-    action.target_repo.params.indices_exclude = ["*/i18n/*"]
+def test_only_check_fix_purges_an_index_the_selection_leaves_out(
+    tmp_path: Path, key: str, source_lists: bool
+) -> None:
+    """A sync keeps such an index, whether or not the source still lists it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    listed: dict[str, bytes | None] = {key: b"index"}
+    write_dist(src, date=_NEWER, detached_signature=True, indices=listed if source_lists else {})
+    write_dist(tgt, date=_OLDER, detached_signature=True, indices=listed)
+    sync = _fs_action(StorageFS(str(src)), tgt)
+    check = _check_action(StorageFS(str(tgt)), fix=True)
+    for repo in (sync.source_repo, sync.target_repo, check.target_repo):
+        repo.params.indices_exclude = ["*/i18n/*"]
 
-    assert action.check() is True
-    assert held - _objects(tmp_path).keys() == {f"{_PREFIX}/{key}"}
+    assert _sync_deletes(sync, tgt) == set()
+    held = _objects(tgt).keys()
+    assert check.check() is True
+    assert held - _objects(tgt).keys() == {f"{_PREFIX}/{key}"}
 
 
 def _check_with_undecodable_index(tmp_path: Path, *, fix: bool) -> ActionCheck:

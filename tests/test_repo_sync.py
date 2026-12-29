@@ -1106,7 +1106,6 @@ def test_build_sync_lists_exclude_glob_drops_component_discovered_index() -> Non
         tgt_list=["p1.deb", discovered, *INDICES],
         src_component_indices={"main": [discovered]},
         indices_exclude=["*/i18n/*"],
-        same_hash=True,
     )
 
     copy_list, delete_list, _ = src.build_sync_lists(tgt)
