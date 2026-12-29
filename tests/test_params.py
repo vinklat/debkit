@@ -77,6 +77,31 @@ def test_one_field_raises_without_the_credentials_of_the_url() -> None:
     assert "https://***@host/debian" in str(excinfo.value)
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        f"https://u:pa {_SECRET}@host/debian bookworm main",
+        f"https://u:pa {_SECRET}@host:1/debian bookworm main",
+        f"https://u:pa {_SECRET}@host/debian",
+        f"https://u:pa {_SECRET} x@host/debian bookworm main",
+        f"https://u:{_SECRET} x@host/debian bookworm main",
+    ],
+    ids=["dist", "unsafe-dist", "flat", "component", "url"],
+)
+def test_a_space_in_the_credentials_raises_without_naming_a_field(
+    source: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The password split there, so its tail was printed and logged as the dist."""
+    with (
+        caplog.at_level(logging.DEBUG, logger="debkit.repo.params"),
+        pytest.raises(RepoParamsException, match="percent-encode") as excinfo,
+    ):
+        RepoParams().from_deb_source(source)
+
+    assert _SECRET not in str(excinfo.value)
+    assert caplog.messages == []
+
+
 def test_non_string_input_raises() -> None:
     with pytest.raises(RepoParamsException):
         RepoParams().from_deb_source(None)

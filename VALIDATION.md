@@ -45,6 +45,7 @@ stripped before parsing.
 | Rule | Constraint | Failure |
 | -- | -- | -- |
 | Field count | At least two fields. | → `RepoParamsException` (Generic) |
+| Space in credentials | No field after the URL holds `@`: a raw space in the URL's credentials would make the rest of them a dist or component. `split_deb_source()` checks it, for the history commands too; the message names no field → [CONFIG.md](CONFIG.md#secrets). | → `RepoParamsException` (Generic) |
 | Flat repository | Two fields: `url`, `dist`; no components; `is_flat=True`; `indices_prefix=""`. | — |
 | Componented repository | Three or more fields: `url`, `dist`, components; `indices_prefix="dists/<dist>"`. | — |
 | Input type | A string. | Non-string → `RepoParamsException` (Generic) |

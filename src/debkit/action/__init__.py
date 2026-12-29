@@ -21,7 +21,7 @@ from txstore import (
 
 from debkit.repo import Repo, RepoReadException
 from debkit.repo.gnupg import GnuPG
-from debkit.repo.params import RepoParams, RepoParamsException
+from debkit.repo.params import RepoParams, RepoParamsException, split_deb_source
 from debkit.repo.repo_rw import RepoRW
 
 if TYPE_CHECKING:
@@ -284,6 +284,7 @@ def attach_storage_root(pars: Namespace, url: str, create_path: bool = False) ->
         create_path: Create the destination bucket/directory if missing.
 
     Raises:
+        RepoParamsException: If a space splits the credentials of the URL.
         StorageException: If the URL is blank.
 
     Returns:
@@ -291,7 +292,7 @@ def attach_storage_root(pars: Namespace, url: str, create_path: bool = False) ->
     """
     if not url.strip():
         raise StorageException("Empty storage URL.")
-    return open_storage(pars, url.split()[0], create_path=create_path)
+    return open_storage(pars, split_deb_source(url)[0], create_path=create_path)
 
 
 def open_repo[R: Repo](

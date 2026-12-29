@@ -105,7 +105,6 @@ def _refuse_other_dist(source_url: str, target_url: str) -> None:
         params.from_deb_source(url)
         paths.add(params.indices_path("Release"))
     if len(paths) > 1:
-        # no path in the message: a raw space in a password makes its tail read as the dist
         raise ActionException(
             "Source and target repository layouts differ: name the same dist in both URLs, and "
             "components in both or in neither"

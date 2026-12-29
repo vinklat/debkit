@@ -49,6 +49,7 @@ not copied here.
 | Option precedence | Flag over variable over default; a switch's `--no-` form overrides its variable; an empty variable counts as unset. |
 | Option failures | An invalid variable or one outside the choices → usage error naming it (Usage); a required option resolves from its variable or → usage error naming both (Usage). |
 | Secrets | A secret resolves from its variable and has no flag; no secret value appears in `--help`; a stand-in `zstd` and `gpg` on `PATH` see no `DEBKIT_*` or `TXSTORE_*` variable → [CONFIG.md](CONFIG.md#secrets). |
+| Space in URL credentials | A deb source whose credentials hold a raw space is refused, by a history command too, and no part of them reaches the message or a log line → [VALIDATION.md](VALIDATION.md#debian-source-strings). |
 | Logging | Plain and JSON lines; the DEBUG format, the quiet third-party loggers, the message and traceback caps, control- and format-character escaping of messages and tracebacks, the exception hooks, and the per-walk line cap → [STYLE.md](STYLE.md#logging). |
 | Escape table | A scan of every code point fails when the running Python's Unicode adds or retires a format (Cf) or separator (Zl, Zp) character → [STYLE.md](STYLE.md#logging). |
 | Actions | Orchestration, argument combinations, and error propagation. |

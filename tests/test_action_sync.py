@@ -3018,19 +3018,6 @@ def test_init_refuses_a_target_naming_another_dist_before_opening_any_storage(
     assert not (tmp_path / "tgt").exists()
 
 
-def test_init_refusal_of_another_dist_names_no_part_of_a_url(tmp_path: Path) -> None:
-    """A raw space in a password splits the URL there, so its tail read as the dist."""
-    pars = _sync_pars(
-        source_url="https://user:pa ss@host.invalid/repo bookworm main",
-        target_url=f"fs://{tmp_path / 'tgt'} bookworm main",
-    )
-
-    with pytest.raises(ActionException, match="repository layouts differ") as exc:
-        ActionSync(pars, create_path=True)
-
-    assert "ss@host" not in str(exc.value)
-
-
 @pytest.mark.parametrize(
     ("source", "target"),
     [("bookworm main", "bookworm main contrib"), ("/", "./")],

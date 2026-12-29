@@ -87,6 +87,30 @@ def is_safe_name(name: str) -> bool:
     return name not in ("", ".") and not is_unsafe_path(name)
 
 
+def split_deb_source(source: str) -> list[str]:
+    """Split a deb source string into its URL, dist, and components.
+
+    Fields are separated by any whitespace run. A raw space in the credentials of the URL ends the
+    URL field early, so the rest of a password would pass for a dist or component, which messages
+    name -> [CONFIG.md](CONFIG.md#secrets). The `@` that ends the credentials then follows the URL.
+
+    Args:
+        source: The deb source string, or a URL alone.
+
+    Returns:
+        The fields, the URL first; empty for a blank string.
+
+    Raises:
+        RepoParamsException: If a field after the URL holds `@`.
+    """
+    fields = source.split()
+    if any("@" in field for field in fields[1:]):
+        raise RepoParamsException(
+            "a dist or component holds '@': percent-encode a space in the credentials of the URL"
+        )
+    return fields
+
+
 def is_package_file(path: str) -> bool:
     """Report whether a payload key ends like a binary or source package file.
 
@@ -200,14 +224,14 @@ class RepoParams:
             The source URL, which opens the storage.
 
         Raises:
-            RepoParamsException: If the deb source string is invalid.
+            RepoParamsException: If the deb source string is invalid, or a space splits the
+                credentials of its URL.
             RepoParamsException: If a componented source names an unsafe dist or component.
         """
         if not isinstance(deb_source, str):
             raise RepoParamsException("no debian source provided")
 
-        # fields are separated by any whitespace run, leading and trailing runs dropped
-        parts: list[str] = deb_source.split()
+        parts = split_deb_source(deb_source)
         if len(parts) < 2:
             # the URL may carry credentials -> [CONFIG.md](CONFIG.md#secrets)
             raise RepoParamsException(
