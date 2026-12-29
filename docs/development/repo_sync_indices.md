@@ -75,11 +75,12 @@ filtered by selection rules and by what the source actually publishes.
   [VALIDATION.md](../../VALIDATION.md#index-selection).
 - A sync deletes by name, not by complement: only a path the target's own indices named and the
   source's do not, plus a root Release file the source does not publish
-  (`RepoRW.own_index_paths()`). Before, it deleted every listed path it did not recognise, so it
-  took unrelated files and other repositories of the same root. An index the target parsed goes with
-  the payloads it names, or a component only the target URL names would leave an index whose objects
-  404 and every later sync would copy the indices again. What no index names is left to
-  `check --fix` → [VALIDATION.md](../../VALIDATION.md#index-selection).
+  (`RepoRW.own_index_paths()`). `RepoSync._dropped_indices()` plans the indices on their own, so
+  `--indices-only` deletes them too. Before, a sync deleted every listed path it did not recognise,
+  so it took unrelated files and other repositories of the same root. An index the target parsed
+  goes with the payloads it names, or a component only the target URL names would leave an index
+  whose objects 404 and every later sync would copy the indices again. What no index names is left
+  to `check --fix` → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - A listed path stays in the set whether or not the source publishes it, so a sync cannot delete a
   target object the source Release truthfully lists. Its absence from the target is expected and
   does not force the index pass; only a path a parse proved can do that. A run with nothing else to

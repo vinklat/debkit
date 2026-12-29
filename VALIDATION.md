@@ -130,7 +130,8 @@ probed.
 | Unparsed index scope | The unparsed-index rule is structural, so an exclude glob cannot switch it off | — |
 | Compression forms | Every compression of an index the Release lists is its own entry, uncompressed included; the rules above never prefer one form, so the mirror serves every form its signed Release names | — |
 | Unpublished entry | A selected path the source does not publish stays in the set, so it is never deleted from the target | — |
-| Sync deletion | A sync deletes only a held path the target's own indices named and the source's do not: a payload of a loaded index, an index the target's root Release lists under the run's selection, or a root Release file. The shared root rows below still apply | — |
+| Sync deletion | A sync deletes only a held path the target's own indices named and the source's do not: a payload of a loaded index, an index the target's root Release lists under the run's selection, or a root Release file. The shared root rows below still apply to a payload; no other dist can claim an own index | — |
+| Sync deletion of indices only | `--indices-only` deletes the same indices and root Release files as a full sync, and no payload | — |
 | Sync deletion of a listed index | An index the source's root Release lists is never deleted, even when a head or architecture new in that Release takes it out of the selection, except under the parsed index row | — |
 | Sync deletion of a parsed index | An index the target load parsed and the source selection leaves out, as one of a component only the target URL names, is deleted in every form the target's root Release lists, even when the source's lists it too, since the payloads only it names are deleted | — |
 | Sync orphans | A sync keeps every other held path, as one no index names, or one only an index outside the selection, skipped as unreadable, or of an unloaded target names; `check --fix` alone purges orphans → [CONFIG.md](CONFIG.md#check) | — |

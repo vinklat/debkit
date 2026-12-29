@@ -264,19 +264,35 @@ def test_build_sync_lists_keeps_an_orphan_in_the_target() -> None:
     [
         (["p1.deb", *INDICES], "held", None),
         (["p1.deb", "junk.deb", *INDICES], "held", None),
-        (["p1.deb", "dists/bookworm/main/dropped", *INDICES], "held", False),
+        (["p1.deb", "dists/bookworm/main/dropped", *INDICES], "held", None),
+        (["p1.deb", "p0.deb", *INDICES], "held", False),
         (["p1.deb", *INDICES], "republished", True),
     ],
-    ids=["nothing-to-delete-or-overwrite", "orphan", "dropped-index", "held-payload-overwrite"],
+    ids=[
+        "nothing-to-delete-or-overwrite",
+        "orphan",
+        "dropped-index",
+        "dropped-payload",
+        "held-payload-overwrite",
+    ],
 )
 def test_build_sync_lists_reads_the_shared_root_claims_only_to_delete_or_overwrite(
     monkeypatch: pytest.MonkeyPatch, tgt_list: list[str], src_sha: str, with_digests: bool | None
 ) -> None:
     """The claims load every other dist, so a pass that neither deletes nor overwrites a held
-    payload skips them; only an overwrite needs the digests the other dists record."""
+    payload skips them, one that deletes an own index included; only an overwrite needs the
+    digests the other dists record."""
     src, tgt = _two_repos(
         src_components={"main": {"amd64": [make_package("p1.deb", SHA256=src_sha)]}},
-        tgt_components={"main": {"amd64": [make_package("p1.deb", SHA256="held")]}},
+        tgt_components={
+            "main": {
+                "amd64": [
+                    make_package(path, SHA256="held")
+                    for path in ("p0.deb", "p1.deb")
+                    if path in tgt_list
+                ]
+            }
+        },
         tgt_list=tgt_list,
         tgt_metadata={"SHA256": "held"},
         tgt_listed=[_entry("main/dropped")],

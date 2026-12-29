@@ -1024,6 +1024,38 @@ def test_sync_deletes_only_its_own_tree_while_another_dist_does_not_load(
     assert not (tmp_path / "tgt" / _PREFIX / "main/stale-index").exists()
 
 
+@pytest.mark.parametrize("beside_unloadable", [False, True], ids=["alone", "unloadable-neighbour"])
+def test_sync_with_indices_only_deletes_dropped_indices_and_no_payload(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, beside_unloadable: bool
+) -> None:
+    """Regression (#89): the mode left the old `InRelease`, which apt prefers to the new `Release`.
+    No other dist can claim an own index, so none is loaded."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    key = "main/i18n/Translation-en.gz"
+    _write_tree(src, _NEWER, "3")
+    write_dist(
+        tgt,
+        packages={"foo": "2"},
+        date=_OLDER,
+        detached_signature=True,
+        indices={key: b"translation"},
+    )
+    release = tgt / _PREFIX / "Release"
+    (tgt / _PREFIX / "InRelease").write_bytes(make_clearsigned(release.read_bytes()))
+    if beside_unloadable:
+        _write_other_dist(tgt, "bullseye", {"bar": "1"})
+        _corrupt_index(tgt)
+    action = _fs_action(StorageFS(str(src)), tgt)
+    action.indices_only = True
+
+    with caplog.at_level(logging.WARNING):
+        deleted = _sync_deletes(action, tgt)
+
+    assert deleted == {f"{_PREFIX}/InRelease", f"{_PREFIX}/{key}"}
+    assert release.read_bytes() == (src / _PREFIX / "Release").read_bytes()
+    assert "Shared root" not in caplog.text
+
+
 @pytest.mark.parametrize("skipped_by", ["indices-only", "unloadable-neighbour"])
 def test_sync_leaves_a_payload_whose_deletion_an_earlier_sync_skipped(
     tmp_path: Path, skipped_by: str
