@@ -654,14 +654,17 @@ class Release(HexDigests):
 
         The Release lists index paths relative to the layout prefix; this maps each
         one to its full storage path. Entries are not checked against storage, so a
-        path listed but not published by the repository is still returned.
+        path listed but not published by the repository is still returned. A root Release
+        file is left out: only the load tells whether the repository has it
+        -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Returns:
-            One entry per digest block record, sorted by key.
+            One entry per digest block record that names no root Release file, sorted by key.
         """
         return [
             IndexEntry(key, self.params.indices_path(key), digests)
             for key, digests in sorted(self.digests.items())
+            if key not in ROOT_RELEASE_KEYS
         ]
 
     def date(self, field: str) -> datetime | None:

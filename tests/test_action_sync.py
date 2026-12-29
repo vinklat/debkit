@@ -817,7 +817,8 @@ def test_sync_keeps_an_index_the_source_lists_but_no_longer_selects(
 
 
 def _write_two_components(base: Path, date: str) -> None:
-    """Write bookworm with `foo` in `main` and `con` in `contrib`, both listed by the Release."""
+    """Write bookworm with `foo` in `main` and `con` in `contrib`, both listed by the Release;
+    the `contrib` index also in a form debkit does not read."""
     write_dist(base, packages={"con": "1"}, component="contrib")
     contrib = "contrib/binary-amd64/Packages.gz"
     index = (base / _PREFIX / contrib).read_bytes()
@@ -825,7 +826,7 @@ def _write_two_components(base: Path, date: str) -> None:
         base,
         date=date,
         detached_signature=True,
-        indices={contrib: index},
+        indices={contrib: index, "contrib/binary-amd64/Packages.zst": b"zst"},
         release_components="main contrib",
     )
 
@@ -847,6 +848,7 @@ def test_sync_deletes_a_parsed_index_with_the_payloads_the_source_url_leaves_out
     assert _sync_deletes(action(), tgt) == {
         payload_path("con", "1", "contrib"),
         f"{_PREFIX}/contrib/binary-amd64/Packages.gz",
+        f"{_PREFIX}/contrib/binary-amd64/Packages.zst",
     }
     assert _sync_copies(action()) == []
 
@@ -895,6 +897,24 @@ def test_sync_deletes_a_stale_inrelease_of_a_target_reset_as_corrupt(tmp_path: P
 
     # the reset target no longer names its old payload, which stays for `check --fix`
     assert _sync_deletes(action, tgt) == {f"{_PREFIX}/InRelease"}
+
+
+@pytest.mark.parametrize("excludes", [None, ["InRelease"]], ids=["selected", "excluded"])
+def test_sync_deletes_an_inrelease_the_source_lists_but_does_not_publish(
+    tmp_path: Path, excludes: list[str] | None
+) -> None:
+    """Only the load decides which root files the source has; its digest block may name others."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(src, date=_NEWER, detached_signature=True, indices={"InRelease": None})
+    write_dist(tgt, date=_OLDER, detached_signature=True)
+    inrelease = tgt / _PREFIX / "InRelease"
+    inrelease.write_bytes(make_clearsigned((tgt / _PREFIX / "Release").read_bytes()))
+    action = _fs_action(StorageFS(str(src)), tgt)
+    for repo in (action.source_repo, action.target_repo):
+        repo.params.indices_exclude = excludes
+
+    assert _sync_deletes(action, tgt) == {f"{_PREFIX}/InRelease"}
+    assert _objects(tgt) == _objects(src)
 
 
 def test_sync_into_an_empty_target_warns_of_no_missing_components_field(

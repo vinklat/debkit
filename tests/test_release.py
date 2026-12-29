@@ -670,6 +670,14 @@ def test_listed_indices_rootless_flat_returns_key() -> None:
     assert r.listed_indices() == [IndexEntry("Packages.xz", "Packages.xz", {"SHA256": "aaaa"})]
 
 
+def test_listed_indices_leaves_out_the_root_release_files() -> None:
+    """A Release can list itself or its signatures; a per-arch `Release` is an index like any."""
+    r = Release(make_storage_mock(), _params())
+    per_arch = "main/binary-amd64/Release"
+    r.digests = {key: {} for key in ("InRelease", "Release", "Release.gpg", per_arch)}
+    assert [entry.key for entry in r.listed_indices()] == [per_arch]
+
+
 def test_listed_indices_empty_release_returns_empty() -> None:
     """A Release with no digest block lists nothing."""
     assert Release(make_storage_mock(), _params()).listed_indices() == []

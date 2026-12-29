@@ -318,6 +318,22 @@ class Component:
         """
         return [path for packages in self.containers() for path in packages.get_indices_paths()]
 
+    def listed_form_paths(self) -> set[str]:
+        """Name every form the root Release lists of the indices this component loaded.
+
+        Unlike `get_indices_paths`, it includes a form no codec reads, as `Packages.zst`
+        -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Returns:
+            The paths, whether storage holds them or not; the uncompressed form always counts.
+        """
+        ret: set[str] = set()
+        for packages in self.containers():
+            plain_key = self.params.release_key(packages.plain_indices_path)
+            for key in (plain_key, *compressed_forms(self.root_release.digests, plain_key)):
+                ret.add(self.params.indices_path(key))
+        return ret
+
     def lists_index(self, arch: str) -> bool:
         """Report whether the root Release lists the index of `arch` in any form.
 
