@@ -264,7 +264,14 @@ class RepoSync(Repo):
             -> [VALIDATION.md](VALIDATION.md#index-selection).
         """
         all_pkg_files = self._payload_files()
+        listed = self._listed_payloads(all_pkg_files)
         copy_pkg_files = diff.get_filenames_to_copy() & all_pkg_files
+        # its stanza can stay the same while the Release records other bytes
+        copy_pkg_files |= {
+            path
+            for path, digests in listed.items()
+            if not target_repo.release_agrees(path, digests)
+        }
         # a vanished stanza naming an index must not delete what the index set keeps, and a
         # payload dropped from one arch index stays while another source index lists it
         # -> [VALIDATION.md](VALIDATION.md#index-selection)
@@ -274,7 +281,7 @@ class RepoSync(Repo):
 
         # missing packages a previous failed sync left; an unlisted target proves none
         repair_files = all_pkg_files - copy_pkg_files - existing_files if can_list else set()
-        source_digests = self._source_digests(diff.get_pkgs_to_copy())
+        source_digests = self._source_digests(diff.get_pkgs_to_copy()) | listed
         copy_pkg_files = self._reduce_copies(
             source_digests, copy_pkg_files, target_repo, existing_files
         )
@@ -296,6 +303,24 @@ class RepoSync(Repo):
         logger.info("   to repair: %d objects (corrupted or missing)", len(repair_files))
 
         return sorted(copy_pkg_files | repair_files), sorted(remove_pkg_files)
+
+    def _listed_payloads(self, payloads: set[str]) -> dict[str, dict[str, str]]:
+        """Map each payload the root Release lists to the digests it records.
+
+        Only a flat Release lists one. Verification reads these digests and not the stanza's
+        -> [CRYPTO.md](CRYPTO.md#verification-order), so they decide the copy too.
+
+        Args:
+            payloads: Every payload path of this repo.
+
+        Returns:
+            Payload path -> the digests the Release records.
+        """
+        return {
+            entry.path: entry.digests
+            for entry in self.release.listed_indices()
+            if entry.path in payloads
+        }
 
     @staticmethod
     def _source_digests(packages: list[Package]) -> dict[str, dict[str, str]]:

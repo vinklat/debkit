@@ -705,6 +705,54 @@ def test_sync_mirrors_and_deletes_a_package_a_flat_release_lists_too(
     assert _sync_deletes(_flat_fs_action(src, tgt, dist), tgt) == {f"{prefix}{bar}"}
 
 
+@pytest.mark.parametrize(
+    ("listed_before", "new_stanza"),
+    [(True, False), (False, False), (True, True)],
+    ids=["changed", "newly-listed", "new-stanza"],
+)
+def test_sync_updates_a_held_package_whose_flat_release_digest_changed(
+    tmp_path: Path, listed_before: bool, new_stanza: bool
+) -> None:
+    """Regression: only the stanza was compared, so the new `Release` refused the held bytes."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    foo = "foo_1_amd64.deb"
+    write_flat(src, date=_OLDER, indices={foo: payload_bytes("1")} if listed_before else None)
+    _flat_fs_action(src, tgt, "/").sync()
+
+    # every stanza, one the diff adds too, still records the bytes of version 1
+    stanza_path = foo if new_stanza else None
+    write_flat(src, date=_NEWER, stanza_path=stanza_path, indices={foo: payload_bytes("2")})
+    _flat_fs_action(src, tgt, "/").sync()
+
+    assert (tgt / foo).read_bytes() == payload_bytes("2")
+    after = _flat_fs_action(src, tgt, "/")
+    after.target_repo.load(IndexLoad.STRICT)
+    assert after.target_repo.verify_payloads(fix=False).failed == 0
+    assert _sync_copies(after) == []
+
+
+def test_sync_reads_no_held_package_both_flat_releases_record_alike(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    foo = "foo_1_amd64.deb"
+    write_flat(src, date=_OLDER, indices={foo: payload_bytes("1")})
+    _flat_fs_action(src, tgt, "/").sync()
+    write_flat(src, date=_NEWER, indices={foo: payload_bytes("1")})
+    action = _flat_fs_action(src, tgt, "/")
+    asked: list[str] = []
+    agrees = action.target_repo.metadata_agrees
+
+    def record(path: str, digests: dict[str, str]) -> bool:
+        asked.append(path)
+        return agrees(path, digests)
+
+    monkeypatch.setattr(action.target_repo, "metadata_agrees", record)
+    action.sync()
+
+    assert foo not in asked
+
+
 @pytest.mark.parametrize("separator", [b"\n\n\n", b"\r\n\r\n"], ids=["blank-run", "crlf-blank"])
 def test_sync_keeps_the_target_when_a_blank_line_hid_the_source_architectures(
     tmp_path: Path, separator: bytes
