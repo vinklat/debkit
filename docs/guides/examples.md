@@ -2,8 +2,8 @@
 
 Worked examples for the `debkit` CLI: inspecting, changing, mirroring, checking, and reverting
 Debian repositories. Most flags shown have a `DEBKIT_*` environment variable, listed in
-[CONFIG.md](../../CONFIG.md); `--verify-existing`, `--fix`, `--dry-run`, and `--orphans` are flags
-only.
+[CONFIG.md](../../CONFIG.md); `--verify-existing`, `--indices-only`, `--fix`, `--dry-run`, and
+`--orphans` are flags only.
 
 ## Describe a repository
 
