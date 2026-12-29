@@ -1023,6 +1023,43 @@ def test_check_neither_verifies_nor_misses_a_file_a_stanza_names_that_is_no_pack
     assert repo.check() == CheckReport([], ["archive-key.gpg"] if held else [], 0, 0)
 
 
+@pytest.mark.parametrize("dist", ["bookworm", "/"], ids=["in-a-directory", "at-the-root"])
+def test_check_fix_deletes_a_file_the_own_flat_release_lists_that_is_no_index(
+    tmp_path: Path, dist: str
+) -> None:
+    write_flat(tmp_path, dist, indices={"archive.key": b"key", "Contents-amd64.gz": b"contents"})
+    base = tmp_path / dist.strip("/")
+    held = set(base.iterdir())
+    repo = RepoRW(StorageFS(str(tmp_path)), _flat_params(tmp_path, ["amd64"], dist))
+    repo.load(IndexLoad.PURGE)
+
+    report = repo.check(fix=True)
+
+    assert report.orphans == [str((base / "archive.key").relative_to(tmp_path))]
+    assert set(base.iterdir()) == held - {base / "archive.key"}
+
+
+def test_own_index_paths_names_every_root_file_and_the_selected_indices(tmp_path: Path) -> None:
+    write_flat(tmp_path, indices={"archive.key": b"key", "Contents-amd64.gz": b"contents"})
+    repo = RepoRW(StorageFS(str(tmp_path)), _flat_params(tmp_path, ["amd64"]))
+    repo.load()
+
+    # the tree holds no `InRelease`
+    root_files = {"Release", "Release.gpg", "InRelease"}
+    assert repo.own_index_paths() == root_files | {"Packages.gz", "Contents-amd64.gz"}
+
+
+def test_own_index_paths_of_an_unloaded_release_names_only_the_root_files(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    repo = RepoRW(make_storage_mock(), RepoParams("bookworm"))
+
+    assert repo.own_index_paths() == {
+        f"dists/bookworm/{name}" for name in ("Release", "Release.gpg", "InRelease")
+    }
+    assert caplog.messages == []
+
+
 def test_insert_into_a_loaded_multi_arch_flat_repo_keeps_every_package(tmp_path: Path) -> None:
     digest = hashlib.sha256(_FLAT_INDEX).hexdigest()
     (tmp_path / "Packages").write_bytes(_FLAT_INDEX)

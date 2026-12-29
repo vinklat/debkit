@@ -87,7 +87,7 @@ def _selection(pars: Namespace) -> tuple[list[str] | None, list[str] | None]:
 
 
 def _refuse_other_dist(source_url: str, target_url: str) -> None:
-    """Refuse a sync whose source and target name different dists.
+    """Refuse a sync whose source and target differ in dist or in layout.
 
     Objects keep their source path, so such a sync would delete what the target dist names and
     write another dist -> [VALIDATION.md](VALIDATION.md#debian-source-strings).
@@ -99,16 +99,16 @@ def _refuse_other_dist(source_url: str, target_url: str) -> None:
     Raises:
         ActionException: The two place their root Release at different paths.
     """
-    paths = []
+    paths = set()
     for url in (source_url, target_url):
         params = RepoParams()
         params.from_deb_source(url)
-        paths.append(params.indices_path("Release"))
-    source, target = paths
-    if source != target:
+        paths.add(params.indices_path("Release"))
+    if len(paths) > 1:
+        # no path in the message: a raw space in a password makes its tail read as the dist
         raise ActionException(
-            f"Source and target name different dists: {quote_brief(source)} and "
-            f"{quote_brief(target)}"
+            "Source and target repository layouts differ: name the same dist in both URLs, and "
+            "components in both or in neither"
         )
 
 

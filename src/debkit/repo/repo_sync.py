@@ -169,7 +169,10 @@ class RepoSync(Repo):
     def _dropped_indices(
         self, indices: Collection[str], target_repo: RepoRW, existing_files: set[str]
     ) -> set[str]:
-        """Collect the held indices of the target's own Release the source dropped or outdated.
+        """Collect the held indices to delete: the target's own the source dropped, and the stale.
+
+        The target's own indices name the first. Only the source's Release need list a stale one,
+        which may be an orphan of the target -> `_stale_indices`.
 
         No claim of another dist is read: a componented index lies in the own `dists/<dist>/`,
         and a flat one sits in the flat directory itself, under an index name
@@ -184,25 +187,25 @@ class RepoSync(Repo):
         Returns:
             The index paths to delete, a root Release file the source does not publish included.
         """
-        # only what the target's own indices name; an orphan is left to `check --fix`
+        # the target's own indices name these; any other held index is left to `check --fix`,
+        # except a stale one, below
         own_indices = target_repo.own_index_paths() & existing_files
         target_parsed = {
             plain_form(path)
             for component in target_repo.components.values()
             for path in component.get_indices_paths()
         }
-        # a new head or architecture can narrow the source's selection alone, so a path its
-        # Release still lists stays even when the run no longer selects it, except one the target
-        # parsed, in every form: a full sync deletes the payloads only it names, and except a stale
-        # one, below. One pass over the keys, not one per parsed index
-        source_kept = {
-            entry.path
-            for entry in self.release.listed_indices()
-            if plain_form(entry.path) not in target_parsed
-        }
         # `listed_indices` leaves out a root Release file a digest block names, so only the index
         # set, what the load found, keeps one
-        dropped = own_indices - set(indices) - source_kept
+        source_listed = {entry.path for entry in self.release.listed_indices()}
+        # delete what the source no longer lists, and every form of an index the target parsed: a
+        # full sync deletes the payloads only that index names. Any other listed one stays, since a
+        # new head or architecture can narrow the source's selection alone
+        dropped = {
+            path
+            for path in own_indices - set(indices)
+            if path not in source_listed or plain_form(path) in target_parsed
+        }
         dropped |= self._stale_indices(indices, target_repo, existing_files)
         # a path the old target Release listed as an index can be a source payload now; the
         # package scan is worth it only when something is left to delete
@@ -217,7 +220,8 @@ class RepoSync(Repo):
         record other digests for it. Kept, it fails every later load that reads it, as `list` or
         `check --fix` -> [VALIDATION.md](VALIDATION.md#index-loading). An object is read only when
         the target's own Release does not record the new digests already: that Release may be
-        older than the bytes, or name no digest after a reset.
+        older than the bytes, or name no digest after a reset. `--skip-verify` changes nothing
+        here, since a later load may verify.
 
         Args:
             indices: Every index path the index set holds.
@@ -232,6 +236,7 @@ class RepoSync(Repo):
             for entry in self.release.listed_indices()
             if entry.path in existing_files
             and entry.path not in indices
+            and self._index_path_is_safe(entry)
             and self.params.is_index_key(entry.key)
             and not target_repo.release_agrees(entry.path, entry.digests)
             and not compare_digests(entry.digests, target_repo.held_digests(entry.path) or {})
@@ -263,9 +268,9 @@ class RepoSync(Repo):
         # a vanished stanza naming an index must not delete what the index set keeps, and a
         # payload dropped from one arch index stays while another source index lists it
         # -> [VALIDATION.md](VALIDATION.md#index-selection)
-        dropped_payloads = self._keep_payloads(diff.get_filenames_to_remove()) - all_pkg_files
+        dropped_payloads = self.only_payloads(diff.get_filenames_to_remove()) - all_pkg_files
         # nor may a stanza delete an index only the target's Release lists
-        remove_pkg_files = target_repo._keep_payloads(dropped_payloads)
+        remove_pkg_files = target_repo.only_payloads(dropped_payloads)
 
         # missing packages a previous failed sync left; an unlisted target proves none
         repair_files = all_pkg_files - copy_pkg_files - existing_files if can_list else set()

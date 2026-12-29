@@ -163,7 +163,7 @@ class RepoRW(Repo):
 
         # read after the drop: what the loaded indices still list
         listed = {str(package) for package in self.get_packages()}
-        unlisted = self._keep_payloads(removed - listed)
+        unlisted = self.only_payloads(removed - listed)
         if not unlisted:
             return True
 

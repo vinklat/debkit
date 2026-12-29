@@ -446,7 +446,7 @@ class Repo:
 
         # only paths outside every block fall to the containers, each keyed by the `Filename`
         # field it parsed, so this is one dict lookup and a path no index names simply misses.
-        # No suffix gate here: `_keep_payloads` already drops a path without a package file suffix
+        # No suffix gate here: `only_payloads` already drops a path without a package file suffix
         return [
             record
             for component in self.components.values()
@@ -590,14 +590,14 @@ class Repo:
         return not (is_unsafe_path(entry.key) or is_unsafe_path(entry.path))
 
     def _payload_files(self) -> set[str]:
-        """Collect the parsed payload paths -> `_keep_payloads`.
+        """Collect the parsed payload paths -> `only_payloads`.
 
         Returns:
             Paths of every parsed package whose stanza path is a payload.
         """
-        return self._keep_payloads(str(pkg) for pkg in self.get_packages())
+        return self.only_payloads(str(pkg) for pkg in self.get_packages())
 
-    def _keep_payloads(self, paths: Iterable[str]) -> set[str]:
+    def only_payloads(self, paths: Iterable[str]) -> set[str]:
         """Drop the stanza paths that are no payload: Release-listed, or not a package file.
 
         The storage path of a key a Release digest block lists is an index, not a payload: the

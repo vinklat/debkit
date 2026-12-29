@@ -683,21 +683,6 @@ def test_sync_mirrors_and_deletes_an_index_a_flat_release_lists(
 
 
 @_FLAT_LAYOUTS
-def test_check_fix_deletes_a_file_the_own_flat_release_lists_that_is_no_index(
-    tmp_path: Path, dist: str, prefix: str
-) -> None:
-    write_flat(tmp_path, dist, indices={"archive.key": b"key", "Contents-amd64.gz": b"contents"})
-    held = _objects(tmp_path)
-    target = _flat_fs_action(tmp_path, tmp_path, dist).target_repo
-    target.load(IndexLoad.PURGE)
-
-    report = target.check(fix=True)
-
-    assert report.orphans == [f"{prefix}archive.key"]
-    assert _objects(tmp_path).keys() == held.keys() - {f"{prefix}archive.key"}
-
-
-@_FLAT_LAYOUTS
 def test_sync_mirrors_and_deletes_a_package_a_flat_release_lists_too(
     tmp_path: Path, dist: str, prefix: str
 ) -> None:
@@ -2397,6 +2382,7 @@ def _write_two_archs(base: Path, version: str, date: str) -> None:
     )
 
 
+@pytest.mark.parametrize("verify_digests", [True, False], ids=["verify", "skip-verify"])
 @pytest.mark.parametrize("indices_only", [False, True], ids=["full", "indices-only"])
 @pytest.mark.parametrize(
     ("archs", "excludes", "stale"),
@@ -2416,16 +2402,18 @@ def test_sync_deletes_an_unselected_index_the_source_changed(
     excludes: list[str],
     stale: set[str],
     indices_only: bool,
+    verify_digests: bool,
 ) -> None:
     """The new Release lists it with other digests, so every command that loaded the mirror
-    failed as distrustful, `check --fix` with the same glob included."""
+    failed as distrustful, `check --fix` with the same glob included. A sync that verifies no
+    digest leaves the same mirror to later loads that do."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     _write_two_archs(src, "1", _OLDER)
     _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "armhf")).sync()
     held = _objects(tgt).keys()
 
     def action() -> ActionSync:
-        sync = _fs_action(StorageFS(str(src)), tgt, archs=archs)
+        sync = _fs_action(StorageFS(str(src)), tgt, archs=archs, verify_digests=verify_digests)
         sync.indices_only = indices_only
         for repo in (sync.source_repo, sync.target_repo):
             repo.params.indices_exclude = excludes
@@ -2503,6 +2491,56 @@ def test_sync_keeps_an_unselected_index_that_already_holds_the_new_bytes(
 
     assert _sync_deletes(action("bookworm"), tgt) == set()
     assert (tgt / _PREFIX / key).read_bytes() == (src / _PREFIX / key).read_bytes()
+
+
+@pytest.mark.parametrize("indices_only", [False, True], ids=["full", "indices-only"])
+@pytest.mark.parametrize("flat", [False, True], ids=["componented", "flat"])
+def test_sync_keeps_a_held_file_an_unsafe_listed_key_names(
+    tmp_path: Path, flat: bool, indices_only: bool
+) -> None:
+    """The index set refuses the key, so the stale index check read it as unselected."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    if flat:
+        write_flat(src, indices={"Contents-key?backup": b"new"})
+        held, action = tgt / "Contents-key?backup", _flat_fs_action(src, tgt, "/")
+    else:
+        write_dist(src, detached_signature=True, indices={"main/Contents-key?backup": b"new"})
+        held = tgt / _PREFIX / "main/Contents-key?backup"
+        action = _fs_action(StorageFS(str(src)), tgt)
+    held.parent.mkdir(parents=True, exist_ok=True)
+    held.write_bytes(b"unrelated")
+    action.indices_only = indices_only
+
+    action.sync()
+
+    assert held.read_bytes() == b"unrelated"
+
+
+@pytest.mark.parametrize("verify_digests", [True, False], ids=["verify", "skip-verify"])
+def test_sync_deletes_an_unselected_index_listed_with_md5_alone(
+    tmp_path: Path, verify_digests: bool
+) -> None:
+    """MD5 alone never makes a match, so a verified load of the mirror would refuse the index."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_two_archs(src, "1", _OLDER)
+    release = src / _PREFIX / "Release"
+    head, block = release.read_text().split("SHA256:\n")
+    sha256, md5 = "", ""
+    for line in block.splitlines(keepends=True):
+        key = line.split()[2]
+        if "binary-armhf" in key:
+            data = (src / _PREFIX / key).read_bytes()
+            md5 += f" {hashlib.md5(data).hexdigest()} {len(data)} {key}\n"
+        else:
+            sha256 += line
+    release.write_text(f"{head}MD5Sum:\n{md5}SHA256:\n{sha256}")
+    _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "armhf"), verify_digests=False).sync()
+    assert (tgt / _PREFIX / "main/binary-armhf/Packages.gz").exists()
+
+    _fs_action(StorageFS(str(src)), tgt, verify_digests=verify_digests).sync()
+
+    assert not any("binary-armhf" in path for path in _objects(tgt))
+    RepoRW(StorageFS(str(tgt)), RepoParams("bookworm", ["main"])).load()
 
 
 def _check_with_undecodable_index(tmp_path: Path, *, fix: bool) -> ActionCheck:
@@ -2974,10 +3012,23 @@ def test_init_refuses_a_target_naming_another_dist_before_opening_any_storage(
         target_url=f"fs://{tmp_path / 'tgt'} {target}",
     )
 
-    with pytest.raises(ActionException, match="different dists"):
+    with pytest.raises(ActionException, match="repository layouts differ"):
         ActionSync(pars, create_path=True)
 
     assert not (tmp_path / "tgt").exists()
+
+
+def test_init_refusal_of_another_dist_names_no_part_of_a_url(tmp_path: Path) -> None:
+    """A raw space in a password splits the URL there, so its tail read as the dist."""
+    pars = _sync_pars(
+        source_url="https://user:pa ss@host.invalid/repo bookworm main",
+        target_url=f"fs://{tmp_path / 'tgt'} bookworm main",
+    )
+
+    with pytest.raises(ActionException, match="repository layouts differ") as exc:
+        ActionSync(pars, create_path=True)
+
+    assert "ss@host" not in str(exc.value)
 
 
 @pytest.mark.parametrize(

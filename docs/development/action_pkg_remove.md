@@ -57,7 +57,7 @@ is in [examples.md](../guides/examples.md#remove-packages).
   `RepoRW.shared_root()` which payloads another dist claims and deletes only what
   `SharedRoot.deletable()` allows. That loads every other dist, as a sync does, and shares one
   listing of the root with the check above → [VALIDATION.md](../../VALIDATION.md#index-selection).
-- `Repo._keep_payloads()` filters the paths of the dropped stanzas before the deletes; which paths
+- `Repo.only_payloads()` filters the paths of the dropped stanzas before the deletes; which paths
   are no payload → [VALIDATION.md](../../VALIDATION.md#index-selection) (listed indices),
   [VALIDATION.md](../../VALIDATION.md#filename-safety) (file names).
 - An unlisted per-arch `Release` is never read, so it cannot stop a removal →
