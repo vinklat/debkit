@@ -188,7 +188,9 @@ class RepoSync(Repo):
         # a vanished stanza naming an index must not delete what the index set keeps, and a
         # payload dropped from one arch index stays while another source index lists it
         # -> [VALIDATION.md](VALIDATION.md#index-selection)
-        remove_pkg_files = self._drop_release_owned(diff.get_filenames_to_remove()) - all_pkg_files
+        dropped_payloads = self._drop_release_owned(diff.get_filenames_to_remove()) - all_pkg_files
+        # nor may a stanza delete an index only the target's Release lists
+        remove_pkg_files = target_repo._drop_release_owned(dropped_payloads)
 
         # missing packages a previous failed sync left, and indices the source dropped; an
         # unlisted target proves neither
@@ -198,7 +200,10 @@ class RepoSync(Repo):
             repair_files = all_pkg_files - copy_pkg_files - existing_files
             # only what the target's own indices name; an orphan is left to `check --fix`
             own_indices = target_repo.own_index_paths() & existing_files
-            dropped_indices = own_indices - set(indices) - all_pkg_files
+            # a new head or architecture can narrow the source's selection alone, so a path its
+            # Release still lists stays even when the run no longer selects it
+            source_listed = {entry.path for entry in self.release.listed_indices()}
+            dropped_indices = own_indices - set(indices) - source_listed - all_pkg_files
         source_digests = self._source_digests(diff.get_pkgs_to_copy())
         copy_pkg_files = self._reduce_copies(
             source_digests, copy_pkg_files, target_repo, existing_files

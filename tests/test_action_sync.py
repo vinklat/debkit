@@ -786,6 +786,53 @@ def test_sync_deletes_an_index_the_source_release_no_longer_lists(tmp_path: Path
     assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == {f"{_PREFIX}/{key}"}
 
 
+@pytest.mark.parametrize(
+    ("key", "nested", "source_archs"),
+    [
+        (
+            "main/i18n/Translation-en.gz",
+            {"main/i18n/binary-amd64/Packages.gz": gzip.compress(b"", mtime=0)},
+            b"amd64",
+        ),
+        ("main/Contents-armhf.gz", {}, b"amd64 armhf"),
+    ],
+    ids=["new-nested-head", "new-architecture"],
+)
+def test_sync_keeps_an_index_the_source_lists_but_no_longer_selects(
+    tmp_path: Path, key: str, nested: dict[str, bytes | None], source_archs: bytes
+) -> None:
+    """A new head or architecture in the source Release narrows only the source's selection, so
+    the sync deleted a file the mirrored Release still lists."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(src, date=_NEWER, detached_signature=True, indices={key: b"index", **nested})
+    release = src / _PREFIX / "Release"
+    release.write_bytes(
+        release.read_bytes().replace(
+            b"Architectures: amd64\n", b"Architectures: " + source_archs + b"\n"
+        )
+    )
+    write_dist(tgt, date=_OLDER, detached_signature=True, indices={key: b"index"})
+
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == set()
+
+
+def test_sync_keeps_an_excluded_index_a_dropped_flat_stanza_named(tmp_path: Path) -> None:
+    """Only the old target Release lists the index, so the stanza passed for a dropped package."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    contents = b"contents"
+    write_flat(src, "stable", date=_NEWER)
+    write_flat(tgt, "stable", date=_OLDER, stanza_path="stable/Contents-amd64.gz")
+    (tgt / "stable/Contents-amd64.gz").write_bytes(contents)
+    with (tgt / "stable/Release").open("ab") as release:
+        digest = hashlib.sha256(contents).hexdigest()
+        release.write(f" {digest} {len(contents)} Contents-amd64.gz\n".encode())
+    action = _flat_fs_action(src, tgt, "stable")
+    for repo in (action.source_repo, action.target_repo):
+        repo.params.indices_exclude = ["Contents-*"]
+
+    assert _sync_deletes(action, tgt) == set()
+
+
 def test_sync_deletes_a_stale_inrelease_of_a_target_reset_as_corrupt(tmp_path: Path) -> None:
     """A reset target names no index, yet apt prefers its stale `InRelease` to the new `Release`."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
