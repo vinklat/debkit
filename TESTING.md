@@ -66,6 +66,7 @@ not copied here.
 | Sync unselected index | An index the selection leaves out is kept by a sync, whether or not the source still lists it or a dropped stanza named it, and purged by `check --fix` → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Payload file names | A sync leaves a held file that a `Packages` or `Sources` stanza names under no package file name untouched, with `--verify-existing` and after the stanza is gone → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Payload file names, remove and check | `remove` drops a stanza naming no package file and keeps the file, and `check` neither verifies such a file nor reports it missing → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Sync dist | A source and target naming different dists, componented or flat, are refused with no target created → [VALIDATION.md](VALIDATION.md#debian-source-strings). |
 | Sync deletion of a parsed index | A parsed index goes with its payloads, in every listed form no exclude glob matches, and with its per-arch `Release` and that file's signature, when only the target selects it → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync deletion of a listed root file | A root Release file the source lists but does not publish is deleted → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync index turned payload | A path that turns from a listed index into a payload is kept → [VALIDATION.md](VALIDATION.md#index-selection). |

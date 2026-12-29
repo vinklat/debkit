@@ -2704,6 +2704,43 @@ def test_init_refuses_an_architecture_before_opening_any_storage() -> None:
     attach.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("source", "target"),
+    [
+        ("bookworm main", "snap main"),
+        ("bookworm main", "bookworm"),
+        ("noble", "/"),
+    ],
+    ids=["componented", "componented-to-flat", "flat"],
+)
+def test_init_refuses_a_target_naming_another_dist_before_opening_any_storage(
+    tmp_path: Path, source: str, target: str
+) -> None:
+    """Objects keep their source path, so the sync deleted the target dist and never filled it."""
+    pars = _sync_pars(
+        source_url=f"fs://{tmp_path / 'src'} {source}",
+        target_url=f"fs://{tmp_path / 'tgt'} {target}",
+    )
+
+    with pytest.raises(ActionException, match="different dists"):
+        ActionSync(pars, create_path=True)
+
+    assert not (tmp_path / "tgt").exists()
+
+
+@pytest.mark.parametrize(
+    ("source", "target"),
+    [("bookworm main", "bookworm main contrib"), ("/", "./")],
+    ids=["other-components", "flat-root-spellings"],
+)
+def test_init_accepts_two_sources_of_one_dist(tmp_path: Path, source: str, target: str) -> None:
+    pars = _sync_pars(
+        source_url=f"fs://{tmp_path} {source}", target_url=f"fs://{tmp_path} {target}"
+    )
+
+    ActionSync(pars)
+
+
 # ---------------------------------------------------------------------------
 # Redirects: only a GPG-verified repository follows them → STORAGE.md#construction
 # ---------------------------------------------------------------------------
