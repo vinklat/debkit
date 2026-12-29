@@ -60,11 +60,14 @@ class IndexLoad(Enum):
         STRICT: Every arch must load; a missing or unreadable index raises.
         WRITABLE: A missing index is skipped, so an insert starts it; an unreadable one
             raises, since a save would replace it, except the never-written `Sources`.
+        PURGE: A missing index is skipped; an unreadable one of any kind raises, since the
+            caller deletes what no loaded index lists.
         READ_ONLY: A missing or unreadable index is skipped with a warning.
     """
 
     STRICT = "strict"
     WRITABLE = "writable"
+    PURGE = "purge"
     READ_ONLY = "read-only"
 
 
@@ -174,8 +177,9 @@ class Component:
         index. One whose index exists but does not decode, or whose per-arch Release storage
         fails, is skipped only in `READ_ONLY`, or for the never-written `Sources` index in
         `WRITABLE`: a caller that saves would replace it with a fresh index holding its own
-        changes alone. A storage failure reading an existing index is a backend failure and
-        propagates in every mode -> [VALIDATION.md](VALIDATION.md#index-loading).
+        changes alone, and one that purges would delete what it lists. A storage failure
+        reading an existing index is a backend failure and propagates in every mode
+        -> [VALIDATION.md](VALIDATION.md#index-loading).
 
         Args:
             archs: The list of architectures.

@@ -1737,9 +1737,10 @@ def _check_action(
     fix: bool = False,
     output: OutputType = OutputType.brief,
     components: tuple[str, ...] | None = ("main",),
+    archs: tuple[str, ...] = ("amd64",),
 ) -> ActionCheck:
-    """A real `check` over a target storage selecting `components`, or reading them from the
-    Release when it is None."""
+    """A real `check` over a target storage selecting `archs` and `components`, or reading the
+    components from the Release when they are None."""
     from debkit.repo.repo_rw import RepoRW
 
     selected = None if components is None else list(components)
@@ -1747,7 +1748,7 @@ def _check_action(
     action.output = output
     action.fix = fix
     action.history_retention = HistoryRetention(max_age_days=0)
-    action.target_repo = RepoRW(storage, RepoParams("bookworm", selected, ["amd64"]))
+    action.target_repo = RepoRW(storage, RepoParams("bookworm", selected, list(archs)))
     return action
 
 
@@ -1886,6 +1887,28 @@ def test_check_never_deletes_what_an_index_in_an_unsupported_form_lists(
         with caplog.at_level(logging.WARNING):
             assert action.check() is False
         assert "Packages.zst" in caplog.text
+
+    assert _objects(tmp_path) == held
+
+
+@pytest.mark.parametrize("fix", [False, True])
+@pytest.mark.parametrize("form", ["Sources.zst", "Sources.gz"], ids=["unsupported", "undecodable"])
+def test_check_never_deletes_what_an_unreadable_sources_index_lists(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, form: str, fix: bool
+) -> None:
+    """Regression: the index was skipped, so `--fix` deleted its source packages (#81)."""
+    write_dist(tmp_path, detached_signature=True, indices={f"main/source/{form}": b"unreadable"})
+    (tmp_path / "pool/main/f/foo/foo_1.dsc").write_bytes(b"dsc")
+    held = _objects(tmp_path)
+    action = _check_action(StorageFS(str(tmp_path)), fix=fix, archs=("amd64", "source"))
+
+    if fix:
+        with pytest.raises(ComponentException, match=form):
+            action.check()
+    else:
+        with caplog.at_level(logging.WARNING):
+            assert action.check() is False
+        assert form in caplog.text
 
     assert _objects(tmp_path) == held
 

@@ -448,7 +448,9 @@ class RepoRW(Repo):
         """Check the repository against its own indices: verify its payloads, then purge.
 
         With `fix`, every orphan is deleted after the payload verify, which deletes the corrupt
-        payloads -> [CONFIG.md](CONFIG.md#check).
+        payloads -> [CONFIG.md](CONFIG.md#check). An index the load skipped claims nothing, so its
+        payloads are orphans too: with `fix`, a caller loads with `IndexLoad.PURGE` first
+        -> [VALIDATION.md](VALIDATION.md#index-loading).
 
         Args:
             fix: Delete corrupt payloads and orphans, and record each valid payload's
