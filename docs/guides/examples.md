@@ -399,9 +399,11 @@ flat. Checking the outer dist deletes the nested one, and checking any other dis
 packages that only the nested one lists → [ROADMAP.md](../../ROADMAP.md#known-deviations).
 
 Deletes orphan files not referenced by any index and files with invalid checksums. A `sync` leaves
-orphans in place, so run this after you stop mirroring an architecture or an index. Until then
-`apt update` can fail with `Hash Sum mismatch` on an index left that way. The signed root `Release`
-decides what is an index, so a per-arch `Release` it does not list is an orphan too →
+orphans in place, so run this after you stop mirroring a component, an architecture, or an index.
+Run it also after a `sync --indices-only`, once a full `sync` has followed: no later `sync` deletes
+the packages the source dropped in between → [VALIDATION.md](../../VALIDATION.md#index-selection).
+Until then `apt update` can fail with `Hash Sum mismatch` on an index left that way. The signed root
+`Release` decides what is an index, so a per-arch `Release` it does not list is an orphan too →
 [VALIDATION.md](../../VALIDATION.md#index-loading). So is an index file in a form `insert` or
 `remove` does not write, such as `Packages.zst`, once one of them changed that index →
 [VALIDATION.md](../../VALIDATION.md#repository-index-paths). A check selects indices and packages

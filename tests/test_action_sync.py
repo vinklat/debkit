@@ -870,11 +870,16 @@ def _write_two_components(base: Path, date: str) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("excludes", "deleted_forms"),
+    [([], {"Packages.gz", "Packages.zst"}), (["*/Packages.zst"], {"Packages.gz"})],
+    ids=["every-form", "one-form-excluded"],
+)
 def test_sync_deletes_a_parsed_index_with_the_payloads_the_source_url_leaves_out(
-    tmp_path: Path,
+    tmp_path: Path, excludes: list[str], deleted_forms: set[str]
 ) -> None:
     """The source still lists `contrib`; keeping only its index named a payload just deleted, and
-    every later sync copied the indices again."""
+    every later sync copied the indices again. A form an exclude glob matches is kept."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     _write_two_components(src, _NEWER)
     _write_two_components(tgt, _OLDER)
@@ -882,12 +887,13 @@ def test_sync_deletes_a_parsed_index_with_the_payloads_the_source_url_leaves_out
     def action() -> ActionSync:
         sync = _fs_action(StorageFS(str(src)), tgt, components=("main", "contrib"))
         sync.source_repo.params.components = ["main"]
+        for repo in (sync.source_repo, sync.target_repo):
+            repo.params.indices_exclude = excludes
         return sync
 
     assert _sync_deletes(action(), tgt) == {
         payload_path("con", "1", "contrib"),
-        f"{_PREFIX}/contrib/binary-amd64/Packages.gz",
-        f"{_PREFIX}/contrib/binary-amd64/Packages.zst",
+        *(f"{_PREFIX}/contrib/binary-amd64/{form}" for form in deleted_forms),
     }
     assert _sync_copies(action()) == []
 

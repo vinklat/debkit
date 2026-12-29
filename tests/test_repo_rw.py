@@ -981,6 +981,34 @@ def test_remove_pkg_keeps_an_index_a_flat_stanza_names(
     assert reloaded.check() == CheckReport([], [], 0, 0)
 
 
+def test_remove_pkg_keeps_a_file_a_stanza_names_that_is_no_package(tmp_path: Path) -> None:
+    """Regression (#90): `remove` deleted the file its removed stanza named, whatever it was."""
+    write_flat(tmp_path, stanza_path="archive-key.gpg")
+    (tmp_path / "archive-key.gpg").write_bytes(b"unrelated")
+    repo = RepoRW(StorageFS(str(tmp_path)), _flat_params(tmp_path, ["amd64"]))
+    repo.load()
+
+    assert repo.remove_pkg({"Package": re.compile("^pkg1$")}) is True
+
+    assert [pkg.fields["Package"] for pkg in repo.get_packages()] == ["pkg0"]
+    assert (tmp_path / "archive-key.gpg").read_bytes() == b"unrelated"
+
+
+@pytest.mark.parametrize("held", [True, False], ids=["held", "absent"])
+def test_check_neither_verifies_nor_misses_a_file_a_stanza_names_that_is_no_package(
+    tmp_path: Path, held: bool
+) -> None:
+    """Regression (#90): the file failed its checksum, or counted as a missing package."""
+    write_flat(tmp_path, stanza_path="archive-key.gpg")
+    if held:
+        (tmp_path / "archive-key.gpg").write_bytes(b"unrelated")
+    repo = RepoRW(StorageFS(str(tmp_path)), _flat_params(tmp_path, ["amd64"]))
+    repo.load()
+
+    # no index claims a held one, so it is an orphan
+    assert repo.check() == CheckReport([], ["archive-key.gpg"] if held else [], 0, 0)
+
+
 def test_insert_into_a_loaded_multi_arch_flat_repo_keeps_every_package(tmp_path: Path) -> None:
     digest = hashlib.sha256(_FLAT_INDEX).hexdigest()
     (tmp_path / "Packages").write_bytes(_FLAT_INDEX)

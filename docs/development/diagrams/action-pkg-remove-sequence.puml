@@ -30,7 +30,8 @@ opt a removed payload no loaded index lists
     Tgt -> TStor: load the held indices of this dist not loaded yet\n[one that does not load raises, nothing is deleted]
     Tgt -> TStor: shared_root_claims(): load every other dists/<dist>/
   end
-  Tgt -> TStor: delete each matched payload once (staged),\nunless a loaded index or one read above lists it, or it is an index
+  Tgt -> TStor: delete each matched payload once (staged),\nunless a loaded index, one read above, or another dist lists it
+  note right: a stanza path that is an index, a root Release file,\nor no package file is no payload: the file stays
 end
 Tgt --> ActionRemove: True / False
 ActionRemove -> Tgt: diff(target_before)

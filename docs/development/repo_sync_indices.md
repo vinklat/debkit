@@ -73,23 +73,22 @@ filtered by selection rules and by what the source actually publishes.
 - A target reset after a checksum failure settles nothing: its stored metadata was written with the
   bytes the failed check distrusts, so every index it holds is copied again →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
-- A sync deletes by name, not by complement: only a path the target's own indices named and the
-  source's do not, plus a root Release file the source does not publish
-  (`RepoRW.own_index_paths()`). `RepoSync._dropped_indices()` plans the indices on their own, so
-  `--indices-only` deletes them too. Before, a sync deleted every listed path it did not recognise,
-  so it took unrelated files and other repositories of the same root. An index the target parsed
-  goes with the payloads it names, or a component only the target URL names would leave an index
-  whose objects 404 and every later sync would copy the indices again. What no index names is left
-  to `check --fix` → [VALIDATION.md](../../VALIDATION.md#index-selection).
-- A listed path stays in the set whether or not the source publishes it, so a sync cannot delete a
-  target object the source Release truthfully lists. Its absence from the target is expected and
-  does not force the index pass; only a path a parse proved can do that. A run with nothing else to
-  sync therefore copies and writes nothing, and an entry the source 404ed once is recovered by the
-  next forced pass or by `--indices-only` → [VALIDATION.md](../../VALIDATION.md#index-selection).
-- The root `Release`, `Release.gpg`, and `InRelease` files the load found are not listed in their
-  own digest block, so they map to no digests and always copy when the index pass runs →
-  [VALIDATION.md](../../VALIDATION.md#repository-index-paths). When only a signature was replaced,
-  they copy without that pass: no index can have changed, and with digests unchecked the pass would
+- A sync deletes by name, not by complement → [VALIDATION.md](../../VALIDATION.md#index-selection).
+  `RepoSync._dropped_indices()` plans the indices apart from the payloads, from
+  `RepoRW.own_index_paths()`. Before, a sync took unrelated files and other repositories of the same
+  root. Keeping an index the target parsed, as one of a component only the target URL names, would
+  leave objects that 404 and make every later sync copy the indices again.
+- A selected path the source Release lists stays in the set whether or not the source publishes it,
+  so a sync never deletes the target's copy. One the run does not select is kept too, unless the
+  target load parsed it → [VALIDATION.md](../../VALIDATION.md#index-selection). The absence of a
+  selected path from the target is expected and does not force the index pass; only a path a parse
+  proved can do that. A run with nothing else to sync therefore copies and writes nothing, and an
+  entry the source 404ed once is recovered by the next forced pass or by `--indices-only` →
+  [VALIDATION.md](../../VALIDATION.md#index-selection).
+- The root `Release`, `Release.gpg`, and `InRelease` files the load found map to no digests, even
+  when a digest block names one, so they always copy when the index pass runs →
+  [VALIDATION.md](../../VALIDATION.md#index-selection). When only a signature was replaced, they
+  copy without that pass: no index can have changed, and with digests unchecked the pass would
   download every index again → [VALIDATION.md](../../VALIDATION.md#index-selection). A `Release.gpg`
   without a `Release` is skipped by the load, so it is never mirrored →
   [CRYPTO.md](../../CRYPTO.md#gpg). Each is written from the bytes the root Release load kept in
@@ -144,10 +143,10 @@ filtered by selection rules and by what the source actually publishes.
 - A parsed stanza cannot put a dropped index back. A `Filename` a Release digest block also lists is
   an index whatever names it, so it leaves the package set and the rules above settle it alone:
   otherwise a d-i stanza naming its own `Packages.gz` would copy that index as an ordinary payload,
-  and `check --fix` would spare it for being a package. No digest block lists the root Release
-  files, so in a flat repository, where a stanza can name them, they are matched by storage path;
-  before, a sync could delete the `Release` it had just copied. A Release lists no pool object, and
-  own-tree payloads rest on an assumed suffix rule, so no real payload is dropped →
+  and `check --fix` would spare it for being a package. A digest block need not list the root
+  Release files, so in a flat repository, where a stanza can name them, they are matched by storage
+  path; before, a sync could delete the `Release` it had just copied. A Release lists no pool
+  object, and own-tree payloads rest on an assumed suffix rule, so no real payload is dropped →
   [VALIDATION.md](../../VALIDATION.md#index-selection),
   [VALIDATION.md](../../VALIDATION.md#filename-safety).
 - A stanza path that does not end like a package file is no payload either. Before, a source could
@@ -166,12 +165,9 @@ filtered by selection rules and by what the source actually publishes.
   [CRYPTO.md](../../CRYPTO.md#verification-order). With digests checked, the same blocks cap the
   copy: an index past the largest `Size` they list is refused, and one a block lists with no usable
   `Size` copies uncapped → [VALIDATION.md](../../VALIDATION.md#object-sizes).
-- Excluding an index with `--indices-exclude` leaves a copy the target holds in place, because the
-  globs filter the target's index set too. It is then an orphan `check --fix` purges, unless another
-  dist sharing the target root claims it → [VALIDATION.md](../../VALIDATION.md#index-selection). The
-  globs reach every candidate, including the `Packages` files found while parsing, so a glob wide
-  enough to match one produces a target apt cannot use →
-  [VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
+- The `--indices-exclude` globs filter the target's index set too, so a sync does not see a held
+  copy of an excluded index as dropped → [VALIDATION.md](../../VALIDATION.md#index-exclude-globs). A
+  glob wide enough to match a `Packages` file produces a target apt cannot use.
 - A Release-listed key that `is_unsafe_path()` rejects is dropped with a warning rather than
   raising, so one malformed or hostile record cannot stop a mirror →
   [VALIDATION.md](../../VALIDATION.md#filename-safety); the warnings are capped and logged once per
@@ -216,7 +212,11 @@ before any copy; `tests/test_release.py` covers the `load_component` skip of an 
 the target holds, and the check that reads one as an orphan; `tests/test_params.py` covers
 `is_own_tree_payload` and pins the nested-dist deviation, `tests/test_packages.py` and
 `tests/test_sources.py` the own-tree exemption and its `Sources` refusal, and
-`tests/test_action_sync.py` mirroring, keeping, and deleting own-tree payloads →
+`tests/test_action_sync.py` mirroring, keeping, and deleting own-tree payloads;
+`tests/test_params.py` covers `is_package_file`, `tests/test_repo_rw.py` the remove and the check
+that leave a file alone that is no package, and `tests/test_action_sync.py` the sync that keeps such
+a file, unrelated files, and neighbours, the one that deletes a parsed index with its payloads,
+`--indices-only`, and the orphans only `check --fix` purges →
 [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
