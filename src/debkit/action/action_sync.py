@@ -158,7 +158,7 @@ class ActionSync(Action):
             # the report compares against the target as this run found it
             target_before = self.target_repo.snapshot()
             if self.verify_existing:
-                self._verify_existing(self.target_repo)
+                self._verify_existing()
 
             logger.info("---------- Load source repo (%s)...", redact_url(self.source_url))
             self.source_repo.load(IndexLoad.STRICT)
@@ -266,20 +266,17 @@ class ActionSync(Action):
             return floor
         return self.target_repo.release.fields.get("Date")
 
-    def _verify_existing(self, target: RepoRW) -> None:
-        """Verify the loaded target's payloads, deleting each that fails.
+    def _verify_existing(self) -> None:
+        """Verify the loaded target's payloads, deleting each that fails unless `--indices-only`.
 
         Runs inside the sync transaction, so the deletions are staged and recorded
         with the sync, whose repair pass copies each deleted payload again
         -> [STORAGE.md](STORAGE.md#transactions). An `--indices-only` run copies no payload,
         so it only reports -> [CRYPTO.md](CRYPTO.md#verification-failures).
-
-        Args:
-            target: The loaded target repository.
         """
         logger.info("---------- Verify target repo packages...")
-        # orphans are left to the sync's own purge
-        report = target.verify_payloads(fix=not self.indices_only)
+        # orphans are left alone; the plan's payload pass, which `--indices-only` skips, purges them
+        report = self.target_repo.verify_payloads(fix=not self.indices_only)
         if report.failed > report.fixed:
             logger.warning(
                 "%d target files failed verification and were not deleted",
