@@ -4,6 +4,7 @@ Explains how [`ActionSync.sync`](../../src/debkit/action/action_sync.py) mirrors
 from a `RepoSync` source into a `RepoRW` target inside one transaction, so a transaction-capable
 target commits every change or discards them all. Rules are owned by
 [STYLE.md](../../STYLE.md#layers) (action layer), [CONFIG.md](../../CONFIG.md#sync) (flags),
+[VALIDATION.md](../../VALIDATION.md#debian-source-strings) (source and target dist),
 [CRYPTO.md](../../CRYPTO.md#release-freshness) (source Release freshness),
 [VALIDATION.md](../../VALIDATION.md#field-names) (`Date` and `Valid-Until` names compared),
 [CRYPTO.md](../../CRYPTO.md#verification-failures) (checksum abort),
@@ -91,13 +92,14 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
 
 ## Testing notes
 
-`tests/test_action_sync.py` covers the retry loop, the re-read that fails the run when the source
-lost its only signature, checksum abort, the per-pass freshness check and its skips, a target `Date`
-floor read in any case, transaction wiring, `--verify-existing`, and the refusal of a payload and an
-index past their recorded `Size` on a real tree; `tests/test_release.py` covers each freshness rule,
-with `Date` and `Valid-Until` read in any case; `tests/test_repo_sync.py` covers list building and
-transfer, including the recorded-`Size` cap and its refusal without retry, and the capped warnings
-for payloads whose source digests disagree; `tests/test_repo.py` covers `max_recorded_size`;
+`tests/test_action_sync.py` covers the refusal of a target naming another dist, with no target
+created, the retry loop, the re-read that fails the run when the source lost its only signature,
+checksum abort, the per-pass freshness check and its skips, a target `Date` floor read in any case,
+transaction wiring, `--verify-existing`, and the refusal of a payload and an index past their
+recorded `Size` on a real tree; `tests/test_release.py` covers each freshness rule, with `Date` and
+`Valid-Until` read in any case; `tests/test_repo_sync.py` covers list building and transfer,
+including the recorded-`Size` cap and its refusal without retry, and the capped warnings for
+payloads whose source digests disagree; `tests/test_repo.py` covers `max_recorded_size`;
 `tests/test_repo_rw.py` covers `write_loaded`, its storage failure included;
 `tests/test_action_sync.py` also covers that the source follows redirects and the sync target never
 does; `tests/test_action.py` covers the note `recorded_write` leaves for each transaction outcome
@@ -109,6 +111,7 @@ lock timeout exits through → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-grou
 ## Related contracts
 
 - [STYLE.md](../../STYLE.md#layers), [CONFIG.md](../../CONFIG.md#sync),
+  [VALIDATION.md](../../VALIDATION.md#debian-source-strings),
   [CRYPTO.md](../../CRYPTO.md#release-freshness), [VALIDATION.md](../../VALIDATION.md#field-names),
   [CRYPTO.md](../../CRYPTO.md#verification-failures),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),

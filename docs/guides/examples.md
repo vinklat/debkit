@@ -220,9 +220,11 @@ A sync does not copy an excluded index, but keeps a copy the target already hold
 same selection as the sync → [Check and fix](#check-and-fix).
 
 Several dists can share one target root, as in the Debian archive: sync each into the same URL with
-its own dist; a sync whose source and target name different dists fails. A sync removes only what
-its own dist drops, and keeps every other dist's `dists/<dist>/` tree and the `pool/` files that
-dist lists → [VALIDATION.md](../../VALIDATION.md#index-selection).
+its own dist; a sync whose source and target name different dists fails. So does one whose target
+URL leaves out the components while the source URL names them: without components, a URL means a
+flat repository. A sync removes only what its own dist drops, and keeps every other dist's
+`dists/<dist>/` tree and the `pool/` files that dist lists →
+[VALIDATION.md](../../VALIDATION.md#index-selection).
 
 Some repositories keep their binary packages under their own `dists/<dist>/` instead of `pool/`; a
 sync mirrors them there → [VALIDATION.md](../../VALIDATION.md#filename-safety).

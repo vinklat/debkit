@@ -8,8 +8,8 @@ rebuilt by name. Rules are owned by [CONFIG.md](../../CONFIG.md#sync) (flags),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which listed files load),
 [VALIDATION.md](../../VALIDATION.md#field-names) (index field names),
 [VALIDATION.md](../../VALIDATION.md#index-exclude-globs) (exclude globs),
-[VALIDATION.md](../../VALIDATION.md#filename-safety) (unsafe listed paths dropped, own-tree payloads
-kept), [STYLE.md](../../STYLE.md#logging) (capped warnings),
+[VALIDATION.md](../../VALIDATION.md#filename-safety) (unsafe listed paths dropped, payload file
+names, own-tree payloads kept), [STYLE.md](../../STYLE.md#logging) (capped warnings),
 [CRYPTO.md](../../CRYPTO.md#verification-order) (checksum sources),
 [VALIDATION.md](../../VALIDATION.md#object-sizes) (index copy caps), and
 [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#storage-abi)

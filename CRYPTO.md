@@ -109,8 +109,9 @@ otherwise define that path's content in place of the GPG-rooted digest.
 
 Steps 1 and 3 look the path up under its Release key, `RepoParams.release_key()`, whatever its
 suffix: a Release-listed `.tar.gz` such as a dep11 icon tarball is an index, not a package →
-[VALIDATION.md](VALIDATION.md#repository-index-paths). A digest block lists only the storage path of
-its key: a payload outside the layout spelled like a key falls to step 2.
+[VALIDATION.md](VALIDATION.md#repository-index-paths). Which path a listed key names, and which is a
+payload spelled like it → [VALIDATION.md](VALIDATION.md#index-selection); step 2 answers for that
+payload.
 
 Otherwise it returns `False`; callers differ → [Verification failures](#verification-failures).
 

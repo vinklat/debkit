@@ -49,7 +49,7 @@ stripped before parsing.
 | Componented repository | Three or more fields: `url`, `dist`, components; `indices_prefix="dists/<dist>"`. | — |
 | Input type | A string. | Non-string → `RepoParamsException` (Generic) |
 | Names | A componented source's dist and every component pass `is_safe_name()`: non-empty, not `.`, and the [unsafe-key rule](#filename-safety); `/` is allowed, as in `updates/main`. A flat dist names a directory only when it is a real dist. | → `RepoParamsException` (Generic) |
-| Sync dist | The `sync` source and target place their root `Release` at the same path, since every object keeps its source path; the URLs and components may differ. | Different path → `ActionException` (Generic), before any storage is opened |
+| Sync dist | `_refuse_other_dist()` in `action/action_sync.py`: the `sync` source and target place their root `Release` at the same path, since every object keeps its source path; the URLs and components may differ. | Different path → `ActionException` (Generic), before any storage is opened |
 | `--component` | `component_type()` in `argtypes.py` applies the same rule and also refuses whitespace, which the root Release `Components` field it is written to cannot hold. | → `ArgumentTypeError` (Usage) |
 | Release `Components` token | A root Release token follows the same rule, then the [index directory and depth token rules](#index-selection). | Dropped and logged |
 
@@ -130,8 +130,8 @@ probed.
 | Unparsed index | A key under `debian-installer/` or an `installer-<arch>/` image tree whose `<arch>` is a known architecture, or one with a segment starting `Contents-udeb`, is dropped: nothing parses these, so a mirror would carry metadata for `.udeb` payloads it lacks | — |
 | Unparsed index scope | The unparsed-index rule is structural, so an exclude glob cannot switch it off | — |
 | Compression forms | Every compression of an index the Release lists is its own entry, uncompressed included; the rules above never prefer one form, so the mirror serves every form its signed Release names | — |
-| Unpublished entry | A selected path the source does not publish stays in the set, so it is never deleted from the target | — |
-| Sync deletion | A sync deletes only a held path the target's own indices named and the source's do not: a payload of a loaded index, an index the target's root Release lists under the run's selection, or a root Release file | — |
+| Unpublished entry | A selected path the source does not publish stays in the set; its deletion follows the sync deletion of a listed index row | — |
+| Sync deletion | Save under the parsed index row, a sync deletes only a held path the target's own indices named and the source's do not: a payload of a loaded index, an index the target's root Release lists under the run's selection, or a root Release file | — |
 | Sync deletion in a shared root | The shared root rows below limit the deletion of a payload, never of an index, which lies in the own `dists/<dist>/` | — |
 | Sync deletion of indices only | `--indices-only` deletes the same indices and root Release files as a full sync, and no payload | — |
 | Sync deletion of a listed index | An index the source's root Release lists is never deleted, even when a head or architecture new in that Release takes it out of the selection, except under the parsed index row | — |
@@ -174,8 +174,8 @@ probed.
 | Unsettled source | A source whose Release hash still differs after `MAX_UPDATED_REPO_RETRIES` (4) passes is not read again: the run commits the last pass, which matches the Release it loaded | Logged as a warning |
 | Payload naming an index | A stanza `Filename` that is the storage path of a key a Release digest block lists is an index, not a payload: it leaves the package set, so the rules above alone decide whether it is copied or deleted and selection cannot disagree with the payload copy → [CRYPTO.md](CRYPTO.md#verification-order) | Dropped from the package set and logged |
 | Payload spelled like an index key | A stanza `Filename` outside the layout that only reads like a listed key, as `main/dep11/icons-64x64.tar.gz` at the storage root, is a payload | — |
-| Payload naming a root Release file | A stanza `Filename` that is the storage path of the root `Release`, `InRelease`, or `Release.gpg`, as a flat repository's can be, is not a payload, whether or not the load found the file; the root Release file rows above decide its copy and deletion | Dropped from the package set and logged |
-| Remove of a non-package path | `remove` drops a stanza naming an index or a root Release file, as the two rows above define them, or no package file → [Filename safety](#filename-safety), and keeps the file | Logged |
+| Payload naming a root Release file | A stanza `Filename` naming the root `Release`, `InRelease`, or `Release.gpg`, as a flat repository's can, names no package file → [Filename safety](#filename-safety); the root Release file rows above decide its copy and deletion | — |
+| Remove of a non-package path | `remove` drops a stanza that names an index, under the payload naming an index row, or no package file → [Filename safety](#filename-safety), and keeps the file | Logged |
 
 ## Index exclude globs
 
