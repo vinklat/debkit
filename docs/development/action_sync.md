@@ -42,8 +42,8 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
 - The target is loaded inside that body, so a peer that commits while this run waits for the lock is
   what every pass plans, floors, and reports against. `--verify-existing` checks that same load
   before the first pass → [CRYPTO.md](../../CRYPTO.md#verification-failures); its deletions are
-  recorded with the sync → [STORAGE.md](../../STORAGE.md#transactions), and a failure it could not
-  delete is logged as a warning.
+  recorded with the sync → [STORAGE.md](../../STORAGE.md#transactions), and the failures it did not
+  delete, which is all of them with `--indices-only`, are counted in a warning.
 - The source repository is re-read after each pass until its `Release` content hash is stable, so a
   source whose content changes during the mirror is synced again rather than left inconsistent; a
   signature replaced alone by one that still verifies is left to the next sync. A source that no
