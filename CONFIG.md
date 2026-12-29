@@ -115,8 +115,8 @@ probed.
 
 ## Log
 
-No subcommand flags; uses `--target-url` and `-o`. Root-scoped: the `--target-url` dist and
-component fields are optional and ignored → [STORAGE.md](STORAGE.md#history-commands).
+No subcommand flags; uses `--target-url` and `-o`. Root-scoped →
+[STORAGE.md](STORAGE.md#history-commands).
 
 ## Dry-run flag
 
@@ -128,14 +128,13 @@ Accepted by `revert` and `prune`.
 
 ## Revert
 
-Uses `--target-url`, whose dist and component fields are optional and ignored; reverts the latest
-recorded transaction → [STORAGE.md](STORAGE.md#history-commands). Accepts `--dry-run`.
+Uses `--target-url`; reverts the latest recorded transaction. Root-scoped →
+[STORAGE.md](STORAGE.md#history-commands). Accepts `--dry-run`.
 
 ## Prune
 
-Uses `--target-url`, whose dist and component fields are optional and ignored; applies the
-`--history-keep` and `--history-max-age` retention policy →
-[STORAGE.md](STORAGE.md#history-commands). Root-scoped, and accepts `--dry-run` and `-o`.
+Uses `--target-url`; applies the `--history-keep` and `--history-max-age` retention policy.
+Root-scoped → [STORAGE.md](STORAGE.md#history-commands). Accepts `--dry-run` and `-o`.
 
 | Flag | Variable | Default | Interpretation |
 | -- | -- | -- | -- |

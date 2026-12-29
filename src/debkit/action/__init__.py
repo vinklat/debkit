@@ -361,6 +361,8 @@ def open_target_repo(
     Returns:
         The target repository, not yet loaded.
     """
+    # refuses credentials a raw space splits before the line below, which `redact_url` may not mask
+    split_deb_source(pars.target_url)
     # `--target-url` is required, so every action has a target
     logger.debug("Prepare target URL: %s", redact_url(pars.target_url))
     return open_repo(

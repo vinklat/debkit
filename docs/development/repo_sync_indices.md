@@ -179,8 +179,9 @@ filtered by selection rules and by what the source actually publishes.
   copy: an index past the largest `Size` they list is refused, and one a block lists with no usable
   `Size` copies uncapped → [VALIDATION.md](../../VALIDATION.md#object-sizes).
 - The `--indices-exclude` globs filter the target's index set too, so a sync does not see a held
-  copy of an excluded index as dropped → [VALIDATION.md](../../VALIDATION.md#index-exclude-globs). A
-  glob wide enough to match a `Packages` file produces a target apt cannot use.
+  copy of an excluded index as dropped; it deletes one only as a stale index →
+  [VALIDATION.md](../../VALIDATION.md#index-selection). A glob wide enough to match a `Packages`
+  file produces a target apt cannot use.
 - A Release-listed key that `is_unsafe_path()` rejects is dropped with a warning rather than
   raising, so one malformed or hostile record cannot stop a mirror →
   [VALIDATION.md](../../VALIDATION.md#filename-safety); the warnings are capped and logged once per

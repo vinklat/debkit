@@ -494,6 +494,20 @@ def test_open_target_repo_follows_redirects_only_with_gpg(
     assert seen == {"https://repo.example/debian": expected}
 
 
+@pytest.mark.parametrize("split", ["12/SEC ss1", "12#SEC ss1"])
+def test_open_target_repo_logs_no_credentials_a_space_splits(
+    split: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """`redact_url` masks no password that also holds `/` or `#`, and the URL was logged first."""
+    pars = storage_namespace(target_url=f"https://user:{split}@host.invalid/debian bookworm main")
+    with (
+        caplog.at_level(logging.DEBUG),
+        pytest.raises(RepoParamsException, match="percent-encode"),
+    ):
+        open_target_repo(pars, gpg=None)
+    assert caplog.messages == []
+
+
 def test_attach_storage_root_never_follows_redirects(monkeypatch: pytest.MonkeyPatch) -> None:
     """`log`, `revert`, and `prune` verify nothing they read → STORAGE.md#construction."""
     seen = record_redirects(monkeypatch)

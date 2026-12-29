@@ -51,8 +51,8 @@ stripped before parsing.
 | Input type | A string. | Non-string → `RepoParamsException` (Generic) |
 | Names | A componented source's dist and every component pass `is_safe_name()`: non-empty, not `.`, and the [unsafe-key rule](#filename-safety); `/` is allowed, as in `updates/main`. A flat dist names a directory only when it is a real dist. | → `RepoParamsException` (Generic) |
 | Sync dist | `_refuse_other_dist()` in `action/action_sync.py`: the `sync` source and target place their root `Release` at the same path, since every object keeps its source path; the URLs and components may differ. | Different path → `ActionException` (Generic), before any storage is opened |
-| `--component` | `component_type()` in `argtypes.py` applies the same rule and also refuses whitespace, which the root Release `Components` field it is written to cannot hold. | → `ArgumentTypeError` (Usage) |
-| Release `Components` token | A root Release token follows the same rule, then the [index directory and depth token rules](#index-selection). | Dropped and logged |
+| `--component` | `component_type()` in `argtypes.py` applies the "Names" rule and also refuses whitespace, which the root Release `Components` field it is written to cannot hold, and `@`, which no deb source can name. | → `ArgumentTypeError` (Usage) |
+| Release `Components` token | A root Release token follows the "Names" rule, then the [index directory and depth token rules](#index-selection). | Dropped and logged |
 
 ## Distribution names
 
