@@ -16,6 +16,7 @@ from debkit._escape import brief_error, quote_brief
 from debkit.repo import IndexTarget, Repo
 from debkit.repo.hashes import ChecksumException, refuse_past_recorded_size
 from debkit.repo.log_cap import CappedLines, named_first
+from debkit.repo.packages import plain_form
 from debkit.repo.shared_root import SharedRoot
 
 if TYPE_CHECKING:
@@ -184,13 +185,20 @@ class RepoSync(Repo):
         """
         # only what the target's own indices name; an orphan is left to `check --fix`
         own_indices = target_repo.own_index_paths() & existing_files
-        # a new head or architecture can narrow the source's selection alone, so a path its
-        # Release still lists stays even when the run no longer selects it
-        source_listed = {entry.path for entry in self.release.listed_indices()}
-        # except one the target parsed, in every form: the payloads only it names are dropped
         target_parsed: set[str] = set()
+        parsed_plain: set[str] = set()
         for component in target_repo.components.values():
-            target_parsed.update(component.get_indices_paths(), component.listed_form_paths())
+            target_parsed.update(component.get_indices_paths())
+            parsed_plain.update(pkgs.plain_indices_path for pkgs in component.containers())
+        # a new head or architecture can narrow the source's selection alone, so a path its
+        # Release still lists stays even when the run no longer selects it, except one the target
+        # parsed, in every form: the payloads only it names are dropped. One pass over the keys,
+        # not one per parsed index
+        source_listed = {
+            entry.path
+            for entry in self.release.listed_indices()
+            if plain_form(entry.path) not in parsed_plain
+        }
         # no digest block lists the root Release files, only the index set holds them; a path
         # the old target Release listed as an index can be a source payload now
         source_keeps = set(indices) | (source_listed - target_parsed) | self._payload_files()

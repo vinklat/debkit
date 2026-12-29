@@ -93,6 +93,19 @@ def compressed_forms(keys: Iterable[str], plain_key: str) -> list[str]:
     ]
 
 
+def plain_form(key: str) -> str:
+    """Name the uncompressed form of an index, the inverse of `compressed_forms`.
+
+    Args:
+        key: A Release key or storage path of an index, in any form.
+
+    Returns:
+        The key without the extension of its last segment, as `Packages` for `Packages.zst`.
+    """
+    head, slash, name = key.rpartition("/")
+    return f"{head}{slash}{name.partition('.')[0]}"
+
+
 def diff_packages(newer: Mapping[str, Package], older: Mapping[str, Package]) -> PackagesDiff:
     """Compare a newer package map with an older one, both keyed by `Filename`.
 

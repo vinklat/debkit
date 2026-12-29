@@ -901,16 +901,17 @@ def test_sync_deletes_a_parsed_index_with_the_payloads_the_source_url_leaves_out
 def test_sync_keeps_an_excluded_index_a_dropped_flat_stanza_named(tmp_path: Path) -> None:
     """Only the old target Release lists the index, so the stanza passed for a dropped package."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
-    contents = b"contents"
+    # a name the package file rule accepts, so only the target Release tells it from a payload
+    name, contents = "icons-64x64.tar.gz", b"icons"
     write_flat(src, "stable", date=_NEWER)
-    write_flat(tgt, "stable", date=_OLDER, stanza_path="stable/Contents-amd64.gz")
-    (tgt / "stable/Contents-amd64.gz").write_bytes(contents)
+    write_flat(tgt, "stable", date=_OLDER, stanza_path=f"stable/{name}")
+    (tgt / "stable" / name).write_bytes(contents)
     with (tgt / "stable/Release").open("ab") as release:
         digest = hashlib.sha256(contents).hexdigest()
-        release.write(f" {digest} {len(contents)} Contents-amd64.gz\n".encode())
+        release.write(f" {digest} {len(contents)} {name}\n".encode())
     action = _flat_fs_action(src, tgt, "stable")
     for repo in (action.source_repo, action.target_repo):
-        repo.params.indices_exclude = ["Contents-*"]
+        repo.params.indices_exclude = ["icons-*"]
 
     assert _sync_deletes(action, tgt) == set()
 
