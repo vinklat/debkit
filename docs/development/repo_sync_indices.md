@@ -134,14 +134,15 @@ filtered by selection rules and by what the source actually publishes.
   `Components` names it. Heads are remote, so the selection rules limit what they can change →
   [VALIDATION.md](../../VALIDATION.md#index-selection); a head that is a selected component followed
   only by index directories is a known gap → [ROADMAP.md](../../ROADMAP.md#known-deviations).
-- A parsed stanza cannot put a dropped index back. A `Filename` a Release digest block also lists is
-  an index whatever names it, so it leaves the package set and the rules above settle it alone:
-  otherwise a d-i stanza naming its own `Packages.gz` would copy that index as an ordinary payload,
-  and `check --fix` would spare it for being a package. A digest block need not list the root
-  Release files, which a flat repository's stanza can name; the file name rule below drops those.
-  Before, a sync could delete the `Release` it had just copied. A Release lists no pool object, and
-  own-tree payloads rest on an assumed suffix rule, so no real payload is dropped →
-  [VALIDATION.md](../../VALIDATION.md#index-selection),
+- A parsed stanza cannot put a dropped index back. A `Filename` at the storage path of a key a
+  Release digest block lists is an index whatever names it, so it leaves the package set and the
+  rules above settle it alone: otherwise a d-i stanza naming its own `Packages.gz` would copy that
+  index as an ordinary payload, and `check --fix` would spare it for being a package. A digest block
+  need not list the root Release files, which a flat repository's stanza can name; the file name
+  rule below drops those. Before, a sync could delete the `Release` it had just copied. A Release
+  lists no pool object, own-tree payloads rest on an assumed suffix rule, and `release_key` returns
+  a path outside the layout as is, so `_keep_payloads()` also compares the key's storage path: no
+  real payload is dropped → [VALIDATION.md](../../VALIDATION.md#index-selection),
   [VALIDATION.md](../../VALIDATION.md#filename-safety).
 - The file name rule for payloads guards the files of others in a shared root. Before, a source
   could name a file of the target root it has no part in, as a key or a flat repository's `Release`,

@@ -433,12 +433,13 @@ class Repo:
         # a package index is remote metadata, so a stanza naming a path the signed Release
         # also covers would define that path's content instead of the GPG-rooted Release.
         # The Release owns every key inside its digest block, keyed by the path it lists, and
-        # is checked against exactly the blocks that granted it that ownership
+        # is checked against exactly the blocks that granted it that ownership. `release_key`
+        # returns a path outside the layout as is, so one spelled like a key is told apart
         # -> [CRYPTO.md](CRYPTO.md#verification-order)
         owned = [
             release.digests[release_key]
             for release in self._release_blocks()
-            if release_key in release.digests
+            if release_key in release.digests and self.params.indices_path(release_key) == filename
         ]
         if owned:
             return owned
@@ -588,9 +589,10 @@ class Repo:
     def _keep_payloads(self, paths: Iterable[str]) -> set[str]:
         """Drop the stanza paths that are no payload: Release-listed, or not a package file.
 
-        A path a Release digest block lists is an index, not a payload: the index set alone
-        decides whether it is copied or deleted, so index selection and the payload copy and
-        removal cannot disagree -> [VALIDATION.md](VALIDATION.md#index-selection).
+        The storage path of a key a Release digest block lists is an index, not a payload: the
+        index set alone decides whether it is copied or deleted, so index selection and the
+        payload copy and removal cannot disagree
+        -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         A path that does not end like a package file may be anyone's, as a key or another
         repository's `Release`, so it is never copied, verified, or deleted as a payload. That
@@ -610,7 +612,9 @@ class Repo:
         # a hostile index can name many such paths
         with CappedLines(logger, "non-package paths in indices") as refused:
             for path in paths:
-                if self.params.release_key(path) in owned_keys:
+                key = self.params.release_key(path)
+                # a payload outside the layout may be spelled like the key of an index
+                if key in owned_keys and self.params.indices_path(key) == path:
                     reason = "is named by a Release digest block"
                 elif not is_package_file(path):
                     reason = "has no package file suffix"

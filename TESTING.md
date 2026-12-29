@@ -86,6 +86,7 @@ not copied here.
 | Sync dropped root file | A root Release file the source drops is deleted; when the kept root files are unchanged, neither that sync nor the next copies anything. |
 | Sync dropped root file, reset target | A root Release file the source does not publish is deleted from a target reset as corrupt too → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync index ownership | A stanza naming a Release-listed index is neither copied nor removed as a package, whichever side holds it, and a stanza never decides the deletion of one the selection leaves out → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Payload spelled like an index key | A payload at the storage root whose path reads like a listed key is copied, kept by `check --fix`, and deleted once dropped → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync root file ownership | In a flat layout, in a directory and at the root, a stanza naming a root Release file neither copies nor deletes it, whichever side holds the stanza, and one the source does not publish is deleted → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Check root file ownership | `check` does not report missing a root Release file that a flat stanza names and the repository does not publish → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync index Release skip | The Release-block skip with its metadata fallback → [VALIDATION.md](VALIDATION.md#index-selection) is asserted from both sides. |

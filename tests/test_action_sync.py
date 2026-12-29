@@ -928,6 +928,48 @@ def test_sync_keeps_an_excluded_index_a_dropped_flat_stanza_named(
     assert _sync_deletes(action, tgt) == set()
 
 
+_ICONS = "main/dep11/icons-64x64.tar.gz"
+
+
+def _write_payload_spelled_like_a_key(base: Path, date: str) -> None:
+    """Write bookworm with a package at `_ICONS` of the storage root, and an index, with other
+    bytes, whose Release key reads the same."""
+    index_key, stanza = _packages_naming(_ICONS, b"payload")
+    indices: dict[str, bytes | None] = {
+        index_key: gzip.compress(stanza, mtime=0),
+        _ICONS: b"icons index",
+    }
+    write_dist(base, date=date, detached_signature=True, indices=indices)
+    (base / _ICONS).parent.mkdir(parents=True)
+    (base / _ICONS).write_bytes(b"payload")
+
+
+@pytest.mark.parametrize("source_lists", [True, False], ids=["source-lists", "source-drops"])
+def test_sync_deletes_a_dropped_payload_spelled_like_a_release_key(
+    tmp_path: Path, source_lists: bool
+) -> None:
+    """The payload passed for the index of that key, so the sync left it behind."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    listed: dict[str, bytes | None] = {_ICONS: b"icons index"} if source_lists else {}
+    write_dist(src, date=_NEWER, detached_signature=True, indices=listed)
+    _write_payload_spelled_like_a_key(tgt, _OLDER)
+
+    dropped_index = set() if source_lists else {f"{_PREFIX}/{_ICONS}"}
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == {_ICONS, *dropped_index}
+
+
+def test_sync_and_check_fix_keep_a_payload_spelled_like_a_release_key(tmp_path: Path) -> None:
+    """The sync skipped the payload and exited 0, and `check --fix` deleted a held one."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_payload_spelled_like_a_key(src, _NEWER)
+
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    assert _check_action(StorageFS(str(tgt)), fix=True).check() is True
+
+    assert (tgt / _ICONS).read_bytes() == b"payload"
+    assert (tgt / _PREFIX / _ICONS).read_bytes() == b"icons index"
+
+
 def test_sync_keeps_a_payload_only_the_old_target_release_listed(tmp_path: Path) -> None:
     """The old Release listed the package as an index, the new one leaves it to its stanza."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
