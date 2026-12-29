@@ -215,8 +215,9 @@ that form, since matching runs on the whole path:
 debkit sync --indices-exclude '*/Contents-all,*/Contents-amd64,*/Contents-arm64'
 ```
 
-An excluded index is also removed from the target →
-[VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
+A sync does not copy an excluded index, but keeps a copy the target already holds →
+[VALIDATION.md](../../VALIDATION.md#index-exclude-globs). To delete it, run `check --fix` with the
+same selection as the sync → [Check and fix](#check-and-fix).
 
 Several dists can share one target root, as in the Debian archive: sync each into the same URL with
 its own dist. A sync removes only what its own dist drops, and keeps every other dist's
@@ -227,10 +228,11 @@ Some repositories keep their binary packages under their own `dists/<dist>/` ins
 sync mirrors them there → [VALIDATION.md](../../VALIDATION.md#filename-safety).
 
 A dist nested in another's tree, as `dists/bookworm/mongodb-org/8.0/` in `dists/bookworm/`, is not
-kept: a sync of the outer dist writes the packages its index places under the nested tree over the
-nested dist's copies, and a sync or `check --fix` of the outer dist deletes the nested Release,
-indices, and the packages only the nested dist lists →
-[ROADMAP.md](../../ROADMAP.md#known-deviations). Sync such dists into separate target roots.
+protected like a dist beside it. A sync of the outer dist writes the packages its index places under
+the nested tree over the nested dist's copies, and deletes a package it drops even if the nested
+dist still lists it. A `check --fix` can delete the nested dist itself →
+[Check and fix](#check-and-fix), [ROADMAP.md](../../ROADMAP.md#known-deviations). Sync such dists
+into separate target roots.
 
 Source packages are mirrored only when you select the `source` architecture, which brings both the
 `Sources` indices and every `.dsc`, `.orig.tar.*`, and `.debian.tar.*` payload they name:
@@ -389,10 +391,12 @@ debkit check
 
 ### Check and fix
 
-Do not run this on a storage root that also holds a flat repository, or files that belong to no
-repository: everything the checked repository does not list is deleted. Only other dists under
+Do not run this on a storage root that also holds a flat repository, a dist nested in another's
+tree, as `dists/bookworm/updates/` in `dists/bookworm/`, or files that belong to no repository:
+everything the checked repository does not list is deleted. Only other dists directly under
 `dists/`, and the packages they list, are kept, and not even those when the checked repository is
-flat.
+flat. Checking the outer dist deletes the nested one, and checking any other dist can delete
+packages that only the nested one lists → [ROADMAP.md](../../ROADMAP.md#known-deviations).
 
 Deletes orphan files not referenced by any index and files with invalid checksums. A `sync` leaves
 orphans in place, so run this after you stop mirroring an architecture or an index. Until then
