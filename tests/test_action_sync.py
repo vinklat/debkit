@@ -556,7 +556,7 @@ def test_sync_keeps_the_root_release_a_dropped_flat_stanza_named(
 
 
 @_FLAT_LAYOUTS
-def test_sync_purges_a_dropped_inrelease_a_flat_stanza_still_names(
+def test_sync_deletes_a_dropped_inrelease_a_flat_stanza_still_names(
     tmp_path: Path, dist: str, prefix: str
 ) -> None:
     """Regression (#63): the target kept the old `InRelease`, which apt prefers to `Release`."""
@@ -866,6 +866,20 @@ def test_sync_keeps_an_excluded_index_a_dropped_flat_stanza_named(tmp_path: Path
         repo.params.indices_exclude = ["Contents-*"]
 
     assert _sync_deletes(action, tgt) == set()
+
+
+def test_sync_keeps_a_payload_only_the_old_target_release_listed(tmp_path: Path) -> None:
+    """The old Release listed the package as an index, the new one leaves it to its stanza."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_flat(src, "stable", date=_NEWER)
+    write_flat(tgt, "stable", date=_OLDER)
+    payload = (tgt / "stable/foo_1_amd64.deb").read_bytes()
+    with (tgt / "stable/Release").open("ab") as release:
+        digest = hashlib.sha256(payload).hexdigest()
+        release.write(f" {digest} {len(payload)} foo_1_amd64.deb\n".encode())
+
+    assert _sync_deletes(_flat_fs_action(src, tgt, "stable"), tgt) == set()
+    assert (tgt / "stable/Release").read_bytes() == (src / "stable/Release").read_bytes()
 
 
 def test_sync_deletes_a_stale_inrelease_of_a_target_reset_as_corrupt(tmp_path: Path) -> None:
@@ -1479,7 +1493,7 @@ def test_sync_copies_only_the_root_files_for_a_new_signature(
     [("InRelease",), ("Release.gpg",), ("Release", "Release.gpg")],
     ids=["inline", "detached", "release-and-detached"],
 )
-def test_sync_only_purges_a_root_file_the_source_drops(
+def test_sync_deletes_only_a_root_file_the_source_drops(
     tmp_path: Path, dropped: tuple[str, ...]
 ) -> None:
     """The kept root files are unchanged, so neither that sync nor the next one copies anything."""

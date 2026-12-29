@@ -378,7 +378,7 @@ def test_build_sync_lists_existing_target_pkg_dropped_without_metadata_when_veri
     _mock_storage(tgt).get_metadata.assert_not_called()
 
 
-def test_build_sync_lists_non_listable_target_skips_orphan_and_repair() -> None:
+def test_build_sync_lists_non_listable_target_skips_repair_and_index_deletion() -> None:
     p1 = make_package("p1.deb")
     p2 = make_package("p2.deb")
     src, tgt = _two_repos(
@@ -389,7 +389,7 @@ def test_build_sync_lists_non_listable_target_skips_orphan_and_repair() -> None:
 
     copy_list, delete_list, _ = src.build_sync_lists(tgt)
 
-    # Only diff-derived copy + forced indices, no repair / no orphan deletion.
+    # Only diff-derived copy + forced indices, no repair / no index deletion.
     assert "p2.deb" in copy_list
     for ix in INDICES:
         assert ix in copy_list
@@ -589,7 +589,7 @@ def test_build_sync_lists_release_listed_index_present_at_source_is_copied() -> 
     assert i18n.path in copy_list
 
 
-def test_build_sync_lists_release_listed_index_in_target_is_not_purged() -> None:
+def test_build_sync_lists_release_listed_index_in_target_is_not_deleted() -> None:
     """Regression: dep11 objects used to be deleted from the target as orphans."""
     pkg = make_package("p1.deb")
     dep11 = _entry("main/dep11/Components-amd64.yml.gz")
@@ -598,6 +598,7 @@ def test_build_sync_lists_release_listed_index_in_target_is_not_purged() -> None
         tgt_components={"main": {"amd64": [pkg]}},
         tgt_list=["p1.deb", dep11.path, *INDICES],
         listed=[dep11],
+        tgt_listed=[dep11],
         same_hash=True,
     )
 
@@ -1093,7 +1094,7 @@ def test_transfer_skips_checksum_when_verify_digests_off() -> None:
     _mock_storage(tgt).add_metadata.assert_called_once()
 
 
-# --- exclude scope and purge ---------------------------------------------------------------------
+# --- exclude scope -------------------------------------------------------------------------------
 
 
 def test_build_sync_lists_exclude_glob_drops_component_discovered_index() -> None:
@@ -1357,8 +1358,8 @@ def test_sync_fails_on_a_proven_index_the_source_stops_serving(held: bool) -> No
         src.sync(tgt, SyncPlan(copy_list, delete_list, unproven))
 
 
-def test_build_sync_lists_unpublished_listed_index_in_target_is_not_purged() -> None:
-    """A path the source Release lists stays out of the orphan set, published or not."""
+def test_build_sync_lists_unpublished_listed_index_in_target_is_not_deleted() -> None:
+    """A path the source Release lists is never deleted, published or not."""
     pkg = make_package("p1.deb")
     # a dep11 path reaches the set only through the Release, never through a parse
     absent = _entry("main/dep11/Components-amd64.yml")
@@ -1367,6 +1368,7 @@ def test_build_sync_lists_unpublished_listed_index_in_target_is_not_purged() -> 
         tgt_components={"main": {"amd64": [pkg]}},
         tgt_list=["p1.deb", absent.path, *INDICES],
         listed=[absent],
+        tgt_listed=[absent],
         same_hash=True,
     )
 
@@ -1503,8 +1505,8 @@ def test_build_sync_lists_rootless_flat_repo_mirrors_bare_indices() -> None:
     assert packages.path not in copy_list
 
 
-def test_build_sync_lists_hyphenated_arch_index_is_not_purged_as_an_orphan() -> None:
-    """Dropping a selected hyphenated arch purged indices whose packages still copied."""
+def test_build_sync_lists_copies_the_index_of_a_selected_hyphenated_arch() -> None:
+    """Regression: such an index left the set while its packages still copied."""
     pkg = make_package("p1.deb")
     packages = _entry("main/binary-kfreebsd-amd64/Packages.xz")
     src, tgt = _two_repos(
@@ -1514,16 +1516,15 @@ def test_build_sync_lists_hyphenated_arch_index_is_not_purged_as_an_orphan() -> 
         listed=[packages],
         src_archs=["kfreebsd-amd64"],
         release_fields={"Architectures": "kfreebsd-amd64 amd64 i386"},
-        same_hash=True,
     )
 
-    _, delete_list, _ = src.build_sync_lists(tgt)
+    copy_list, _, _ = src.build_sync_lists(tgt)
 
-    assert packages.path not in delete_list
+    assert packages.path in copy_list
 
 
-def test_build_sync_lists_component_named_for_an_arch_is_not_purged() -> None:
-    """A component name ending in an unselected arch purged every index under it."""
+def test_build_sync_lists_copies_the_index_of_a_component_named_for_an_arch() -> None:
+    """Regression: a name ending in an unselected arch took every index under it out of the set."""
     pkg = make_package("p1.deb")
     packages = _entry("extra-armhf/binary-amd64/Packages.xz")
     src, tgt = _two_repos(
@@ -1533,12 +1534,11 @@ def test_build_sync_lists_component_named_for_an_arch_is_not_purged() -> None:
         listed=[packages],
         src_archs=["amd64"],
         release_fields={"Architectures": "amd64 armhf"},
-        same_hash=True,
     )
 
-    _, delete_list, _ = src.build_sync_lists(tgt)
+    copy_list, _, _ = src.build_sync_lists(tgt)
 
-    assert packages.path not in delete_list
+    assert packages.path in copy_list
 
 
 # --- index skip: manifests before storage -------------------------------------------------------
@@ -1879,7 +1879,7 @@ def test_build_sync_lists_omits_source_payloads_when_source_is_unselected() -> N
 
 
 def test_build_sync_lists_keeps_source_payloads_already_on_the_target() -> None:
-    """A mirrored payload is not an orphan: it belongs to the source package set."""
+    """A mirrored payload is kept: it belongs to the source package set."""
     deb = make_package("p1.deb")
     sources = _hello_sources()
     src, tgt = _two_repos(
