@@ -493,6 +493,18 @@ def test_remove_pkg_holds_one_unloaded_index_at_a_time(tmp_path: Path) -> None:
     assert held == [0] * 7
 
 
+def test_kept_payloads_returns_only_the_candidates_an_index_lists(tmp_path: Path) -> None:
+    """Every path of every unselected index stayed in memory, though a sync deletes only a few."""
+    listed = [payload_path("foo", "1"), payload_path("bar", "1")]
+    write_dist(tmp_path, packages={"foo": "1", "bar": "1"})
+    repo = RepoRW(StorageFS(str(tmp_path)), RepoParams("bookworm", ["main"], verify_gpg=False))
+    repo.load()
+
+    kept = repo.kept_payloads(repo.release, {"main": {"amd64"}}, {listed[0], "pool/other.deb"})
+
+    assert kept == {listed[0]}
+
+
 def test_remove_pkg_keeps_a_payload_an_own_sources_index_lists(tmp_path: Path) -> None:
     payload = payload_path("foo", "2")
     directory, _, name = payload.rpartition("/")

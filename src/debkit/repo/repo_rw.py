@@ -222,8 +222,10 @@ class RepoRW(Repo):
                 payloads.update(map(str, component.packages[arch].packages.values()))
         return payloads
 
-    def kept_payloads(self, root_release: RootRelease, slots: Mapping[str, set[str]]) -> set[str]:
-        """Collect the payloads of held indices a sync keeps without selecting them.
+    def kept_payloads(
+        self, root_release: RootRelease, slots: Mapping[str, set[str]], candidates: set[str]
+    ) -> set[str]:
+        """Collect the candidates listed by held indices a sync keeps without selecting them.
 
         They only keep a payload, so they are read without digest checks, and one that does not
         load keeps none rather than stopping the sync
@@ -233,12 +235,13 @@ class RepoRW(Repo):
             root_release: The source's root Release, which the sync copies, without the indices it
                 selects or deletes; the own one may be older than the held indices.
             slots: Index head -> the archs whose index to read, `SOURCE_ARCH` included.
+            candidates: Payload paths the sync would delete.
 
         Raises:
             StorageException: If the backend fails to read such an index.
 
         Returns:
-            Their payload paths.
+            The candidates at least one such index lists.
         """
         params = copy(self.params)
         params.verify_digests = False
@@ -258,7 +261,7 @@ class RepoRW(Repo):
                         brief_error(exc),
                     )
                     continue
-                payloads.update(map(str, packages.packages.values()))
+                payloads |= candidates & packages.packages.keys()
         return payloads
 
     def binary_archs(self) -> list[str]:

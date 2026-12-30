@@ -22,7 +22,7 @@ from debkit.repo.shared_root import SharedRoot, listed_slots
 
 if TYPE_CHECKING:
     from debkit.repo.package import Package
-    from debkit.repo.release import Release
+    from debkit.repo.release import Release, RootRelease
     from debkit.repo.repo_diff import RepoDiff
     from debkit.repo.repo_rw import RepoRW
 
@@ -153,7 +153,7 @@ class RepoSync(Repo):
                 target_repo,
                 existing_files,
                 # a selected index the load did not parse, as `binary-all`, may be replaced
-                existing_files - dropped_indices - indices.keys(),
+                dropped_indices | indices.keys(),
                 can_list=can_list,
             )
 
@@ -278,14 +278,14 @@ class RepoSync(Repo):
             )
         }
 
-    def _kept_slots(self, kept_files: set[str]) -> dict[str, set[str]]:
+    def _kept_slots(self, kept_release: RootRelease) -> dict[str, set[str]]:
         """Map the held indices the sync keeps and this repo did not parse to their slots.
 
         Only an index this repo's Release lists counts: the sync copies that Release, and no load
         reads an index it does not list -> [VALIDATION.md](VALIDATION.md#index-loading).
 
         Args:
-            kept_files: Paths the target holds, without the indices the sync selects or deletes.
+            kept_release: This repo's root Release, listing only the indices the sync keeps.
 
         Returns:
             Index head -> its archs, `SOURCE_ARCH` included; none for a flat layout.
@@ -293,9 +293,7 @@ class RepoSync(Repo):
         if self.params.is_flat:
             return {}
         slots = listed_slots(
-            entry.key
-            for entry in self.release.listed_indices()
-            if entry.path in kept_files and self._index_path_is_safe(entry)
+            entry.key for entry in kept_release.listed_indices() if self._index_path_is_safe(entry)
         )
         # what this repo parsed is among its payloads already
         for head in slots.keys() & self.components.keys():
@@ -307,7 +305,7 @@ class RepoSync(Repo):
         diff: RepoDiff,
         target_repo: RepoRW,
         existing_files: set[str],
-        kept_files: set[str],
+        settled_indices: set[str],
         *,
         can_list: bool,
     ) -> tuple[list[str], list[str]]:
@@ -317,7 +315,7 @@ class RepoSync(Repo):
             diff: This repo against the target.
             target_repo: The target repo to sync with.
             existing_files: Paths the target listing returned.
-            kept_files: Those of them that are no index the sync selects or deletes.
+            settled_indices: Index paths the sync selects or deletes.
             can_list: Whether `existing_files` is a real listing of the target.
 
         Returns:
@@ -365,15 +363,17 @@ class RepoSync(Repo):
         remove_pkg_files &= existing_files
         # an unselected index the sync keeps can still list one; reading it is worth it only then
         if remove_pkg_files:
-            slots = self._kept_slots(kept_files)
             # a form the sync replaces or deletes is still held here, and a load could prefer it
             kept_release = copy(self.release)
             kept_release.digests = {
                 key: digests
                 for key, digests in self.release.digests.items()
-                if self.params.indices_path(key) in kept_files
+                if (path := self.params.indices_path(key)) in existing_files
+                and path not in settled_indices
             }
-            remove_pkg_files -= target_repo.kept_payloads(kept_release, slots)
+            remove_pkg_files -= target_repo.kept_payloads(
+                kept_release, self._kept_slots(kept_release), remove_pkg_files
+            )
 
         logger.info(" source repo: %d packages (total)", len(all_pkg_files))
         logger.info("     to copy: %d packages", len(copy_pkg_files))
