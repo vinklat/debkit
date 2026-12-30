@@ -5,6 +5,7 @@ from a `RepoSync` source into a `RepoRW` target inside one transaction, so a tra
 target commits every change or discards them all. Rules are owned by
 [STYLE.md](../../STYLE.md#layers) (action layer), [CONFIG.md](../../CONFIG.md#sync) (flags),
 [VALIDATION.md](../../VALIDATION.md#debian-source-strings) (source and target dist),
+[VALIDATION.md](../../VALIDATION.md#index-selection) (what a sync copies and deletes),
 [CRYPTO.md](../../CRYPTO.md#release-freshness) (source Release freshness),
 [VALIDATION.md](../../VALIDATION.md#field-names) (`Date` and `Valid-Until` names compared),
 [CRYPTO.md](../../CRYPTO.md#verification-failures) (checksum abort),
@@ -68,8 +69,10 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
   transfer past its recorded `Size` stops without leaving one, and is not retried; when a cap
   applies → [VALIDATION.md](../../VALIDATION.md#object-sizes).
 - A payload that several source indices list with different digests is copied against the digests of
-  the first package the diff copies for it (added before updated); planning warns once per payload
-  in each pass, capped at `LINES_MAX` lines and then counted → [STYLE.md](../../STYLE.md#logging).
+  the first package the diff copies for it (added before updated), unless a flat `Release` lists the
+  payload: with digests checked, its digest then decides, even when no stanza changed →
+  [VALIDATION.md](../../VALIDATION.md#index-selection). Planning warns once per payload in each
+  pass, capped at `LINES_MAX` lines and then counted → [STYLE.md](../../STYLE.md#logging).
 - Corrupted target indices reset the target, and the sync proceeds →
   [CRYPTO.md](../../CRYPTO.md#verification-failures).
 - A target with neither `Release` nor `InRelease` is synced as empty; any other read failure stops
@@ -112,6 +115,7 @@ lock timeout exits through → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-grou
 
 - [STYLE.md](../../STYLE.md#layers), [CONFIG.md](../../CONFIG.md#sync),
   [VALIDATION.md](../../VALIDATION.md#debian-source-strings),
+  [VALIDATION.md](../../VALIDATION.md#index-selection),
   [CRYPTO.md](../../CRYPTO.md#release-freshness), [VALIDATION.md](../../VALIDATION.md#field-names),
   [CRYPTO.md](../../CRYPTO.md#verification-failures),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),
