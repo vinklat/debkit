@@ -231,7 +231,7 @@ class RepoRW(Repo):
 
         Args:
             root_release: The source's root Release, which the sync copies, without the indices it
-                deletes; the own one may be older than the held indices.
+                selects or deletes; the own one may be older than the held indices.
             slots: Index head -> the archs whose index to read, `SOURCE_ARCH` included.
 
         Raises:

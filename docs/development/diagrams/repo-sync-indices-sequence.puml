@@ -35,7 +35,7 @@ Src -> Tgt: shared_root(listing): load every other dists/<dist>/ unverified
 note right: a payload removal keeps what another dist claims;\none that does not load limits deletion to the own dists/<dist>/;\na payload another dist pins is overwritten only with the bytes it holds
 
 opt a held payload is still to delete
-  Src -> Tgt: kept_payloads(source Release without the dropped indices,\n_kept_slots(held - dropped))
+  Src -> Tgt: kept_payloads(source Release without the selected and dropped\nindices, _kept_slots(held - dropped - selected))
   Tgt -> TStor: read each held unselected index the sync keeps\nand the source's Release lists, digests unchecked
   Tgt --> Src: their payloads, kept
   note right: one that does not load keeps none and logs a warning

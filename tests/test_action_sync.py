@@ -2797,6 +2797,39 @@ def test_sync_keeps_a_payload_the_kept_form_of_a_partly_deleted_index_lists(
     assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == {f"{_PREFIX}/{xz}"}
 
 
+def test_sync_deletes_a_payload_only_the_old_copy_of_a_selected_index_lists(
+    tmp_path: Path,
+) -> None:
+    """A sync selects `binary-all` without parsing it, so the old copy it replaces kept an outdated
+    `all` package, and `check` reported the orphan."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    key = "main/binary-all/Packages.gz"
+    old, new = ("core", "data"), ("core",)
+    _write_data(src, _OLDER, _data_index("amd64", *old), {key: _data_index("all", *old)})
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    _write_data(src, _NEWER, _data_index("amd64", *new), {key: _data_index("all", *new)})
+
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == {_DATA}
+    assert (tgt / _PREFIX / key).read_bytes() == _data_index("all", *new)
+    assert _check_action(StorageFS(str(tgt))).check() is True
+
+
+def test_sync_leaves_a_payload_it_kept_once_the_unselected_index_changes(tmp_path: Path) -> None:
+    """No index the sync selects names the package any more, so only `check --fix` deletes it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    key = "main/binary-arm64/Packages.gz"
+    listed, dropped = _data_index("arm64"), _data_index("arm64", "core")
+    _write_data(src, _OLDER, _data_index("amd64", "core", "data"), {key: listed})
+    _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "arm64")).sync()
+    _write_data(src, _NEWER, _data_index("amd64", "core"), {key: listed})
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == set()
+
+    _write_data(src, "Sun, 01 Nov 2026 00:00:00 UTC", _data_index("amd64", "core"), {key: dropped})
+
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == {f"{_PREFIX}/{key}"}
+    assert (tgt / _DATA).exists()
+
+
 def test_sync_reads_no_unselected_index_without_a_payload_to_delete(tmp_path: Path) -> None:
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     key, index = "main/binary-arm64/Packages.gz", _data_index("arm64")

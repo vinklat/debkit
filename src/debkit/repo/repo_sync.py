@@ -149,7 +149,12 @@ class RepoSync(Repo):
                 or not diff.is_empty()
             )
             copy_list, delete_list = self._plan_payloads(
-                diff, target_repo, existing_files, dropped_indices, can_list=can_list
+                diff,
+                target_repo,
+                existing_files,
+                # a selected index the load did not parse, as `binary-all`, may be replaced
+                existing_files - dropped_indices - indices.keys(),
+                can_list=can_list,
             )
 
         logger.info("     indices: %d objects", len(indices))
@@ -280,7 +285,7 @@ class RepoSync(Repo):
         reads an index it does not list -> [VALIDATION.md](VALIDATION.md#index-loading).
 
         Args:
-            kept_files: Paths the target holds, without the indices the sync deletes.
+            kept_files: Paths the target holds, without the indices the sync selects or deletes.
 
         Returns:
             Index head -> its archs, `SOURCE_ARCH` included; none for a flat layout.
@@ -302,7 +307,7 @@ class RepoSync(Repo):
         diff: RepoDiff,
         target_repo: RepoRW,
         existing_files: set[str],
-        dropped_indices: set[str],
+        kept_files: set[str],
         *,
         can_list: bool,
     ) -> tuple[list[str], list[str]]:
@@ -312,7 +317,7 @@ class RepoSync(Repo):
             diff: This repo against the target.
             target_repo: The target repo to sync with.
             existing_files: Paths the target listing returned.
-            dropped_indices: Held indices the sync deletes, from `_dropped_indices()`.
+            kept_files: Those of them that are no index the sync selects or deletes.
             can_list: Whether `existing_files` is a real listing of the target.
 
         Returns:
@@ -360,13 +365,13 @@ class RepoSync(Repo):
         remove_pkg_files &= existing_files
         # an unselected index the sync keeps can still list one; reading it is worth it only then
         if remove_pkg_files:
-            slots = self._kept_slots(existing_files - dropped_indices)
-            # a form the sync deletes is still held here, and a load could prefer it to a kept one
+            slots = self._kept_slots(kept_files)
+            # a form the sync replaces or deletes is still held here, and a load could prefer it
             kept_release = copy(self.release)
             kept_release.digests = {
                 key: digests
                 for key, digests in self.release.digests.items()
-                if self.params.indices_path(key) not in dropped_indices
+                if self.params.indices_path(key) in kept_files
             }
             remove_pkg_files -= target_repo.kept_payloads(kept_release, slots)
 
