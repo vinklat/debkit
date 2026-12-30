@@ -731,14 +731,33 @@ def test_sync_updates_a_held_package_whose_flat_release_digest_changed(
     assert _sync_copies(after) == []
 
 
-def test_sync_reads_no_held_package_both_flat_releases_record_alike(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_sync_updates_a_held_package_whose_flat_release_entry_was_dropped(tmp_path: Path) -> None:
+    """Regression: the stanza decides again, but no diff names it, so the held bytes failed it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    foo = "foo_1_amd64.deb"
+    write_flat(src, date=_OLDER, indices={foo: payload_bytes("2")})
+    _flat_fs_action(src, tgt, "/").sync()
+    assert (tgt / foo).read_bytes() == payload_bytes("2")
+
+    write_flat(src, date=_NEWER)
+    _flat_fs_action(src, tgt, "/").sync()
+
+    assert (tgt / foo).read_bytes() == payload_bytes("1")
+    after = _flat_fs_action(src, tgt, "/")
+    after.target_repo.load(IndexLoad.STRICT)
+    assert after.target_repo.verify_payloads(fix=False).failed == 0
+    assert _sync_copies(after) == []
+
+
+@pytest.mark.parametrize("still_listed", [True, False], ids=["both-list", "entry-dropped"])
+def test_sync_reads_no_held_package_whose_flat_release_records_agree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, still_listed: bool
 ) -> None:
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     foo = "foo_1_amd64.deb"
     write_flat(src, date=_OLDER, indices={foo: payload_bytes("1")})
     _flat_fs_action(src, tgt, "/").sync()
-    write_flat(src, date=_NEWER, indices={foo: payload_bytes("1")})
+    write_flat(src, date=_NEWER, indices={foo: payload_bytes("1")} if still_listed else None)
     action = _flat_fs_action(src, tgt, "/")
     asked: list[str] = []
     agrees = action.target_repo.metadata_agrees

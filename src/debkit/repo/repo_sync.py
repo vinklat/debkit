@@ -21,6 +21,7 @@ from debkit.repo.shared_root import SharedRoot
 
 if TYPE_CHECKING:
     from debkit.repo.package import Package
+    from debkit.repo.release import Release
     from debkit.repo.repo_diff import RepoDiff
     from debkit.repo.repo_rw import RepoRW
 
@@ -264,13 +265,17 @@ class RepoSync(Repo):
             -> [VALIDATION.md](VALIDATION.md#index-selection).
         """
         all_pkg_files = self._payload_files()
-        listed = self._listed_payloads(all_pkg_files)
+        listed = self._listed_payloads(self.release, all_pkg_files)
+        # once the source's Release drops an entry, the stanza decides verification again
+        unlisted = self._listed_payloads(target_repo.release, all_pkg_files).keys() - listed.keys()
+        relisted = [pkg for pkg in self.get_packages() if str(pkg) in unlisted] if unlisted else []
+        source_digests = self._source_digests(diff.get_pkgs_to_copy() + relisted) | listed
         copy_pkg_files = diff.get_filenames_to_copy() & all_pkg_files
-        # its stanza can stay the same while the Release records other bytes
+        # its stanza can stay the same while either Release records other bytes
         copy_pkg_files |= {
             path
-            for path, digests in listed.items()
-            if not target_repo.release_agrees(path, digests)
+            for path in listed.keys() | unlisted
+            if not target_repo.release_agrees(path, source_digests[path])
         }
         # a vanished stanza naming an index must not delete what the index set keeps, and a
         # payload dropped from one arch index stays while another source index lists it
@@ -281,7 +286,6 @@ class RepoSync(Repo):
 
         # missing packages a previous failed sync left; an unlisted target proves none
         repair_files = all_pkg_files - copy_pkg_files - existing_files if can_list else set()
-        source_digests = self._source_digests(diff.get_pkgs_to_copy()) | listed
         copy_pkg_files = self._reduce_copies(
             source_digests, copy_pkg_files, target_repo, existing_files
         )
@@ -304,13 +308,15 @@ class RepoSync(Repo):
 
         return sorted(copy_pkg_files | repair_files), sorted(remove_pkg_files)
 
-    def _listed_payloads(self, payloads: set[str]) -> dict[str, dict[str, str]]:
-        """Map each payload the root Release lists to the digests it records.
+    @staticmethod
+    def _listed_payloads(release: Release, payloads: set[str]) -> dict[str, dict[str, str]]:
+        """Map each payload a root Release lists to the digests it records.
 
         Only a flat Release lists one. Verification reads these digests and not the stanza's
         -> [CRYPTO.md](CRYPTO.md#verification-order), so they decide the copy too.
 
         Args:
+            release: The root Release of this repo or of the target.
             payloads: Every payload path of this repo.
 
         Returns:
@@ -318,16 +324,17 @@ class RepoSync(Repo):
         """
         return {
             entry.path: entry.digests
-            for entry in self.release.listed_indices()
+            for entry in release.listed_indices()
             if entry.path in payloads
         }
 
     @staticmethod
     def _source_digests(packages: list[Package]) -> dict[str, dict[str, str]]:
-        """Map each payload a diff copies to the digests the source records for it.
+        """Map each payload a sync may copy to the digests its source stanzas record.
 
         Args:
-            packages: Packages the diff copies, one per index naming them.
+            packages: Packages the diff copies, one per index naming them, then those only the
+                target's Release lists.
 
         Returns:
             Payload path -> the digests of its first-seen package; differing digests from

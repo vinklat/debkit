@@ -70,7 +70,8 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
   applies → [VALIDATION.md](../../VALIDATION.md#object-sizes).
 - A payload that several source indices list with different digests is copied against the digests of
   the first package the diff copies for it (added before updated), unless a flat `Release` lists the
-  payload: with digests checked, its digest then decides, even when no stanza changed →
+  payload: with digests checked, its digest then decides, even when no stanza changed. Once the
+  source's `Release` drops an entry the target's still holds, the stanza decides again →
   [VALIDATION.md](../../VALIDATION.md#index-selection). Planning warns once per payload in each
   pass, capped at `LINES_MAX` lines and then counted → [STYLE.md](../../STYLE.md#logging).
 - Corrupted target indices reset the target, and the sync proceeds →

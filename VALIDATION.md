@@ -185,6 +185,7 @@ never probed.
 | Payload naming an index effect | The rules above alone decide whether that path is copied or deleted, so selection cannot disagree with the payload copy → [CRYPTO.md](CRYPTO.md#verification-order) | — |
 | Payload a flat Release lists | In a flat layout, the digest the source's root Release lists for a payload, not its stanza's, decides whether a sync replaces a held copy, as it decides verification → [CRYPTO.md](CRYPTO.md#verification-order) | — |
 | Payload both flat Releases list alike | One the target's root Release records alike is not checked, unless its stanza is new or changed | — |
+| Payload only the target's flat Release lists | The source's stanza decides, as it decides verification once the entry is gone; one that agrees with the target's entry is not checked, unless it is new or changed → [CRYPTO.md](CRYPTO.md#verification-order) | — |
 | Held payload under `--skip-verify` | A sync replaces no held payload, whatever its stanza or the Release records; `--verify-existing` on a later run without the flag finds an outdated one | — |
 | Payload spelled like an index key | A stanza `Filename` outside the layout that only reads like a listed key, as `main/dep11/icons-64x64.tar.gz` at the storage root, is a payload | — |
 | Payload naming a root Release file | A stanza `Filename` naming the root `Release`, `InRelease`, or `Release.gpg`, as a flat repository's can, names no package file → [Filename safety](#filename-safety); the root Release file rows above decide its copy and deletion | — |
