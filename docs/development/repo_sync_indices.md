@@ -233,7 +233,9 @@ refuses a loaded index past its recorded `Size` at the source load, before any c
 holds, and the check that reads one as an orphan; `tests/test_params.py` covers
 `is_own_tree_payload` and pins the nested-dist deviation, `tests/test_packages.py` and
 `tests/test_sources.py` the own-tree exemption and its `Sources` refusal, and
-`tests/test_action_sync.py` mirroring, keeping, and deleting own-tree payloads;
+`tests/test_action_sync.py` mirroring, keeping, and deleting own-tree payloads, and for one only a
+per-arch `Release` lists also the check that reports it missing, the sync that then copies it, and
+its removal; `tests/test_repo.py` covers that its stanza, not that `Release`, verifies it;
 `tests/test_params.py` covers `is_package_file`, `tests/test_repo_rw.py` the remove and the check
 that leave a file alone that is no package, and `tests/test_action_sync.py` the sync that keeps such
 a file, unrelated files, and neighbours, the one that deletes a parsed index with its payloads, the
