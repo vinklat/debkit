@@ -2771,7 +2771,7 @@ def test_sync_keeps_a_dropped_payload_while_an_unselected_index_it_keeps_lists_i
 
     expected = {"changed": {_DATA, f"{_PREFIX}/{key}"}, "corrupt": {_DATA}}
     assert deleted == expected.get(case, set())
-    assert ("keeps no package" in caplog.text) is (case == "corrupt")
+    assert ("only it lists may be deleted" in caplog.text) is (case == "corrupt")
     if not deleted:
         assert _check_action(StorageFS(str(tgt)), archs=both).check() is True
 

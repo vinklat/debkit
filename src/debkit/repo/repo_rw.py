@@ -251,7 +251,8 @@ class RepoRW(Repo):
                     packages.load(root_release, head, arch)
                 except (PackagesException, PackageException) as exc:
                     logger.warning(
-                        "Unselected index of %s: %s keeps no package: %s",
+                        "Unselected index of %s: %s does not load; a dropped package only it "
+                        "lists may be deleted: %s",
                         quote_brief(head),
                         quote_brief(arch),
                         brief_error(exc),
