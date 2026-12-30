@@ -295,14 +295,16 @@ class RepoSync(Repo):
         all_pkg_files = self._payload_files()
         listed = self._listed_payloads(self.release, all_pkg_files)
         # once the source's Release drops an entry, the stanza decides verification again
-        unlisted = self._listed_payloads(target_repo.release, all_pkg_files).keys() - listed.keys()
-        relisted = [pkg for pkg in self.get_packages() if str(pkg) in unlisted] if unlisted else []
-        source_digests = self._source_digests(diff.get_pkgs_to_copy() + relisted) | listed
+        delisted = self._listed_payloads(target_repo.release, all_pkg_files).keys() - listed.keys()
+        delisted_pkgs = (
+            [pkg for pkg in self.get_packages() if str(pkg) in delisted] if delisted else []
+        )
+        source_digests = self._source_digests(diff.get_pkgs_to_copy() + delisted_pkgs) | listed
         copy_pkg_files = diff.get_filenames_to_copy() & all_pkg_files
         # its stanza can stay the same while either Release records other bytes
         copy_pkg_files |= {
             path
-            for path in listed.keys() | unlisted
+            for path in listed.keys() | delisted
             if not target_repo.release_agrees(path, source_digests[path])
         }
         # a vanished stanza naming an index must not delete what the index set keeps, and a
