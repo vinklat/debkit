@@ -1506,6 +1506,41 @@ def test_insert_drops_the_flat_release_entry_of_its_pool_key(tmp_path: Path, ind
     assert (root / key).read_bytes() == _FOO_REBUILT
 
 
+@pytest.mark.parametrize(
+    ("listed", "saved"),
+    [(_FOO_V1, True), (_FOO_REBUILT, False)],
+    ids=["other-bytes", "same-bytes"],
+)
+def test_insert_of_an_identical_package_saves_only_a_dropped_flat_release_entry(
+    tmp_path: Path, listed: bytes, saved: bool
+) -> None:
+    """Regression: the diff was empty, so the dropped entry stayed in the stored Release."""
+    deb = "foo_1.0_amd64.deb"
+    key = pool_path("main", "foo", deb)
+    root = tmp_path / "repo"
+    write_flat(root)
+    incoming = tmp_path / "in"
+    incoming.mkdir()
+    (incoming / deb).write_bytes(_FOO_REBUILT)
+    target = ["--target-url", f"fs://{root} /", "--skip-verify-gpg"]
+    upload = ["--deb-filename", deb, "--incoming-url", f"fs://{incoming}"]
+    ActionInsert(parse_cli([*target, "insert", *upload])).insert()
+    release = root / "Release"
+    entry = f" {hashlib.sha256(listed).hexdigest()} {len(listed)} {key}\n"
+    before = release.read_text().replace("SHA256:\n", f"SHA256:\n{entry}")
+    release.write_text(before)
+    (root / key).unlink()
+
+    ActionInsert(parse_cli([*target, "insert", *upload])).insert()
+
+    assert (release.read_text() != before) is saved
+    params = RepoParams("/", verify_gpg=False)
+    params.is_flat = True
+    repo = RepoRW(StorageFS(str(root)), params)
+    repo.load()
+    assert repo.check(fix=True) == CheckReport([], [], 0, 0)
+
+
 def test_insert_refuses_two_arch_builds_under_one_upload_name(tmp_path: Path) -> None:
     """The pool key takes the upload file name, so `foo.deb` for two arches is one key."""
     arm = make_deb(b"Package: foo\nVersion: 1.0\nArchitecture: arm64\n")

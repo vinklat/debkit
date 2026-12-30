@@ -76,8 +76,8 @@ class CheckReport(NamedTuple):
 class RepoRW(Repo):
     """A `Repo` that inserts, removes, checks, and saves.
 
-    Whether anything changed is the caller's diff against a snapshot; `save` writes only the
-    containers that changed, then the root Release that lists them.
+    Whether anything changed is the caller's diff against a snapshot, or a root Release marked
+    modified; `save` writes only the containers that changed, then the root Release that lists them.
     """
 
     def setup(self, fields: Mapping[str, str] | None = None) -> None:
@@ -300,7 +300,8 @@ class RepoRW(Repo):
         """Add deb package object to the repo, starting an index that is not loaded.
 
         The save replaces a held index that was not loaded, and its packages are lost, so a
-        caller calls `load_unloaded` first. A flat Release's entry for the package file is dropped
+        caller calls `load_unloaded` first. A flat Release's entry that records other bytes for the
+        package file is dropped, which marks the Release modified
         -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
         Args:
@@ -312,9 +313,11 @@ class RepoRW(Repo):
         path = str(package)
         key = self.params.release_key(path)
         # a path outside the layout can read like a key of another file
-        if key in self.release.digests and self.params.indices_path(key) == path:
+        listed = key in self.release.digests and self.params.indices_path(key) == path
+        if listed and not self.release.verify_digests(key, package.get_digests()):
             logger.info("Unlist %s: inserted anew.", quote_brief(key))
             del self.release.digests[key]
+            self.release.modified = True
 
     def transfer_from(
         self,

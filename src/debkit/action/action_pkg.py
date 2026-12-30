@@ -159,7 +159,9 @@ class ActionPkgWrite(Action, ABC):
             The diff, for the command's output.
         """
         ret_diff = self.target_repo.diff(target_before)
-        if not ret_diff.is_empty():
+        # an identical package can still drop a stale Release entry, which no diff shows
+        # -> [VALIDATION.md](VALIDATION.md#filename-safety)
+        if not ret_diff.is_empty() or self.target_repo.release.modified:
             self.target_repo.save()
         return ret_diff
 

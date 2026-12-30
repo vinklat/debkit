@@ -61,11 +61,11 @@ is in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
   the `.changes` digest check, read through once before it, and an identical upload passes →
   [VALIDATION.md](../../VALIDATION.md#filename-safety).
 - A flat root `Release` can still list the pool key of a file that `remove` or `check --fix`
-  deleted; `RepoRW.insert_pkg()` drops that entry, or `check` would refuse the new bytes →
-  [VALIDATION.md](../../VALIDATION.md#filename-safety).
+  deleted; `RepoRW.insert_pkg()` drops one that records other bytes, or `check` would refuse the new
+  bytes → [VALIDATION.md](../../VALIDATION.md#filename-safety).
 - `transfer_from` is the only path that writes package content; index files (`Packages`, `Release`,
-  and its signatures) are emitted by `target.save()` only when the diff is non-empty →
-  [CRYPTO.md](../../CRYPTO.md#gpg).
+  and its signatures) are emitted by `target.save()` only when the diff is non-empty or a flat
+  `Release` entry was dropped → [CRYPTO.md](../../CRYPTO.md#gpg).
 - `target.save()` leaves no root Release entry describing the old content of an index it changed: it
   may refresh or unlist the entry of a form it does not write, and an unlisted file stays in storage
   → [VALIDATION.md](../../VALIDATION.md#repository-index-paths).
