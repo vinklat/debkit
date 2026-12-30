@@ -2140,7 +2140,7 @@ def test_payload_the_release_owns_is_reported_once_per_run(
         src.build_sync_lists(tgt)
         src.build_sync_lists(tgt)
 
-    reports = [r for r in caplog.records if "named by a Release digest block" in r.message]
+    reports = [r for r in caplog.records if "named by the root Release" in r.message]
     assert len(reports) == 1
 
 
@@ -2163,7 +2163,7 @@ def test_build_sync_lists_caps_the_release_owned_payload_warnings_once_per_repos
         src.build_sync_lists(tgt)
         src.build_sync_lists(tgt)
 
-    assert caplog.text.count("named by a Release digest block") == LINES_MAX
+    assert caplog.text.count("named by the root Release") == LINES_MAX
     assert [m for m in caplog.messages if "not logged" in m] == [
         not_logged(2, "non-package paths in indices")
     ]

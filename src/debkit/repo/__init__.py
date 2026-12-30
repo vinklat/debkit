@@ -403,7 +403,7 @@ class Repo:
             filename: The name of the file.
 
         Returns:
-            Every record listing the file; empty when none does.
+            Every record that may verify the file; empty when none may.
         """
         release_key = self.params.release_key(filename)
 
@@ -416,14 +416,14 @@ class Repo:
             fetched = self.release.root_digests.get(release_key)
             return [] if fetched is None else [fetched]
 
-        # a package index is remote metadata, so a stanza naming a path the signed root Release
-        # also covers would define that path's content instead of the GPG-rooted Release.
-        # The root Release owns every key inside its digest block, keyed by the path it lists, and
-        # any block listing that key may verify it; a key only a per-arch Release lists is no index
-        # -> `only_payloads`. `release_key` returns a path outside the layout as is, so one spelled
-        # like a key is told apart -> [CRYPTO.md](CRYPTO.md#verification-order)
-        listed = release_key in self.release.digests
-        if listed and self.params.indices_path(release_key) == filename:
+        # a stanza is remote metadata, so a path the root Release lists, an index or a flat package,
+        # is never left to one -> [CRYPTO.md](CRYPTO.md#verification-order). A path outside the
+        # layout can read like a key of another file, so the key's storage path is compared too
+        listed = (
+            release_key in self.release.digests
+            and self.params.indices_path(release_key) == filename
+        )
+        if listed:
             return [
                 release.digests[release_key]
                 for release in self._release_blocks()
@@ -613,7 +613,7 @@ class Repo:
                 key = self.params.release_key(path)
                 # a payload outside the layout may be spelled like the key of an index
                 if key in index_keys and self.params.indices_path(key) == path:
-                    reason = "is named by a Release digest block"
+                    reason = "is named by the root Release"
                 elif not is_package_file(path):
                     reason = "has no package file suffix"
                 else:
