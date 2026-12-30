@@ -874,20 +874,21 @@ class RootRelease(Release):
         self.fields["Components"] = " ".join(dict.fromkeys([*listed, *names]))
 
     def merge_architectures(self, names: Iterable[str]) -> None:
-        """Append `names` to the field that selects the architectures, keeping every token.
+        """Append `names` to the field that declares the architectures, keeping every token.
 
-        That is `Architectures`, else a singular `Architecture` that keeps a token. A Release
-        where neither selects is left so: its listed indices decide, and a new field would hide
-        those it does not name -> [VALIDATION.md](VALIDATION.md#repository-index-paths).
+        That is `Architectures` with a token, else a singular `Architecture` that keeps one. A
+        Release without either is left so: apt then reads every listed index, and a first token
+        would hide the others -> [VALIDATION.md](VALIDATION.md#repository-index-paths).
 
         Args:
             names: The architecture names to list, under the token rule.
         """
         declared = self.arch_tokens()
-        if declared.field is None or not (declared.kept or declared.field == "Architectures"):
+        if declared.field is None:
             return
         listed = self.fields[declared.field].split()
-        self.fields[declared.field] = " ".join(dict.fromkeys([*listed, *names]))
+        if declared.kept or (declared.field == "Architectures" and listed):
+            self.fields[declared.field] = " ".join(dict.fromkeys([*listed, *names]))
 
     @property
     def signature_mode(self) -> SignatureMode:

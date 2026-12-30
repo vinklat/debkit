@@ -89,8 +89,8 @@ Built by `RepoParams.indices_path()` from the layout prefix, component, and inne
 | Missing Components field | A componented repository whose source string names no components and whose root Release has no `Components` field selects the flat slot `/`, logged as a warning; components the source string names read no field and log nothing. |
 | Flat Components field | A new flat repository is set up without `Components`; a save never rewrites the field, so a loaded one is kept. |
 | Componented Components field | A save keeps every token the loaded field lists, in order, even one the load did not select or dropped, and appends each component the source string names or `insert` adds to that the field does not list, even one with no index. |
-| Architectures field | A save keeps every token of the field that selects, `Architectures`, else an `Architecture` that keeps a token, and appends each loaded architecture it lacks, as one `insert` adds; never `source` or `all`. |
-| Missing Architectures field | A save adds none where neither field selects, since it would hide the listed indices that do → [Architectures](#architectures). |
+| Architectures field | A save keeps every token of `Architectures`, or without that field of an `Architecture` that keeps a token, and appends each loaded architecture it lacks, as one `insert` adds; never `source` or `all`. |
+| No declared architecture | A save leaves a missing or empty `Architectures` so, unless the `Architecture` above stands in for a missing one: apt then reads every listed index, and a first token would hide the others. |
 | Flat pool key | `--component` still names the pool key of a flat insert → [Filename safety](#filename-safety). |
 | Flat index | Every arch slot of a flat component shares one `Packages` container, and one `Sources` container, since the layout names one file whatever the arch; it is saved once. |
 | Flat index report | `stats` and `dump` report a flat arch slot as its arch and `all` packages, as a componented `binary-<arch>/` index lists them. |

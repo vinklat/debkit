@@ -1693,6 +1693,23 @@ def test_insert_declares_its_architecture_so_other_commands_read_the_index(
     assert not deb.exists()
 
 
+def test_insert_leaves_an_empty_architectures_field_so_the_other_indices_stay_read(
+    tmp_path: Path,
+) -> None:
+    """Regression: the field then named the new architecture alone, which hid `binary-all`."""
+    root = tmp_path / "repo"
+    write_dist(root, indices={_ALL_KEY: _OLD_INDEX})
+    _declare(root, "Architectures:\n")
+
+    _staged_new(tmp_path, component="main", arch="riscv64").insert()
+
+    params = RepoParams("bookworm", ["main"], ["amd64", "riscv64"], verify_gpg=False)
+    repo = RepoRW(StorageFS(str(root)), params)
+    repo.load()
+    assert repo.release.fields["Architectures"] == ""
+    assert list(repo.components["main"].packages) == ["amd64", "riscv64", "all"]
+
+
 def test_insert_declares_a_new_architecture_of_a_flat_repository(tmp_path: Path) -> None:
     root, incoming = tmp_path / "repo", tmp_path / "in"
     write_flat(root)
