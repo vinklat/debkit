@@ -300,7 +300,8 @@ class RepoRW(Repo):
         """Add deb package object to the repo, starting an index that is not loaded.
 
         The save replaces a held index that was not loaded, and its packages are lost, so a
-        caller calls `load_unloaded` first.
+        caller calls `load_unloaded` first. A flat Release's entry for the package file is dropped
+        -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
         Args:
             component_name: The name of the component.
@@ -308,6 +309,12 @@ class RepoRW(Repo):
             package: The Package object to insert.
         """
         self._component_for_insert(component_name).insert_pkg(arch, package)
+        path = str(package)
+        key = self.params.release_key(path)
+        # a path outside the layout can read like a key of another file
+        if key in self.release.digests and self.params.indices_path(key) == path:
+            logger.info("Unlist %s: inserted anew.", quote_brief(key))
+            del self.release.digests[key]
 
     def transfer_from(
         self,
