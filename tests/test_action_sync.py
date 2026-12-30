@@ -1095,7 +1095,12 @@ def test_sync_deletes_a_form_of_a_parsed_index_only_the_source_lists(
     action = _fs_action(StorageFS(str(src)), tgt, components=("main", "contrib"))
     action.source_repo.params.components = ["main"]
 
-    assert _sync_deletes(action, tgt) == {
+    with patch.object(action.target_repo, "held_digests") as held_digests:
+        deleted = _sync_deletes(action, tgt)
+
+    # an index already dropped is not read to learn whether it is stale
+    held_digests.assert_not_called()
+    assert deleted == {
         payload_path("con", "1", "contrib"),
         f"{_PREFIX}/{contrib}/Packages.gz",
         f"{_PREFIX}/{contrib}/{form}",

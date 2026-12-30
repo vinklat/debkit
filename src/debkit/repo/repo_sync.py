@@ -198,7 +198,8 @@ class RepoSync(Repo):
         # source's selection alone, unless only the target parsed it
         dropped = own_indices - set(indices) - source_listed
         dropped |= self._unsourced_indices(target_repo) & (existing_files - set(indices))
-        dropped |= self._stale_indices(indices, target_repo, existing_files)
+        # an index already dropped is not read again to learn whether it is stale
+        dropped |= self._stale_indices(indices, target_repo, existing_files - dropped)
         # a path the old target Release listed as an index can be a source payload now; the
         # package scan is worth it only when something is left to delete
         return dropped - self._payload_files() if dropped else dropped
@@ -255,7 +256,7 @@ class RepoSync(Repo):
         Args:
             indices: Every index path the index set holds.
             target_repo: The target repo to sync with.
-            existing_files: Paths the target listing returned.
+            existing_files: Held paths the sync does not already delete.
 
         Returns:
             The unselected index paths the source Release lists with digests the held bytes fail.
