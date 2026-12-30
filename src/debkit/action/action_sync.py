@@ -98,6 +98,7 @@ def _refuse_other_dist(source_url: str, target_url: str) -> None:
 
     Raises:
         ActionException: The two place their root Release at different paths.
+        RepoParamsException: A deb source is invalid.
     """
     paths = set()
     for url in (source_url, target_url):
@@ -131,8 +132,8 @@ class ActionSync(Action):
 
         Raises:
             ActionException: An `--architectures` token is not an architecture name, or the source
-                and target name different dists; refused before any storage is opened, so no
-                target path or bucket is created.
+                and target differ in dist or in layout; refused before any storage is opened, so
+                no target path or bucket is created.
             RepoParamsException: A deb source or its URL is invalid.
         """
         archs, indices_exclude = _selection(pars)
