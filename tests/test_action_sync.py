@@ -2602,7 +2602,8 @@ def test_sync_keeps_a_held_file_an_unsafe_listed_key_names(
 def test_sync_deletes_an_unselected_index_listed_with_md5_alone(
     tmp_path: Path, verify_digests: bool
 ) -> None:
-    """MD5 alone never makes a match, so a verified load of the mirror would refuse the index."""
+    """MD5 alone never makes a match, so a verified load of the mirror would refuse the index, and
+    the sync deletes it without reading it."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     _write_two_archs(src, "1", _OLDER)
     release = src / _PREFIX / "Release"
@@ -2619,8 +2620,11 @@ def test_sync_deletes_an_unselected_index_listed_with_md5_alone(
     _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "armhf"), verify_digests=False).sync()
     assert (tgt / _PREFIX / "main/binary-armhf/Packages.gz").exists()
 
-    _fs_action(StorageFS(str(src)), tgt, verify_digests=verify_digests).sync()
+    sync = _fs_action(StorageFS(str(src)), tgt, verify_digests=verify_digests)
+    with patch.object(sync.target_repo, "held_digests") as held_digests:
+        sync.sync()
 
+    held_digests.assert_not_called()
     assert not any("binary-armhf" in path for path in _objects(tgt))
     RepoRW(StorageFS(str(tgt)), RepoParams("bookworm", ["main"])).load()
 

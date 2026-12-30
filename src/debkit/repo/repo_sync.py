@@ -14,7 +14,7 @@ from txstore import StorageException, StorageNotFoundException, compare_digests
 
 from debkit._escape import brief_error, quote_brief
 from debkit.repo import IndexTarget, Repo
-from debkit.repo.hashes import ChecksumException, refuse_past_recorded_size
+from debkit.repo.hashes import ChecksumException, has_sha, refuse_past_recorded_size
 from debkit.repo.log_cap import CappedLines, named_first
 from debkit.repo.packages import plain_form
 from debkit.repo.shared_root import SharedRoot
@@ -264,7 +264,11 @@ class RepoSync(Repo):
             and self._index_path_is_safe(entry)
             and self.params.is_index_key(entry.key)
             and not target_repo.release_agrees(entry.path, entry.digests)
-            and not compare_digests(entry.digests, target_repo.held_digests(entry.path) or {})
+            # without a SHA digest no held bytes match, so they are not read
+            and not (
+                has_sha(entry.digests)
+                and compare_digests(entry.digests, target_repo.held_digests(entry.path) or {})
+            )
         }
 
     def _plan_payloads(
