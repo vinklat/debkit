@@ -2002,14 +2002,14 @@ def test_build_sync_lists_keeps_debian_installer_objects_the_target_holds() -> N
 
 def test_build_sync_lists_skips_a_payload_the_release_owns() -> None:
     """A stanza naming a dropped index must not smuggle it in as a package."""
-    index = _entry("main/dep11/icons-64x64.tar.gz")
+    index = _entry("main/binary-amd64/foo_1_amd64.deb")
     rogue = make_package(index.path)
     src, tgt = _two_repos(
         src_components={"main": {"amd64": [rogue]}},
         tgt_components={"main": {"amd64": []}},
         tgt_list=list(INDICES),
         listed=[index],
-        indices_exclude=["main/dep11/*"],
+        indices_exclude=["*.deb"],
     )
 
     copy_list, _, _ = src.build_sync_lists(tgt)
@@ -2019,7 +2019,7 @@ def test_build_sync_lists_skips_a_payload_the_release_owns() -> None:
 
 def test_build_sync_lists_skips_a_payload_a_component_release_owns() -> None:
     """A component Release owns its keys as the root does, so its block counts too."""
-    index = _entry("main/dep11/icons-64x64.tar.gz")
+    index = _entry("main/binary-amd64/foo_1_amd64.deb")
     rogue = make_package(index.path)
     src, tgt = _two_repos(
         src_components={"main": {"amd64": [rogue]}},
@@ -2035,7 +2035,7 @@ def test_build_sync_lists_skips_a_payload_a_component_release_owns() -> None:
 
 def test_build_sync_lists_keeps_a_held_payload_the_release_owns() -> None:
     """The index set decides the unselected index, so a stanza naming it deletes nothing."""
-    index = _entry("main/dep11/icons-64x64.tar.gz")
+    index = _entry("main/binary-amd64/foo_1_amd64.deb")
     rogue = make_package(index.path)
     older = make_package(index.path, SHA256="b" * 64)
     src, tgt = _two_repos(
@@ -2044,7 +2044,7 @@ def test_build_sync_lists_keeps_a_held_payload_the_release_owns() -> None:
         tgt_list=[index.path, *INDICES],
         listed=[index],
         tgt_listed=[index],
-        indices_exclude=["main/dep11/*"],
+        indices_exclude=["*.deb"],
         same_hash=True,
     )
 
@@ -2056,7 +2056,7 @@ def test_build_sync_lists_keeps_a_held_payload_the_release_owns() -> None:
 
 def test_build_sync_lists_keeps_a_selected_index_a_vanished_target_stanza_named() -> None:
     """The index set keeps a selected index, so removing the stanza must not delete it."""
-    index = _entry("main/dep11/icons-64x64.tar.gz")
+    index = _entry("main/binary-amd64/foo_1_amd64.deb")
     rogue = make_package(index.path)
     src, tgt = _two_repos(
         src_components={"main": {"amd64": []}},
@@ -2073,7 +2073,7 @@ def test_build_sync_lists_keeps_a_selected_index_a_vanished_target_stanza_named(
 
 def test_build_sync_lists_keeps_an_unselected_index_a_vanished_target_stanza_named() -> None:
     """A vanished stanza is no reason to delete an index the source Release still lists."""
-    index = _entry("main/dep11/icons-64x64.tar.gz")
+    index = _entry("main/binary-amd64/foo_1_amd64.deb")
     rogue = make_package(index.path)
     src, tgt = _two_repos(
         src_components={"main": {"amd64": []}},
@@ -2081,7 +2081,7 @@ def test_build_sync_lists_keeps_an_unselected_index_a_vanished_target_stanza_nam
         tgt_list=[index.path, *INDICES],
         listed=[index],
         tgt_listed=[index],
-        indices_exclude=["main/dep11/*"],
+        indices_exclude=["*.deb"],
     )
 
     copy_list, delete_list, _ = src.build_sync_lists(tgt)

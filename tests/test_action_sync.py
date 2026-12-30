@@ -1170,6 +1170,35 @@ def test_sync_keeps_an_excluded_index_a_dropped_flat_stanza_named(
     assert _sync_deletes(action, tgt) == set()
 
 
+@pytest.mark.parametrize("lister", ["root", "per-arch"])
+def test_sync_copies_no_excluded_index_an_own_tree_stanza_names(
+    tmp_path: Path, lister: str
+) -> None:
+    """The stanza passed for a package, so the sync copied what the index set leaves out."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    # the one kind of path in the own tree a `Packages` load keeps
+    key, data = "main/binary-amd64/foo_1_amd64.deb", payload_bytes("1")
+    index_key, stanza = _packages_naming(f"{_PREFIX}/{key}", data)
+    block = f"SHA256:\n {hashlib.sha256(data).hexdigest()} {len(data)} {key}\n"
+    listing: dict[str, bytes | None] = (
+        {key: data}
+        if lister == "root"
+        else {
+            "main/binary-amd64/Release": f"Component: main\nArchitecture: amd64\n{block}".encode()
+        }
+    )
+    indices = {index_key: gzip.compress(stanza, mtime=0), **listing}
+    write_dist(src, date=_NEWER, detached_signature=True, indices=indices)
+    (src / _PREFIX / key).write_bytes(data)
+    action = _fs_action(StorageFS(str(src)), tgt)
+    action.source_repo.params.indices_exclude = ["*.deb"]
+
+    copied = _sync_copies(action)
+
+    assert f"{_PREFIX}/{index_key}" in copied
+    assert f"{_PREFIX}/{key}" not in copied
+
+
 _ICONS = "main/dep11/icons-64x64.tar.gz"
 
 
