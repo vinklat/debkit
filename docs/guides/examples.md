@@ -260,8 +260,8 @@ Source packages are mirrored only when you select the `source` architecture, whi
 debkit sync --architectures amd64,arm64,source
 ```
 
-You do not need to select `all`. Where apt reads a separate `binary-all` index, as in
-packages.microsoft.com, a sync copies the packages it lists too →
+Select `all` only for a repository that declares no other architecture. Elsewhere, where apt reads a
+separate `binary-all` index, as in packages.microsoft.com, a sync copies the packages it lists too →
 [VALIDATION.md](../../VALIDATION.md#architectures).
 
 Without `source` the source indices are skipped, like any unselected architecture. Selecting

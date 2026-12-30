@@ -114,9 +114,9 @@ filtered by selection rules and by what the source actually publishes.
   set plus the kept root Release tokens (`ReleaseSelection.declared.kept`), from the one selection
   `Repo._get_indices()` takes through `Repo._select()`, which logs its dropped tokens once per
   repository → [STYLE.md](../../STYLE.md#logging). A name part that merely looks like one, such as
-  `dep11/icons-64x64.tar.gz`, is left alone, and `all` is always selected. Where several known
-  architectures end at one token the longest owns it, so selecting `kfreebsd-amd64` keeps its
-  indices even while plain `amd64` is unselected →
+  `dep11/icons-64x64.tar.gz`, is left alone, and an `all` token never counts as unselected. Where
+  several known architectures end at one token the longest owns it, so selecting `kfreebsd-amd64`
+  keeps its indices even while plain `amd64` is unselected →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
 - `all` passes the selection without being a selected architecture. `Repo.load()` adds it to the
   architectures of a component whose `binary-all` index apt reads, so its packages join the package

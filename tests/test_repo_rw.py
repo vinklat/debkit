@@ -905,12 +905,15 @@ def test_load_unloaded_of_a_new_repository_reads_and_logs_nothing(
     assert caplog.messages == []
 
 
-def _write_binary_all(root: Path) -> tuple[Path, str]:
-    """Write a dist whose `binary-all` index, which apt reads, alone lists `data`."""
+def _write_binary_all(root: Path, index: bytes | None = None) -> tuple[Path, str]:
+    """Write a dist whose `binary-all` index, which apt reads, alone lists `data`.
+
+    `index` replaces the bytes of that index; the Release records whatever is written."""
     payload = "pool/main/d/data/data_1_all.deb"
     key = "main/binary-all/Packages.gz"
     stanza = f"Package: data\nVersion: 1\nArchitecture: all\nFilename: {payload}\nSize: 4\n"
-    write_dist(root, indices={key: gzip.compress(stanza.encode(), mtime=0)})
+    listing = gzip.compress(stanza.encode(), mtime=0)
+    write_dist(root, indices={key: listing if index is None else index})
     release = root / "dists/bookworm/Release"
     release.write_text(
         release.read_text().replace("Architectures: amd64\n", "Architectures: amd64 all\n")
@@ -925,6 +928,20 @@ def _binary_all_repo(root: Path) -> RepoRW:
     repo = RepoRW(StorageFS(str(root)), params)
     repo.load()
     return repo
+
+
+@pytest.mark.parametrize("mode", [IndexLoad.WRITABLE, IndexLoad.PURGE])
+def test_load_refuses_an_unreadable_binary_all_index_apt_reads(
+    tmp_path: Path, mode: IndexLoad
+) -> None:
+    """Skipped, its packages would read as orphans, which `check --fix` deletes."""
+    _write_binary_all(tmp_path, b"not gzip")
+    repo = RepoRW(
+        StorageFS(str(tmp_path)), RepoParams("bookworm", ["main"], ["amd64"], verify_gpg=False)
+    )
+
+    with pytest.raises(ComponentException, match="'all'.*Cannot decode indices"):
+        repo.load(mode)
 
 
 def test_insert_of_an_all_package_leaves_the_binary_all_index_unchanged(tmp_path: Path) -> None:
