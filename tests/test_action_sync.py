@@ -2729,13 +2729,13 @@ def _data_index(arch: str, *names: str) -> bytes:
     return gzip.compress(text.encode(), mtime=0)
 
 
-def _write_data(base: Path, date: str, amd64: bytes, other_key: str, other: bytes) -> None:
-    """Write bookworm with the `data` payload, an amd64 index, and one of another architecture."""
+def _write_data(base: Path, date: str, amd64: bytes, others: dict[str, bytes]) -> None:
+    """Write bookworm with the `data` payload, an amd64 index, and the `others`, key -> content."""
     write_dist(
         base,
         date=date,
         detached_signature=True,
-        indices={"main/binary-amd64/Packages.gz": amd64, other_key: other},
+        indices={"main/binary-amd64/Packages.gz": amd64, **others},
     )
     release = base / _PREFIX / "Release"
     release.write_bytes(
@@ -2758,13 +2758,13 @@ def test_sync_keeps_a_dropped_payload_while_an_unselected_index_it_keeps_lists_i
     key = "main/source/Sources.gz" if other == "source" else "main/binary-arm64/Packages.gz"
     both = ("amd64", other)
     index = _data_index(other)
-    _write_data(src, _OLDER, _data_index("amd64", "core", "data"), key, index)
+    _write_data(src, _OLDER, _data_index("amd64", "core", "data"), {key: index})
     _fs_action(StorageFS(str(src)), tgt, archs=both).sync()
     held = tgt / _PREFIX / key
     assert held.exists()
 
     changed = _data_index(other, "core") if case == "changed" else index
-    _write_data(src, _NEWER, _data_index("amd64", "core"), key, changed)
+    _write_data(src, _NEWER, _data_index("amd64", "core"), {key: changed})
     if case == "corrupt":
         held.write_bytes(b"not gzip")
     deleted = _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt)
@@ -2776,12 +2776,32 @@ def test_sync_keeps_a_dropped_payload_while_an_unselected_index_it_keeps_lists_i
         assert _check_action(StorageFS(str(tgt)), archs=both).check() is True
 
 
+def test_sync_keeps_a_payload_the_kept_form_of_a_partly_deleted_index_lists(
+    tmp_path: Path,
+) -> None:
+    """The load prefers `.xz`, so it read the damaged copy the sync deletes, not the kept `.gz`."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    gz, xz = (f"main/binary-arm64/Packages.{form}" for form in ("gz", "xz"))
+    index = _data_index("arm64")
+    plain = gzip.decompress(index)
+    old = {gz: index, xz: lzma.compress(plain)}
+    _write_data(src, _OLDER, _data_index("amd64", "core", "data"), old)
+    _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "arm64")).sync()
+    (tgt / _PREFIX / xz).write_bytes(b"not xz")
+
+    new = {gz: index, xz: lzma.compress(plain, check=lzma.CHECK_CRC32)}
+    assert new[xz] != old[xz]
+    _write_data(src, _NEWER, _data_index("amd64", "core"), new)
+
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == {f"{_PREFIX}/{xz}"}
+
+
 def test_sync_reads_no_unselected_index_without_a_payload_to_delete(tmp_path: Path) -> None:
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     key, index = "main/binary-arm64/Packages.gz", _data_index("arm64")
-    _write_data(src, _OLDER, _data_index("amd64"), key, index)
+    _write_data(src, _OLDER, _data_index("amd64"), {key: index})
     _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "arm64")).sync()
-    _write_data(src, _NEWER, _data_index("amd64", "core", "data"), key, index)
+    _write_data(src, _NEWER, _data_index("amd64", "core", "data"), {key: index})
     sync = _fs_action(StorageFS(str(src)), tgt)
 
     with patch.object(sync.target_repo, "kept_payloads") as kept_payloads:

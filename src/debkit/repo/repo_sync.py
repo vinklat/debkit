@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Collection
+from copy import copy
 from typing import TYPE_CHECKING, NamedTuple
 
 from txstore import StorageException, StorageNotFoundException, compare_digests
@@ -360,7 +361,14 @@ class RepoSync(Repo):
         # an unselected index the sync keeps can still list one; reading it is worth it only then
         if remove_pkg_files:
             slots = self._kept_slots(existing_files - dropped_indices)
-            remove_pkg_files -= target_repo.kept_payloads(self.release, slots)
+            # a form the sync deletes is still held here, and a load could prefer it to a kept one
+            kept_release = copy(self.release)
+            kept_release.digests = {
+                key: digests
+                for key, digests in self.release.digests.items()
+                if self.params.indices_path(key) not in dropped_indices
+            }
+            remove_pkg_files -= target_repo.kept_payloads(kept_release, slots)
 
         logger.info(" source repo: %d packages (total)", len(all_pkg_files))
         logger.info("     to copy: %d packages", len(copy_pkg_files))
