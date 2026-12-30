@@ -32,6 +32,7 @@ names, own-tree payloads kept), [STYLE.md](../../STYLE.md#logging) (capped warni
 | Selection | `repo/index_selection.py` | `IndexSelection.selects()` applies the selection rules to one key; `ComponentNames` splits it into its component and the rest, which the structural rules read → [VALIDATION.md](../../VALIDATION.md#index-selection) |
 | Index set | `repo/__init__.py` | `Repo._get_indices()` takes one selection through `Repo._select()`, which logs what it dropped, and builds path → `IndexTarget` (expected digests, and whether a parse proved the path) |
 | Shared root | `repo/shared_root.py` | `shared_root_claims()` loads every other `dists/<dist>/`; `SharedRoot.deletable()` keeps what it claims, `SharedRoot.replaceable()` what it pins |
+| Unselected index payloads | `repo/repo_sync.py`, `repo/repo_rw.py` | `RepoSync._kept_slots()` picks the held indices the sync keeps; `RepoRW.kept_payloads()` reads what they list → [VALIDATION.md](../../VALIDATION.md#index-selection) |
 | Copy reduction | `repo/repo_sync.py` | `RepoSync._reduce_indices()` drops indices the target already holds unchanged |
 | Transfer skip | `repo/repo_sync.py` | `RepoSync.sync()` skips an unproven index whose transfer finds it missing at the source |
 | Transfer cap | `repo/__init__.py`, `repo/hashes.py`, `repo/repo_sync.py` | `Repo.max_recorded_size()` takes the largest `Size` its checked records list (`largest_recorded_size()`); `RepoSync._transfer_file` refuses past it via `refuse_past_recorded_size()` → [VALIDATION.md](../../VALIDATION.md#object-sizes) |
@@ -89,8 +90,9 @@ filtered by selection rules and by what the source actually publishes.
   [VALIDATION.md](../../VALIDATION.md#index-selection).
 - `RepoSync.build_sync_lists()` plans the dropped indices before the payloads: an unselected index
   the sync keeps can still list a payload the selected ones dropped. `RepoRW.kept_payloads()` reads
-  it by the source's Release, since the target's can be older than the bytes, and tolerates one that
-  does not load, where `remove` stops: a corrupt index nobody mirrors any more must not fail every
+  it by the source's Release, since the target's can be older than the bytes, and without the forms
+  the sync replaces or deletes, since a load could prefer one to the kept form. It tolerates one
+  that does not load, where `remove` stops: a corrupt index nobody mirrors any more must not block a
   sync → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - `Repo._get_indices()` keeps a selected index the source lists but does not publish, so its absence
   there never reads as a drop. A listed root Release file is no such index: a sync deletes a held
@@ -244,7 +246,8 @@ its removal; `tests/test_repo.py` covers that its stanza, not that `Release`, ve
 `tests/test_params.py` covers `is_package_file`, `tests/test_repo_rw.py` the remove and the check
 that leave a file alone that is no package, and `tests/test_action_sync.py` the sync that keeps such
 a file, unrelated files, and neighbours, the one that deletes a parsed index with its payloads, the
-one that deletes a stale index, `--indices-only`, and the orphans only `check --fix` purges →
+one that deletes a stale index, the ones that keep or delete a dropped payload an unselected index
+lists, `--indices-only`, and the orphans only `check --fix` purges →
 [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts

@@ -422,16 +422,17 @@ one, and checking any other dist can delete packages that only the nested one li
 
 Deletes orphan files not referenced by any index and files with invalid checksums. After you stop
 mirroring a component, an architecture, or an index, a `sync` leaves its packages in place, and its
-index files until the source changes them, so run this then. That includes a package the source
-drops from what you still mirror, as an `all` package, while an index left in place lists it and the
-source's `Release` still lists that index → [VALIDATION.md](../../VALIDATION.md#index-selection).
-Run it also after a `sync --indices-only`, once a full `sync` has followed: no later `sync` deletes
-the packages the source dropped in between → [VALIDATION.md](../../VALIDATION.md#index-selection).
-Run it too after a `sync` that repaired a damaged mirror, one whose `Release` was missing or whose
-package index was missing, unreadable, or failed its checksum: that `sync` can leave files the
-source dropped → [VALIDATION.md](../../VALIDATION.md#index-selection). Beside another dist that
-lacks an index its `Release` lists, as a mirror of fewer architectures, neither a sync nor a check
-deletes leftover `pool/` packages, and a check does not report them; a warning names that dist →
+index files until the source changes them, so run this then. An `all` package is often listed both
+by an index you still mirror and by one you stopped mirroring. When the source drops it from the
+first, a `sync` keeps it if the old index is still in place, can be read, and is still listed in the
+source's `Release` → [VALIDATION.md](../../VALIDATION.md#index-selection). Run it also after a
+`sync --indices-only`, once a full `sync` has followed: no later `sync` deletes the packages the
+source dropped in between → [VALIDATION.md](../../VALIDATION.md#index-selection). Run it too after a
+`sync` that repaired a damaged mirror, one whose `Release` was missing or whose package index was
+missing, unreadable, or failed its checksum: that `sync` can leave files the source dropped →
+[VALIDATION.md](../../VALIDATION.md#index-selection). Beside another dist that lacks an index its
+`Release` lists, as a mirror of fewer architectures, neither a sync nor a check deletes leftover
+`pool/` packages, and a check does not report them; a warning names that dist →
 [VALIDATION.md](../../VALIDATION.md#index-selection). The signed root `Release` decides what is an
 index, so a per-arch `Release` it does not list is an orphan too →
 [VALIDATION.md](../../VALIDATION.md#index-loading). So is an index file in a form `insert` or
