@@ -103,7 +103,8 @@ partition "with maybe_transaction(target.storage)" {
     endwhile (no)
   endwhile (no)
   :ret_diff = _save_if_changed(target_before)
-   [target.diff(target_before); target.save() if non-empty];
+   [target.diff(target_before); target.save() if non-empty
+    or insert_pkg dropped a flat Release entry];
 }
 
 if (any exception escaped the partition?) then (yes)

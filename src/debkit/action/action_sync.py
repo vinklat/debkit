@@ -22,7 +22,7 @@ from debkit.action import (
 )
 from debkit.repo.component import IndexLoad
 from debkit.repo.hashes import ChecksumException
-from debkit.repo.params import is_valid_arch
+from debkit.repo.params import RepoParams, is_valid_arch
 from debkit.repo.release import ReleaseNotFoundException
 from debkit.repo.repo_sync import RepoSync
 
@@ -86,6 +86,32 @@ def _selection(pars: Namespace) -> tuple[list[str] | None, list[str] | None]:
     return archs, excludes
 
 
+def _refuse_other_dist(source_url: str, target_url: str) -> None:
+    """Refuse a sync whose source and target differ in dist or in layout.
+
+    Objects keep their source path, so such a sync would delete what the target dist names and
+    write another dist -> [VALIDATION.md](VALIDATION.md#debian-source-strings).
+
+    Args:
+        source_url: The source deb source string.
+        target_url: The target deb source string.
+
+    Raises:
+        ActionException: The two place their root Release at different paths.
+        RepoParamsException: A deb source is invalid.
+    """
+    paths = set()
+    for url in (source_url, target_url):
+        params = RepoParams()
+        params.from_deb_source(url)
+        paths.add(params.indices_path("Release"))
+    if len(paths) > 1:
+        raise ActionException(
+            "Source and target repository layouts differ: name the same dist in both URLs, and "
+            "components in both or in neither"
+        )
+
+
 class ActionSync(Action):
     """Sync debian repo from source repository.
 
@@ -105,10 +131,13 @@ class ActionSync(Action):
             create_path: Create path or bucket if True.
 
         Raises:
-            ActionException: An `--architectures` token is not an architecture name; refused
-                before any storage is opened, so no target path or bucket is created.
+            ActionException: An `--architectures` token is not an architecture name, or the source
+                and target differ in dist or in layout; refused before any storage is opened, so
+                no target path or bucket is created.
+            RepoParamsException: A deb source or its URL is invalid.
         """
         archs, indices_exclude = _selection(pars)
+        _refuse_other_dist(pars.source_url, pars.target_url)
         super().__init__(pars)
         self.verify_existing: bool = pars.verify_existing
         self.indices_only: bool = pars.indices_only
@@ -275,7 +304,7 @@ class ActionSync(Action):
         so it only reports -> [CRYPTO.md](CRYPTO.md#verification-failures).
         """
         logger.info("---------- Verify target repo packages...")
-        # orphans are left alone; the plan's payload pass, which `--indices-only` skips, purges them
+        # orphans are left alone, as a sync leaves them; only `check --fix` purges them
         report = self.target_repo.verify_payloads(fix=not self.indices_only)
         if report.failed > report.fixed:
             logger.warning(

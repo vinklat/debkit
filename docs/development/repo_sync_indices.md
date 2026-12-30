@@ -8,8 +8,8 @@ rebuilt by name. Rules are owned by [CONFIG.md](../../CONFIG.md#sync) (flags),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which listed files load),
 [VALIDATION.md](../../VALIDATION.md#field-names) (index field names),
 [VALIDATION.md](../../VALIDATION.md#index-exclude-globs) (exclude globs),
-[VALIDATION.md](../../VALIDATION.md#filename-safety) (unsafe listed paths dropped, own-tree payloads
-kept), [STYLE.md](../../STYLE.md#logging) (capped warnings),
+[VALIDATION.md](../../VALIDATION.md#filename-safety) (unsafe listed paths dropped, payload file
+names, own-tree payloads kept), [STYLE.md](../../STYLE.md#logging) (capped warnings),
 [CRYPTO.md](../../CRYPTO.md#verification-order) (checksum sources),
 [VALIDATION.md](../../VALIDATION.md#object-sizes) (index copy caps), and
 [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#storage-abi)
@@ -25,7 +25,8 @@ kept), [STYLE.md](../../STYLE.md#logging) (capped warnings),
 | Layout inverse | `repo/params.py` | `RepoParams.release_key()` maps a storage path back to its Release key |
 | Path safety | txstore | `is_unsafe_path()` rejects an unsafe index key → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Source payloads | `repo/sources.py` | `Sources` expands each stanza into one package per payload file |
-| Release-owned paths | `repo/__init__.py` | `Repo._drop_release_owned()` keeps a binary or source stanza path that is an index or a root Release file out of the package set → [VALIDATION.md](../../VALIDATION.md#index-selection) |
+| Payload paths | `repo/__init__.py`, `repo/params.py` | `Repo.only_payloads()` filters binary and source stanza paths → [VALIDATION.md](../../VALIDATION.md#index-selection), with `is_package_file()` for the name → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
+| Flat index names | `repo/params.py`, `repo/__init__.py`, `repo/repo_sync.py` | `RepoParams.is_index_key()` reports whether a listed key can be an index of the layout; `Repo._get_indices()`, `Repo.only_payloads()`, `RepoSync._unsourced_indices()`, and `RepoSync._stale_indices()` apply it → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Index tree payloads | `repo/params.py`, `repo/packages.py`, `repo/sources.py` | `RepoParams.is_index_tree_key()` reports a key under `dists/`: `Packages` drops and logs the stanza unless `RepoParams.is_own_tree_payload()` exempts it, `Sources` refuses its `Directory` → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Manifest | `repo/release.py` | `IndexEntry`, `Release.listed_indices()` over the digest block; `select_from_release()` → `ReleaseSelection`: the selected components and archs, the root Release `declared` tokens, and the `listed` index-path architectures → [VALIDATION.md](../../VALIDATION.md#architectures); it logs nothing → [STYLE.md](../../STYLE.md#logging) |
 | Selection | `repo/index_selection.py` | `IndexSelection.selects()` applies the selection rules to one key; `ComponentNames` splits it into its component and the rest, which the structural rules read → [VALIDATION.md](../../VALIDATION.md#index-selection) |
@@ -73,23 +74,34 @@ filtered by selection rules and by what the source actually publishes.
 - A target reset after a checksum failure settles nothing: its stored metadata was written with the
   bytes the failed check distrusts, so every index it holds is copied again →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
-- A listed path stays in the set whether or not the source publishes it, so the orphan pass cannot
-  delete a target object the source Release truthfully lists. Its absence from the target is
-  expected and does not force the index pass; only a path a parse proved can do that. A run with
-  nothing else to sync therefore copies and writes nothing, and an entry the source 404ed once is
-  recovered by the next forced pass or by `--indices-only` →
+- A sync deletes by name, not by complement → [VALIDATION.md](../../VALIDATION.md#index-selection).
+  `RepoSync._dropped_indices()` plans the indices apart from the payloads, from
+  `RepoRW.own_index_paths()`. Before, a sync took unrelated files and other repositories of the same
+  root. If a full sync kept an index the target parsed, as one of a component only the target URL
+  names, it would leave objects that 404 and make every later sync copy the indices again. What
+  becomes of a held copy no longer selected → [VALIDATION.md](../../VALIDATION.md#index-selection).
+- `RepoSync._stale_indices()` adds the unselected indices the source changed. A sync that kept a
+  dropped architecture's `Packages.gz` beside a new `Release` left a mirror that `list`, `insert`,
+  and `remove` refused, and with an excluded `Packages.xz` even `check --fix`, since a load ignores
+  the globs → [VALIDATION.md](../../VALIDATION.md#index-exclude-globs). The target's Release alone
+  cannot condemn an index: it is older than the bytes once the sync of a nested dist refreshed them,
+  and records nothing after a reset. It can only spare the read →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
-- The root `Release`, `Release.gpg`, and `InRelease` files the load found are not listed in their
-  own digest block, so they map to no digests and always copy when the index pass runs →
-  [VALIDATION.md](../../VALIDATION.md#repository-index-paths). When only a signature was replaced,
-  they copy without that pass: no index can have changed, and with digests unchecked the pass would
+- `Repo._get_indices()` keeps a selected index the source lists but does not publish, so its absence
+  there never reads as a drop. A listed root Release file is no such index: a sync deletes a held
+  one the source load did not find. Which held indices a sync keeps, and why an absent one does not
+  force the index pass → [VALIDATION.md](../../VALIDATION.md#index-selection).
+- The root `Release`, `Release.gpg`, and `InRelease` files the load found map to no digests, even
+  when a digest block names one, so they always copy when the index pass runs →
+  [VALIDATION.md](../../VALIDATION.md#index-selection). When only a signature was replaced, they
+  copy without that pass: no index can have changed, and with digests unchecked the pass would
   download every index again → [VALIDATION.md](../../VALIDATION.md#index-selection). A `Release.gpg`
   without a `Release` is skipped by the load, so it is never mirrored →
   [CRYPTO.md](../../CRYPTO.md#gpg). Each is written from the bytes the root Release load kept in
   `RootRelease.root_files`, so a source cannot pass the checks with one Release and serve another,
   and hosts serving different signatures do not fail the sync →
   [CRYPTO.md](../../CRYPTO.md#verification-order). `root_files` is keyed by storage path, because
-  `release_key` also maps a payload named `Release` outside the layout to a root key →
+  `release_key` also maps another file, as a `Release` at the storage root, to a root key →
   [CRYPTO.md](../../CRYPTO.md#verification-order).
 - An architecture token is matched only against the architectures the repository knows: the selected
   set plus the kept root Release tokens (`ReleaseSelection.declared.kept`), from the one selection
@@ -102,19 +114,17 @@ filtered by selection rules and by what the source actually publishes.
 - A Release token such as `x86_64` fails the token rule, so it is never a known architecture and the
   token match cannot see `binary-x86_64/`. Before, its indices were mirrored whatever
   `--architectures` selected, and one that did not match its Release failed the sync. The directory
-  name is therefore checked on its own, and an existing target purges those indices on its next
-  sync. The mirrored Release still lists them, so `shared_root_claims()` passes over one the target
-  does not hold; otherwise the dist would read as damaged and hold back every other dist of its root
-  → [VALIDATION.md](../../VALIDATION.md#index-selection).
+  name is therefore checked on its own. The mirrored Release still lists them, so
+  `shared_root_claims()` passes over one the target does not hold; otherwise the dist would read as
+  damaged and hold back every other dist of its root →
+  [VALIDATION.md](../../VALIDATION.md#index-selection).
 - Source indices follow the `source` architecture: `<component>/source/` keys, flat `Sources*`
   files, and `-source` tokens are mirrored only when it is selected, so a mirror never carries a
-  `Sources` index whose payloads it lacks. An existing target purges them when the selection drops →
-  [VALIDATION.md](../../VALIDATION.md#index-selection).
+  `Sources` index whose payloads it lacks → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - `debian-installer` indices are never mirrored, for the same reason. `Packages` opens only
   `<component>/binary-<arch>/Packages*` and `<component>/source/Sources*`, so a d-i stanza is never
   parsed and its `.udeb` payloads never join the package set: mirroring the index would leave apt
-  reading one whose objects 404. An existing target purges the index together with those payloads on
-  the first sync after the rule lands → [VALIDATION.md](../../VALIDATION.md#index-selection).
+  reading one whose objects 404 → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - Two more shapes carry that content from outside the directory, so each is matched on its own.
   `installer-<arch>/` image trees are a directory segment naming an architecture the repository
   knows: the Release lists their `MD5SUMS` and `SHA256SUMS` manifests, not the netboot images beside
@@ -124,27 +134,42 @@ filtered by selection rules and by what the source actually publishes.
   [VALIDATION.md](../../VALIDATION.md#index-selection).
 - The component segment is a name the repository chose, so the structural rules read only the path
   below it. Before, a component such as `extra-armhf` lost every index under it whenever `armhf` was
-  known but unselected, and the orphan pass then purged them from the target →
+  known but unselected, and the sync then deleted them from the target →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
 - A component nested below a selected one, as `main/debug` below a source string selecting `main`,
   has no `Component` loading its payloads. Before, its indices split at `main` and were mirrored, so
   apt read indices whose objects 404. The split now also reads the heads of listed indices, with the
   parser `shared_root` claims with, so `main/debug` stays out of that sync whether or not
-  `Components` names it, and an existing target purges its indices on its next sync. Heads are
-  remote, so the selection rules limit what they can change →
+  `Components` names it. Heads are remote, so the selection rules limit what they can change →
   [VALIDATION.md](../../VALIDATION.md#index-selection); a head that is a selected component followed
   only by index directories is a known gap → [ROADMAP.md](../../ROADMAP.md#known-deviations).
-- A parsed stanza cannot put a dropped index back. A `Filename` a Release digest block also lists is
-  an index whatever names it, so it leaves the package set and the rules above settle it alone:
-  otherwise a d-i stanza naming its own `Packages.gz` would copy that index as an ordinary payload,
-  and the orphan pass would spare it for being a package. No digest block lists the root Release
-  files, so in a flat repository, where a stanza can name them, they are matched by storage path;
-  before, a sync could delete the `Release` it had just copied. A Release lists no pool object, and
-  own-tree payloads rest on an assumed suffix rule, so no real payload is dropped →
+- A parsed stanza cannot put a dropped index back. A `Filename` at the storage path of a key a
+  Release digest block lists is an index whatever names it, except in a flat layout, where the key
+  must also pass the index name rule below. An index leaves the package set and the rules above
+  settle it alone: otherwise a flat stanza naming an excluded `icons-64x64.tar.gz`, which the file
+  name rule below accepts, would copy that index as an ordinary payload, and `check --fix` would
+  spare it for being a package. A digest block need not list the root Release files, which a flat
+  repository's stanza can name; that file name rule drops those. Before, a sync could delete the
+  `Release` it had just copied. A componented Release lists no pool object, own-tree payloads rest
+  on an assumed suffix rule, and `release_key` returns a path outside the layout as is, so
+  `only_payloads()` also compares the key's storage path: no real payload is dropped →
   [VALIDATION.md](../../VALIDATION.md#index-selection),
   [VALIDATION.md](../../VALIDATION.md#filename-safety).
+- The file name rule for payloads guards the files of others in a shared root. Before, a source
+  could name a file of the target root it has no part in, as a key or a flat repository's `Release`,
+  so the sync overwrote it and a later one deleted it. The rule sits in this filter, not in the
+  parser: a stanza the parser drops would vanish from an index that `insert` or `remove` rewrites →
+  [VALIDATION.md](../../VALIDATION.md#filename-safety).
+- The index name rule for a flat layout guards the same files from the `Release` side. A flat
+  `Release` sits in a directory it does not own, so before, one listing `archive-key.gpg` or, at the
+  storage root, `dists/bullseye/Release` made the sync overwrite that file and a later one delete
+  it. `_get_indices()` applies the rule to source and target alike, so neither side can name such a
+  file. `_unsourced_indices()` reads both digest blocks itself, and `_stale_indices()` the source's,
+  so each applies the rule again. `only_payloads()` applies it too: a package the `Release` lists
+  beside its stanza would otherwise be neither index nor payload, and leave the mirror →
+  [VALIDATION.md](../../VALIDATION.md#filename-safety).
 - A binary package under the own `dists/<dist>/` is a payload, so a source that keeps its packages
-  there is not read as empty, which would purge the mirror →
+  there is not read as empty, which would delete every mirrored package →
   [VALIDATION.md](../../VALIDATION.md#filename-safety). The prefix test cannot tell a dist nested in
   the own tree from the own one → [ROADMAP.md](../../ROADMAP.md#known-deviations).
 - `by-hash/` objects are not mirrored because the Release does not list them. apt falls back to the
@@ -154,27 +179,25 @@ filtered by selection rules and by what the source actually publishes.
   [CRYPTO.md](../../CRYPTO.md#verification-order). With digests checked, the same blocks cap the
   copy: an index past the largest `Size` they list is refused, and one a block lists with no usable
   `Size` copies uncapped → [VALIDATION.md](../../VALIDATION.md#object-sizes).
-- Excluding an index with `--indices-exclude` also purges it from the target, because an object
-  outside the index set and outside the package set is an orphan, unless another dist sharing the
-  target root claims it → [VALIDATION.md](../../VALIDATION.md#index-selection). The globs reach
-  every candidate, including the `Packages` files found while parsing, so a glob wide enough to
-  match one produces a target apt cannot use →
-  [VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
+- The `--indices-exclude` globs filter the target's index set too, so a sync does not see a held
+  copy of an excluded index as dropped. It deletes one as a stale index, or when only the target
+  parsed it: a load ignores the globs, so `_unsourced_indices()` does too →
+  [VALIDATION.md](../../VALIDATION.md#index-selection). A glob wide enough to match a `Packages`
+  file produces a target apt cannot use.
 - A Release-listed key that `is_unsafe_path()` rejects is dropped with a warning rather than
   raising, so one malformed or hostile record cannot stop a mirror →
   [VALIDATION.md](../../VALIDATION.md#filename-safety); the warnings are capped and logged once per
   repository → [STYLE.md](../../STYLE.md#logging).
 - Only a file the root Release lists loads, so a per-arch `Release` it does not list never joins the
-  index set: a sync neither mirrors it nor keeps one an earlier sync left on the target, and a check
-  reads one the target holds as an orphan → [VALIDATION.md](../../VALIDATION.md#index-loading).
+  index set → [VALIDATION.md](../../VALIDATION.md#index-loading).
 
 ## Testing notes
 
 `tests/test_release.py` covers `listed_indices` across the three layouts, keeps the last of a field
 repeated in another case, does not repair a continuation across an empty line, and reads
 `Components`, `Architectures`, and a hash block named in any case and writes the block in the
-`Algorithms` spelling; `tests/test_params.py` covers the `indices_path` / `release_key` round trip;
-`is_unsafe_path` is txstore's and tested there →
+`Algorithms` spelling; `tests/test_params.py` covers the `indices_path` / `release_key` round trip
+and the flat index names; `is_unsafe_path` is txstore's and tested there →
 [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.8/VALIDATION.md#filename-safety);
 `tests/test_sources.py` covers the `Sources` expansion, reads its field names in any case, and keeps
 the last of a field repeated in another case; `tests/test_index_selection.py` covers
@@ -183,27 +206,34 @@ the last of a field repeated in another case; `tests/test_index_selection.py` co
 and replace decisions, nested and capped heads included; `tests/test_repo.py` covers the index set
 leaving out a component nested below a selected one, the pinned index-directory deviation, and the
 dropped index-directory and too-deep `Components` tokens, and `tests/test_action_sync.py` the sync
-that neither mirrors nor keeps its indices, the check that reads one as an orphan, and the sync that
-neither mirrors nor keeps one under an invalid `binary-<name>/` directory;
+that neither mirrors nor deletes its indices, the check that reads one as an orphan, and the sync
+that neither mirrors nor deletes one under an invalid `binary-<name>/` directory;
 `tests/test_action_sync.py` also covers the sync that copies only the root Release files for a
 replaced signature, with digests verified or not, the one that leaves a signature replaced after the
 load to the next sync, the one that fails when the source lost its only signature by the re-read,
-the one that writes the verified `Release` whatever a copy is served, the one that only purges a
-dropped root file, and the ones that keep or purge a root file a flat repository's stanza names;
-`tests/test_repo_rw.py` covers the check that does not report such a file as missing;
-`tests/test_repo_sync.py` covers the index set, skip, purge, and flat-layout behavior in
-`build_sync_lists`, its capped, once-per-repository, and quoted unsafe-path warnings, and the
-transfer skip in `sync`; `tests/test_argparser.py` and `tests/test_action_sync.py` cover the flag
-and its hand-off to both repo params; `tests/test_repo.py` covers `max_recorded_size` across Release
-blocks; `tests/test_repo_sync.py` covers the transfer cap and its refusal without retry, the root
-file written from its loaded bytes, and the payload sharing its Release key;
-`tests/test_action_sync.py` refuses a loaded index past its recorded `Size` at the source load,
-before any copy; `tests/test_release.py` covers the `load_component` skip of an unlisted per-arch
-`Release`, and `tests/test_action_sync.py` covers the sync that neither mirrors one nor keeps one
-the target holds, and the check that reads one as an orphan; `tests/test_params.py` covers
+the one that writes the verified `Release` whatever a copy is served, the one that only deletes a
+dropped root file, the ones that keep a file a flat `Release` lists under no index name, the ones
+that mirror and delete an index or a package it lists, the ones that replace a held package once its
+listed digest changes or its entry is dropped, and read none whose records agree, and the ones that
+keep or delete a root file a flat repository's stanza names; `tests/test_repo_rw.py` covers the
+check that does not report such a root file as missing; `tests/test_repo_sync.py` covers the index
+set, skip, deletion, and flat-layout behavior in `build_sync_lists`, its capped,
+once-per-repository, and quoted unsafe-path warnings, and the transfer skip in `sync`;
+`tests/test_argparser.py` and `tests/test_action_sync.py` cover the flag and its hand-off to both
+repo params; `tests/test_repo.py` covers `max_recorded_size` across Release blocks;
+`tests/test_repo_sync.py` covers the transfer cap and its refusal without retry, the root file
+written from its loaded bytes, and the payload sharing its Release key; `tests/test_action_sync.py`
+refuses a loaded index past its recorded `Size` at the source load, before any copy;
+`tests/test_release.py` covers the `load_component` skip of an unlisted per-arch `Release`, and
+`tests/test_action_sync.py` covers the sync that neither mirrors one nor deletes one the target
+holds, and the check that reads one as an orphan; `tests/test_params.py` covers
 `is_own_tree_payload` and pins the nested-dist deviation, `tests/test_packages.py` and
 `tests/test_sources.py` the own-tree exemption and its `Sources` refusal, and
-`tests/test_action_sync.py` mirroring, keeping, and deleting own-tree payloads →
+`tests/test_action_sync.py` mirroring, keeping, and deleting own-tree payloads;
+`tests/test_params.py` covers `is_package_file`, `tests/test_repo_rw.py` the remove and the check
+that leave a file alone that is no package, and `tests/test_action_sync.py` the sync that keeps such
+a file, unrelated files, and neighbours, the one that deletes a parsed index with its payloads, the
+one that deletes a stale index, `--indices-only`, and the orphans only `check --fix` purges →
 [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts

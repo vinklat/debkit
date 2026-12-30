@@ -11,6 +11,7 @@ Verification is on by default; skipping is explicit through the switches below.
 | Flag | Effect |
 | -- | -- |
 | `--skip-verify` | Disables TLS, GPG, and index and payload digest verification; GPG as under `--skip-verify-gpg`. An explicit `--changes-sha256` is still checked → [Verification failures](#verification-failures). |
+| `--skip-verify`, `sync` | A stale index is still deleted → [VALIDATION.md](VALIDATION.md#index-selection). |
 | `--skip-verify-gpg` | No `GnuPG` instance is created by action setup; Release signatures are not checked, and a root Release without `Release.gpg` or `InRelease` reads as-is. |
 | `--skip-verify-gpg`, writing | Release signing is off too: `insert` and `remove` save the root `Release` unsigned and delete its old `InRelease` and `Release.gpg`, logging each, since both sign the previous content. |
 | `--skip-verify` or `--skip-verify-gpg` | Every command that reads a repository logs a warning once per run; `log`, `revert`, and `prune` verify nothing and do not. |
@@ -89,10 +90,11 @@ hash-block layer over them is `repo/hashes.py`.
 `Repo.verify_checksum(filename, digests)` returns `True` at the first source that verifies:
 
 1. `Release`, `InRelease`, and `Release.gpg` are answered by the digests of the bytes the root
-   Release load fetched, and by nothing else: no digest block lists them, a stanza cannot vouch for
-   them, and a file the load did not fetch fails; a `sync` payload outside the layout that shares
-   one of their Release keys, as `Filename: Release` does under a dist, and holds other bytes →
-   `ChecksumException` (Distrustful).
+   Release load fetched, and by nothing else: neither a digest block nor a stanza that names one can
+   vouch for it, and a file the load did not fetch fails; a copied file outside the layout that
+   shares one of their Release keys, as `Release` at the storage root does under a dist, and holds
+   other bytes → `ChecksumException` (Distrustful). No stanza can plan that copy →
+   [VALIDATION.md](VALIDATION.md#filename-safety).
 2. A matching entry in any component package index, whatever the path's suffix, but only for a path
    no `Release` digest block lists: each container keys by the `Filename` field it parsed, so a path
    no index names misses and falls through.
@@ -108,7 +110,10 @@ otherwise define that path's content in place of the GPG-rooted digest.
 
 Steps 1 and 3 look the path up under its Release key, `RepoParams.release_key()`, whatever its
 suffix: a Release-listed `.tar.gz` such as a dep11 icon tarball is an index, not a package →
-[VALIDATION.md](VALIDATION.md#repository-index-paths).
+[VALIDATION.md](VALIDATION.md#repository-index-paths). They answer also for a package a flat
+`Release` lists, which is no index → [VALIDATION.md](VALIDATION.md#filename-safety). Which path a
+listed key names, and which is a payload spelled like it →
+[VALIDATION.md](VALIDATION.md#index-selection); step 2 answers for that payload.
 
 Otherwise it returns `False`; callers differ → [Verification failures](#verification-failures).
 
@@ -116,8 +121,8 @@ Otherwise it returns `False`; callers differ → [Verification failures](#verifi
 
 Implemented by `RootRelease.check_fresh_against()` in `repo/release.py`; `sync` runs it before each
 pass builds its transfer lists, when GPG verification is on and `--allow-release-rollback` is not
-set. A signature proves who signed a Release, not that it is current, and the orphan pass purges
-what an older Release no longer lists.
+set. A signature proves who signed a Release, not that it is current, and a sync from an older one
+can delete newer packages → [VALIDATION.md](VALIDATION.md#index-selection).
 
 | Condition | Result |
 | -- | -- |

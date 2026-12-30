@@ -22,11 +22,17 @@ note right: index and per-arch Release a load proved\n(only Release-listed), kep
 Src -> Rel: listed_indices()
 Rel --> Src: IndexEntry(key, path, digests) per record
 
-note over Src: every other entry IndexSelection.selects keeps\nand _index_path_is_safe accepts is kept, not known published
+note over Src: every other entry that IndexSelection.selects,\n_index_path_is_safe and RepoParams.is_index_key\naccept is kept, not known published
 
-Src -> Src: _plan_payloads: purge and repair passes use the index set\n(skipped with --indices-only)
+Src -> Src: _plan_payloads: copy the payloads the package diff or, with\ndigests checked, a flat Release changes, repair missing ones,\ndelete those the diff drops (skipped with --indices-only)
 Src -> Tgt: shared_root(listing): load every other dists/<dist>/ unverified
-note right: purge and payload removal keep what another dist claims;\none that does not load limits deletion to the own dists/<dist>/;\na payload another dist pins is overwritten only with the bytes it holds
+note right: a payload removal keeps what another dist claims;\none that does not load limits deletion to the own dists/<dist>/;\na payload another dist pins is overwritten only with the bytes it holds
+
+Src -> Src: _dropped_indices: delete the held indices the target's own\nRelease names and the source's does not, those only the target parsed,\nexcluded or not (_unsourced_indices), the unselected ones whose\nheld bytes the source's Release refuses (_stale_indices), and a root\nRelease file the source does not publish (RepoRW.own_index_paths)
+opt a held unselected index not dropped yet, which the source's Release lists with a SHA digest and the target's with no matching one
+  Src -> Tgt: held_digests(path)
+  Tgt -> TStor: exists(path), get_digests(path)
+end
 
 Src -> Src: _indices_to_copy(forced, can_list)
 alt a package or Release content change, --indices-only, or a known published index the target lacks, forces the pass

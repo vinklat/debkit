@@ -97,7 +97,7 @@ Insert takes exactly one of `--changes-filename` and `--deb-filename`; neither o
 | `--indices-exclude` | `DEBKIT_INDICES_EXCLUDE` | empty string | Comma-separated globs of Release-listed index paths to skip → [VALIDATION.md](VALIDATION.md#index-exclude-globs) |
 | `--allow-release-rollback` | `DEBKIT_ALLOW_RELEASE_ROLLBACK` | off | Skips the Release freshness checks → [CRYPTO.md](CRYPTO.md#release-freshness) |
 | `--verify-existing` | none | off | Verify target packages before the first pass → [CRYPTO.md](CRYPTO.md#verification-failures) |
-| `--indices-only` | none | off | Sync index objects only; `--verify-existing` then only reports → [CRYPTO.md](CRYPTO.md#verification-failures) |
+| `--indices-only` | none | off | Sync index objects only, copying no payload; what it deletes → [VALIDATION.md](VALIDATION.md#index-selection); `--verify-existing` then only reports → [CRYPTO.md](CRYPTO.md#verification-failures) |
 
 ## Check
 
@@ -107,16 +107,16 @@ Insert takes exactly one of `--changes-filename` and `--deb-filename`; neither o
 
 Also accepts `--architectures` and `--indices-exclude` with the same variables and defaults as
 [Sync](#sync): a check builds its index and package sets the same way a sync does, so other values
-report the difference as missing or orphan objects. `--fix` deletes those orphans, so a check
-narrower than the sync that built the mirror purges what it leaves out; what another dist sharing
-the target root claims is never an orphan → [VALIDATION.md](VALIDATION.md#index-selection). Missing
-are only the payloads and the parsed component indices the target listing lacks: the root Release
-files were just read, and nothing is probed.
+report the difference as missing or orphan objects. With `--fix`, a check narrower than the sync
+that built the mirror purges what it leaves out. Which held paths are orphans, and that a sync keeps
+them → [VALIDATION.md](VALIDATION.md#index-selection). Missing are only the payloads and the parsed
+component indices the target listing lacks: the root Release files were just read, and nothing is
+probed.
 
 ## Log
 
-No subcommand flags; uses `--target-url` and `-o`. Root-scoped: the `--target-url` dist and
-component fields are optional and ignored → [STORAGE.md](STORAGE.md#history-commands).
+No subcommand flags; uses `--target-url` and `-o`. Root-scoped →
+[STORAGE.md](STORAGE.md#history-commands).
 
 ## Dry-run flag
 
@@ -128,14 +128,13 @@ Accepted by `revert` and `prune`.
 
 ## Revert
 
-Uses `--target-url`, whose dist and component fields are optional and ignored; reverts the latest
-recorded transaction → [STORAGE.md](STORAGE.md#history-commands). Accepts `--dry-run`.
+Uses `--target-url`; reverts the latest recorded transaction. Root-scoped →
+[STORAGE.md](STORAGE.md#history-commands). Accepts `--dry-run`.
 
 ## Prune
 
-Uses `--target-url`, whose dist and component fields are optional and ignored; applies the
-`--history-keep` and `--history-max-age` retention policy →
-[STORAGE.md](STORAGE.md#history-commands). Root-scoped, and accepts `--dry-run` and `-o`.
+Uses `--target-url`; applies the `--history-keep` and `--history-max-age` retention policy.
+Root-scoped → [STORAGE.md](STORAGE.md#history-commands). Accepts `--dry-run` and `-o`.
 
 | Flag | Variable | Default | Interpretation |
 | -- | -- | -- | -- |

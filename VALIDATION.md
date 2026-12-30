@@ -2,7 +2,8 @@
 
 Owns: input constraints at the CLI, environment, storage-URL, and `RepoParams` boundaries,
 path-safety rules, and the sync index selection, including which selected entries a sync copies,
-skips, or recopies. Routing → [AGENTS.md](AGENTS.md#canonical-sources).
+skips, or recopies, and which held paths it deletes. Routing →
+[AGENTS.md](AGENTS.md#canonical-sources).
 
 ## Principles
 
@@ -45,12 +46,14 @@ stripped before parsing.
 | Rule | Constraint | Failure |
 | -- | -- | -- |
 | Field count | At least two fields. | → `RepoParamsException` (Generic) |
+| Space in credentials | No field after the URL holds `@`: a raw space in the URL's credentials would make the rest of them a dist or component. `split_deb_source()` checks it, for the history commands too; the message names no field → [CONFIG.md](CONFIG.md#secrets). | → `RepoParamsException` (Generic) |
 | Flat repository | Two fields: `url`, `dist`; no components; `is_flat=True`; `indices_prefix=""`. | — |
 | Componented repository | Three or more fields: `url`, `dist`, components; `indices_prefix="dists/<dist>"`. | — |
 | Input type | A string. | Non-string → `RepoParamsException` (Generic) |
 | Names | A componented source's dist and every component pass `is_safe_name()`: non-empty, not `.`, and the [unsafe-key rule](#filename-safety); `/` is allowed, as in `updates/main`. A flat dist names a directory only when it is a real dist. | → `RepoParamsException` (Generic) |
-| `--component` | `component_type()` in `argtypes.py` applies the same rule and also refuses whitespace, which the root Release `Components` field it is written to cannot hold. | → `ArgumentTypeError` (Usage) |
-| Release `Components` token | A root Release token follows the same rule, then the [index directory and depth token rules](#index-selection). | Dropped and logged |
+| Sync dist | `_refuse_other_dist()` in `action/action_sync.py`: the `sync` source and target place their root `Release` at the same path, since every object keeps its source path; the URLs and components may differ. | Different path → `ActionException` (Generic), before any storage is opened |
+| `--component` | `component_type()` in `argtypes.py` applies the "Names" rule and also refuses whitespace, which the root Release `Components` field it is written to cannot hold, and `@`, which no deb source can name. | → `ArgumentTypeError` (Usage) |
+| Release `Components` token | A root Release token follows the "Names" rule, then the [index directory and depth token rules](#index-selection). | Dropped and logged |
 
 ## Distribution names
 
@@ -99,9 +102,10 @@ its Release-listed path rather than a built one.
 
 Implemented by `IndexSelection.selects()` in `repo/index_selection.py`;
 `RootRelease.component_tokens()` applies the index directory and depth token rules to the
-`Components` field. The sync index set is the Release-listed paths, filtered by these rules and by
-the exclude globs below. Publication is settled per entry by its transfer; the source is never
-probed.
+`Components` field. The sync index set is the Release-listed paths, filtered by these rules, by the
+exclude globs below, and by the unsafe-key and flat index name rules →
+[Filename safety](#filename-safety). Publication is settled per entry by its transfer; the source is
+never probed.
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
@@ -112,7 +116,7 @@ probed.
 | Selection without a source string | The root Release `Components` tokens are the selected names, so a nested component one names is mirrored | — |
 | Directory without indices | A directory no listed binary or source index sits directly below nests nothing; unless the selection names it, its keys stay under the component above it, as `main/i18n` keeps the translations of `main` | — |
 | Listed index below a directory | A binary or source index the Release lists directly below `main/i18n` nests it like any head, whether or not the index exists | — |
-| Nested directory orphans | Keys of a directory nested that way leave `main`, so a held copy purges as an orphan → [CONFIG.md](CONFIG.md#check) | — |
+| Nested directory orphans | Keys of a directory nested that way leave `main`, so a held copy falls under the stale index and sync orphans rows | — |
 | Index directory component | A `Components` token with a `/` whose last segment is an index directory, `binary-<arch>` or `source`, as `main/binary-amd64`, is not a component, so it cannot claim a file the component above it loads | → dropped, logged as a warning |
 | Index directory head | A listed head ending in an index directory nests its longest prefix not ending in one, when that prefix is below a selected component: `main/x/binary-amd64` nests `main/x`, `main/binary-amd64` nests nothing | — |
 | Component depth | A `Components` token deeper than `MAX_COMPONENT_SEGMENTS` (8) `/` segments is not a component | → dropped, logged as a warning |
@@ -120,7 +124,7 @@ probed.
 | Cut head | A cut head owns the keys under it, so a selected component of any depth keeps its nested ones, and the names a key splits against stay within `MAX_COMPONENT_SEGMENTS` segments of the deepest selected component | — |
 | Component selection | A key is selected only when its component is selected, so `main/debug` stays out of a source string selecting `main`; a key with a `/` under no selected or nested component is dropped | — |
 | Selected index directory | A name the source string selects splits like any other, whatever its last segment, so selecting `main/source` beside `main` gives it `main/source/Sources*` | A strict load of it finds no index of its own → `ComponentException` (Read) |
-| No component | A key with no `/`, or any key of a flat repository, belongs to no component and passes | — |
+| No component | A key with no `/`, or any key of a flat repository, belongs to no component, so the component rules pass it; which flat keys are indices → [Filename safety](#filename-safety) | — |
 | Known architectures | The selected architectures plus every root Release token the Release token rule keeps, whatever `--architectures` selects → [Architectures](#architectures) | — |
 | Architecture token | A `-<arch>` run ending at `.`, `/`, or the key end, matched only against the known architectures; where several end at one token the longest owns it | — |
 | Invalid architecture directory | A key under a `binary-<name>/` directory whose `<name>` is empty or fails the token rule, as `binary-x86_64/`, is dropped, since `--architectures` can never select it → [Architectures](#architectures) | — |
@@ -129,8 +133,23 @@ probed.
 | Unparsed index | A key under `debian-installer/` or an `installer-<arch>/` image tree whose `<arch>` is a known architecture, or one with a segment starting `Contents-udeb`, is dropped: nothing parses these, so a mirror would carry metadata for `.udeb` payloads it lacks | — |
 | Unparsed index scope | The unparsed-index rule is structural, so an exclude glob cannot switch it off | — |
 | Compression forms | Every compression of an index the Release lists is its own entry, uncompressed included; the rules above never prefer one form, so the mirror serves every form its signed Release names | — |
-| Unpublished entry | A selected path the source does not publish stays in the set, so it is never purged from the target | — |
-| Payload deletion | A payload dropped from one source index is deleted from the target only when no selected source index still lists it, so a shared `all` payload survives its removal from one architecture | — |
+| Unpublished entry | A selected path the source does not publish stays in the set; its deletion follows the sync deletion of a listed index row | — |
+| Sync deletion | Except under the parsed and stale index rows, a sync deletes only a held path the target's own indices named and the source's do not: a payload of a loaded index, an index the target's root Release lists under the run's selection, or a root Release file | — |
+| Sync deletion in a shared root | The shared root rows below limit the deletion of a payload, never of an index, which lies in the own `dists/<dist>/` or directly in the flat directory | — |
+| Sync deletion of indices only | `--indices-only` deletes the same indices and root Release files as a full sync, and no payload | — |
+| Sync deletion of an index a stanza named | A held path the source's root Release lists as an index is deleted only as one, so also with `--indices-only`, even when the target's `Packages` named it: the payload naming an index row decides. A package a flat Release lists is a payload | — |
+| Sync deletion of a listed index | An index the source's root Release lists is never deleted, even when a head or architecture new in that Release takes it out of the selection, except under the parsed and stale index rows | — |
+| Sync deletion of a parsed index | An index the target load parsed, the source load did not, and the run does not select, as one of a component only the target URL names, is deleted even when the source's root Release lists it, since a full sync deletes the payloads only that index names | — |
+| Sync deletion of parsed index forms | Such a parsed index is deleted in every form either root Release lists, excluded or not: the sync copies the source's Release, and a load ignores the globs → [Index exclude globs](#index-exclude-globs) | — |
+| Sync deletion beside a parsed index | The per-arch `Release` the target load parsed beside such an index, and every listed file named after it, as `Release.gpg`, goes with that index; alone, it is no parsed index | — |
+| Sync deletion of a stale index | A held index the run does not select is deleted when its bytes do not match the digests the source's root Release lists for it: the sync copies the new Release and not the index, so every load that reads it would fail → [Index loading](#index-loading) | — |
+| Stale index check | The held bytes are read only when the target's root Release records no SHA digest matching the source's for the index; one with a match is kept unread | — |
+| Stale index check under `--skip-verify` | The check runs there too, since a later load without the flag, and apt, still verify the digest | — |
+| Stale index without a SHA digest | An index the source lists without a SHA digest matches no held bytes, so a held copy the run does not select is deleted unread, even when current → [CRYPTO.md](CRYPTO.md#checksums) | — |
+| Parsed or stale index with an unsafe key | A key the `RepoSync` index set row refuses names no parsed index form and no stale index, so a held file at its path is kept → [Filename safety](#filename-safety) | — |
+| Sync orphans | A sync keeps every other held path: one no index names, or one named only by an index that is outside the selection, was skipped as unreadable, or belongs to a target that did not load; `check --fix` alone purges orphans → [CONFIG.md](CONFIG.md#check) | — |
+| Skipped payload deletion | A dropped payload a sync does not delete, under `--indices-only` or the shared root unknown row, becomes an orphan: the new indices no longer name it, so no later sync deletes it | — |
+| Payload shared by indices | Under the sync deletion row, a payload dropped from one source index stays while another selected one lists it, as an `all` payload removed from one architecture | — |
 | Remove payload deletion | In a componented layout, `remove` deletes the payload of a dropped stanza only when no binary or source index of the own dist that the Release lists and storage holds still lists it, whether or not the source string or `Architectures` selects that index | — |
 | Remove unselected index | In a componented layout, `remove` reads an index its load left out or skipped only when no loaded index still lists a dropped payload, even one another dist then keeps | One that does not load stops `remove` before any delete → [Index loading](#index-loading) |
 | Remove without a listing | In a componented layout on a storage that cannot list, `remove` treats every listed index its load left out or skipped as held, so an absent one stops it too | As a strict load → [Index loading](#index-loading) |
@@ -155,15 +174,23 @@ probed.
 | Unreadable target index | A target index skipped as unreadable forces the index pass even when both root Releases are the same bytes: the plan compares the loaded packages, never the Release hashes alone → [Index loading](#index-loading) | — |
 | Root Release file change | When nothing forces the index pass but the bytes of a root `Release`, `InRelease`, or `Release.gpg` differ, only the root files are copied: a new signature over the same content changes no index | — |
 | Root Release file added | A root `Release`, `InRelease`, or `Release.gpg` the source publishes and the target lacks forces the index pass | — |
-| Root Release file dropped | A root `Release`, `InRelease`, or `Release.gpg` the source no longer publishes is purged from the target as an orphan; a drop that leaves the parsed `Release` content the same copies nothing | — |
+| Root Release file listed | A root `Release`, `InRelease`, or `Release.gpg` a digest block names is no listed index: only whether the source load found the file decides its copy and deletion | — |
+| Root Release file dropped | A root `Release`, `InRelease`, or `Release.gpg` the source does not publish is deleted from the target, whether or not the target load found it, since apt prefers a stale `InRelease` to a new `Release` | — |
+| Root Release file dropped alone | A drop that leaves the parsed `Release` content and the bytes of the kept root files the same copies nothing | — |
 | Root Release file copy | A root `Release`, `InRelease`, or `Release.gpg` is not fetched again to copy it, so one the source replaces or stops publishing after the load does not fail the transfer → [CRYPTO.md](CRYPTO.md#verification-order) | — |
 | Failed re-read | The re-read after a pass loads and verifies the source as the first load does, so a source that no longer loads fails the run → [STORAGE.md](STORAGE.md#transaction-outcome) | As the first load: root files → [CRYPTO.md](CRYPTO.md#gpg), indices → [Index loading](#index-loading) |
 | Signature replaced mid-sync | The re-read after a pass compares the Release content alone, so a signature replaced after the load by one that still verifies is left to the next sync | — |
 | Later pass | A pass after the source changed mid-sync reloads the target through the transaction first, so agreement compares against the Release the previous pass staged | — |
 | Unsettled source | A source whose Release hash still differs after `MAX_UPDATED_REPO_RETRIES` (4) passes is not read again: the run commits the last pass, which matches the Release it loaded | Logged as a warning |
-| Payload naming an index | A stanza `Filename` a Release digest block also lists is an index, not a payload: it leaves the package set, so the rules above alone decide whether it is copied or purged and selection cannot disagree with the payload copy → [CRYPTO.md](CRYPTO.md#verification-order) | Dropped from the package set and logged |
-| Payload naming a root Release file | A stanza `Filename` that is the storage path of the root `Release`, `InRelease`, or `Release.gpg`, as a flat repository's can be, is not a payload, whether or not the load found the file; the root Release file rows above decide its copy and purge | Dropped from the package set and logged |
-| Remove of a Release-owned path | `remove` drops a stanza naming an index or a root Release file, as the two rows above define them, and keeps the file | Logged |
+| Payload naming an index | A stanza `Filename` that is the storage path of a key a Release digest block lists is an index, not a payload; in a flat layout, only a key the flat index name row accepts → [Filename safety](#filename-safety) | Dropped from the package set and logged |
+| Payload naming an index effect | The rules above alone decide whether that path is copied or deleted, so selection cannot disagree with the payload copy → [CRYPTO.md](CRYPTO.md#verification-order) | — |
+| Payload a flat Release lists | In a flat layout, the digest the source's root Release lists for a payload, not its stanza's, decides whether a sync replaces a held copy, as it decides verification → [CRYPTO.md](CRYPTO.md#verification-order) | — |
+| Payload both flat Releases list alike | One the target's root Release records alike is not checked, unless its stanza is new or changed | — |
+| Payload only the target's flat Release lists | The source's stanza decides, as it decides verification once the entry is gone; one that agrees with the target's entry is not checked, unless it is new or changed → [CRYPTO.md](CRYPTO.md#verification-order) | — |
+| Held payload under `--skip-verify` | A sync replaces no held payload, whatever its stanza or the Release records; `--verify-existing` on a later run without the flag finds an outdated one | — |
+| Payload spelled like an index key | A stanza `Filename` outside the layout that only reads like a listed key, as `main/dep11/icons-64x64.tar.gz` at the storage root, is a payload | — |
+| Payload naming a root Release file | A stanza `Filename` naming the root `Release`, `InRelease`, or `Release.gpg`, as a flat repository's can, names no package file → [Filename safety](#filename-safety); the root Release file rows above decide its copy and deletion | — |
+| Remove of a non-package path | `remove` drops a stanza that names an index, under the payload naming an index row, or no package file → [Filename safety](#filename-safety), and keeps the file | Logged |
 
 ## Index exclude globs
 
@@ -174,7 +201,8 @@ probed.
 | Match target | The path as the root Release lists it, relative to the layout prefix | — |
 | Matching | Case-sensitive; `*` crosses `/` | — |
 | Scope | Every candidate index, discovered while parsing as well as listed in the Release; the root `Release`, `Release.gpg`, and `InRelease` are never filtered | — |
-| Effect | An excluded index is not mirrored, and is purged from the target as an orphan | — |
+| Load | A load ignores the globs, so a held excluded index is still read and verified → [Index loading](#index-loading) | — |
+| Effect | An excluded index is not mirrored; a held copy falls under the parsed index, stale index, and sync orphans rows → [Index selection](#index-selection) | — |
 
 ## Object sizes
 
@@ -309,16 +337,23 @@ checks below constrain both; unsafe names fail before any storage mutation.
 | Unsafe key | txstore's `is_unsafe_path()`, shared by every caller below → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.8/VALIDATION.md#filename-safety). | — |
 | `Packages.remove()` | Matched package filename passes the unsafe-key rule. | → `PackagesException` (Read) |
 | `RepoSync` index set | Release-listed index key and path pass the unsafe-key rule. | Entry dropped from the index set and logged |
+| Flat index name | In a flat layout, a key the root Release lists is an index only when it holds no `/` and is `Packages`, `Sources`, `Contents-*`, `Translation-*`, `Commands-*`, `Components-*.yml`, or `icons-*.tar`, where `*` holds no `.`, plain or compressed; `RepoParams.is_index_key()`. | Entry dropped from the index set and logged |
+| Flat index suffix | Compressed means one of `.gz`, `.bz2`, `.xz`, `.lzma`, `.lz4`, or `.zst` after that name, whether or not debkit reads the form; any other suffix, as in `Packages.gpg`, names no index. | As the flat index name row |
+| Flat index name effect | A key that rule refuses is never copied or deleted as an index, since the flat directory may hold other content, at the storage root every other repository; a package file a stanza names there is a payload. | — |
+| Flat listed orphan | A held file whose key that rule refuses, and that is no payload, is an orphan even when the own root Release lists it → [Index selection](#index-selection). | — |
 | `Packages` index parse | Stanza `Filename`, POSIX-normalized, passes `is_safe_name()`: not empty, not `.`, and the unsafe-key rule. | Stanza dropped from the container and logged |
 | Index tree | In a componented layout, a stanza `Filename` or `Directory` is not `dists` nor under `dists/`, where every dist sharing the root keeps its Release and indices; a `Packages` own-tree payload is exempt, a `Sources` `Directory` never is. | `Packages`: stanza dropped and logged; `Sources` → `PackagesException` (Read) |
-| Own-tree payload | A `Packages` stanza `Filename` under the exact own `dists/<dist>/` and ending `.deb`, `.udeb`, or `.ddeb`, both compared in exact case, is a payload, as Docker, MongoDB, pgAdmin, and Proxmox place them; `RepoParams.is_own_tree_payload()`. | — |
-| Own-tree payload suffix | Assumed, not checked: Debian names no index, Release, signature, or `by-hash` key with an own-tree payload suffix; a `Filename` a Release lists stays an index whatever its suffix → [Index selection](#index-selection). | — |
+| Payload file name | A stanza path is a payload only when it ends, in exact case, like a binary package (`.deb`, `.udeb`, `.ddeb`) or a source package file (`.dsc`, `.diff.gz`, `.tar` with a suffix of the flat index suffix row, `.asc` after that suffix, `.git`, `.gitshallow`); `is_package_file()`. | Dropped from the package set and logged |
+| Payload file name effect | A path that rule refuses is never copied, verified, counted missing, or deleted as a payload; its stanza stays in the index, and `check --fix` still reads a held file no index claims as an orphan. It may be anyone's file in a shared root. | — |
+| Own-tree payload | A `Packages` stanza `Filename` under the exact own `dists/<dist>/`, compared in exact case, that ends like a binary package under the payload file name row is a payload, as Docker, MongoDB, pgAdmin, and Proxmox place them; `RepoParams.is_own_tree_payload()`. | — |
+| Own-tree payload suffix | Assumed, not checked: Debian names no index, Release, signature, or `by-hash` key with an own-tree payload suffix; a `Filename` a Release lists follows the payload naming an index row → [Index selection](#index-selection). | — |
 | `Sources` payload | Stanza `Directory`, each listed file name, and the joined payload key → [Sources stanzas](#sources-stanzas). | → `PackagesException` (Read) |
 | Insert `Package` name | The `.deb` control `Package` field is present and a Debian Policy name, `^[a-z0-9][a-z0-9+.-]+$`, checked before the transfer. | → `DebFileException` (Read) |
 | Insert source name | The control `Source` field, a trailing ` (<version>)` stripped, else the `Package` field, is a Debian Policy name as above, checked before the transfer. | → `DebFileException` (Read) |
 | Insert version | The control `Version` field is present and a Debian Policy version, `^(?:[0-9]+:)?[A-Za-z0-9][A-Za-z0-9.+~-]*$` not ending in `-`, checked before the transfer. | → `DebFileException` (Read) |
 | Insert pool path | The Debian source pool key `pool/[<component>/]<prefix>/<source>/<upload file name>` from `pool_path()` in `repo/params.py` passes the unsafe-key rule, checked before the transfer. | → `DebFileException` (Read) |
 | Insert pool object | A pool key the target already holds is replaced only by identical bytes: every dist of the root and every arch index may list it, and their records name the bytes it holds. An identical upload passes. | Different bytes → `ActionException` (Generic), the staged transfer discarded |
+| Insert pool object record | An insert drops the entry a flat root `Release` holds for its pool key when it records other bytes or no SHA digest, since it would outrank the stanza → [CRYPTO.md](CRYPTO.md#verification-order). The drop is saved even when no stanza changes. | — |
 | Insert pool prefix | `lib` and the next letter for a source name longer than 3 starting with `lib`, else its first letter. | — |
 | `.changes` file list | Every `Checksums-Sha256` entry is a bare file name: no `/` segment, and it passes `is_safe_name()`. | → `ChangesException` (Read) |
 | Storage paths | Confinement, reserved names, and footmark reclaim → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.8/VALIDATION.md#filename-safety). | → `StorageException` (Generic) |
@@ -436,7 +471,7 @@ path.
 | Release token | A root Release `Architectures` or `Architecture` token follows the token rule. | Dropped and logged |
 | Per-arch Release | A component's `binary-<arch>/Release` or `source/Release` reads `Architecture` first, as Debian writes it there, and `Architectures` only when `Architecture` is absent; the slot's arch or `all` is listed. | Neither field → `ComponentException` (Read); mismatch → `ComponentException` (Read) |
 | No Release token | A root Release with neither `Architectures` nor a valid `Architecture` token selects the empty arch in a flat repo; a componented one selects each arch its digest block lists `<component>/binary-<arch>/Packages*` for, under the token rule, `all` skipped. | Bad token dropped and logged |
-| No architecture | A strict load, the `sync` source, that selects no architecture loads nothing, so a sync would purge the target. | → `RepoReadException` (Read) |
+| No architecture | A strict load, the `sync` source, that selects no architecture loads nothing, so a sync would delete every package the target lists. | → `RepoReadException` (Read) |
 | Upload token | Every `.changes` `Architecture` token and the `.deb` control `Architecture` follow the token rule, checked before the transfer. | → `ActionException` (Generic) |
 | Index slot | `Component.insert_pkg` refuses an arch that is neither empty nor a token, whatever its caller checked. | → `ComponentException` (Read) |
 | Insert target | A `.deb` goes to its control `Architecture` alone; an `all` or missing one goes to every root Release architecture but `source`. The `.changes` field and its file order play no part. | — |

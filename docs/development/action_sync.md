@@ -4,6 +4,8 @@ Explains how [`ActionSync.sync`](../../src/debkit/action/action_sync.py) mirrors
 from a `RepoSync` source into a `RepoRW` target inside one transaction, so a transaction-capable
 target commits every change or discards them all. Rules are owned by
 [STYLE.md](../../STYLE.md#layers) (action layer), [CONFIG.md](../../CONFIG.md#sync) (flags),
+[VALIDATION.md](../../VALIDATION.md#debian-source-strings) (source and target dist),
+[VALIDATION.md](../../VALIDATION.md#index-selection) (what a sync copies and deletes),
 [CRYPTO.md](../../CRYPTO.md#release-freshness) (source Release freshness),
 [VALIDATION.md](../../VALIDATION.md#field-names) (`Date` and `Valid-Until` names compared),
 [CRYPTO.md](../../CRYPTO.md#verification-failures) (checksum abort),
@@ -33,6 +35,10 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
 
 ## Details that matter
 
+- The source and target must name the same dist, with components in both URLs or in neither →
+  [VALIDATION.md](../../VALIDATION.md#debian-source-strings). Objects keep their source path, so the
+  target's own indices would otherwise read as dropped and be deleted. `ActionSync` compares the
+  root `Release` paths before it opens a storage, so a refused run creates no target.
 - `maybe_transaction` holds `history_lock` for the whole body, bulk transfers included, so a
   concurrent writer on the same root waits and — on S3 — fails after txstore's lock acquire timeout
   → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#locking), exiting
@@ -51,7 +57,7 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
   `MAX_UPDATED_REPO_RETRIES` passes the run stops re-reading, logs a warning, and commits the last
   pass, which matches the Release it loaded → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - With GPG verification on, each pass checks the source Release against the loaded target Release
-  before building its lists, so an expired or older source fails the run instead of purging newer
+  before building its lists, so an expired or older source fails the run instead of deleting newer
   target objects. Each check floors on the `Date` `_load_target` reads before any reset, so a target
   reset as corrupt keeps the `Date` its Release carried. A later pass also checks against the target
   as the run found it; a failure there discards what earlier passes staged.
@@ -63,8 +69,11 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
   transfer past its recorded `Size` stops without leaving one, and is not retried; when a cap
   applies → [VALIDATION.md](../../VALIDATION.md#object-sizes).
 - A payload that several source indices list with different digests is copied against the digests of
-  the first package the diff copies for it (added before updated); planning warns once per payload
-  in each pass, capped at `LINES_MAX` lines and then counted → [STYLE.md](../../STYLE.md#logging).
+  the first package the diff copies for it (added before updated), unless a flat `Release` lists the
+  payload: with digests checked, its digest then decides, even when no stanza changed. Once the
+  source's `Release` drops an entry the target's still holds, the stanza decides again →
+  [VALIDATION.md](../../VALIDATION.md#index-selection). Planning warns once per payload in each
+  pass, capped at `LINES_MAX` lines and then counted → [STYLE.md](../../STYLE.md#logging).
 - Corrupted target indices reset the target, and the sync proceeds →
   [CRYPTO.md](../../CRYPTO.md#verification-failures).
 - A target with neither `Release` nor `InRelease` is synced as empty; any other read failure stops
@@ -87,13 +96,14 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
 
 ## Testing notes
 
-`tests/test_action_sync.py` covers the retry loop, the re-read that fails the run when the source
-lost its only signature, checksum abort, the per-pass freshness check and its skips, a target `Date`
-floor read in any case, transaction wiring, `--verify-existing`, and the refusal of a payload and an
-index past their recorded `Size` on a real tree; `tests/test_release.py` covers each freshness rule,
-with `Date` and `Valid-Until` read in any case; `tests/test_repo_sync.py` covers list building and
-transfer, including the recorded-`Size` cap and its refusal without retry, and the capped warnings
-for payloads whose source digests disagree; `tests/test_repo.py` covers `max_recorded_size`;
+`tests/test_action_sync.py` covers the refusal of a target naming another dist, with no target
+created, the retry loop, the re-read that fails the run when the source lost its only signature,
+checksum abort, the per-pass freshness check and its skips, a target `Date` floor read in any case,
+transaction wiring, `--verify-existing`, and the refusal of a payload and an index past their
+recorded `Size` on a real tree; `tests/test_release.py` covers each freshness rule, with `Date` and
+`Valid-Until` read in any case; `tests/test_repo_sync.py` covers list building and transfer,
+including the recorded-`Size` cap and its refusal without retry, and the capped warnings for
+payloads whose source digests disagree; `tests/test_repo.py` covers `max_recorded_size`;
 `tests/test_repo_rw.py` covers `write_loaded`, its storage failure included;
 `tests/test_action_sync.py` also covers that the source follows redirects and the sync target never
 does; `tests/test_action.py` covers the note `recorded_write` leaves for each transaction outcome
@@ -105,6 +115,8 @@ lock timeout exits through → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-grou
 ## Related contracts
 
 - [STYLE.md](../../STYLE.md#layers), [CONFIG.md](../../CONFIG.md#sync),
+  [VALIDATION.md](../../VALIDATION.md#debian-source-strings),
+  [VALIDATION.md](../../VALIDATION.md#index-selection),
   [CRYPTO.md](../../CRYPTO.md#release-freshness), [VALIDATION.md](../../VALIDATION.md#field-names),
   [CRYPTO.md](../../CRYPTO.md#verification-failures),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),

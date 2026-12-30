@@ -28,7 +28,9 @@ from debkit.repo.packages import (
     Packages,
     PackagesException,
     PackagesNotFoundException,
+    compressed_forms,
     diff_packages,
+    plain_form,
 )
 from debkit.repo.params import RepoParams
 from debkit.repo.release import Release, RootRelease
@@ -46,6 +48,23 @@ def _storage(pkgs: Packages) -> MagicMock:
 # ---------------------------------------------------------------------------
 # _parse_indices
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("key", "plain"),
+    [
+        ("main/binary-amd64/Packages", "main/binary-amd64/Packages"),
+        ("main/binary-amd64/Packages.gz", "main/binary-amd64/Packages"),
+        ("dists/v1.2/main/source/Sources.zst", "dists/v1.2/main/source/Sources"),
+        ("Packages.xz", "Packages"),
+        ("main/binary-amd64/Packages.diff/Index", "main/binary-amd64/Packages.diff/Index"),
+    ],
+    ids=["plain", "compressed", "dotted-dist", "flat-root", "pdiff"],
+)
+def test_plain_form_agrees_with_compressed_forms(key: str, plain: str) -> None:
+    """A pdiff index is an index of its own, not a form of the one it patches."""
+    assert plain_form(key) == plain
+    assert compressed_forms([key], plain) == ([] if key == plain else [key])
 
 
 def test_packages_parse_indices_round_trip() -> None:

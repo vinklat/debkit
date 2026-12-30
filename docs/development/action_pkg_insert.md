@@ -60,9 +60,12 @@ is in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
   indices may list it; a pool key already holding different bytes is refused after the transfer and
   the `.changes` digest check, read through once before it, and an identical upload passes →
   [VALIDATION.md](../../VALIDATION.md#filename-safety).
+- A flat root `Release` can still list the pool key of a file that `remove` or `check --fix`
+  deleted; `RepoRW.insert_pkg()` drops one that records other bytes, or `check` would refuse the new
+  bytes → [VALIDATION.md](../../VALIDATION.md#filename-safety).
 - `transfer_from` is the only path that writes package content; index files (`Packages`, `Release`,
-  and its signatures) are emitted by `target.save()` only when the diff is non-empty →
-  [CRYPTO.md](../../CRYPTO.md#gpg).
+  and its signatures) are emitted by `target.save()` only when the diff is non-empty or a flat
+  `Release` entry was dropped → [CRYPTO.md](../../CRYPTO.md#gpg).
 - `target.save()` leaves no root Release entry describing the old content of an index it changed: it
   may refresh or unlist the entry of a form it does not write, and an unlisted file stays in storage
   → [VALIDATION.md](../../VALIDATION.md#repository-index-paths).
@@ -98,11 +101,12 @@ in any case; `tests/test_debfile.py` and `tests/test_changes.py` cover the uploa
 `tests/test_action_pkg.py` targets the arch a control file's `architecture:` names in any case and
 refuses a lowercase `architecture: source`; `tests/test_debfile.py` files the pool path under a
 lowercase `source:`; `tests/test_stanza.py` covers `FieldMap`; `tests/test_action_pkg.py` refuses
-other bytes under a held pool key on a real `StorageFS` and keeps a peer's insert committed while
-the run waited for the lock; `tests/test_action_pkg.py` also refuses a `.deb` past the `Size` its
-checked `.changes` lists, takes one at that size, and leaves an unchecked `.changes` or a bare
-`.deb` uncapped; `tests/test_action_pkg.py` leaves an unlisted per-arch `Release` untouched and
-replaces one when the insert starts the arch's index, and leaves no Release entry of the old index;
+other bytes under a held pool key on a real `StorageFS`, drops a flat `Release` entry of the pool
+key, and keeps a peer's insert committed while the run waited for the lock;
+`tests/test_action_pkg.py` also refuses a `.deb` past the `Size` its checked `.changes` lists, takes
+one at that size, and leaves an unchecked `.changes` or a bare `.deb` uncapped;
+`tests/test_action_pkg.py` leaves an unlisted per-arch `Release` untouched and replaces one when the
+insert starts the arch's index, and leaves no Release entry of the old index;
 `tests/test_action_pkg.py` keeps the packages of an index the load left out, componented and flat,
 starts a missing one, and stops on one that does not load; `tests/test_repo_rw.py` covers
 `load_unloaded` alone, its refusals and a new repository included; `tests/test_debfile.py` covers

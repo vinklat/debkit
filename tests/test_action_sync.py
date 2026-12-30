@@ -26,7 +26,7 @@ from helpers.storage import (
     seed_history,
     storage_namespace,
 )
-from helpers.trees import payload_path, write_dist, write_flat
+from helpers.trees import payload_bytes, payload_path, write_dist, write_flat
 from txstore import (
     HistoryRetention,
     Storage,
@@ -502,27 +502,66 @@ def test_sync_writes_the_root_release_it_verified_not_the_one_a_copy_is_served(
     assert (tmp_path / "tgt" / payload_path("foo", "3")).exists()
 
 
-def test_sync_refuses_a_payload_sharing_the_root_release_key(tmp_path: Path) -> None:
-    """A stanza `Filename: Release` maps to the root file's Release key, yet names another path:
-    it is fetched as a payload, never written from the loaded Release, and refused."""
+def _packages_naming(path: str, data: bytes) -> tuple[str, bytes]:
+    """The key and content of a `Packages` index whose one stanza names `path`."""
+    return "main/binary-amd64/Packages.gz", (
+        f"Package: evil\nVersion: 1\nArchitecture: amd64\nFilename: {path}\n"
+        f"Size: {len(data)}\nSHA256: {hashlib.sha256(data).hexdigest()}\n"
+    ).encode()
+
+
+def _sources_naming(path: str, data: bytes) -> tuple[str, bytes]:
+    """The key and content of a `Sources` index whose one stanza names `path`."""
+    directory, _, name = path.rpartition("/")
+    return "main/source/Sources.gz", (
+        f"Package: evil\nVersion: 1\nDirectory: {directory}\n"
+        f"Checksums-Sha256:\n {hashlib.sha256(data).hexdigest()} {len(data)} {name}\n"
+    ).encode()
+
+
+@pytest.mark.parametrize(
+    ("index_naming", "path"),
+    [
+        (_packages_naming, "archive-key.gpg"),
+        (_packages_naming, "Release"),
+        (_packages_naming, "stable/Release"),
+        (_sources_naming, "stable/Release"),
+        (_sources_naming, "site/index.html"),
+    ],
+    ids=["key", "root-release-key", "flat-release", "sources-flat-release", "sources-web-page"],
+)
+def test_sync_never_touches_a_file_a_stanza_names_that_is_no_package(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    index_naming: Callable[[str, bytes], tuple[str, bytes]],
+    path: str,
+) -> None:
+    """Regression (#90): the sync overwrote the file with the source's bytes, and deleted it once
+    the source dropped the stanza."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
-    payload = b"payload"
-    stanza = (
-        "Package: evil\nVersion: 1\nArchitecture: amd64\nFilename: Release\n"
-        f"Size: {len(payload)}\nSHA256: {hashlib.sha256(payload).hexdigest()}\n"
-    )
-    index = gzip.compress(stanza.encode(), mtime=0)
-    write_dist(src, detached_signature=True, indices={"main/binary-amd64/Packages.gz": index})
-    (src / "Release").write_bytes(payload)
-    _write_tree(tgt, "Tue, 01 Sep 2026 00:00:00 UTC", "2")
-    before = _objects(tgt)
-    source = _RecordingFS(str(src))
+    key, stanza = index_naming(path, b"evil")
+    index = gzip.compress(stanza, mtime=0)
+    write_dist(src, date=_OLDER, detached_signature=True, indices={key: index})
+    for root, data in ((src, b"evil"), (tgt, b"unrelated")):
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_bytes(data)
 
-    with pytest.raises(ChecksumException, match="Content verify mismatch in 'Release'"):
-        _fs_action(source, tgt).sync()
+    def sync(*, verify_existing: bool = False) -> None:
+        archs = ("amd64", "source") if key.startswith("main/source/") else ("amd64",)
+        action = _fs_action(StorageFS(str(src)), tgt, archs=archs)
+        action.verify_existing = verify_existing
+        action.sync()
+        assert (tgt / path).read_bytes() == b"unrelated"
 
-    assert source.transferred == ["Release"]
-    assert _objects(tgt) == before
+    with caplog.at_level(logging.WARNING):
+        sync()
+    assert f"'{path}' has no package file suffix, not a package" in caplog.messages
+    # the target's own index names the file now, with other digests
+    sync(verify_existing=True)
+
+    # the source drops the stanza
+    write_dist(src, date=_NEWER, detached_signature=True, indices={key: gzip.compress(b"")})
+    sync()
 
 
 def _flat_fs_action(src: Path, tgt: Path, dist: str) -> ActionSync:
@@ -556,7 +595,7 @@ def test_sync_keeps_the_root_release_a_dropped_flat_stanza_named(
 
 
 @_FLAT_LAYOUTS
-def test_sync_purges_a_dropped_inrelease_a_flat_stanza_still_names(
+def test_sync_deletes_a_dropped_inrelease_a_flat_stanza_still_names(
     tmp_path: Path, dist: str, prefix: str
 ) -> None:
     """Regression (#63): the target kept the old `InRelease`, which apt prefers to `Release`."""
@@ -570,6 +609,167 @@ def test_sync_purges_a_dropped_inrelease_a_flat_stanza_still_names(
 
     assert _objects(tgt) == _objects(src)
     assert _sync_copies(_flat_fs_action(src, tgt, dist)) == []
+
+
+@pytest.mark.parametrize("indices_only", [False, True], ids=["full", "indices-only"])
+@pytest.mark.parametrize(
+    ("dist", "key"),
+    [
+        ("noble", "archive-key.gpg"),
+        ("/", "archive-key.gpg"),
+        ("/", "Packages.gpg"),
+        ("/", "dists/bullseye/Release"),
+        ("/", "dists/bullseye/main/binary-amd64/Packages.gz"),
+        ("/", payload_path("foo", "1")),
+    ],
+    ids=[
+        "key-in-a-directory",
+        "key-at-the-root",
+        "index-suffix",
+        "release",
+        "packages",
+        "pool-payload",
+    ],
+)
+def test_sync_never_touches_a_file_a_flat_release_lists_that_is_no_index(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, dist: str, key: str, indices_only: bool
+) -> None:
+    """Regression (#91): the sync overwrote the file with the source's bytes, and deleted it once
+    the source stopped listing it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(tgt, "bullseye", detached_signature=True)
+    path = key if dist == "/" else f"{dist}/{key}"
+    if key.endswith(".gpg"):
+        (tgt / path).parent.mkdir(exist_ok=True)
+        (tgt / path).write_bytes(b"unrelated")
+    held = _objects(tgt)
+
+    def sync() -> None:
+        action = _flat_fs_action(src, tgt, dist)
+        action.indices_only = indices_only
+        action.sync()
+        assert held.items() <= _objects(tgt).items()
+
+    write_flat(src, dist, date=_OLDER, indices={key: b"evil"})
+    with caplog.at_level(logging.WARNING):
+        sync()
+    assert f"'{key}' listed in Release is no index of a flat repository. Skipped." in (
+        caplog.messages
+    )
+
+    # the target's own Release lists the file now, the source's no longer does
+    assert key in (tgt / dist.strip("/") / "Release").read_text()
+    # both list it, and the held bytes match neither, as for a stale index
+    write_flat(src, dist, date=_OLDER, indices={key: b"evil again"})
+    sync()
+    (src / path).unlink()
+    write_flat(src, dist, date=_NEWER)
+    sync()
+    assert key not in (tgt / dist.strip("/") / "Release").read_text()
+
+
+@_FLAT_LAYOUTS
+def test_sync_mirrors_and_deletes_an_index_a_flat_release_lists(
+    tmp_path: Path, dist: str, prefix: str
+) -> None:
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_flat(src, dist, date=_OLDER, indices={"Contents-amd64.gz": b"contents"})
+    _flat_fs_action(src, tgt, dist).sync()
+    assert _objects(tgt) == _objects(src)
+
+    write_flat(src, dist, date=_NEWER)
+
+    assert _sync_deletes(_flat_fs_action(src, tgt, dist), tgt) == {f"{prefix}Contents-amd64.gz"}
+
+
+@_FLAT_LAYOUTS
+def test_sync_mirrors_and_deletes_a_package_a_flat_release_lists_too(
+    tmp_path: Path, dist: str, prefix: str
+) -> None:
+    """The `Release` lists it as no index, so its stanza alone decides (#91)."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    bar = "bar_1_amd64.deb"
+    # the extra stanza of `write_flat` records the bytes of version 1
+    write_flat(
+        src,
+        dist,
+        date=_OLDER,
+        stanza_path=f"{prefix}{bar}",
+        indices={bar: payload_bytes("1")},
+    )
+    _flat_fs_action(src, tgt, dist).sync()
+    assert _objects(tgt) == _objects(src)
+
+    write_flat(src, dist, date=_NEWER)
+
+    assert _sync_deletes(_flat_fs_action(src, tgt, dist), tgt) == {f"{prefix}{bar}"}
+
+
+@pytest.mark.parametrize(
+    ("listed_before", "new_stanza"),
+    [(True, False), (False, False), (True, True)],
+    ids=["changed", "newly-listed", "new-stanza"],
+)
+def test_sync_updates_a_held_package_whose_flat_release_digest_changed(
+    tmp_path: Path, listed_before: bool, new_stanza: bool
+) -> None:
+    """Regression: only the stanza was compared, so the new `Release` refused the held bytes."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    foo = "foo_1_amd64.deb"
+    write_flat(src, date=_OLDER, indices={foo: payload_bytes("1")} if listed_before else None)
+    _flat_fs_action(src, tgt, "/").sync()
+
+    # every stanza, one the diff adds too, still records the bytes of version 1
+    stanza_path = foo if new_stanza else None
+    write_flat(src, date=_NEWER, stanza_path=stanza_path, indices={foo: payload_bytes("2")})
+    _flat_fs_action(src, tgt, "/").sync()
+
+    assert (tgt / foo).read_bytes() == payload_bytes("2")
+    after = _flat_fs_action(src, tgt, "/")
+    after.target_repo.load(IndexLoad.STRICT)
+    assert after.target_repo.verify_payloads(fix=False).failed == 0
+    assert _sync_copies(after) == []
+
+
+def test_sync_updates_a_held_package_whose_flat_release_entry_was_dropped(tmp_path: Path) -> None:
+    """Regression: the stanza decides again, but no diff names it, so the held bytes failed it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    foo = "foo_1_amd64.deb"
+    write_flat(src, date=_OLDER, indices={foo: payload_bytes("2")})
+    _flat_fs_action(src, tgt, "/").sync()
+    assert (tgt / foo).read_bytes() == payload_bytes("2")
+
+    write_flat(src, date=_NEWER)
+    _flat_fs_action(src, tgt, "/").sync()
+
+    assert (tgt / foo).read_bytes() == payload_bytes("1")
+    after = _flat_fs_action(src, tgt, "/")
+    after.target_repo.load(IndexLoad.STRICT)
+    assert after.target_repo.verify_payloads(fix=False).failed == 0
+    assert _sync_copies(after) == []
+
+
+@pytest.mark.parametrize("still_listed", [True, False], ids=["both-list", "entry-dropped"])
+def test_sync_reads_no_held_package_whose_flat_release_records_agree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, still_listed: bool
+) -> None:
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    foo = "foo_1_amd64.deb"
+    write_flat(src, date=_OLDER, indices={foo: payload_bytes("1")})
+    _flat_fs_action(src, tgt, "/").sync()
+    write_flat(src, date=_NEWER, indices={foo: payload_bytes("1")} if still_listed else None)
+    action = _flat_fs_action(src, tgt, "/")
+    asked: list[str] = []
+    agrees = action.target_repo.metadata_agrees
+
+    def record(path: str, digests: dict[str, str]) -> bool:
+        asked.append(path)
+        return agrees(path, digests)
+
+    monkeypatch.setattr(action.target_repo, "metadata_agrees", record)
+    action.sync()
+
+    assert foo not in asked
 
 
 @pytest.mark.parametrize("separator", [b"\n\n\n", b"\r\n\r\n"], ids=["blank-run", "crlf-blank"])
@@ -634,7 +834,8 @@ _BULLSEYE_PATHS = (
 
 @pytest.mark.parametrize("fix", [False, True], ids=["sync", "sync-then-check-fix"])
 def test_sync_keeps_another_dist_sharing_the_target_root(tmp_path: Path, fix: bool) -> None:
-    """A sync or `check --fix` deletes neither another dist's tree nor a payload it lists."""
+    """A sync or `check --fix` deletes neither another dist's tree nor a payload it lists;
+    only the check purges an orphan."""
     _write_tree(tmp_path / "src", "Thu, 01 Oct 2026 00:00:00 UTC", "3")
     _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     _write_other_dist(tmp_path / "tgt", "bullseye", {"bar": "1", "foo": "2"})
@@ -650,7 +851,7 @@ def test_sync_keeps_another_dist_sharing_the_target_root(tmp_path: Path, fix: bo
     for path in _BULLSEYE_PATHS:
         assert (tmp_path / "tgt" / path).exists(), path
     assert (tmp_path / "tgt" / "pool/main/f/foo/foo_3_amd64.deb").exists()
-    assert not orphan.exists()
+    assert orphan.exists() is not fix
 
 
 def _objects(root: Path) -> dict[str, bytes]:
@@ -660,6 +861,18 @@ def _objects(root: Path) -> dict[str, bytes]:
         for path in root.rglob("*")
         if path.is_file() and not path.name.startswith(".")
     }
+
+
+# the `Date` of a source Release and of the older target one
+_NEWER = "Thu, 01 Oct 2026 00:00:00 UTC"
+_OLDER = "Tue, 01 Sep 2026 00:00:00 UTC"
+
+
+def _sync_deletes(action: ActionSync, target: Path) -> set[str]:
+    """Run `action` and return every path of the `target` tree it deleted."""
+    before = _objects(target).keys()
+    action.sync()
+    return before - _objects(target).keys()
 
 
 def test_sync_mirrors_payloads_a_source_keeps_in_its_own_dists_tree(tmp_path: Path) -> None:
@@ -696,7 +909,7 @@ def test_check_fix_keeps_payloads_a_dist_keeps_in_its_own_dists_tree(tmp_path: P
 
 
 def test_sync_deletes_a_payload_the_source_drops_from_its_own_dists_tree(tmp_path: Path) -> None:
-    """A package the source drops goes from the own tree like any other orphan."""
+    """A package the source drops goes from the own tree like any other payload."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     write_dist(src, packages={"foo": "1", "bar": "1"}, in_dist_tree=True, detached_signature=True)
     _fs_action(StorageFS(str(src)), tgt).sync()
@@ -714,6 +927,414 @@ def test_sync_deletes_a_payload_the_source_drops_from_its_own_dists_tree(tmp_pat
     held = _objects(tgt)
     assert f"{_PREFIX}/" + payload_path("foo", "1") in held
     assert f"{_PREFIX}/" + payload_path("bar", "1") not in held
+
+
+def _write_unrelated_files(tgt: Path) -> None:
+    for path in ("archive-key.gpg", "index.html", "other-project/data.bin"):
+        (tgt / path).parent.mkdir(parents=True, exist_ok=True)
+        (tgt / path).write_bytes(b"unrelated")
+
+
+def test_sync_keeps_files_no_index_names_beside_a_componented_dist(tmp_path: Path) -> None:
+    """Regression (#39): the sync read every unnamed file of the root as its own orphan."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_tree(src, _NEWER, "3")
+    _write_tree(tgt, _OLDER, "2")
+    _write_unrelated_files(tgt)
+
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == {payload_path("foo", "2")}
+
+
+@pytest.mark.parametrize(
+    "write_neighbour",
+    [
+        lambda tgt: write_flat(tgt, "testing"),
+        lambda tgt: write_dist(tgt, packages={"bar": "1"}, detached_signature=True),
+        _write_unrelated_files,
+    ],
+    ids=["flat", "componented", "unrelated-files"],
+)
+def test_sync_of_a_flat_dist_keeps_what_shares_its_root(
+    tmp_path: Path, write_neighbour: Callable[[Path], None]
+) -> None:
+    """Regression (#39): a flat sync deleted every other repository and file of the root."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_flat(src, "stable", date=_NEWER)
+    write_flat(tgt, "stable", date=_OLDER)
+    write_neighbour(tgt)
+
+    assert _sync_deletes(_flat_fs_action(src, tgt, "stable"), tgt) == set()
+    assert (tgt / "stable/Release").read_bytes() == (src / "stable/Release").read_bytes()
+
+
+def test_sync_keeps_a_dist_nested_in_its_own_tree(tmp_path: Path) -> None:
+    """Regression (#32): no index of the outer dist names the nested Release and indices."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_tree(src, _NEWER, "3")
+    write_dist(tgt, "bookworm/updates", packages={"baz": "1"}, detached_signature=True)
+
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == set()
+
+
+def test_sync_deletes_an_index_the_source_release_no_longer_lists(tmp_path: Path) -> None:
+    """The old target Release named it, so the sync owns it; the payloads did not change."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    key = "main/i18n/Translation-en.gz"
+    write_dist(src, date=_NEWER, detached_signature=True)
+    write_dist(tgt, date=_OLDER, detached_signature=True, indices={key: b"translation"})
+
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == {f"{_PREFIX}/{key}"}
+
+
+@pytest.mark.parametrize(
+    ("key", "nested", "source_archs"),
+    [
+        (
+            "main/i18n/Translation-en.gz",
+            {"main/i18n/binary-amd64/Packages.gz": gzip.compress(b"", mtime=0)},
+            b"amd64",
+        ),
+        ("main/Contents-armhf.gz", {}, b"amd64 armhf"),
+    ],
+    ids=["new-nested-head", "new-architecture"],
+)
+def test_sync_keeps_an_index_the_source_lists_but_no_longer_selects(
+    tmp_path: Path, key: str, nested: dict[str, bytes | None], source_archs: bytes
+) -> None:
+    """A new head or architecture in the source Release narrows only the source's selection, so
+    the sync deleted a file the mirrored Release still lists."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(src, date=_NEWER, detached_signature=True, indices={key: b"index", **nested})
+    release = src / _PREFIX / "Release"
+    release.write_bytes(
+        release.read_bytes().replace(
+            b"Architectures: amd64\n", b"Architectures: " + source_archs + b"\n"
+        )
+    )
+    write_dist(tgt, date=_OLDER, detached_signature=True, indices={key: b"index"})
+
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == set()
+
+
+def _write_two_components(base: Path, date: str) -> None:
+    """Write bookworm with `foo` in `main` and `con` in `contrib`, both listed by the Release;
+    the `contrib` index also in a form debkit does not read, and beside a per-arch Release with a
+    signature."""
+    write_dist(base, packages={"con": "1"}, component="contrib")
+    contrib = "contrib/binary-amd64/Packages.gz"
+    index = (base / _PREFIX / contrib).read_bytes()
+    write_dist(
+        base,
+        date=date,
+        detached_signature=True,
+        indices={
+            contrib: index,
+            "contrib/binary-amd64/Packages.zst": b"zst",
+            "contrib/binary-amd64/Release": b"Component: contrib\nArchitecture: amd64\n",
+            "contrib/binary-amd64/Release.gpg": b"signature",
+        },
+        release_components="main contrib",
+    )
+
+
+@pytest.mark.parametrize(
+    "excludes",
+    [[], ["*/Packages.zst"], ["*/Packages.gz"], ["contrib/*"]],
+    ids=["none", "unread-form", "read-form", "component"],
+)
+def test_sync_deletes_a_parsed_index_with_the_payloads_the_source_url_leaves_out(
+    tmp_path: Path, excludes: list[str]
+) -> None:
+    """The source still lists `contrib`; keeping only its index named a payload just deleted, and
+    every later sync copied the indices again. A load ignores the exclude globs, so an excluded
+    form goes too."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_two_components(src, _NEWER)
+    _write_two_components(tgt, _OLDER)
+
+    def action() -> ActionSync:
+        sync = _fs_action(StorageFS(str(src)), tgt, components=("main", "contrib"))
+        sync.source_repo.params.components = ["main"]
+        for repo in (sync.source_repo, sync.target_repo):
+            repo.params.indices_exclude = excludes
+        return sync
+
+    assert _sync_deletes(action(), tgt) == {
+        payload_path("con", "1", "contrib"),
+        *(
+            f"{_PREFIX}/contrib/binary-amd64/{form}"
+            for form in ("Packages.gz", "Packages.zst", "Release", "Release.gpg")
+        ),
+    }
+    assert _sync_copies(action()) == []
+
+
+@pytest.mark.parametrize("form", ["Packages.xz", "Packages.zst"], ids=["read-form", "unread-form"])
+@pytest.mark.parametrize("lister", ["src", "tgt"], ids=["source-lists", "target-lists"])
+def test_sync_deletes_an_excluded_form_of_a_parsed_index_one_release_lists(
+    tmp_path: Path, lister: str, form: str
+) -> None:
+    """An insert unlists the form it cannot rewrite; the source's Release would list it again,
+    naming the packages just deleted. The glob takes a form only the target lists out of the
+    target's own indices."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    contrib = "contrib/binary-amd64"
+    for base, date in ((src, _NEWER), (tgt, _OLDER)):
+        write_dist(base, packages={"con": "1"}, component="contrib")
+        index = (base / _PREFIX / contrib / "Packages.gz").read_bytes()
+        contents = lzma.compress(gzip.decompress(index))
+        listed: dict[str, bytes | None] = {f"{contrib}/Packages.gz": index}
+        if base == tmp_path / lister:
+            listed[f"{contrib}/{form}"] = contents
+        write_dist(
+            base,
+            date=date,
+            detached_signature=True,
+            indices=listed,
+            release_components="main contrib",
+        )
+    (tgt / _PREFIX / contrib / form).write_bytes(contents)
+    action = _fs_action(StorageFS(str(src)), tgt, components=("main", "contrib"))
+    action.source_repo.params.components = ["main"]
+    for repo in (action.source_repo, action.target_repo):
+        repo.params.indices_exclude = [f"*/{form}"]
+
+    with patch.object(action.target_repo, "held_digests") as held_digests:
+        deleted = _sync_deletes(action, tgt)
+
+    # an index already dropped is not read to learn whether it is stale
+    held_digests.assert_not_called()
+    assert deleted == {
+        payload_path("con", "1", "contrib"),
+        f"{_PREFIX}/{contrib}/Packages.gz",
+        f"{_PREFIX}/{contrib}/{form}",
+    }
+
+
+@pytest.mark.parametrize("indices_only", [False, True], ids=["full", "indices-only"])
+@pytest.mark.parametrize("lister", ["src", "tgt"], ids=["source-lists", "target-lists"])
+def test_sync_keeps_a_held_file_an_unsafe_key_names_beside_a_parsed_index(
+    tmp_path: Path, lister: str, indices_only: bool
+) -> None:
+    """The key reads as a form of the index only the target parsed, but the index set refuses it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    index = "contrib/binary-amd64/Packages.gz"
+    unsafe: dict[str, bytes | None] = {f"{index}?backup": b"unrelated"}
+    write_dist(src, date=_NEWER, detached_signature=True, indices=unsafe if lister == "src" else {})
+    write_dist(tgt, packages={"con": "1"}, component="contrib")
+    parsed: dict[str, bytes | None] = {index: (tgt / _PREFIX / index).read_bytes()}
+    write_dist(
+        tgt,
+        date=_OLDER,
+        indices=parsed | unsafe if lister == "tgt" else parsed,
+        release_components="main contrib",
+    )
+    held = tgt / _PREFIX / f"{index}?backup"
+    held.write_bytes(b"unrelated")
+    sync = _fs_action(StorageFS(str(src)), tgt, components=("main", "contrib"))
+    sync.source_repo.params.components = ["main"]
+    sync.indices_only = indices_only
+
+    assert f"{_PREFIX}/{index}" in _sync_deletes(sync, tgt)
+    assert held.read_bytes() == b"unrelated"
+
+
+@pytest.mark.parametrize("lister", ["src", "tgt"], ids=["source-lists", "target-lists"])
+def test_sync_keeps_a_held_file_a_flat_release_lists_beside_a_parsed_index(
+    tmp_path: Path, lister: str
+) -> None:
+    """The key reads as a form of the index only the target parsed, but it names no index."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    unrelated, sources = {"Sources.gpg": b"unrelated"}, {"Sources.gz": gzip.compress(b"")}
+    write_flat(src, date=_NEWER, indices=unrelated if lister == "src" else None)
+    write_flat(tgt, date=_OLDER, indices=sources | unrelated if lister == "tgt" else sources)
+    (tgt / "Sources.gpg").write_bytes(b"unrelated")
+    # only the target's Release declares `source`
+    release = tgt / "Release"
+    release.write_bytes(release.read_bytes().replace(b"s: amd64\n", b"s: amd64 source\n"))
+    action = _flat_fs_action(src, tgt, "/")
+    for repo in (action.source_repo, action.target_repo):
+        repo.params.archs = None
+
+    assert _sync_deletes(action, tgt) == {"Sources.gz"}
+
+
+def test_sync_keeps_an_excluded_index_both_urls_select(tmp_path: Path) -> None:
+    """Both loads parse `contrib`, so its payloads stay, and so must the index naming them; the
+    source lists its per-arch Release without serving it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_two_components(src, _NEWER)
+    _write_two_components(tgt, _OLDER)
+    (src / _PREFIX / "contrib/binary-amd64/Release").unlink()
+    sync = _fs_action(StorageFS(str(src)), tgt, components=("main", "contrib"))
+    for repo in (sync.source_repo, sync.target_repo):
+        repo.params.indices_exclude = ["contrib/*"]
+
+    assert _sync_deletes(sync, tgt) == set()
+
+
+@pytest.mark.parametrize("lister", ["src", "tgt"], ids=["source-lists", "target-lists"])
+def test_sync_keeps_an_excluded_index_a_dropped_flat_stanza_named(
+    tmp_path: Path, lister: str
+) -> None:
+    """One Release alone lists the index, so the stanza passed for a dropped package."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    # a name the package file rule accepts, so only that Release tells it from a payload
+    name, contents = "icons-64x64.tar.gz", b"icons"
+    write_flat(src, "stable", date=_NEWER)
+    write_flat(tgt, "stable", date=_OLDER, stanza_path=f"stable/{name}")
+    (tgt / "stable" / name).write_bytes(contents)
+    with (tmp_path / lister / "stable/Release").open("ab") as release:
+        digest = hashlib.sha256(contents).hexdigest()
+        release.write(f" {digest} {len(contents)} {name}\n".encode())
+    action = _flat_fs_action(src, tgt, "stable")
+    for repo in (action.source_repo, action.target_repo):
+        repo.params.indices_exclude = ["icons-*"]
+
+    assert _sync_deletes(action, tgt) == set()
+
+
+@pytest.mark.parametrize("lister", ["root", "per-arch"])
+def test_sync_copies_no_excluded_index_an_own_tree_stanza_names(
+    tmp_path: Path, lister: str
+) -> None:
+    """The stanza passed for a package, so the sync copied what the index set leaves out."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    # the one kind of path in the own tree a `Packages` load keeps
+    key, data = "main/binary-amd64/foo_1_amd64.deb", payload_bytes("1")
+    index_key, stanza = _packages_naming(f"{_PREFIX}/{key}", data)
+    block = f"SHA256:\n {hashlib.sha256(data).hexdigest()} {len(data)} {key}\n"
+    listing: dict[str, bytes | None] = (
+        {key: data}
+        if lister == "root"
+        else {
+            "main/binary-amd64/Release": f"Component: main\nArchitecture: amd64\n{block}".encode()
+        }
+    )
+    indices = {index_key: gzip.compress(stanza, mtime=0), **listing}
+    write_dist(src, date=_NEWER, detached_signature=True, indices=indices)
+    (src / _PREFIX / key).write_bytes(data)
+    action = _fs_action(StorageFS(str(src)), tgt)
+    action.source_repo.params.indices_exclude = ["*.deb"]
+
+    copied = _sync_copies(action)
+
+    assert f"{_PREFIX}/{index_key}" in copied
+    assert f"{_PREFIX}/{key}" not in copied
+
+
+_ICONS = "main/dep11/icons-64x64.tar.gz"
+
+
+def _write_payload_spelled_like_a_key(base: Path, date: str) -> None:
+    """Write bookworm with a package at `_ICONS` of the storage root, and an index, with other
+    bytes, whose Release key reads the same."""
+    index_key, stanza = _packages_naming(_ICONS, b"payload")
+    indices: dict[str, bytes | None] = {
+        index_key: gzip.compress(stanza, mtime=0),
+        _ICONS: b"icons index",
+    }
+    write_dist(base, date=date, detached_signature=True, indices=indices)
+    (base / _ICONS).parent.mkdir(parents=True)
+    (base / _ICONS).write_bytes(b"payload")
+
+
+@pytest.mark.parametrize("source_lists", [True, False], ids=["source-lists", "source-drops"])
+def test_sync_deletes_a_dropped_payload_spelled_like_a_release_key(
+    tmp_path: Path, source_lists: bool
+) -> None:
+    """The payload passed for the index of that key, so the sync left it behind."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    listed: dict[str, bytes | None] = {_ICONS: b"icons index"} if source_lists else {}
+    write_dist(src, date=_NEWER, detached_signature=True, indices=listed)
+    _write_payload_spelled_like_a_key(tgt, _OLDER)
+
+    dropped_index = set() if source_lists else {f"{_PREFIX}/{_ICONS}"}
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == {_ICONS, *dropped_index}
+
+
+def test_sync_and_check_fix_keep_a_payload_spelled_like_a_release_key(tmp_path: Path) -> None:
+    """The sync skipped the payload and exited 0, and `check --fix` deleted a held one."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_payload_spelled_like_a_key(src, _NEWER)
+
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    assert _check_action(StorageFS(str(tgt)), fix=True).check() is True
+
+    assert (tgt / _ICONS).read_bytes() == b"payload"
+    assert (tgt / _PREFIX / _ICONS).read_bytes() == b"icons index"
+
+
+def test_sync_keeps_a_flat_payload_only_the_old_target_release_listed(tmp_path: Path) -> None:
+    """The old Release listed the package as an index, the new one leaves it to its stanza."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    # a name both the package file rule and the flat index name rule accept
+    name, payload = "icons-64x64.tar.gz", payload_bytes("1")
+    write_flat(src, "stable", date=_NEWER, stanza_path=f"stable/{name}")
+    (src / "stable" / name).write_bytes(payload)
+    write_flat(tgt, "stable", date=_OLDER, indices={name: payload})
+
+    assert _sync_deletes(_flat_fs_action(src, tgt, "stable"), tgt) == set()
+    assert _objects(tgt) == _objects(src)
+
+
+def test_sync_keeps_an_own_tree_payload_only_the_old_target_release_listed(tmp_path: Path) -> None:
+    """As in a flat layout, for a package kept under `dists/<dist>/`."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    key, payload = "main/binary-amd64/foo_1_amd64.deb", payload_bytes("1")
+    index_key, stanza = _packages_naming(f"{_PREFIX}/{key}", payload)
+    index: dict[str, bytes | None] = {index_key: gzip.compress(stanza, mtime=0)}
+    write_dist(src, date=_NEWER, detached_signature=True, indices=index)
+    (src / _PREFIX / key).write_bytes(payload)
+    write_dist(tgt, date=_OLDER, detached_signature=True, indices={**index, key: payload})
+
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == set()
+    assert (tgt / _PREFIX / key).read_bytes() == payload
+
+
+def test_sync_deletes_a_stale_inrelease_of_a_target_reset_as_corrupt(tmp_path: Path) -> None:
+    """A reset target names no index, yet apt prefers its stale `InRelease` to the new `Release`."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_tree(src, _NEWER, "3")
+    _write_tree(tgt, _OLDER, "2")
+    inrelease = tgt / _PREFIX / "InRelease"
+    inrelease.write_bytes(make_clearsigned((tgt / _PREFIX / "Release").read_bytes()))
+    index = tgt / _PREFIX / "main/binary-amd64/Packages.gz"
+    index.write_bytes(gzip.compress(b"", mtime=0))
+    action = _fs_action(StorageFS(str(src)), tgt)
+
+    # the reset target no longer names its old payload, which stays for `check --fix`
+    assert _sync_deletes(action, tgt) == {f"{_PREFIX}/InRelease"}
+
+
+@pytest.mark.parametrize("excludes", [None, ["InRelease"]], ids=["selected", "excluded"])
+def test_sync_deletes_an_inrelease_the_source_lists_but_does_not_publish(
+    tmp_path: Path, excludes: list[str] | None
+) -> None:
+    """Only the load decides which root files the source has; its digest block may name others."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(src, date=_NEWER, detached_signature=True, indices={"InRelease": None})
+    write_dist(tgt, date=_OLDER, detached_signature=True)
+    inrelease = tgt / _PREFIX / "InRelease"
+    inrelease.write_bytes(make_clearsigned((tgt / _PREFIX / "Release").read_bytes()))
+    action = _fs_action(StorageFS(str(src)), tgt)
+    for repo in (action.source_repo, action.target_repo):
+        repo.params.indices_exclude = excludes
+
+    assert _sync_deletes(action, tgt) == {f"{_PREFIX}/InRelease"}
+    assert _objects(tgt) == _objects(src)
+
+
+def test_sync_into_an_empty_target_warns_of_no_missing_components_field(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An unloaded target has no Release to select from, so nothing about its fields is logged."""
+    _write_tree(tmp_path / "src", _NEWER, "3")
+
+    with caplog.at_level(logging.WARNING):
+        _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt", components=None).sync()
+
+    assert "Components field not found" not in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -792,40 +1413,95 @@ def test_sync_deletes_only_its_own_tree_while_another_dist_does_not_load(
 ) -> None:
     """Another dist's payloads are unknown, so nothing outside `dists/bookworm/` is deleted."""
     _write_tree(tmp_path / "src", "Thu, 01 Oct 2026 00:00:00 UTC", "3")
-    _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
+    # the old target Release names both foo 2 and the index, and the source drops both
+    write_dist(
+        tmp_path / "tgt",
+        packages={"foo": "2"},
+        date=_OLDER,
+        detached_signature=True,
+        indices={"main/stale-index": b"stale"},
+    )
     _write_other_dist(tmp_path / "tgt", "bullseye", {"bar": "1"})
     damage(tmp_path / "tgt")
-    orphan = tmp_path / "tgt" / "pool/main/z/zz/zz_1_amd64.deb"
-    orphan.parent.mkdir(parents=True)
-    orphan.write_bytes(b"orphan")
-    stale = tmp_path / "tgt" / _PREFIX / "main/stale-index"
-    stale.write_bytes(b"stale")
     action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt")
 
     action.sync()
 
-    assert orphan.exists()
     assert (tmp_path / "tgt" / "pool/main/f/foo/foo_2_amd64.deb").exists()
     assert (tmp_path / "tgt" / "pool/main/b/bar/bar_1_amd64.deb").exists()
-    assert not stale.exists()
+    assert not (tmp_path / "tgt" / _PREFIX / "main/stale-index").exists()
 
 
-def test_sync_purges_orphans_beside_a_dist_declaring_an_arch_it_has_no_index_for(
+@pytest.mark.parametrize("beside_unloadable", [False, True], ids=["alone", "unloadable-neighbour"])
+def test_sync_with_indices_only_deletes_dropped_indices_and_no_payload(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, beside_unloadable: bool
+) -> None:
+    """Regression (#89): the mode left the old `InRelease`, which apt prefers to the new `Release`.
+    No other dist can claim an own index, so none is loaded."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    key = "main/i18n/Translation-en.gz"
+    _write_tree(src, _NEWER, "3")
+    write_dist(
+        tgt,
+        packages={"foo": "2"},
+        date=_OLDER,
+        detached_signature=True,
+        indices={key: b"translation"},
+    )
+    release = tgt / _PREFIX / "Release"
+    (tgt / _PREFIX / "InRelease").write_bytes(make_clearsigned(release.read_bytes()))
+    if beside_unloadable:
+        _write_other_dist(tgt, "bullseye", {"bar": "1"})
+        _corrupt_index(tgt)
+    action = _fs_action(StorageFS(str(src)), tgt)
+    action.indices_only = True
+
+    with caplog.at_level(logging.WARNING):
+        deleted = _sync_deletes(action, tgt)
+
+    assert deleted == {f"{_PREFIX}/InRelease", f"{_PREFIX}/{key}"}
+    assert release.read_bytes() == (src / _PREFIX / "Release").read_bytes()
+    assert "Shared root" not in caplog.text
+
+
+@pytest.mark.parametrize("skipped_by", ["indices-only", "unloadable-neighbour"])
+def test_sync_leaves_a_payload_whose_deletion_an_earlier_sync_skipped(
+    tmp_path: Path, skipped_by: str
+) -> None:
+    """The indices that named the payload are replaced, so only `check --fix` deletes it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_tree(src, _NEWER, "3")
+    _write_tree(tgt, _OLDER, "2")
+    neighbour = tgt / "dists/bullseye/Release"
+    first = _fs_action(StorageFS(str(src)), tgt)
+    if skipped_by == "indices-only":
+        first.indices_only = True
+    else:
+        neighbour.parent.mkdir()
+        neighbour.write_bytes(b"SHA256:\n " + b"0" * 64 + b" 1 main/binary-amd64/Packages\n")
+
+    assert _sync_deletes(first, tgt) == set()
+    neighbour.unlink(missing_ok=True)
+
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == set()
+    held = _objects(tgt).keys()
+    assert _check_action(StorageFS(str(tgt)), fix=True).check() is True
+    assert held - _objects(tgt).keys() == {payload_path("foo", "2")}
+
+
+def test_sync_deletes_a_dropped_payload_beside_a_dist_declaring_an_arch_it_has_no_index_for(
     tmp_path: Path,
 ) -> None:
-    """Only listed indices must load, so a debkit-made neighbour does not block the purge."""
+    """Only listed indices must load, so a debkit-made neighbour does not block a deletion."""
     _write_tree(tmp_path / "src", "Thu, 01 Oct 2026 00:00:00 UTC", "3")
     _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     _write_other_dist(tmp_path / "tgt", "bullseye", {"bar": "1"})
     release = tmp_path / "tgt" / "dists/bullseye/Release"
     release.write_bytes(release.read_bytes().replace(b"amd64\n", b"amd64 arm64 all\n", 1))
-    orphan = tmp_path / "tgt" / "pool/main/z/zz/zz_1_amd64.deb"
-    orphan.parent.mkdir(parents=True)
-    orphan.write_bytes(b"orphan")
 
     _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt").sync()
 
-    assert not orphan.exists()
+    assert not (tmp_path / "tgt" / payload_path("foo", "2")).exists()
     assert (tmp_path / "tgt" / "pool/main/b/bar/bar_1_amd64.deb").exists()
 
 
@@ -979,10 +1655,11 @@ def test_sync_ignores_a_per_arch_release_the_source_does_not_list(
     assert not (tmp_path / "tgt" / per_arch).exists()
 
 
-def test_sync_purges_a_well_formed_unlisted_per_arch_release_from_the_target(
+def test_sync_keeps_a_well_formed_unlisted_per_arch_release_the_target_holds(
     tmp_path: Path,
 ) -> None:
-    """One an earlier `--skip-verify` sync mirrored is neither copied again nor kept."""
+    """One an earlier `--skip-verify` sync mirrored is no index of the target, so it is
+    left to `check --fix`."""
     src = tmp_path / "src"
     write_dist(src, packages={"foo": "3"}, detached_signature=True)
     per_arch = f"{_PREFIX}/main/binary-amd64/Release"
@@ -993,10 +1670,11 @@ def test_sync_purges_a_well_formed_unlisted_per_arch_release_from_the_target(
     held.write_bytes(well_formed)
     action = _fs_action(StorageFS(str(src)), tmp_path / "tgt", verify_digests=False)
 
-    action.sync()
+    copied = _sync_copies(action)
 
     assert (tmp_path / "tgt" / payload_path("foo", "3")).read_bytes() == b"deb 3"
-    assert not held.exists()
+    assert per_arch not in copied
+    assert held.exists()
 
 
 _NESTED_INDEX = "main/debug/binary-amd64/Packages.gz"
@@ -1046,7 +1724,8 @@ def test_sync_leaves_out_an_index_below_an_invalid_architecture_directory(
     tmp_path: Path, held: bool
 ) -> None:
     """Regression: `binary-x86_64/` was mirrored whatever `--architectures` selected, so an
-    index there that no longer matched its Release failed the sync; a held copy is purged (#50)."""
+    index there that no longer matched its Release failed the sync (#50); a held copy is left to
+    `check --fix`."""
     key = f"{_PREFIX}/main/binary-x86_64/Packages.gz"
     write_dist(
         tmp_path / "src",
@@ -1065,7 +1744,7 @@ def test_sync_leaves_out_an_index_below_an_invalid_architecture_directory(
 
     assert (tmp_path / "tgt" / _PREFIX / "main/binary-amd64/Packages.gz").exists()
     assert key not in source.transferred
-    assert not target_copy.exists()
+    assert target_copy.exists() is held
 
 
 @pytest.mark.parametrize(
@@ -1088,26 +1767,6 @@ def test_sync_without_a_selection_mirrors_a_nested_index_only_when_components_na
 
     assert (tmp_path / "tgt" / _PREFIX / "main/binary-amd64/Packages.gz").exists()
     assert (tmp_path / "tgt" / _PREFIX / _NESTED_INDEX).exists() is mirrored
-
-
-def test_sync_purges_a_nested_component_index_from_the_target(tmp_path: Path) -> None:
-    """A nested component index an earlier sync mirrored is purged."""
-    src = tmp_path / "src"
-    write_dist(
-        src,
-        packages={"foo": "3"},
-        detached_signature=True,
-        release_components="main main/debug",
-        indices={_NESTED_INDEX: b"debug"},
-    )
-    held = tmp_path / "tgt" / _PREFIX / _NESTED_INDEX
-    held.parent.mkdir(parents=True)
-    held.write_bytes(b"debug")
-
-    _fs_action(StorageFS(str(src)), tmp_path / "tgt").sync()
-
-    assert (tmp_path / "tgt" / _PREFIX / "main/binary-amd64/Packages.gz").exists()
-    assert not held.exists()
 
 
 @pytest.mark.parametrize("fix", [False, True], ids=["sync", "sync-then-check-fix"])
@@ -1299,7 +1958,7 @@ def test_sync_copies_only_the_root_files_for_a_new_signature(
     [("InRelease",), ("Release.gpg",), ("Release", "Release.gpg")],
     ids=["inline", "detached", "release-and-detached"],
 )
-def test_sync_only_purges_a_root_file_the_source_drops(
+def test_sync_deletes_only_a_root_file_the_source_drops(
     tmp_path: Path, dropped: tuple[str, ...]
 ) -> None:
     """The kept root files are unchanged, so neither that sync nor the next one copies anything."""
@@ -1865,6 +2524,230 @@ def test_check_treats_a_nested_component_index_as_an_orphan(
     assert (tmp_path / _PREFIX / "main/binary-amd64/Packages.gz").exists()
 
 
+@pytest.mark.parametrize("source_lists", [True, False], ids=["source-lists", "source-drops"])
+@pytest.mark.parametrize(
+    "key",
+    [
+        "main/i18n/Translation-en.gz",
+        "main/source/Sources.gz",
+        "main/debian-installer/binary-amd64/Packages.gz",
+        "main/binary-x86_64/Packages.gz",
+        _NESTED_INDEX,
+    ],
+    ids=[
+        "excluded",
+        "unselected-source",
+        "debian-installer",
+        "invalid-arch-directory",
+        "nested-component",
+    ],
+)
+def test_only_check_fix_purges_an_index_the_selection_leaves_out(
+    tmp_path: Path, key: str, source_lists: bool
+) -> None:
+    """A sync keeps such an index, whether or not the source still lists it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    listed: dict[str, bytes | None] = {key: b"index"}
+    write_dist(src, date=_NEWER, detached_signature=True, indices=listed if source_lists else {})
+    write_dist(tgt, date=_OLDER, detached_signature=True, indices=listed)
+    sync = _fs_action(StorageFS(str(src)), tgt)
+    check = _check_action(StorageFS(str(tgt)), fix=True)
+    for repo in (sync.source_repo, sync.target_repo, check.target_repo):
+        repo.params.indices_exclude = ["*/i18n/*"]
+
+    assert _sync_deletes(sync, tgt) == set()
+    held = _objects(tgt).keys()
+    assert check.check() is True
+    assert held - _objects(tgt).keys() == {f"{_PREFIX}/{key}"}
+
+
+def _write_two_archs(base: Path, version: str, date: str) -> None:
+    """Write bookworm with `foo` at `version` for amd64 and armhf, each index as `.gz` and `.xz`."""
+    write_dist(base, packages={"foo": version}, detached_signature=True)
+    index = gzip.decompress((base / _PREFIX / "main/binary-amd64/Packages.gz").read_bytes())
+    armhf = index.replace(b"Architecture: amd64", b"Architecture: armhf")
+    write_dist(
+        base,
+        packages={"foo": version},
+        date=date,
+        detached_signature=True,
+        indices={
+            "main/binary-amd64/Packages.xz": lzma.compress(index),
+            "main/binary-armhf/Packages.gz": gzip.compress(armhf, mtime=0),
+            "main/binary-armhf/Packages.xz": lzma.compress(armhf),
+        },
+    )
+    release = base / _PREFIX / "Release"
+    release.write_bytes(
+        release.read_bytes().replace(b"Architectures: amd64\n", b"Architectures: amd64 armhf\n")
+    )
+
+
+@pytest.mark.parametrize("verify_digests", [True, False], ids=["verify", "skip-verify"])
+@pytest.mark.parametrize("indices_only", [False, True], ids=["full", "indices-only"])
+@pytest.mark.parametrize(
+    ("archs", "excludes", "stale"),
+    [
+        (("amd64",), [], {"binary-armhf/Packages.gz", "binary-armhf/Packages.xz"}),
+        (
+            ("amd64", "armhf"),
+            ["*/Packages.xz"],
+            {"binary-amd64/Packages.xz", "binary-armhf/Packages.xz"},
+        ),
+    ],
+    ids=["dropped-architecture", "excluded-form"],
+)
+def test_sync_deletes_an_unselected_index_the_source_changed(
+    tmp_path: Path,
+    archs: tuple[str, ...],
+    excludes: list[str],
+    stale: set[str],
+    indices_only: bool,
+    verify_digests: bool,
+) -> None:
+    """The new Release lists it with other digests, so every command that loaded the mirror
+    failed as distrustful, `check --fix` with the same glob included. A sync that verifies no
+    digest leaves the same mirror to later loads that do."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_two_archs(src, "1", _OLDER)
+    _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "armhf")).sync()
+    held = _objects(tgt).keys()
+
+    def action() -> ActionSync:
+        sync = _fs_action(StorageFS(str(src)), tgt, archs=archs, verify_digests=verify_digests)
+        sync.indices_only = indices_only
+        for repo in (sync.source_repo, sync.target_repo):
+            repo.params.indices_exclude = excludes
+        return sync
+
+    # the source still lists the same bytes, so the mirror stays consistent with them held
+    action().sync()
+    assert _objects(tgt).keys() == held
+
+    _write_two_archs(src, "2", _NEWER)
+    action().sync()
+
+    paths = {f"{_PREFIX}/main/{path}" for path in stale}
+    assert held - _objects(tgt).keys() - {payload_path("foo", "1")} == paths
+    # as `list`, `insert`, and `remove` load it, with every architecture and no glob
+    RepoRW(StorageFS(str(tgt)), RepoParams("bookworm", ["main"])).load()
+    # one sync without `--indices-only` settles the payloads, and the check the same selection reads
+    _fs_action(StorageFS(str(src)), tgt, archs=archs).sync()
+    check = _check_action(StorageFS(str(tgt)), fix=True, archs=archs)
+    check.target_repo.params.indices_exclude = excludes
+    assert check.check() is True
+
+
+@pytest.mark.parametrize("case", ["reset-target", "relisted"])
+def test_sync_deletes_a_stale_index_the_target_release_does_not_settle(
+    tmp_path: Path, case: str
+) -> None:
+    """A target reset as corrupt records no digest, nor does a Release that never listed the
+    index, so only the held bytes tell; kept, the index failed every later load that read it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_two_archs(src, "1", _OLDER)
+    _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "armhf")).sync()
+    main = tgt / _PREFIX / "main"
+    if case == "reset-target":
+        (main / "binary-amd64/Packages.gz").write_bytes(b"corrupt")
+        (main / "binary-amd64/Packages.xz").write_bytes(b"corrupt")
+    else:
+        # the source drops armhf for one sync, and lists it again below
+        write_dist(tgt, date=_OLDER, detached_signature=True)
+    assert (main / "binary-armhf/Packages.gz").exists()
+
+    _write_two_archs(src, "2", _NEWER)
+    _fs_action(StorageFS(str(src)), tgt, archs=("amd64",)).sync()
+
+    assert not any("binary-armhf" in path for path in _objects(tgt))
+    RepoRW(StorageFS(str(tgt)), RepoParams("bookworm", ["main"])).load()
+
+
+@pytest.mark.parametrize("indices_only", [False, True], ids=["full", "indices-only"])
+def test_sync_keeps_an_unselected_index_that_already_holds_the_new_bytes(
+    tmp_path: Path, indices_only: bool
+) -> None:
+    """The sync of a nested dist refreshed it first, so only the outer target Release is old."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    nested = "bookworm/mongodb-org/8.0"
+    key = "mongodb-org/8.0/main/binary-amd64/Packages.gz"
+
+    def write(version: str, date: str) -> None:
+        write_dist(src, nested, {"mongo": version}, date=date, detached_signature=True)
+        index = (src / _PREFIX / key).read_bytes()
+        write_dist(src, date=date, detached_signature=True, indices={key: index})
+
+    def action(dist: str) -> ActionSync:
+        sync = _fs_action(StorageFS(str(src)), tgt)
+        sync.indices_only = indices_only
+        for repo in (sync.source_repo, sync.target_repo):
+            repo.params.dist = dist
+        return sync
+
+    write("1", _OLDER)
+    action("bookworm").sync()
+    action(nested).sync()
+    write("2", _NEWER)
+    action(nested).sync()
+
+    assert _sync_deletes(action("bookworm"), tgt) == set()
+    assert (tgt / _PREFIX / key).read_bytes() == (src / _PREFIX / key).read_bytes()
+
+
+@pytest.mark.parametrize("indices_only", [False, True], ids=["full", "indices-only"])
+@pytest.mark.parametrize("flat", [False, True], ids=["componented", "flat"])
+def test_sync_keeps_a_held_file_an_unsafe_listed_key_names(
+    tmp_path: Path, flat: bool, indices_only: bool
+) -> None:
+    """The index set refuses the key, so the stale index check read it as unselected."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    if flat:
+        write_flat(src, indices={"Contents-key?backup": b"new"})
+        held, action = tgt / "Contents-key?backup", _flat_fs_action(src, tgt, "/")
+    else:
+        write_dist(src, detached_signature=True, indices={"main/Contents-key?backup": b"new"})
+        held = tgt / _PREFIX / "main/Contents-key?backup"
+        action = _fs_action(StorageFS(str(src)), tgt)
+    held.parent.mkdir(parents=True, exist_ok=True)
+    held.write_bytes(b"unrelated")
+    action.indices_only = indices_only
+
+    action.sync()
+
+    assert held.read_bytes() == b"unrelated"
+
+
+@pytest.mark.parametrize("verify_digests", [True, False], ids=["verify", "skip-verify"])
+def test_sync_deletes_an_unselected_index_listed_with_md5_alone(
+    tmp_path: Path, verify_digests: bool
+) -> None:
+    """MD5 alone never makes a match, so a verified load of the mirror would refuse the index, and
+    the sync deletes it without reading it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_two_archs(src, "1", _OLDER)
+    release = src / _PREFIX / "Release"
+    head, block = release.read_text().split("SHA256:\n")
+    sha256, md5 = "", ""
+    for line in block.splitlines(keepends=True):
+        key = line.split()[2]
+        if "binary-armhf" in key:
+            data = (src / _PREFIX / key).read_bytes()
+            md5 += f" {hashlib.md5(data).hexdigest()} {len(data)} {key}\n"
+        else:
+            sha256 += line
+    release.write_text(f"{head}MD5Sum:\n{md5}SHA256:\n{sha256}")
+    _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "armhf"), verify_digests=False).sync()
+    assert (tgt / _PREFIX / "main/binary-armhf/Packages.gz").exists()
+
+    sync = _fs_action(StorageFS(str(src)), tgt, verify_digests=verify_digests)
+    with patch.object(sync.target_repo, "held_digests") as held_digests:
+        sync.sync()
+
+    held_digests.assert_not_called()
+    assert not any("binary-armhf" in path for path in _objects(tgt))
+    RepoRW(StorageFS(str(tgt)), RepoParams("bookworm", ["main"])).load()
+
+
 def _check_with_undecodable_index(tmp_path: Path, *, fix: bool) -> ActionCheck:
     """A check over a one-package tree whose index digest matches but does not decode."""
     _write_tree(tmp_path, "Tue, 01 Sep 2026 00:00:00 UTC", "2")
@@ -2314,6 +3197,43 @@ def test_init_refuses_an_architecture_before_opening_any_storage() -> None:
 
     base_init.assert_not_called()
     attach.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("source", "target"),
+    [
+        ("bookworm main", "snap main"),
+        ("bookworm main", "bookworm"),
+        ("noble", "/"),
+    ],
+    ids=["componented", "componented-to-flat", "flat"],
+)
+def test_init_refuses_a_target_naming_another_dist_before_opening_any_storage(
+    tmp_path: Path, source: str, target: str
+) -> None:
+    """Objects keep their source path, so the sync deleted the target dist and never filled it."""
+    pars = _sync_pars(
+        source_url=f"fs://{tmp_path / 'src'} {source}",
+        target_url=f"fs://{tmp_path / 'tgt'} {target}",
+    )
+
+    with pytest.raises(ActionException, match="repository layouts differ"):
+        ActionSync(pars, create_path=True)
+
+    assert not (tmp_path / "tgt").exists()
+
+
+@pytest.mark.parametrize(
+    ("source", "target"),
+    [("bookworm main", "bookworm main contrib"), ("/", "./")],
+    ids=["other-components", "flat-root-spellings"],
+)
+def test_init_accepts_two_sources_of_one_dist(tmp_path: Path, source: str, target: str) -> None:
+    pars = _sync_pars(
+        source_url=f"fs://{tmp_path} {source}", target_url=f"fs://{tmp_path} {target}"
+    )
+
+    ActionSync(pars)
 
 
 # ---------------------------------------------------------------------------

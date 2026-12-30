@@ -14,6 +14,7 @@ from debkit.repo.params import (
     SOURCE_ARCH,
     RepoParams,
     RepoParamsException,
+    is_package_file,
     is_valid_arch,
     pool_path,
     remove_prefix_from_path,
@@ -74,6 +75,31 @@ def test_one_field_raises_without_the_credentials_of_the_url() -> None:
 
     assert _SECRET not in str(excinfo.value)
     assert "https://***@host/debian" in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        f"https://u:pa {_SECRET}@host/debian bookworm main",
+        f"https://u:pa {_SECRET}@host:1/debian bookworm main",
+        f"https://u:pa {_SECRET}@host/debian",
+        f"https://u:pa {_SECRET} x@host/debian bookworm main",
+        f"https://u:{_SECRET} x@host/debian bookworm main",
+    ],
+    ids=["dist", "unsafe-dist", "flat", "component", "url"],
+)
+def test_a_space_in_the_credentials_raises_without_naming_a_field(
+    source: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The password split there, so its tail was printed and logged as the dist."""
+    with (
+        caplog.at_level(logging.DEBUG, logger="debkit.repo.params"),
+        pytest.raises(RepoParamsException, match="percent-encode") as excinfo,
+    ):
+        RepoParams().from_deb_source(source)
+
+    assert _SECRET not in str(excinfo.value)
+    assert caplog.messages == []
 
 
 def test_non_string_input_raises() -> None:
@@ -192,6 +218,101 @@ def test_is_own_tree_payload_names_only_binary_packages_in_the_own_tree(
     p.is_flat = is_flat
 
     assert p.is_own_tree_payload(path) is expected
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "foo_1_amd64.deb",
+        "foo_1_amd64.udeb",
+        "foo-dbgsym_1_amd64.ddeb",
+        "foo_1-1.dsc",
+        "foo_1-1.diff.gz",
+        "foo_1.orig.tar.gz",
+        "foo_1.orig-docs.tar.xz",
+        "foo_1-1.debian.tar.zst",
+        "foo_1.orig.tar.gz.asc",
+        "foo_1.tar.bz2",
+        "foo_1.git",
+        "foo_1.gitshallow",
+    ],
+)
+def test_is_package_file_accepts_the_names_debian_gives_package_files(name: str) -> None:
+    assert is_package_file(f"pool/main/f/foo/{name}")
+    assert is_package_file(name)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "Release",
+        "InRelease",
+        "stable/Release.gpg",
+        "stable/Packages.gz",
+        "archive-key.gpg",
+        "archive-key.asc",
+        "index.html",
+        "pool/f/foo.DEB",
+        "pool/f/foo.deb.html",
+        "pool/f/foo.deb/index.html",
+        "pool/f/foo.tar.gz/index.html",
+        "pool/f/foo.tar.gz\n",
+        "site/backup.tar.gpg",
+        "site/backup.tar.gpg.asc",
+        "site/backup.tar.asc",
+        "site/archive.tar.html",
+        "pool/f/foodeb",
+        "pool/f/foo",
+        "site/.git",
+    ],
+)
+def test_is_package_file_refuses_any_other_name(path: str) -> None:
+    assert not is_package_file(path)
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        ("Packages", True),
+        ("Packages.gz", True),
+        ("Sources.lzma", True),
+        ("Contents-amd64.gz", True),
+        ("Translation-en.bz2", True),
+        ("Components-amd64.yml.gz", True),
+        ("Commands-amd64.xz", True),
+        ("icons-64x64.tar.gz", True),
+        ("Packages.zst", True),
+        ("Sources.lz4", True),
+        ("Components-amd64.yml", True),
+        ("icons-64x64.tar", True),
+        ("Packages.gpg", False),
+        ("Packages.old", False),
+        ("Packages.gz.asc", False),
+        ("Contents-key.gpg", False),
+        ("Components-amd64.gz", False),
+        ("icons-foo_1_amd64.deb", False),
+        ("archive-key.gpg", False),
+        ("foo_1_amd64.deb", False),
+        ("Packages-old", False),
+        ("PackagesX.gz", False),
+        ("packages.gz", False),
+        ("Contents-", False),
+        ("md5sum.txt", False),
+        ("Packages.gz/x", False),
+        ("Packages\n", False),
+        ("main/binary-amd64/Packages.gz", False),
+        ("dists/bookworm/Release", False),
+        ("i18n/Translation-en.bz2", False),
+    ],
+)
+def test_is_index_key_limits_a_flat_layout_to_index_names_in_its_directory(
+    key: str, expected: bool
+) -> None:
+    params = RepoParams(dist="/")
+    # a componented Release reaches only its own dist
+    assert params.is_index_key(key)
+    params.is_flat = True
+    assert params.is_index_key(key) is expected
 
 
 def test_is_own_tree_payload_pins_the_deviation_reading_a_nested_dist_tree_as_the_parents() -> None:

@@ -22,11 +22,10 @@ from debkit._escape import brief_error, quote_brief
 from debkit.repo import Repo
 from debkit.repo.component import Component, IndexLoad
 from debkit.repo.params import FLAT_COMPONENT, SOURCE_ARCH
+from debkit.repo.release import ROOT_RELEASE_KEYS
 from debkit.repo.shared_root import (
-    ConsistencyLists,
     SharedRoot,
     listed_slots,
-    missing_and_unclaimed,
     shared_root_claims,
     unlisted_shared_root,
 )
@@ -42,6 +41,20 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
+
+
+class ConsistencyLists(NamedTuple):
+    """What `RepoRW.consistency_lists` found in the repository's own storage listing.
+
+    Attributes:
+        missing: Payloads and parsed component indices the listing lacks, sorted.
+        orphans: Listed paths that no index and no other dist claims, sorted.
+        shared: What the other dists sharing the root claim, from the same listing.
+    """
+
+    missing: list[str]
+    orphans: list[str]
+    shared: SharedRoot
 
 
 class CheckReport(NamedTuple):
@@ -63,8 +76,8 @@ class CheckReport(NamedTuple):
 class RepoRW(Repo):
     """A `Repo` that inserts, removes, checks, and saves.
 
-    Whether anything changed is the caller's diff against a snapshot; `save` writes only the
-    containers that changed, then the root Release that lists them.
+    Whether anything changed is the caller's diff against a snapshot, or a root Release marked
+    modified; `save` writes only the containers that changed, then the root Release that lists them.
     """
 
     def setup(self, fields: Mapping[str, str] | None = None) -> None:
@@ -118,9 +131,9 @@ class RepoRW(Repo):
         Several arch indices list one `all` payload, so each payload is deleted once, and only
         when no index of the own dist still lists it, loaded or not; a flat layout consults only
         its loaded ones. A payload another dist sharing the root lists is kept, and so is every
-        payload while another dist's claims are unknown. A path that is an index or a root Release
-        file is no payload and is kept. The indices the load left out are read only when no loaded
-        one still lists a dropped payload
+        payload while another dist's claims are unknown. A path that is an index, a root Release
+        file, or not named like a package file is no payload and is kept. The indices the load
+        left out are read only when no loaded one still lists a dropped payload
         -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
@@ -150,12 +163,13 @@ class RepoRW(Repo):
 
         # read after the drop: what the loaded indices still list
         listed = {str(package) for package in self.get_packages()}
-        unlisted = self._drop_release_owned(removed - listed)
+        unlisted = self.only_payloads(removed - listed)
         if not unlisted:
             return True
 
         # every index is read before the first delete, so one that does not load deletes nothing;
-        # a flat remove consults only its loaded indices and shares no root, so it needs no listing
+        # a flat remove consults only its loaded indices and the shared root rules do not apply to
+        # it, so it needs no listing
         held = None if self.params.is_flat else self.held_paths()
         unlisted -= self._unloaded_payloads(held)
         shared = self.shared_root(held)
@@ -286,7 +300,9 @@ class RepoRW(Repo):
         """Add deb package object to the repo, starting an index that is not loaded.
 
         The save replaces a held index that was not loaded, and its packages are lost, so a
-        caller calls `load_unloaded` first.
+        caller calls `load_unloaded` first. A flat Release's entry that records other bytes for the
+        package file is dropped, which marks the Release modified
+        -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
         Args:
             component_name: The name of the component.
@@ -294,6 +310,14 @@ class RepoRW(Repo):
             package: The Package object to insert.
         """
         self._component_for_insert(component_name).insert_pkg(arch, package)
+        path = str(package)
+        key = self.params.release_key(path)
+        # a path outside the layout can read like a key of another file
+        listed = key in self.release.digests and self.params.indices_path(key) == path
+        if listed and not self.release.verify_digests(key, package.get_digests()):
+            logger.info("Unlist %s: inserted anew.", quote_brief(key))
+            del self.release.digests[key]
+            self.release.modified = True
 
     def transfer_from(
         self,
@@ -409,6 +433,22 @@ class RepoRW(Repo):
         """
         return shared_root_claims(self.storage, self.params, existing, with_digests=with_digests)
 
+    def own_index_paths(self) -> set[str]:
+        """Name the index paths this repository's own Release answers for, held or not.
+
+        apt prefers a stale `InRelease` to a new `Release`, so a root file counts even when the
+        load did not find it -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Returns:
+            Every root Release file path, whether or not the load found the file, and, when the
+            root Release loaded, the index set `Repo._get_indices` selects from it.
+        """
+        paths = {self.params.indices_path(name) for name in ROOT_RELEASE_KEYS}
+        # an unloaded Release names nothing, and selecting from it would log its missing fields
+        if self.release.is_loaded:
+            paths |= self._get_indices().keys()
+        return paths
+
     def consistency_lists(
         self, payloads: set[str], *, with_digests: bool = False
     ) -> ConsistencyLists:
@@ -434,7 +474,8 @@ class RepoRW(Repo):
             return ConsistencyLists([], [], unlisted_shared_root(self.params))
 
         indices = self._get_indices()
-        missing, orphans = missing_and_unclaimed(payloads, indices, existing_files)
+        missing = payloads - existing_files
+        orphans = existing_files - payloads - indices.keys()
         shared = self.shared_root(existing_files, with_digests=with_digests)
         orphans = {file for file in orphans if shared.deletable(file)}
         parsed = {

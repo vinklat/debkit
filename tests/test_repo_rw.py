@@ -25,7 +25,7 @@ from helpers import trees
 from helpers.factories import make_package, make_params, make_repo_rw, make_storage_mock
 from helpers.logs import not_logged
 from helpers.storage import CDN_POLICY
-from helpers.trees import payload_path, write_dist, write_flat
+from helpers.trees import payload_bytes, payload_path, write_dist, write_flat
 from txstore import (
     StorageException,
     StorageFS,
@@ -777,6 +777,23 @@ def test_insert_pkg_into_flat_repo_joins_its_single_component(tmp_path: Path) ->
     assert reloaded.stats()["/"]["amd64"]["packages_total"] == 2
 
 
+def test_insert_pkg_keeps_the_flat_release_entry_of_another_file(tmp_path: Path) -> None:
+    """A flat Release in a directory lists `d/pool/...` under the key that spells `pool/...`."""
+    key = "pool/n/new/new_1_amd64.deb"
+    write_flat(tmp_path, "d", indices={key: b"other"})
+    params = _flat_params(tmp_path, ["amd64"], "d")
+    repo = RepoRW(StorageFS(str(tmp_path)), params)
+    repo.load()
+
+    repo.insert_pkg("main", "amd64", make_package(key, Package="new"))
+    repo.save()
+
+    reloaded = RepoRW(StorageFS(str(tmp_path)), params)
+    reloaded.load()
+    assert key in {str(package) for package in reloaded.get_packages()}
+    assert reloaded.release.digests[key]["SHA256"] == hashlib.sha256(b"other").hexdigest()
+
+
 @pytest.mark.parametrize("name", ["Components", "components"])
 def test_setup_of_a_flat_repo_drops_the_components_field(tmp_path: Path, name: str) -> None:
     """Regression: a new flat repo kept `Components: main` from the insert defaults; the name
@@ -950,7 +967,7 @@ def test_check_never_reports_an_unpublished_root_file_a_flat_stanza_names_as_mis
     assert repo.check() == CheckReport([], [], 0, 0)
 
 
-@pytest.mark.parametrize("name", ["Release", "InRelease", "Contents-amd64.gz"])
+@pytest.mark.parametrize("name", ["Release", "InRelease", "icons-64x64.tar.gz"])
 @pytest.mark.parametrize("dist", ["bookworm", "/"], ids=["in-a-directory", "at-the-root"])
 def test_remove_pkg_keeps_an_index_a_flat_stanza_names(
     tmp_path: Path, dist: str, name: str
@@ -958,12 +975,13 @@ def test_remove_pkg_keeps_an_index_a_flat_stanza_names(
     """Regression (#65): `remove` deleted the index the removed stanza named, or failed on an
     `InRelease` the repository does not hold."""
     base = tmp_path if dist == "/" else tmp_path / dist
-    contents = b"contents"
+    # a name the package file rule accepts, so only the Release tells it from a payload
+    index, contents = "icons-64x64.tar.gz", b"icons"
     write_flat(tmp_path, dist, stanza_path=str((base / name).relative_to(tmp_path)))
-    (base / "Contents-amd64.gz").write_bytes(contents)
+    (base / index).write_bytes(contents)
     with (base / "Release").open("a") as release:
         digest = hashlib.sha256(contents).hexdigest()
-        release.write(f" {digest} {len(contents)} Contents-amd64.gz\n")
+        release.write(f" {digest} {len(contents)} {index}\n")
     held = {path: path.read_bytes() for path in base.iterdir()}
 
     params = _flat_params(tmp_path, ["amd64"], dist)
@@ -976,9 +994,87 @@ def test_remove_pkg_keeps_an_index_a_flat_stanza_names(
     reloaded = RepoRW(StorageFS(str(tmp_path)), params)
     reloaded.load()
     assert [pkg.fields["Package"] for pkg in reloaded.get_packages()] == ["pkg0"]
-    assert (base / "Contents-amd64.gz").read_bytes() == contents
-    assert "Contents-amd64.gz" in (base / "Release").read_text()
+    assert (base / index).read_bytes() == contents
+    assert index in (base / "Release").read_text()
     assert reloaded.check() == CheckReport([], [], 0, 0)
+
+
+@pytest.mark.parametrize("dist", ["bookworm", "/"], ids=["in-a-directory", "at-the-root"])
+def test_remove_pkg_deletes_a_package_a_flat_release_lists_too(tmp_path: Path, dist: str) -> None:
+    """A flat `Release` listing a package makes it no index (#91)."""
+    name = "foo_1_amd64.deb"
+    write_flat(tmp_path, dist, indices={name: payload_bytes("1")})
+    repo = RepoRW(StorageFS(str(tmp_path)), _flat_params(tmp_path, ["amd64"], dist))
+    repo.load()
+
+    assert repo.remove_pkg({"Package": re.compile("^pkg0$")}) is True
+
+    assert not (tmp_path / dist.strip("/") / name).exists()
+
+
+def test_remove_pkg_keeps_a_file_a_stanza_names_that_is_no_package(tmp_path: Path) -> None:
+    """Regression (#90): `remove` deleted the file its removed stanza named, whatever it was."""
+    write_flat(tmp_path, stanza_path="archive-key.gpg")
+    (tmp_path / "archive-key.gpg").write_bytes(b"unrelated")
+    repo = RepoRW(StorageFS(str(tmp_path)), _flat_params(tmp_path, ["amd64"]))
+    repo.load()
+
+    assert repo.remove_pkg({"Package": re.compile("^pkg1$")}) is True
+
+    assert [pkg.fields["Package"] for pkg in repo.get_packages()] == ["pkg0"]
+    assert (tmp_path / "archive-key.gpg").read_bytes() == b"unrelated"
+
+
+@pytest.mark.parametrize("held", [True, False], ids=["held", "absent"])
+def test_check_neither_verifies_nor_misses_a_file_a_stanza_names_that_is_no_package(
+    tmp_path: Path, held: bool
+) -> None:
+    """Regression (#90): the file failed its checksum, or counted as a missing package."""
+    write_flat(tmp_path, stanza_path="archive-key.gpg")
+    if held:
+        (tmp_path / "archive-key.gpg").write_bytes(b"unrelated")
+    repo = RepoRW(StorageFS(str(tmp_path)), _flat_params(tmp_path, ["amd64"]))
+    repo.load()
+
+    # no index claims a held one, so it is an orphan
+    assert repo.check() == CheckReport([], ["archive-key.gpg"] if held else [], 0, 0)
+
+
+@pytest.mark.parametrize("dist", ["bookworm", "/"], ids=["in-a-directory", "at-the-root"])
+def test_check_fix_deletes_a_file_the_own_flat_release_lists_that_is_no_index(
+    tmp_path: Path, dist: str
+) -> None:
+    write_flat(tmp_path, dist, indices={"archive.key": b"key", "Contents-amd64.gz": b"contents"})
+    base = tmp_path / dist.strip("/")
+    held = set(base.iterdir())
+    repo = RepoRW(StorageFS(str(tmp_path)), _flat_params(tmp_path, ["amd64"], dist))
+    repo.load(IndexLoad.PURGE)
+
+    report = repo.check(fix=True)
+
+    assert report.orphans == [str((base / "archive.key").relative_to(tmp_path))]
+    assert set(base.iterdir()) == held - {base / "archive.key"}
+
+
+def test_own_index_paths_names_every_root_file_and_the_selected_indices(tmp_path: Path) -> None:
+    write_flat(tmp_path, indices={"archive.key": b"key", "Contents-amd64.gz": b"contents"})
+    repo = RepoRW(StorageFS(str(tmp_path)), _flat_params(tmp_path, ["amd64"]))
+    repo.load()
+
+    # the tree holds no `InRelease`
+    root_files = {"Release", "Release.gpg", "InRelease"}
+    assert repo.own_index_paths() == root_files | {"Packages.gz", "Contents-amd64.gz"}
+
+
+def test_own_index_paths_of_an_unloaded_release_names_only_the_root_files(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    repo = RepoRW(make_storage_mock(), RepoParams("bookworm"))
+
+    assert repo.own_index_paths() == {
+        f"dists/bookworm/{name}" for name in ("Release", "Release.gpg", "InRelease")
+    }
+    assert caplog.messages == []
 
 
 def test_insert_into_a_loaded_multi_arch_flat_repo_keeps_every_package(tmp_path: Path) -> None:
@@ -1717,7 +1813,7 @@ def test_shared_root_counts_a_dist_that_did_not_load_past_the_cap_of_unsafe_ones
 
 
 def test_consistency_lists_of_a_flat_layout_on_an_unlisted_storage_share_no_root() -> None:
-    """A flat layout has no `dists/` tree, so no other dist can claim anything."""
+    """A flat layout has no `dists/` tree, so the shared root rules do not apply."""
     repo = RepoRW(
         make_storage_mock(list_raises=StorageNotSupportedException("list")), make_params(flat=True)
     )

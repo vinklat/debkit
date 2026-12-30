@@ -19,7 +19,7 @@ from debkit.repo.index_selection import ComponentNames, IndexSelection
 from debkit.repo.log_cap import CappedLines
 from debkit.repo.package import PackageException
 from debkit.repo.packages import diff_packages
-from debkit.repo.params import RepoParams
+from debkit.repo.params import RepoParams, is_package_file
 from debkit.repo.release import (
     ROOT_RELEASE_KEYS,
     DroppedToken,
@@ -49,7 +49,7 @@ class IndexTarget:
     """One index in the mirror set -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     `digests` are what the source root Release records for the path, or `None` for
-    the root Release files, which are not listed in their own digest block.
+    the root Release files, whatever a digest block records for them.
     `known_published` says the Release load or a parse already fetched the object.
     """
 
@@ -421,10 +421,10 @@ class Repo:
         """
         release_key = self.params.release_key(filename)
 
-        # no digest block lists the root Release files, so only the bytes the load fetched
-        # answer for a root key, never a stanza. A sync writes a root file from those bytes, so
-        # it always matches; a payload outside the layout sharing a root key, as
-        # `Filename: Release` does under a dist, is refused unless it holds the same bytes
+        # no digest block or stanza vouches for the root Release files: only the bytes the load
+        # fetched answer for a root key. A sync writes a root file from those bytes, so it always
+        # matches; another file outside the layout sharing a root key, as a `Release` at the
+        # storage root does under a dist, is refused unless it holds the same bytes
         # -> [CRYPTO.md](CRYPTO.md#verification-order)
         if release_key in ROOT_RELEASE_KEYS:
             fetched = self.release.root_digests.get(release_key)
@@ -433,19 +433,20 @@ class Repo:
         # a package index is remote metadata, so a stanza naming a path the signed Release
         # also covers would define that path's content instead of the GPG-rooted Release.
         # The Release owns every key inside its digest block, keyed by the path it lists, and
-        # is checked against exactly the blocks that granted it that ownership
+        # is checked against exactly the blocks that granted it that ownership. `release_key`
+        # returns a path outside the layout as is, so one spelled like a key is told apart
         # -> [CRYPTO.md](CRYPTO.md#verification-order)
         owned = [
             release.digests[release_key]
             for release in self._release_blocks()
-            if release_key in release.digests
+            if release_key in release.digests and self.params.indices_path(release_key) == filename
         ]
         if owned:
             return owned
 
         # only paths outside every block fall to the containers, each keyed by the `Filename`
         # field it parsed, so this is one dict lookup and a path no index names simply misses.
-        # A suffix gate here would have to track every compression `dpkg-source` emits
+        # No suffix gate here: `only_payloads` already drops a path without a package file suffix
         return [
             record
             for component in self.components.values()
@@ -485,9 +486,9 @@ class Repo:
         components and architectures and by `RepoParams.indices_exclude`
         → [VALIDATION.md](VALIDATION.md#index-exclude-globs).
 
-        The root `Release`, `Release.gpg`, and `InRelease` files are not listed in
-        the digest block, carry no digests, and are never filtered. A listed key that
-        would escape the storage root is dropped
+        The root `Release`, `Release.gpg`, and `InRelease` files carry no digests, even
+        when the digest block names one, and are never filtered. A listed key that
+        would escape the storage root, or that names no index of a flat layout, is dropped
         -> [VALIDATION.md](VALIDATION.md#filename-safety). Nothing is probed
         -> [VALIDATION.md](VALIDATION.md#index-selection).
 
@@ -507,8 +508,8 @@ class Repo:
             excludes=tuple(self.params.indices_exclude or ()),
         )
 
-        # root Release files: the manifest itself, never filtered and never listed
-        # in their own digest block
+        # root Release files: the manifest itself, never filtered; what a digest block
+        # records for them is not used
         for path in self.release.get_indices_paths():
             ret[path] = IndexTarget(None, known_published=True)
 
@@ -522,8 +523,11 @@ class Repo:
                     continue
                 ret[path] = IndexTarget(self.release.digests.get(key), known_published=True)
 
-        # a hostile Release can list many unsafe keys within its size cap
-        with CappedLines(logger, "unsafe index paths in Release") as unsafe:
+        # a hostile Release can list many such keys within its size cap
+        with (
+            CappedLines(logger, "unsafe index paths in Release") as unsafe,
+            CappedLines(logger, "non-index paths in flat Release") as foreign,
+        ):
             for entry in self.release.listed_indices():
                 if entry.path in ret:
                     continue
@@ -535,6 +539,14 @@ class Repo:
                     if self._first_report(("unsafe index", entry.key)):
                         unsafe.add(
                             "%s listed in Release is an unsafe index path. Skipped.",
+                            quote_brief(entry.key),
+                        )
+                    continue
+
+                if not self.params.is_index_key(entry.key):
+                    if self._first_report(("non-index", entry.key)):
+                        foreign.add(
+                            "%s listed in Release is no index of a flat repository. Skipped.",
                             quote_brief(entry.key),
                         )
                     continue
@@ -578,46 +590,50 @@ class Repo:
         return not (is_unsafe_path(entry.key) or is_unsafe_path(entry.path))
 
     def _payload_files(self) -> set[str]:
-        """Collect the parsed payload paths, dropping the Release-owned ones.
+        """Collect the parsed payload paths -> `only_payloads`.
 
         Returns:
-            Paths of every parsed package that is not Release-owned.
+            Paths of every parsed package whose stanza path is a payload.
         """
-        return self._drop_release_owned(str(pkg) for pkg in self.get_packages())
+        return self.only_payloads(str(pkg) for pkg in self.get_packages())
 
-    def _drop_release_owned(self, paths: Iterable[str]) -> set[str]:
-        """Drop the Release-owned stanza paths.
+    def only_payloads(self, paths: Iterable[str]) -> set[str]:
+        """Drop the stanza paths that are no payload: Release-listed, or not a package file.
 
-        Release-owned means a root Release file, which no digest block lists, or a path a
-        Release digest block lists. Either is an index, not a payload: the index set alone
-        decides whether it is copied or purged, so index selection and the payload copy and
-        removal cannot disagree -> [VALIDATION.md](VALIDATION.md#index-selection).
+        The storage path of a key a Release digest block lists is an index, not a payload: the
+        index set alone decides whether it is copied or deleted, so index selection and the
+        payload copy and removal cannot disagree
+        -> [VALIDATION.md](VALIDATION.md#index-selection). A listed key the index set refuses in a
+        flat layout, as a package, is no index, so its stanza decides.
+
+        A path that does not end like a package file may be anyone's, as a key or another
+        repository's `Release`, so it is never copied, verified, or deleted as a payload. That
+        covers this repository's own root Release files, listed or not
+        -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
         Args:
             paths: Stanza paths, as `str(Package)` gives them.
 
         Returns:
-            The paths that are not Release-owned.
+            The paths that are payloads.
         """
         ret: set[str] = set()
         # one walk of the Release blocks, not one per package
-        owned_keys = self._release_keys()
-        # no digest block lists the root files. They are compared by storage path: `release_key`
-        # also maps a payload named `Release` outside the layout to a root key, and that payload
-        # must still be fetched and refused
-        root_paths = {self.params.indices_path(name) for name in ROOT_RELEASE_KEYS}
+        index_keys = {key for key in self._release_keys() if self.params.is_index_key(key)}
 
-        # a hostile index can name many Release-owned paths
-        with CappedLines(logger, "Release-owned paths in indices") as owned:
+        # a hostile index can name many such paths
+        with CappedLines(logger, "non-package paths in indices") as refused:
             for path in paths:
-                if path in root_paths:
-                    reason = "is a root Release file"
-                elif self.params.release_key(path) in owned_keys:
+                key = self.params.release_key(path)
+                # a payload outside the layout may be spelled like the key of an index
+                if key in index_keys and self.params.indices_path(key) == path:
                     reason = "is named by a Release digest block"
+                elif not is_package_file(path):
+                    reason = "has no package file suffix"
                 else:
                     ret.add(path)
                     continue
-                if self._first_report(("Release-owned", path)):
-                    owned.add("%s %s, not a package", quote_brief(path), reason)
+                if self._first_report(("non-package", path)):
+                    refused.add("%s %s, not a package", quote_brief(path), reason)
 
         return ret

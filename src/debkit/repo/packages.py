@@ -93,6 +93,21 @@ def compressed_forms(keys: Iterable[str], plain_key: str) -> list[str]:
     ]
 
 
+def plain_form(key: str) -> str:
+    """Name the index a key is a form of, as `compressed_forms` matches it.
+
+    Args:
+        key: A Release key or storage path, of any file.
+
+    Returns:
+        The key with its last segment cut at the first dot, as `Packages` for `Packages.zst`. An
+        index whose own name holds a dot, as `Components-amd64.yml`, is cut too, so compare the
+        result only with a `Packages`, `Sources`, or per-arch `Release` path.
+    """
+    head, slash, name = key.rpartition("/")
+    return f"{head}{slash}{name.partition('.')[0]}"
+
+
 def diff_packages(newer: Mapping[str, Package], older: Mapping[str, Package]) -> PackagesDiff:
     """Compare a newer package map with an older one, both keyed by `Filename`.
 

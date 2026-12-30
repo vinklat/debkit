@@ -49,6 +49,7 @@ not copied here.
 | Option precedence | Flag over variable over default; a switch's `--no-` form overrides its variable; an empty variable counts as unset. |
 | Option failures | An invalid variable or one outside the choices → usage error naming it (Usage); a required option resolves from its variable or → usage error naming both (Usage). |
 | Secrets | A secret resolves from its variable and has no flag; no secret value appears in `--help`; a stand-in `zstd` and `gpg` on `PATH` see no `DEBKIT_*` or `TXSTORE_*` variable → [CONFIG.md](CONFIG.md#secrets). |
+| Space in URL credentials | A deb source whose credentials hold a raw space is refused, by a history command too, and no part of them reaches the message or a log line → [VALIDATION.md](VALIDATION.md#debian-source-strings). |
 | Logging | Plain and JSON lines; the DEBUG format, the quiet third-party loggers, the message and traceback caps, control- and format-character escaping of messages and tracebacks, the exception hooks, and the per-walk line cap → [STYLE.md](STYLE.md#logging). |
 | Escape table | A scan of every code point fails when the running Python's Unicode adds or retires a format (Cf) or separator (Zl, Zp) character → [STYLE.md](STYLE.md#logging). |
 | Actions | Orchestration, argument combinations, and error propagation. |
@@ -61,7 +62,25 @@ not copied here.
 | Redirect switch conflict | Each skip switch with `--allow-redirects`, as flag or variable → usage error (Usage) → [CRYPTO.md](CRYPTO.md#verification-switches). |
 | History commands | `log`, `revert`, and `prune` output in brief and JSON, dry run, the guards → [STORAGE.md](STORAGE.md#history-commands). |
 | Repo classes | Parse and serialize round-trips, mutation invariants, checksum decisions, sync/diff behavior; the `Sources` expansion into one record per payload file and its refusal to write. |
-| Sync index set | A Release-listed index present at the source is copied, one absent there is skipped, and one already in the target is not purged. |
+| Sync index set | A selected Release-listed index present at the source is copied, one absent there is skipped, and a held copy of the absent one is not deleted → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync deletion | On a real target root, a sync deletes exactly the dropped paths the target's indices named, and keeps unrelated files, a flat or componented neighbour, and a nested dist → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync unselected index | An index the selection leaves out is kept by a sync, whether the source lists the same bytes or no longer lists it, or a dropped stanza named it, and purged by `check --fix` → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync deletion of a stale index | An index the selection leaves out, by architecture or exclude glob, is deleted once the source lists other bytes for it, also with `--indices-only` or `--skip-verify`; the mirror then loads with every architecture, and `check --fix` passes → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Stale index check | An unselected index the target's Release does not settle is deleted by its held bytes, after a target reset or when the source lists it again, and kept when they already match, as after the sync of a nested dist → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Stale index limits | A held file at an unsafe key the source lists, or either Release lists beside a parsed index, is kept, and an unselected index listed with MD5 alone is deleted unread → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Payload file names | A sync leaves a held file that a `Packages` or `Sources` stanza names under no package file name untouched, with `--verify-existing` and after the stanza is gone → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Flat index names | In a flat layout, in a directory and at the root, a sync leaves untouched a held file its `Release` lists under no index name, or an index name with another suffix, with `--indices-only`, after the entry is gone, and beside an index only the target parsed → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Flat listed index | In a flat layout, in a directory and at the root, a sync mirrors a listed index and deletes it once dropped → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Flat listed file, check | In a flat layout, in a directory and at the root, `check --fix` deletes a file its `Release` lists under no index name and keeps a listed index → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Flat listed package | In a flat layout, a package its `Release` lists too is copied, deleted once dropped, and deleted by `remove` → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Flat listed package digest | In a flat layout, a sync replaces a held package once its `Release` lists other bytes for it, or drops an entry its stanza disagrees with, and the stanza stays the same; it reads no digest of one whose records agree → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Payload file names, remove and check | `remove` drops a stanza naming no package file and keeps the file, and `check` neither verifies such a file nor reports it missing → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Sync dist | A source and target naming different dists, componented or flat, are refused with no target created → [VALIDATION.md](VALIDATION.md#debian-source-strings). |
+| Sync deletion of a parsed index | A parsed index goes with its payloads, in every form either Release lists, excluded or not, and with its per-arch `Release` and that file's signature, when only the target selects it; an excluded one both URLs select stays → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync deletion of a listed root file | A root Release file the source lists but does not publish is deleted → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync index turned payload | A path that turns from a listed index into a payload is kept → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync deletion of indices only | `--indices-only` deletes dropped indices, also beside a dist that does not load → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync skipped payload deletion | A payload whose deletion a sync skipped stays until `check --fix` → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync index filters | The component, architecture, invalid-architecture-directory, and exclude-glob filters each drop an entry; the exclude glob reaches a component-discovered index while the root Release files survive it. |
 | Sync source indices | Source indices follow the `source` selection, and an index directory nothing parses is dropped. |
 | Sync index safety | An unsafe Release-listed path is dropped and logged; the source is never listed or probed. |
@@ -69,23 +88,28 @@ not copied here.
 | Sync flat layouts | The flat layouts round-trip their prefix through `release_key`. |
 | Sync index copying | An index whose target digests match is skipped, and a stale one is recopied. |
 | Sync root Release copy | The root Release files are written as the bytes their load fetched, whatever a later fetch would return, with digests verified or not, and only when both signed forms agree → [CRYPTO.md](CRYPTO.md#verification-order). |
-| Sync root Release key | A payload outside the layout that shares a root file's Release key is fetched, never written from the root file's bytes, and with digests verified it is refused → [CRYPTO.md](CRYPTO.md#verification-order). |
+| Sync root Release key | A transfer planned by hand for a file outside the layout that shares a root file's Release key fetches it, never writes the root file's bytes, and with digests verified refuses it → [CRYPTO.md](CRYPTO.md#verification-order). |
 | Sync forced indices | A source Release hash change forces indices with no package diff. |
 | Sync new signature | When only a signature file is replaced, only the root files are copied, with digests verified or not, even when the source stopped serving a held index, and the next sync copies nothing. |
 | Sync signature replaced mid-sync | A signature file replaced after the load by one that still verifies does not fail the sync and waits for the next one. |
 | Sync failed re-read | A source that no longer loads after a pass fails the run → [VALIDATION.md](VALIDATION.md#index-selection) and leaves a transactional target unchanged → [STORAGE.md](STORAGE.md#transaction-outcome). |
-| Sync dropped root file | A root Release file the source drops is purged; neither that sync nor the next copies anything. |
-| Sync index ownership | A stanza naming a Release-listed index is neither copied nor removed as a package, whichever side holds it, and the index set still purges one it drops → [VALIDATION.md](VALIDATION.md#index-selection). |
-| Sync root file ownership | In a flat layout, in a directory and at the root, a stanza naming a root Release file neither copies nor deletes it, whichever side holds the stanza, and one the source does not publish is purged → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync dropped root file | A root Release file the source drops is deleted; when the kept root files are unchanged, neither that sync nor the next copies anything → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync dropped root file, reset target | A root Release file the source does not publish is deleted from a target reset as corrupt too → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync index ownership | A stanza naming a Release-listed index is neither copied nor removed as a package, whichever side holds it → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Payload spelled like an index key | A payload at the storage root whose path reads like a listed key is copied, kept by `check --fix`, and deleted once dropped → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync root file ownership | In a flat layout, in a directory and at the root, a stanza naming a root Release file neither copies nor deletes it, whichever side holds the stanza, and one the source does not publish is deleted → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Check root file ownership | `check` does not report missing a root Release file that a flat stanza names and the repository does not publish → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync index Release skip | The Release-block skip with its metadata fallback → [VALIDATION.md](VALIDATION.md#index-selection) is asserted from both sides. |
 | Sync index recovery | The unpublished-entry, absent-entry, and unloaded-target rules → [VALIDATION.md](VALIDATION.md#index-selection) are each asserted, an absent index recovering with nothing else to sync. |
 | Sync shared root keep | On a real target root holding another dist, a sync and `check --fix` keep its tree and the payloads it lists → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync own-tree payloads | On a real target root, a sync mirrors the payloads a source keeps under its own `dists/<dist>/` and keeps the target's, `check --fix` deletes none, and a sync deletes a dropped package's payload → [VALIDATION.md](VALIDATION.md#filename-safety), [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync shared root rules | The shared-root corrupt-payload, payload-replace (each refusal cause), held-bytes, and unknown rules → [VALIDATION.md](VALIDATION.md#index-selection) are each asserted on a real target root, success and failure. |
-| Sync shared root purge | Only the own tree is purged while another dist's index is corrupt or missing, its only Release form is malformed, or its name is not safe; an absent index under an invalid architecture directory holds nothing back, a held one still claims → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync shared root deletion | A sync deletes only in the own tree while another dist's index is corrupt or missing, its only Release form is malformed, or its name is not safe; an absent index under an invalid architecture directory holds nothing back, a held one still claims → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Insert pool object refusal | On a real root, an insert whose pool key another dist, or another arch's upload of the same file name, holds with different bytes is refused and leaves the held bytes → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Insert pool object pass | Identical bytes into another dist pass, and so does a re-insert after `check --fix` deleted a corrupt object no index records → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Insert pool object record | At a flat storage root whose `Release` lists the pool key with other bytes, a package inserted after `remove`, where no index names the key, or where the index already lists the same package, passes `check` → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Insert pool object record, same bytes | At a flat storage root whose `Release` lists the pool key with the same bytes, an identical insert saves nothing → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Insert pool object record, other file | In a flat layout in a directory, an insert keeps the `Release` entry whose key reads like its pool key but names a file in that directory → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Insert unloaded index | On a real root, componented and flat, `insert` keeps the packages of a held index its load left out, by component or by architecture → [VALIDATION.md](VALIDATION.md#index-loading). |
 | Insert missing index | An `insert` still starts an index its load left out that is missing → [VALIDATION.md](VALIDATION.md#index-loading). |
 | Insert unloaded index diff | An `insert` into a held index its load left out reports only the new package, and an identical package saves nothing → [VALIDATION.md](VALIDATION.md#index-loading). |
@@ -145,7 +169,7 @@ surface rather than a single module:
 | `test_package.py` | Package contracts → [Package contracts](#package-contracts). |
 | `test_repo_package.py` | `repo/package.py`. |
 | `test_hashes.py` | `repo/hashes.py`: hash-block parsing and `HexDigests`. |
-| `test_repo_rw.py` | `repo/repo_rw.py`, and `repo/shared_root.py`, whose claims and reconciliation lists `RepoRW` exposes. |
+| `test_repo_rw.py` | `repo/repo_rw.py`, and `repo/shared_root.py`, whose claims `RepoRW` exposes. |
 | `test_logging.py` | `_logging.py`, and the escaping of `_escape.py` through plain and JSON log lines. |
 | `test_action_history.py` | `log` / `revert` / `prune` wiring: brief and JSON output, dry run, guards. |
 | `test_check_docs.py` | Contract-doc checker, loaded from `scripts/check_docs.py` by path. |

@@ -25,6 +25,7 @@ from txstore import (
 
 from debkit.action import Action, ActionException, OutputType
 from debkit.action.action_history import ActionHistory, ActionLog, ActionPrune, ActionRevert
+from debkit.repo.params import RepoParamsException
 
 # History file at the storage root, fixed by txstore's storage contract.
 HISTORY_FILENAME = ".transactions.json"
@@ -83,6 +84,17 @@ def test_log_accepts_bare_target_url(
     ActionLog(pars).log()
 
     assert capsys.readouterr().out.splitlines() == ["     1  2026-06-08T10:00:00Z"]
+
+
+def test_log_refuses_a_target_url_a_space_in_its_credentials_splits(pars: Namespace) -> None:
+    """The URL field ended inside the password, and the storage was opened and named by it."""
+    pars.target_url = "https://user:1234 rest@host.invalid/repo bookworm main"
+
+    with pytest.raises(RepoParamsException, match="percent-encode") as excinfo:
+        ActionLog(pars)
+
+    assert "1234" not in str(excinfo.value)
+    assert "rest" not in str(excinfo.value)
 
 
 def test_log_brief(pars: Namespace, storage: StorageFS, capsys: pytest.CaptureFixture[str]) -> None:

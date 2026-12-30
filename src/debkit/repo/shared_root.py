@@ -1,4 +1,4 @@
-"""What the other dists of a shared target root claim, and the target's reconciliation lists.
+"""What the other dists of a shared target root claim.
 
 A componented root holds many dists under `dists/<dist>/` sharing one `pool/`; what each other
 dist's indices list keeps a path from deletion or replacement
@@ -114,21 +114,8 @@ class SharedRoot(NamedTuple):
         return all(has_sha(record) and compare_digests(record, digests) for record in records)
 
 
-class ConsistencyLists(NamedTuple):
-    """What `RepoRW.consistency_lists` found in the repository's own storage listing.
-
-    Attributes:
-        missing: Payloads and parsed component indices the listing lacks, sorted.
-        orphans: Listed paths that no index and no other dist claims, sorted.
-        shared: What the other dists sharing the root claim, from the same listing.
-    """
-
-    missing: list[str]
-    orphans: list[str]
-    shared: SharedRoot
-
-
-# a flat layout has no `dists/` tree, so no other dist shares its root
+# a flat layout has no `dists/` tree, so the shared root rules do not apply to it, though other
+# dists may share its root -> [VALIDATION.md](VALIDATION.md#index-selection)
 _FLAT_ROOT = SharedRoot("", frozenset(), complete=True, recorded={})
 
 
@@ -336,27 +323,3 @@ def shared_root_claims(
         complete,
         {path: tuple(records) for path, records in recorded.items()} if with_digests else None,
     )
-
-
-def missing_and_unclaimed(
-    payloads: set[str],
-    indices: Collection[str],
-    existing_files: set[str],
-    planned: set[str] | None = None,
-) -> tuple[set[str], set[str]]:
-    """Compare a target listing with the package and index sets.
-
-    Args:
-        payloads: Every payload path the package set holds.
-        indices: Every index path the index set holds.
-        existing_files: Paths the target listing returned.
-        planned: Paths a package diff already copies or removes, left out of both results.
-            Defaults to None (nothing planned).
-
-    Returns:
-        The payloads the listing lacks, and the listed paths neither set holds.
-    """
-    planned = planned or set()
-    repair = payloads - planned - existing_files
-    purge = {file for file in existing_files - payloads - planned if file not in indices}
-    return repair, purge

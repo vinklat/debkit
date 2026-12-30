@@ -10,6 +10,7 @@ inside one transaction. Rules are owned by [STYLE.md](../../STYLE.md#layers) (ac
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which index files load),
 [VALIDATION.md](../../VALIDATION.md#repository-index-paths) (index forms a save writes),
 [VALIDATION.md](../../VALIDATION.md#index-selection) (which payloads are deleted),
+[VALIDATION.md](../../VALIDATION.md#filename-safety) (which file names are payloads),
 [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics) (no-match semantics),
 [STORAGE.md](../../STORAGE.md#construction) (redirect scope, missing target),
 [STORAGE.md](../../STORAGE.md#transactions) (transaction behavior), and
@@ -57,9 +58,9 @@ is in [examples.md](../guides/examples.md#remove-packages).
   `RepoRW.shared_root()` which payloads another dist claims and deletes only what
   `SharedRoot.deletable()` allows. That loads every other dist, as a sync does, and shares one
   listing of the root with the check above → [VALIDATION.md](../../VALIDATION.md#index-selection).
-- A flat stanza can name an index or a root Release file. `Repo._drop_release_owned()` takes such a
-  path out before the deletes, so the stanza leaves the index and the file stays →
-  [VALIDATION.md](../../VALIDATION.md#index-selection).
+- `Repo.only_payloads()` filters the paths of the dropped stanzas before the deletes; which paths
+  are no payload → [VALIDATION.md](../../VALIDATION.md#index-selection) (listed indices),
+  [VALIDATION.md](../../VALIDATION.md#filename-safety) (file names).
 - An unlisted per-arch `Release` is never read, so it cannot stop a removal →
   [VALIDATION.md](../../VALIDATION.md#index-loading).
 - Which of its storages follow redirects → [STORAGE.md](../../STORAGE.md#construction) (Redirect
@@ -81,10 +82,11 @@ per-arch `Release` untouched, with and without digest verification, one that lea
 of the old index, and one discarded because an unselected component does not load;
 `tests/test_packages.py` covers `Packages.remove()`, a pattern key in any case, and its
 filename-safety check; `tests/test_repo_rw.py` removes an `all` payload from a real `StorageFS`,
-keeps a payload another loaded or unloaded index still lists, one another dist lists, and an index a
-flat stanza names, deletes nothing while a held index does not load, and lists no storage in a flat
-layout; `tests/test_action.py` covers that only a target opened with a `GnuPG` follows redirects,
-the note `recorded_write` leaves for each transaction outcome, and the `Transaction closed.` log;
+keeps a payload another loaded or unloaded index still lists, one another dist lists, an index a
+flat stanza names, and a file a stanza names that is no package, deletes a package a flat `Release`
+lists too, deletes nothing while a held index does not load, and lists no storage in a flat layout;
+`tests/test_action.py` covers that only a target opened with a `GnuPG` follows redirects, the note
+`recorded_write` leaves for each transaction outcome, and the `Transaction closed.` log;
 `tests/test_cli_main.py` covers the dispatch without `create_path`, how the CLI reports the notes
 and the Lock group a lock timeout exits through →
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
@@ -98,6 +100,7 @@ and the Lock group a lock timeout exits through →
   [VALIDATION.md](../../VALIDATION.md#index-loading),
   [VALIDATION.md](../../VALIDATION.md#repository-index-paths),
   [VALIDATION.md](../../VALIDATION.md#index-selection),
+  [VALIDATION.md](../../VALIDATION.md#filename-safety),
   [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics),
   [STORAGE.md](../../STORAGE.md#construction), [STORAGE.md](../../STORAGE.md#transactions),
   [STORAGE.md](../../STORAGE.md#transaction-outcome), [STORAGE.md](../../STORAGE.md#storage-errors).

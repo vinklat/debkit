@@ -20,7 +20,7 @@ from helpers.storage import (
     record_redirects,
     seed_history,
 )
-from helpers.trees import payload_path, write_dist
+from helpers.trees import payload_bytes, payload_path, write_dist, write_flat
 from txstore import (
     HistoryRetention,
     StorageException,
@@ -41,7 +41,7 @@ from debkit.repo.hashes import ChecksumException
 from debkit.repo.params import ARCH_MAX, RepoParams, pool_path
 from debkit.repo.release import ReleaseNotFoundException, ReleaseReadException
 from debkit.repo.repo_diff import RepoDiff
-from debkit.repo.repo_rw import RepoRW
+from debkit.repo.repo_rw import CheckReport, RepoRW
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -1476,6 +1476,69 @@ def test_insert_repairs_a_corrupt_pool_object_after_check_fix(tmp_path: Path) ->
     _insert_deb(tmp_path, "bookworm", deb, _FOO_V1)
 
     assert pooled.read_bytes() == _FOO_V1
+
+
+@pytest.mark.parametrize("indexed", [True, False], ids=["removed", "never-indexed"])
+def test_insert_drops_the_flat_release_entry_of_its_pool_key(tmp_path: Path, indexed: bool) -> None:
+    """Regression: the entry outranked the new stanza, so `check --fix` deleted the package."""
+    deb = "foo_1.0_amd64.deb"
+    key = pool_path("main", "foo", deb)
+    root = tmp_path / "repo"
+    write_flat(root, stanza_path=key if indexed else None, indices={key: payload_bytes("1")})
+    incoming = tmp_path / "in"
+    incoming.mkdir()
+    (incoming / deb).write_bytes(_FOO_REBUILT)
+    target = ["--target-url", f"fs://{root} /", "--skip-verify-gpg"]
+    upload = ["--deb-filename", deb, "--incoming-url", f"fs://{incoming}"]
+    if indexed:
+        pattern = ["--pkg-pattern", '{"Filename": "^pool/"}']
+        ActionRemove(parse_cli([*target, "remove", *pattern])).remove()
+    else:
+        (root / key).unlink()
+
+    ActionInsert(parse_cli([*target, "insert", *upload])).insert()
+
+    params = RepoParams("/", verify_gpg=False)
+    params.is_flat = True
+    repo = RepoRW(StorageFS(str(root)), params)
+    repo.load()
+    assert repo.check(fix=True) == CheckReport([], [], 0, 0)
+    assert (root / key).read_bytes() == _FOO_REBUILT
+
+
+@pytest.mark.parametrize(
+    ("listed", "saved"),
+    [(_FOO_V1, True), (_FOO_REBUILT, False)],
+    ids=["other-bytes", "same-bytes"],
+)
+def test_insert_of_an_identical_package_saves_only_a_dropped_flat_release_entry(
+    tmp_path: Path, listed: bytes, saved: bool
+) -> None:
+    """Regression: the diff was empty, so the dropped entry stayed in the stored Release."""
+    deb = "foo_1.0_amd64.deb"
+    key = pool_path("main", "foo", deb)
+    root = tmp_path / "repo"
+    write_flat(root)
+    incoming = tmp_path / "in"
+    incoming.mkdir()
+    (incoming / deb).write_bytes(_FOO_REBUILT)
+    target = ["--target-url", f"fs://{root} /", "--skip-verify-gpg"]
+    upload = ["--deb-filename", deb, "--incoming-url", f"fs://{incoming}"]
+    ActionInsert(parse_cli([*target, "insert", *upload])).insert()
+    release = root / "Release"
+    entry = f" {hashlib.sha256(listed).hexdigest()} {len(listed)} {key}\n"
+    before = release.read_text().replace("SHA256:\n", f"SHA256:\n{entry}")
+    release.write_text(before)
+    (root / key).unlink()
+
+    ActionInsert(parse_cli([*target, "insert", *upload])).insert()
+
+    assert (release.read_text() != before) is saved
+    params = RepoParams("/", verify_gpg=False)
+    params.is_flat = True
+    repo = RepoRW(StorageFS(str(root)), params)
+    repo.load()
+    assert repo.check(fix=True) == CheckReport([], [], 0, 0)
 
 
 def test_insert_refuses_two_arch_builds_under_one_upload_name(tmp_path: Path) -> None:

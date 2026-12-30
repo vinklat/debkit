@@ -14,12 +14,14 @@ from txstore import StorageException, StorageNotFoundException, compare_digests
 
 from debkit._escape import brief_error, quote_brief
 from debkit.repo import IndexTarget, Repo
-from debkit.repo.hashes import ChecksumException, refuse_past_recorded_size
+from debkit.repo.hashes import ChecksumException, has_sha, refuse_past_recorded_size
 from debkit.repo.log_cap import CappedLines, named_first
-from debkit.repo.shared_root import SharedRoot, missing_and_unclaimed
+from debkit.repo.packages import plain_form
+from debkit.repo.shared_root import SharedRoot
 
 if TYPE_CHECKING:
     from debkit.repo.package import Package
+    from debkit.repo.release import Release
     from debkit.repo.repo_diff import RepoDiff
     from debkit.repo.repo_rw import RepoRW
 
@@ -118,8 +120,8 @@ class RepoSync(Repo):
 
         Args:
             target_repo: The target repo to sync with.
-            indices_only: Force the index pass and plan no payload copy or deletion. Defaults to
-                False.
+            indices_only: Force the index pass and plan no payload copy or deletion; dropped
+                indices are still deleted. Defaults to False.
 
         Returns:
             The paths to copy, the paths to delete, and the copied index paths no load or parse
@@ -143,10 +145,13 @@ class RepoSync(Repo):
                 or not diff.is_empty()
             )
             copy_list, delete_list = self._plan_payloads(
-                diff, indices, target_repo, existing_files, can_list=can_list
+                diff, target_repo, existing_files, can_list=can_list
             )
+        # an unlisted target proves nothing held, so its empty listing drops none
+        dropped_indices = self._dropped_indices(indices, target_repo, existing_files)
 
         logger.info("     indices: %d objects", len(indices))
+        logger.info("   to remove: %d indices", len(dropped_indices))
         logger.info(" target repo: %d objects already existing", len(existing_files))
 
         index_copies = self._indices_to_copy(
@@ -158,12 +163,117 @@ class RepoSync(Repo):
             if not indices[file].known_published and file not in existing_files
         }
 
-        return SyncPlan(copy_list + index_copies, delete_list, unproven)
+        return SyncPlan(copy_list + index_copies, delete_list + sorted(dropped_indices), unproven)
+
+    def _dropped_indices(
+        self, indices: Collection[str], target_repo: RepoRW, existing_files: set[str]
+    ) -> set[str]:
+        """Collect the held indices to delete: the target's own the source dropped, and the stale.
+
+        The target's own indices name the first. Only the source's Release need list a stale one,
+        which may be an orphan of the target -> `_stale_indices`.
+
+        No claim of another dist is read: a componented index lies in the own `dists/<dist>/`,
+        and a flat one sits in the flat directory itself, under an index name
+        -> [VALIDATION.md](VALIDATION.md#filename-safety). Only a dist nested in or around the own
+        one can need a dropped index -> [ROADMAP.md](ROADMAP.md#known-deviations).
+
+        Args:
+            indices: Every index path the index set holds.
+            target_repo: The target repo to sync with.
+            existing_files: Paths the target listing returned.
+
+        Returns:
+            The index paths to delete, a root Release file the source does not publish included.
+        """
+        unselected = existing_files - set(indices)
+        # the target's own indices name these; any other held index is left to `check --fix`,
+        # except a stale one, below
+        own_indices = target_repo.own_index_paths() & unselected
+        # `listed_indices` leaves out a root Release file a digest block names, so only the index
+        # set, what the load found, keeps one
+        source_listed = {entry.path for entry in self.release.listed_indices()}
+        # an index the source still lists stays, since a new head or architecture can narrow the
+        # source's selection alone, unless only the target parsed it
+        dropped = own_indices - source_listed
+        dropped |= self._unsourced_indices(target_repo) & unselected
+        # an index already dropped is not read again to learn whether it is stale
+        dropped |= self._stale_indices(target_repo, unselected - dropped)
+        # a path the old target Release listed as an index can be a source payload now; the
+        # package scan is worth it only when something is left to delete
+        return dropped - self._payload_files() if dropped else dropped
+
+    def _unsourced_indices(self, target_repo: RepoRW) -> set[str]:
+        """Collect the listed forms of each index the target parsed and this repo did not.
+
+        A full sync deletes the payloads only such an index names, so the caller deletes each held
+        form the run does not select. The exclude globs do not count: a load ignores them, so an
+        excluded form would name the deleted payloads to every later one
+        -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Args:
+            target_repo: The target repo to sync with.
+
+        Returns:
+            The index paths either Release lists, held or selected or not, a per-arch Release and
+            its signature included.
+        """
+        sourced = {
+            packages.plain_indices_path
+            for component in self.components.values()
+            for packages in component.containers()
+        }
+        unsourced = {
+            plain_form(path)
+            for component in target_repo.components.values()
+            for packages in component.containers()
+            if packages.plain_indices_path not in sourced
+            for path in packages.get_indices_paths()
+        }
+        return {
+            entry.path
+            # one only the source lists names the deleted payloads once its Release is copied
+            for release in (target_repo.release, self.release)
+            for entry in release.listed_indices()
+            if plain_form(entry.path) in unsourced
+            and self._index_path_is_safe(entry)
+            and self.params.is_index_key(entry.key)
+        }
+
+    def _stale_indices(self, target_repo: RepoRW, unselected: set[str]) -> set[str]:
+        """Collect the held indices this run does not select whose bytes the new Release refuses.
+
+        A sync does not refresh an index its selection leaves out, while the Release it copies may
+        record other digests for it. Kept, it fails every later load that reads it, as `list` or
+        `check --fix` -> [VALIDATION.md](VALIDATION.md#index-loading). An object is read only when
+        the target's own Release does not record the new digests already: that Release may be
+        older than the bytes, or name no digest after a reset. `--skip-verify` changes nothing
+        here, since a later load may verify.
+
+        Args:
+            target_repo: The target repo to sync with.
+            unselected: Held paths outside the index set the sync does not already delete.
+
+        Returns:
+            The unselected index paths the source Release lists with digests the held bytes fail.
+        """
+        return {
+            entry.path
+            for entry in self.release.listed_indices()
+            if entry.path in unselected
+            and self._index_path_is_safe(entry)
+            and self.params.is_index_key(entry.key)
+            and not target_repo.release_agrees(entry.path, entry.digests)
+            # without a SHA digest no held bytes match, so they are not read
+            and not (
+                has_sha(entry.digests)
+                and compare_digests(entry.digests, target_repo.held_digests(entry.path) or {})
+            )
+        }
 
     def _plan_payloads(
         self,
         diff: RepoDiff,
-        indices: Collection[str],
         target_repo: RepoRW,
         existing_files: set[str],
         *,
@@ -173,31 +283,39 @@ class RepoSync(Repo):
 
         Args:
             diff: This repo against the target.
-            indices: Every index path the index set holds.
             target_repo: The target repo to sync with.
             existing_files: Paths the target listing returned.
             can_list: Whether `existing_files` is a real listing of the target.
 
         Returns:
-            Payloads to copy, repairs included, and payloads to delete, orphans included; both
-            sorted.
+            Payloads to copy, repairs included, and those to delete; both sorted. A path the
+            target's own indices do not name is never deleted
+            -> [VALIDATION.md](VALIDATION.md#index-selection).
         """
         all_pkg_files = self._payload_files()
+        listed = self._listed_payloads(self.release, all_pkg_files)
+        # once the source's Release drops an entry, the stanza decides verification again
+        delisted = self._listed_payloads(target_repo.release, all_pkg_files).keys() - listed.keys()
+        delisted_pkgs = (
+            [pkg for pkg in self.get_packages() if str(pkg) in delisted] if delisted else []
+        )
+        source_digests = self._source_digests(diff.get_pkgs_to_copy() + delisted_pkgs) | listed
         copy_pkg_files = diff.get_filenames_to_copy() & all_pkg_files
+        # its stanza can stay the same while either Release records other bytes
+        copy_pkg_files |= {
+            path
+            for path in listed.keys() | delisted
+            if not target_repo.release_agrees(path, source_digests[path])
+        }
         # a vanished stanza naming an index must not delete what the index set keeps, and a
         # payload dropped from one arch index stays while another source index lists it
         # -> [VALIDATION.md](VALIDATION.md#index-selection)
-        remove_pkg_files = self._drop_release_owned(diff.get_filenames_to_remove()) - all_pkg_files
+        dropped_payloads = self.only_payloads(diff.get_filenames_to_remove()) - all_pkg_files
+        # nor may a stanza delete an index only the target's Release lists
+        remove_pkg_files = target_repo.only_payloads(dropped_payloads)
 
-        # missing packages a previous failed sync left, and orphans; an unlisted target
-        # proves neither
-        repair_files: set[str] = set()
-        purge_files: set[str] = set()
-        if can_list:
-            repair_files, purge_files = missing_and_unclaimed(
-                all_pkg_files, indices, existing_files, planned=copy_pkg_files | remove_pkg_files
-            )
-        source_digests = self._source_digests(diff.get_pkgs_to_copy())
+        # missing packages a previous failed sync left; an unlisted target proves none
+        repair_files = all_pkg_files - copy_pkg_files - existing_files if can_list else set()
         copy_pkg_files = self._reduce_copies(
             source_digests, copy_pkg_files, target_repo, existing_files
         )
@@ -206,9 +324,8 @@ class RepoSync(Repo):
         # another dist sharing the root keeps its tree and the payloads it lists, and the bytes
         # its indices pin; reading those claims loads every other dist, so only a pass that
         # deletes or overwrites a held payload reads them
-        if can_list and (purge_files or remove_pkg_files or replaced):
+        if can_list and (remove_pkg_files or replaced):
             shared = target_repo.shared_root(existing_files, with_digests=bool(replaced))
-            purge_files = {file for file in purge_files if shared.deletable(file)}
             remove_pkg_files = {file for file in remove_pkg_files if shared.deletable(file)}
             copy_pkg_files -= _settle_overwrites(shared, replaced, target_repo)
         # files a previous failed sync never got to delete
@@ -218,16 +335,36 @@ class RepoSync(Repo):
         logger.info("     to copy: %d packages", len(copy_pkg_files))
         logger.info("   to remove: %d packages", len(remove_pkg_files))
         logger.info("   to repair: %d objects (corrupted or missing)", len(repair_files))
-        logger.info("    to purge: %d objects (orphans)", len(purge_files))
 
-        return sorted(copy_pkg_files | repair_files), sorted(remove_pkg_files | purge_files)
+        return sorted(copy_pkg_files | repair_files), sorted(remove_pkg_files)
+
+    @staticmethod
+    def _listed_payloads(release: Release, payloads: set[str]) -> dict[str, dict[str, str]]:
+        """Map each payload a root Release lists to the digests it records.
+
+        Only a flat Release lists one. Verification reads these digests and not the stanza's
+        -> [CRYPTO.md](CRYPTO.md#verification-order), so they decide the copy too.
+
+        Args:
+            release: The root Release of this repo or of the target.
+            payloads: Every payload path of this repo.
+
+        Returns:
+            Payload path -> the digests the Release records.
+        """
+        return {
+            entry.path: entry.digests
+            for entry in release.listed_indices()
+            if entry.path in payloads
+        }
 
     @staticmethod
     def _source_digests(packages: list[Package]) -> dict[str, dict[str, str]]:
-        """Map each payload a diff copies to the digests the source records for it.
+        """Map each payload a sync may copy to the digests its source stanzas record.
 
         Args:
-            packages: Packages the diff copies, one per index naming them.
+            packages: Packages the diff copies, one per index naming them, then those only the
+                target's Release lists.
 
         Returns:
             Payload path -> the digests of its first-seen package; differing digests from
@@ -312,7 +449,7 @@ class RepoSync(Repo):
             )
 
         if not forced:
-            # a root file only the target holds is purged as an orphan, so it calls for no copy
+            # a root file only the target holds is deleted, so it calls for no copy
             if self.release.root_digests.items() <= target_repo.release.root_digests.items():
                 return []
             # the same Release content lists the same indices, so only the root files are copied
@@ -426,13 +563,15 @@ class RepoSync(Repo):
     def sync(self, target_repo: RepoRW, plan: SyncPlan) -> None:
         """Sync this repo with another repo.
 
-        Either every object transfers or the sync raises: a target that holds a new
+        Either every planned object transfers or the sync raises: a target that holds a new
         root `Release` describing objects it never received would advertise content
         it cannot serve. The caller wraps the run in a transaction, so raising leaves
         the target at its previous consistent state
         -> [STORAGE.md](STORAGE.md#transactions). An `unproven` path the source lacks
         is the one exception: the source serves it no more than the target will
-        -> [VALIDATION.md](VALIDATION.md#index-selection).
+        -> [VALIDATION.md](VALIDATION.md#index-selection). The plan leaves out a stanza path
+        that is no package file, though the copied index still lists it
+        -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
         Args:
             target_repo: The target repo to sync with.

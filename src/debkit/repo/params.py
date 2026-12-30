@@ -38,6 +38,24 @@ SOURCE_INDEX_NAME = "Sources"
 # whose suffix names no metadata -> [VALIDATION.md](VALIDATION.md#filename-safety).
 _BINARY_PACKAGE_SUFFIXES = (".deb", ".udeb", ".ddeb")
 
+# The compression suffixes a source tarball or a flat index can carry, whether or not debkit reads
+# the form -> [VALIDATION.md](VALIDATION.md#filename-safety).
+_COMPRESSION_SUFFIX = r"\.(?:gz|bz2|xz|lzma|lz4|zst)"
+
+# The files of a source package, as the `dpkg-source` formats name them; `.asc` signs an upstream
+# tarball -> [VALIDATION.md](VALIDATION.md#filename-safety).
+_SOURCE_PACKAGE_FILE = re.compile(
+    rf"[^/]\.(?:dsc|diff\.gz|tar{_COMPRESSION_SUFFIX}(?:\.asc)?|git|gitshallow)\Z"
+)
+
+# The indices of a flat layout, plain or compressed, whether or not debkit reads the form, with no
+# `/`: its Release sits in a directory that can hold other content
+# -> [VALIDATION.md](VALIDATION.md#filename-safety).
+_FLAT_INDEX_KEY = re.compile(
+    rf"(?:{BINARY_INDEX_NAME}|{SOURCE_INDEX_NAME}|(?:Contents|Translation|Commands)-[^/.\s]+"
+    rf"|Components-[^/.\s]+\.yml|icons-[^/.\s]+\.tar)(?:{_COMPRESSION_SUFFIX})?"
+)
+
 # The component key of a flat repository whose Release names no `Components`: a flat
 # layout holds one index set, so it has exactly one component slot.
 FLAT_COMPONENT = "/"
@@ -71,6 +89,46 @@ def is_safe_name(name: str) -> bool:
         True when the name is non-empty, not `.`, and passes the unsafe-key rule.
     """
     return name not in ("", ".") and not is_unsafe_path(name)
+
+
+def split_deb_source(source: str) -> list[str]:
+    """Split a deb source string into its URL, dist, and components.
+
+    Fields are separated by any whitespace run. A raw space in the credentials of the URL ends the
+    URL field early, so the rest of a password would pass for a dist or component, which messages
+    name -> [CONFIG.md](CONFIG.md#secrets). The `@` that ends the credentials then follows the URL.
+
+    Args:
+        source: The deb source string, or a URL alone.
+
+    Returns:
+        The fields, the URL first; empty for a blank string.
+
+    Raises:
+        RepoParamsException: If a field after the URL holds `@`.
+    """
+    fields = source.split()
+    if any("@" in field for field in fields[1:]):
+        raise RepoParamsException(
+            "a dist or component holds '@': percent-encode a space in the credentials of the URL"
+        )
+    return fields
+
+
+def is_package_file(path: str) -> bool:
+    """Report whether a payload key ends like a binary or source package file.
+
+    A `Filename` or `Directory` is remote metadata, so one naming any other file, as a key or
+    another repository's `Release`, could overwrite it in a shared root
+    -> [VALIDATION.md](VALIDATION.md#filename-safety).
+
+    Args:
+        path: A POSIX-normalized payload key.
+
+    Returns:
+        True for a binary package suffix or a source package one, compared in exact case.
+    """
+    return path.endswith(_BINARY_PACKAGE_SUFFIXES) or _SOURCE_PACKAGE_FILE.search(path) is not None
 
 
 def pool_path(comp: str | None, source: str, filename: str) -> str:
@@ -170,14 +228,14 @@ class RepoParams:
             The source URL, which opens the storage.
 
         Raises:
-            RepoParamsException: If the deb source string is invalid.
+            RepoParamsException: If the deb source string is invalid, or a space splits the
+                credentials of its URL.
             RepoParamsException: If a componented source names an unsafe dist or component.
         """
         if not isinstance(deb_source, str):
             raise RepoParamsException("no debian source provided")
 
-        # fields are separated by any whitespace run, leading and trailing runs dropped
-        parts: list[str] = deb_source.split()
+        parts = split_deb_source(deb_source)
         if len(parts) < 2:
             # the URL may carry credentials -> [CONFIG.md](CONFIG.md#secrets)
             raise RepoParamsException(
@@ -287,6 +345,22 @@ class RepoParams:
             -> [VALIDATION.md](VALIDATION.md#repository-index-paths).
         """
         return "" if self.is_flat or not self.dist else f"dists/{self.dist}"
+
+    def is_index_key(self, key: str) -> bool:
+        """Report whether a key a root Release lists can be an index of this layout.
+
+        A componented Release reaches only its own `dists/<dist>/`. A flat one sits in a directory
+        that can hold other content, at the storage root every other repository, so listing a file
+        does not make it an index -> [VALIDATION.md](VALIDATION.md#filename-safety).
+
+        Args:
+            key: Path as the Release lists it, relative to the layout prefix.
+
+        Returns:
+            True in a componented layout; in a flat one, for a key with no `/` that is named like
+            an index, which a root Release file is not.
+        """
+        return not self.is_flat or _FLAT_INDEX_KEY.fullmatch(key) is not None
 
     def is_index_tree_key(self, path: str) -> bool:
         """Report whether a payload key lands in the `dists/` tree of a componented layout.

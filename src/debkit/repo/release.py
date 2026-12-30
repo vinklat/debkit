@@ -654,14 +654,17 @@ class Release(HexDigests):
 
         The Release lists index paths relative to the layout prefix; this maps each
         one to its full storage path. Entries are not checked against storage, so a
-        path listed but not published by the repository is still returned.
+        path listed but not published by the repository is still returned. A root Release
+        file is left out: only the load tells whether the repository has it
+        -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Returns:
-            One entry per digest block record, sorted by key.
+            One entry per digest block record that names no root Release file, sorted by key.
         """
         return [
             IndexEntry(key, self.params.indices_path(key), digests)
             for key, digests in sorted(self.digests.items())
+            if key not in ROOT_RELEASE_KEYS
         ]
 
     def date(self, field: str) -> datetime | None:
@@ -942,7 +945,7 @@ class RootRelease(Release):
     def _load_root_files(self, use_inrelease: bool) -> bytes:
         """Fetch every root Release file once and check each signature present.
 
-        No digest block lists these files, so their bytes and digests are recorded here: a
+        No digest block vouches for these files, so their bytes and digests are recorded here: a
         sync writes the bytes this load fetched, never a second fetch of them
         -> [CRYPTO.md](CRYPTO.md#verification-order).
 
@@ -965,8 +968,8 @@ class RootRelease(Release):
                 fetched[path] = read_capped(self.storage, path, MAX_RELEASE_BYTES)
             except SizeLimitError as exc:
                 raise ReleaseReadException(f"{exc}.") from exc
-        # by storage path: `release_key` also maps a payload named `Release` outside the layout
-        # to a root key, and that payload must not get these bytes
+        # by storage path: `release_key` also maps a `Release` outside the layout to a root
+        # key, and that one is another file
         self.root_files = fetched
         raw = {self.params.release_key(path): data for path, data in fetched.items()}
         self.root_digests = {key: calc_digests(data) for key, data in raw.items()}
@@ -1088,8 +1091,8 @@ class RootRelease(Release):
         """Refuse this source Release when it is expired or older than the target.
 
         A signature proves who signed a Release, not that it is current: a replayed
-        older Release would roll the target back, and the orphan pass would purge every
-        newer object -> [CRYPTO.md](CRYPTO.md#release-freshness).
+        older Release would roll the target back, and the sync would delete every newer
+        object the target indices name -> [CRYPTO.md](CRYPTO.md#release-freshness).
 
         Args:
             target_date: The target Release `Date` as read, None when it has none or was not

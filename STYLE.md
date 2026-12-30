@@ -80,7 +80,7 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
 - Make each of the three hooks, when it fails itself (as on a second interrupt), write one fixed
   `--- Logging error:` line instead of raising into Python's unescaped fallback.
 - Log a walk over untrusted records that warns per record before any work (root Release tokens and
-  listed index paths, index stanzas, Release-owned paths in indices, source digests, shared-root
+  listed index paths, index stanzas, non-package paths in indices, source digests, shared-root
   dists) through `log_cap.CappedLines`: at most `LINES_MAX` (10) lines, then one counting the rest.
 - Name the first `LINES_MAX` records in an error or summary naming such records (held payloads a
   sync would overwrite, the shared-root dists kept, the payloads a sync still failed after its
@@ -92,8 +92,8 @@ Import directions → [STRUCTURE.md](STRUCTURE.md#dependencies).
   dist names and the dists failing to load, since a failure past the cap is only counted.
 - Log the root Release token walks of every `Repo` selection (`load`, `get_archs`, the mirror index
   set) through `Repo._select`, each line once per repository; the selection query
-  (`release.select_from_release`) logs nothing. Log an unsafe index path the root Release lists once
-  per repository too.
+  (`release.select_from_release`) logs nothing. Log once per repository too: an unsafe index path or
+  a non-index path the root Release lists, and a non-package path in an index.
 - A Release token reader returns why it dropped a token as a `DropReason`, whose value is the
   wording `Repo` logs, so the reader's tests compare reasons and the wording lives in one place.
 - Log only a Release's identifying, date, and selection fields on load (`release.py`
