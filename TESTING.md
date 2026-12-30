@@ -76,7 +76,7 @@ not copied here.
 | Flat listed package digest | In a flat layout, a sync replaces a held package once its `Release` lists other bytes for it, or drops an entry its stanza disagrees with, and the stanza stays the same; it reads no digest of one whose records agree → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Payload file names, remove and check | `remove` drops a stanza naming no package file and keeps the file, and `check` neither verifies such a file nor reports it missing → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Sync dist | A source and target naming different dists, componented or flat, are refused with no target created → [VALIDATION.md](VALIDATION.md#debian-source-strings). |
-| Sync deletion of a parsed index | A parsed index goes with its payloads, in every listed form no exclude glob matches, and with its per-arch `Release` and that file's signature, when only the target selects it → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync deletion of a parsed index | A parsed index goes with its payloads, in every listed form, excluded or not, and with its per-arch `Release` and that file's signature, when only the target selects it; an excluded one both URLs select stays → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync deletion of a listed root file | A root Release file the source lists but does not publish is deleted → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync index turned payload | A path that turns from a listed index into a payload is kept → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync deletion of indices only | `--indices-only` deletes dropped indices, also beside a dist that does not load → [VALIDATION.md](VALIDATION.md#index-selection). |

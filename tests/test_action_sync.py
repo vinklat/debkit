@@ -1038,18 +1038,16 @@ def _write_two_components(base: Path, date: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("excludes", "deleted_forms"),
-    [
-        ([], {"Packages.gz", "Packages.zst", "Release", "Release.gpg"}),
-        (["*/Packages.zst"], {"Packages.gz", "Release", "Release.gpg"}),
-    ],
-    ids=["every-form", "one-form-excluded"],
+    "excludes",
+    [[], ["*/Packages.zst"], ["*/Packages.gz"], ["contrib/*"]],
+    ids=["none", "unread-form", "read-form", "component"],
 )
 def test_sync_deletes_a_parsed_index_with_the_payloads_the_source_url_leaves_out(
-    tmp_path: Path, excludes: list[str], deleted_forms: set[str]
+    tmp_path: Path, excludes: list[str]
 ) -> None:
     """The source still lists `contrib`; keeping only its index named a payload just deleted, and
-    every later sync copied the indices again. A form an exclude glob matches is kept."""
+    every later sync copied the indices again. A load ignores the exclude globs, so an excluded
+    form goes too."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     _write_two_components(src, _NEWER)
     _write_two_components(tgt, _OLDER)
@@ -1063,9 +1061,26 @@ def test_sync_deletes_a_parsed_index_with_the_payloads_the_source_url_leaves_out
 
     assert _sync_deletes(action(), tgt) == {
         payload_path("con", "1", "contrib"),
-        *(f"{_PREFIX}/contrib/binary-amd64/{form}" for form in deleted_forms),
+        *(
+            f"{_PREFIX}/contrib/binary-amd64/{form}"
+            for form in ("Packages.gz", "Packages.zst", "Release", "Release.gpg")
+        ),
     }
     assert _sync_copies(action()) == []
+
+
+def test_sync_keeps_an_excluded_index_both_urls_select(tmp_path: Path) -> None:
+    """Both loads parse `contrib`, so its payloads stay, and so must the index naming them; the
+    source lists its per-arch Release without serving it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_two_components(src, _NEWER)
+    _write_two_components(tgt, _OLDER)
+    (src / _PREFIX / "contrib/binary-amd64/Release").unlink()
+    sync = _fs_action(StorageFS(str(src)), tgt, components=("main", "contrib"))
+    for repo in (sync.source_repo, sync.target_repo):
+        repo.params.indices_exclude = ["contrib/*"]
+
+    assert _sync_deletes(sync, tgt) == set()
 
 
 @pytest.mark.parametrize("lister", ["src", "tgt"], ids=["source-lists", "target-lists"])

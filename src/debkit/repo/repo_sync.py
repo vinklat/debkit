@@ -191,26 +191,50 @@ class RepoSync(Repo):
         # the target's own indices name these; any other held index is left to `check --fix`,
         # except a stale one, below
         own_indices = target_repo.own_index_paths() & existing_files
-        target_parsed = {
-            plain_form(path)
-            for component in target_repo.components.values()
-            for path in component.get_indices_paths()
-        }
         # `listed_indices` leaves out a root Release file a digest block names, so only the index
         # set, what the load found, keeps one
         source_listed = {entry.path for entry in self.release.listed_indices()}
-        # delete what the source no longer lists, and every form of an index the target parsed: a
-        # full sync deletes the payloads only that index names. Any other listed one stays, since a
-        # new head or architecture can narrow the source's selection alone
-        dropped = {
-            path
-            for path in own_indices - set(indices)
-            if path not in source_listed or plain_form(path) in target_parsed
-        }
+        # an index the source still lists stays, since a new head or architecture can narrow the
+        # source's selection alone, unless only the target parsed it
+        dropped = own_indices - set(indices) - source_listed
+        dropped |= self._unsourced_indices(target_repo) & (existing_files - set(indices))
         dropped |= self._stale_indices(indices, target_repo, existing_files)
         # a path the old target Release listed as an index can be a source payload now; the
         # package scan is worth it only when something is left to delete
         return dropped - self._payload_files() if dropped else dropped
+
+    def _unsourced_indices(self, target_repo: RepoRW) -> set[str]:
+        """Collect the listed forms of each index the target parsed and this repo did not.
+
+        A full sync deletes the payloads only such an index names, so no form of it may stay. The
+        exclude globs do not count: a load ignores them, so an excluded form would name the
+        deleted payloads to every later one
+        -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Args:
+            target_repo: The target repo to sync with.
+
+        Returns:
+            The index paths the target Release lists, held or not, a per-arch Release and its
+            signature included.
+        """
+        sourced = {
+            packages.plain_indices_path
+            for component in self.components.values()
+            for packages in component.containers()
+        }
+        unsourced = {
+            plain_form(path)
+            for component in target_repo.components.values()
+            for packages in component.containers()
+            if packages.plain_indices_path not in sourced
+            for path in packages.get_indices_paths()
+        }
+        return {
+            entry.path
+            for entry in target_repo.release.listed_indices()
+            if plain_form(entry.path) in unsourced and self.params.is_index_key(entry.key)
+        }
 
     def _stale_indices(
         self, indices: Collection[str], target_repo: RepoRW, existing_files: set[str]

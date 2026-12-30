@@ -234,7 +234,8 @@ URL leaves out the components while the source URL names them: without component
 flat repository → [VALIDATION.md](../../VALIDATION.md#debian-source-strings). A sync keeps every
 other dist's `dists/<dist>/` tree and the `pool/` files that dist lists →
 [VALIDATION.md](../../VALIDATION.md#index-selection). Name the same components in both URLs: a sync
-also deletes a component that only the target URL names, with its packages.
+also deletes a component that only the target URL names, with its packages and its package indices,
+excluded or not.
 
 A sync of a flat repository does not read what the dists beside it list, so it can overwrite or
 delete a package file they share → [ROADMAP.md](../../ROADMAP.md#known-deviations). Give a flat
