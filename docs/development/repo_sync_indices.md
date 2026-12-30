@@ -247,7 +247,8 @@ its removal; `tests/test_repo.py` covers that its stanza, not that `Release`, ve
 that leave a file alone that is no package, and `tests/test_action_sync.py` the sync that keeps such
 a file, unrelated files, and neighbours, the one that deletes a parsed index with its payloads, the
 one that deletes a stale index, the ones that keep or delete a dropped payload an unselected index
-lists, `--indices-only`, and the orphans only `check --fix` purges →
+lists, `--indices-only`, and the orphans only `check --fix` purges; `tests/test_repo_rw.py` covers
+which payloads `kept_payloads` returns, past an index that does not load →
 [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts

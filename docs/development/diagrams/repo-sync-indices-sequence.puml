@@ -36,7 +36,7 @@ note right: a payload removal keeps what another dist claims;\none that does not
 
 opt a held payload is still to delete
   Src -> Tgt: kept_payloads(source Release with only the held indices\nneither selected nor dropped, their slots, payloads to delete)
-  Tgt -> TStor: read each held unselected index the sync keeps\nand the source's Release lists, digests unchecked
+  Tgt -> TStor: read the held unselected indices the sync keeps, the source's\nRelease lists and its load did not parse, digests unchecked,\nuntil those read list every payload to delete
   Tgt --> Src: the payloads to delete that they list, kept
   note right: one that does not load keeps none and logs a warning
 end
