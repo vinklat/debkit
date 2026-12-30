@@ -1458,6 +1458,11 @@ def _corrupt_index(base: Path) -> None:
     (base / "dists/bullseye/main/binary-amd64/Packages.gz").write_bytes(b"corrupt")
 
 
+def _empty_index(base: Path) -> None:
+    """Regression: a zero-byte index loaded as one listing nothing, so the sync purged bar."""
+    (base / "dists/bullseye/main/binary-amd64/Packages.gz").write_bytes(b"")
+
+
 def _missing_index(base: Path) -> None:
     """Regression: the skipped arch left bar unclaimed, so the sync purged it."""
     (base / "dists/bullseye/main/binary-amd64/Packages.gz").unlink()
@@ -1477,8 +1482,14 @@ def _unsafe_dist_name(base: Path) -> None:
 
 @pytest.mark.parametrize(
     "damage",
-    [_corrupt_index, _missing_index, _malformed_inrelease_only, _unsafe_dist_name],
-    ids=["corrupt-index", "missing-index", "malformed-inrelease-only", "unsafe-dist-name"],
+    [_corrupt_index, _empty_index, _missing_index, _malformed_inrelease_only, _unsafe_dist_name],
+    ids=[
+        "corrupt-index",
+        "empty-index",
+        "missing-index",
+        "malformed-inrelease-only",
+        "unsafe-dist-name",
+    ],
 )
 def test_sync_deletes_only_its_own_tree_while_another_dist_does_not_load(
     tmp_path: Path, damage: Callable[[Path], None]
@@ -2747,7 +2758,7 @@ def _write_data(base: Path, date: str, amd64: bytes, others: dict[str, bytes]) -
         path.write_bytes(name.encode())
 
 
-@pytest.mark.parametrize("case", ["kept", "kept-source", "changed", "corrupt", "invalid"])
+@pytest.mark.parametrize("case", ["kept", "kept-source", "changed", "corrupt", "empty", "invalid"])
 def test_sync_keeps_a_dropped_payload_while_an_unselected_index_it_keeps_lists_it(
     tmp_path: Path, case: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -2765,12 +2776,16 @@ def test_sync_keeps_a_dropped_payload_while_an_unselected_index_it_keeps_lists_i
 
     changed = _data_index(other, "core") if case == "changed" else index
     _write_data(src, _NEWER, _data_index("amd64", "core"), {key: changed})
-    damaged = {"corrupt": b"not gzip", "invalid": gzip.compress(b"Package: data\n")}
+    damaged = {
+        "corrupt": b"not gzip",
+        "empty": b"",
+        "invalid": gzip.compress(b"Package: data\n"),
+    }
     if case in damaged:
         held.write_bytes(damaged[case])
     deleted = _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt)
 
-    expected = {"changed": {_DATA, f"{_PREFIX}/{key}"}, "corrupt": {_DATA}, "invalid": {_DATA}}
+    expected = {"changed": {_DATA, f"{_PREFIX}/{key}"}} | dict.fromkeys(damaged, {_DATA})
     assert deleted == expected.get(case, set())
     assert ("only it lists may be deleted" in caplog.text) is (case in damaged)
     if not deleted:

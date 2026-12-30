@@ -450,7 +450,7 @@ class Packages:
         self.used_indices_path = indices_path
         enc_data = self._read_indices(root_release, indices_path)
 
-        # Verify the digest BEFORE deciding the payload is "legitimately empty".
+        # Verify the digest BEFORE an uncompressed index of no bytes loads as "legitimately empty".
         # `_find_packages_file` only guarantees the key exists in Release and in
         # storage; a truncated / 0-byte object against a non-empty digest in
         # Release must fail loudly instead of being silently treated as
@@ -460,10 +460,6 @@ class Packages:
             digests = calc_digests(enc_data)
             if not self._verify_indices_checksum(root_release, indices_path, digests):
                 raise ChecksumException(f"Mismatch for {quote_brief(indices_path)}.")
-
-        if not enc_data:
-            logger.info("No packages indices.")
-            return
 
         try:
             raw = decompress_fun(enc_data, MAX_INDICES_BYTES)

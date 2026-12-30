@@ -655,15 +655,17 @@ def test_packages_load_refuses_an_index_past_the_size_cap(
 
 
 @pytest.mark.parametrize("suffix", [".gz", ".xz", ".bz2", ".lzma"])
-@pytest.mark.parametrize("damage", ["truncated", "garbage"])
+@pytest.mark.parametrize("damage", ["truncated", "garbage", "empty"])
+@pytest.mark.parametrize("verify", [True, False], ids=["digests", "no-digests"])
 def test_packages_load_refuses_a_truncated_or_corrupt_index(
-    tmp_path: Path, suffix: str, damage: str
+    tmp_path: Path, suffix: str, damage: str, verify: bool
 ) -> None:
     """A stream that ends early or does not decode is a typed refusal, not a traceback."""
     storage = StorageFS(str(tmp_path))
-    params = make_params(verify_digests=True)
+    params = make_params(verify_digests=verify)
     whole = codec_for(suffix).compress(make_packages_block("foo").encode())
-    stored = whole[: len(whole) // 2] if damage == "truncated" else b"not a compressed index"
+    damaged = {"truncated": whole[: len(whole) // 2], "garbage": b"not a compressed index"}
+    stored = damaged.get(damage, b"")
     root = RootRelease(storage, params)
     root.update_digests(f"main/binary-amd64/Packages{suffix}", calc_digests(stored))
     storage.put(f"dists/bookworm/main/binary-amd64/Packages{suffix}", stored)

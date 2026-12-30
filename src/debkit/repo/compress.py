@@ -110,11 +110,15 @@ def _bounded(new_decoder: Callable[[], _Decoder], data: bytes, max_size: int) ->
 
     Raises:
         SizeLimitError: The decoded data exceeds `max_size`.
-        CorruptStreamError: A stream ends before its end-of-stream marker or does not decode.
+        CorruptStreamError: `data` is empty, or a stream ends before its end-of-stream marker or
+            does not decode.
 
     Returns:
         The decoded data of every stream, concatenated.
     """
+    # an empty index still compresses to some bytes, so none at all means a truncated object
+    if not data:
+        raise CorruptStreamError("compressed data is empty")
     view = memoryview(data)
     out = bytearray()
     offset = 0

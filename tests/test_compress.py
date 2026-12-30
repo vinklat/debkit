@@ -151,6 +151,13 @@ def test_decompress_refuses_a_truncated_stream(codec: Codec) -> None:
 
 
 @pytest.mark.parametrize("codec", _COMPRESSED, ids=_ids)
+def test_decompress_refuses_empty_data(codec: Codec) -> None:
+    """Even an empty index compresses to some bytes; none at all is a truncated object."""
+    with pytest.raises(CorruptStreamError, match="empty"):
+        codec.decompress(b"", 1024)
+
+
+@pytest.mark.parametrize("codec", _COMPRESSED, ids=_ids)
 def test_decompress_refuses_data_that_does_not_decode(codec: Codec) -> None:
     with pytest.raises(CorruptStreamError):
         codec.decompress(b"not a compressed index", len(_DATA))
