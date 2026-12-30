@@ -10,7 +10,7 @@ import logging
 import lzma
 import re
 from argparse import Namespace
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from copy import copy
 from pathlib import Path
 from typing import IO, Any, cast
@@ -2740,8 +2740,16 @@ def _data_index(arch: str, *names: str) -> bytes:
     return gzip.compress(text.encode(), mtime=0)
 
 
-def _write_data(base: Path, date: str, amd64: bytes, others: dict[str, bytes]) -> None:
-    """Write bookworm with the `data` payload, an amd64 index, and the `others`, key -> content."""
+def _write_data(
+    base: Path,
+    date: str,
+    amd64: bytes,
+    others: Mapping[str, bytes | None],
+    declared: str = "Architectures: amd64 arm64\n",
+) -> None:
+    """Write bookworm with the `data` payload, an amd64 index, and the `others`, key -> content.
+
+    `declared` holds the `Architectures` line of the Release, and any further field."""
     write_dist(
         base,
         date=date,
@@ -2749,9 +2757,7 @@ def _write_data(base: Path, date: str, amd64: bytes, others: dict[str, bytes]) -
         indices={"main/binary-amd64/Packages.gz": amd64, **others},
     )
     release = base / _PREFIX / "Release"
-    release.write_bytes(
-        release.read_bytes().replace(b"Architectures: amd64\n", b"Architectures: amd64 arm64\n")
-    )
+    release.write_bytes(release.read_bytes().replace(b"Architectures: amd64\n", declared.encode()))
     for name in ("data", "core"):
         path = base / _DATA.replace("data", name)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -2834,6 +2840,65 @@ def test_sync_deletes_a_payload_only_the_old_copy_of_a_selected_index_lists(
     assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == {_DATA}
     assert (tgt / _PREFIX / key).read_bytes() == _data_index("all", *new)
     assert _check_action(StorageFS(str(tgt))).check() is True
+
+
+_ALL_KEY = "main/binary-all/Packages.gz"
+_READS_ALL = "Architectures: amd64 all\n"
+
+
+def test_sync_copies_and_deletes_a_package_only_a_binary_all_index_apt_reads_lists(
+    tmp_path: Path,
+) -> None:
+    """Regression (#98): the index was mirrored without the package, and `check` passed."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    core, data = _data_index("amd64", "core"), _data_index("all")
+    # the amd64 index drops `data` first, then `binary-all` drops it too
+    _write_data(src, _OLDER, _data_index("amd64", "core", "data"), {_ALL_KEY: data}, _READS_ALL)
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    _write_data(src, _NEWER, core, {_ALL_KEY: data}, _READS_ALL)
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == set()
+
+    # a mirror made before the fix lacks it, and the source did not change since
+    (tgt / _DATA).unlink()
+    assert _check_action(StorageFS(str(tgt))).check() is False
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    assert (tgt / _DATA).read_bytes() == b"data"
+    assert _check_action(StorageFS(str(tgt))).check() is True
+
+    dropped = {_ALL_KEY: _data_index("all", "core")}
+    _write_data(src, "Sun, 01 Nov 2026 00:00:00 UTC", core, dropped, _READS_ALL)
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == {_DATA}
+    assert _check_action(StorageFS(str(tgt))).check() is True
+
+
+def test_sync_copies_no_package_only_a_binary_all_index_apt_ignores_lists(tmp_path: Path) -> None:
+    """Debian lists its `all` packages in every binary index, so its `binary-all` is not read."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    declared = f"{_READS_ALL}No-Support-for-Architecture-all: Packages\n"
+    others = {_ALL_KEY: _data_index("all")}
+    _write_data(src, _OLDER, _data_index("amd64", "core"), others, declared)
+
+    _fs_action(StorageFS(str(src)), tgt).sync()
+
+    assert (tgt / _PREFIX / _ALL_KEY).exists()
+    assert not (tgt / _DATA).exists()
+    assert _check_action(StorageFS(str(tgt))).check() is True
+
+
+def test_sync_fails_on_a_listed_binary_all_index_the_source_does_not_publish(
+    tmp_path: Path,
+) -> None:
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    core = _data_index("amd64", "core")
+    _write_data(src, _OLDER, core, {}, _READS_ALL)
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    before = _objects(tgt)
+    _write_data(src, _NEWER, core, {_ALL_KEY: None}, _READS_ALL)
+
+    with pytest.raises(ComponentException, match="'all'"):
+        _fs_action(StorageFS(str(src)), tgt).sync()
+
+    assert _objects(tgt) == before
 
 
 def test_sync_leaves_a_payload_it_kept_once_the_unselected_index_changes(tmp_path: Path) -> None:

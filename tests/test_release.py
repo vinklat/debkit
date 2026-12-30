@@ -1555,6 +1555,26 @@ def test_listed_arch_tokens_reads_selected_components_and_drops_bad_dirs() -> No
     )
 
 
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({"Architectures": "amd64 all"}, True),
+        ({"Architectures": "amd64"}, False),
+        ({"Architecture": "all"}, False),
+        ({}, False),
+        ({"Architectures": "all amd64", "No-Support-for-Architecture-all": "Packages"}, False),
+        ({"Architectures": "all amd64", "no-support-for-architecture-all": "Packages"}, False),
+        ({"Architectures": "all", "No-Support-for-Architecture-all": "Contents Packages"}, False),
+        ({"Architectures": "all", "No-Support-for-Architecture-all": "Contents"}, True),
+    ],
+)
+def test_reads_arch_all_follows_the_condition_of_apt(
+    fields: dict[str, str], expected: bool
+) -> None:
+    """-> VALIDATION.md#architectures."""
+    assert _dated(fields).reads_arch_all() is expected
+
+
 def test_merge_components_keeps_every_raw_token_and_appends_new_names() -> None:
     """A dropped or unselected token survives the save → VALIDATION.md#repository-index-paths."""
     release = _dated({"Components": "main ../bad contrib"})

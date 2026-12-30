@@ -28,7 +28,13 @@ from debkit.repo.index_selection import (
     ends_in_index_dir,
     parse_listed_index,
 )
-from debkit.repo.params import ARCH_ANY, FLAT_COMPONENT, is_safe_name, is_valid_arch
+from debkit.repo.params import (
+    ARCH_ANY,
+    BINARY_INDEX_NAME,
+    FLAT_COMPONENT,
+    is_safe_name,
+    is_valid_arch,
+)
 from debkit.repo.stanza import FieldMap, fold_name, parse_stanza
 
 if TYPE_CHECKING:
@@ -831,6 +837,19 @@ class RootRelease(Release):
             if listed is not None and listed.head in selected and listed.arch is not None:
                 listed_archs.append(listed.arch)
         return ReleaseTokens(None, *_arch_tokens(listed_archs))
+
+    def reads_arch_all(self) -> bool:
+        """Report whether apt reads the `binary-all` indices of this Release.
+
+        `No-Support-for-Architecture-all: Packages` says every binary index lists the `all`
+        packages too, as Debian's do -> [VALIDATION.md](VALIDATION.md#architectures).
+
+        Returns:
+            True when `Architectures` lists `all` and that field does not name `Packages`.
+        """
+        declared = self.fields.get("Architectures", "").split()
+        unsupported = self.fields.get("No-Support-for-Architecture-all", "").split()
+        return ARCH_ANY in declared and BINARY_INDEX_NAME not in unsupported
 
     def merge_components(self, names: Iterable[str]) -> None:
         """Append `names` to the raw `Components` field, keeping every token already listed.

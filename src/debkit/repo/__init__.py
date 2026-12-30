@@ -19,7 +19,7 @@ from debkit.repo.index_selection import ComponentNames, IndexSelection
 from debkit.repo.log_cap import CappedLines
 from debkit.repo.package import PackageException
 from debkit.repo.packages import diff_packages
-from debkit.repo.params import RepoParams, is_package_file
+from debkit.repo.params import ARCH_ANY, SOURCE_ARCH, RepoParams, is_package_file
 from debkit.repo.release import (
     ROOT_RELEASE_KEYS,
     DroppedToken,
@@ -245,6 +245,28 @@ class Repo:
                     ", ".join(quote_brief(arch) for arch in selection.archs),
                 )
 
+    def _component_archs(self, component: Component, archs: list[str]) -> list[str]:
+        """Add `all` to the architectures one component loads, where apt reads its index too.
+
+        The selection itself never gains it: `insert` takes its target indices from there
+        -> [VALIDATION.md](VALIDATION.md#architectures).
+
+        Args:
+            component: The component to load.
+            archs: The selected architectures.
+
+        Returns:
+            The architectures whose indices the component loads.
+        """
+        reads_all = (
+            not self.params.is_flat
+            and ARCH_ANY not in archs
+            and any(arch != SOURCE_ARCH for arch in archs)
+            and self.release.reads_arch_all()
+            and component.lists_index(ARCH_ANY)
+        )
+        return [*archs, ARCH_ANY] if reads_all else archs
+
     def load(self, mode: IndexLoad = IndexLoad.WRITABLE) -> None:
         """Load Debian repository.
 
@@ -289,7 +311,7 @@ class Repo:
         for component_name in selection.components:
             component = Component(self.storage, self.params, self.release, component_name)
 
-            pkgs_total += component.load(archs, mode)
+            pkgs_total += component.load(self._component_archs(component, archs), mode)
 
             self.components[component_name] = component
 

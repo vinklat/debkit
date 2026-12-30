@@ -152,7 +152,8 @@ class RepoSync(Repo):
                 diff,
                 target_repo,
                 existing_files,
-                # a selected index the load did not parse, as `binary-all`, may be replaced
+                # a selected index the load did not parse, as a `binary-all` apt ignores, may be
+                # replaced
                 dropped_indices | indices.keys(),
                 can_list=can_list,
             )

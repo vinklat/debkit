@@ -842,6 +842,67 @@ def test_load_resolves_the_selection_again_for_a_reloaded_release(
     assert (list(repo.components), list(repo.get_archs())) == (["main", "contrib"], ["arm64"])
 
 
+@pytest.mark.parametrize(
+    ("params", "field", "expected"),
+    [
+        (
+            RepoParams("bookworm", None, ["amd64"]),
+            "amd64 all",
+            {"main": ["amd64", "all"], "contrib": ["amd64"]},
+        ),
+        (
+            RepoParams("bookworm", None, None),
+            "all amd64",
+            {"main": ["amd64", "all"], "contrib": ["amd64"]},
+        ),
+        (
+            RepoParams("bookworm", None, ["amd64"]),
+            "amd64",
+            {"main": ["amd64"], "contrib": ["amd64"]},
+        ),
+        (
+            RepoParams("bookworm", None, ["source"]),
+            "amd64 all",
+            {"main": ["source"], "contrib": ["source"]},
+        ),
+        (
+            RepoParams("bookworm", None, ["all", "amd64"]),
+            "amd64 all",
+            {"main": ["all", "amd64"], "contrib": ["all", "amd64"]},
+        ),
+        (make_params(flat=True), "amd64 all", {"main": ["amd64"]}),
+    ],
+    ids=["selected", "declared", "all-not-declared", "source-only", "all-selected", "flat"],
+)
+def test_load_adds_all_only_to_a_component_whose_listed_index_apt_reads(
+    monkeypatch: pytest.MonkeyPatch,
+    params: RepoParams,
+    field: str,
+    expected: dict[str, list[str]],
+) -> None:
+    """The selection itself never gains `all`, so an insert cannot target it (#98)."""
+    repo = _repo(params)
+    loaded: dict[str, list[str]] = {}
+
+    def load(component: Component, archs: list[str], _mode: IndexLoad) -> int:
+        loaded[component.name] = archs
+        return 0
+
+    monkeypatch.setattr(repo.release, "load", lambda: True)
+    monkeypatch.setattr(Component, "load", load)
+    repo.release.fields = {"Components": "main contrib", "Architectures": field}
+    repo.release.digests = {
+        key: dict(_DIGEST)
+        for key in ("Packages", "main/binary-all/Packages.gz", "contrib/binary-amd64/Packages")
+    }
+    selected = repo.get_archs()
+
+    repo.load()
+
+    assert loaded == expected
+    assert repo.get_archs() == selected
+
+
 # --- release precedence over a colliding package stanza -----------------------------------------
 
 

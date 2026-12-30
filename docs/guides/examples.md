@@ -260,9 +260,13 @@ Source packages are mirrored only when you select the `source` architecture, whi
 debkit sync --architectures amd64,arm64,source
 ```
 
-Without it the source indices are skipped, like any unselected architecture. Selecting `source`
-against a repository that publishes none fails the run, as an unavailable architecture does →
-[VALIDATION.md](../../VALIDATION.md#index-loading). A sync with `source` selected also fails when
+You do not need to select `all`. Where apt reads a separate `binary-all` index, as in
+packages.microsoft.com, a sync copies the packages it lists too →
+[VALIDATION.md](../../VALIDATION.md#architectures).
+
+Without `source` the source indices are skipped, like any unselected architecture. Selecting
+`source` against a repository that publishes none fails the run, as an unavailable architecture does
+→ [VALIDATION.md](../../VALIDATION.md#index-loading). A sync with `source` selected also fails when
 the repository keeps its source packages under its own `dists/<dist>/` →
 [VALIDATION.md](../../VALIDATION.md#filename-safety). `insert` does not accept source packages →
 [ROADMAP.md](../../ROADMAP.md#features).

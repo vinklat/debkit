@@ -905,6 +905,56 @@ def test_load_unloaded_of_a_new_repository_reads_and_logs_nothing(
     assert caplog.messages == []
 
 
+def _write_binary_all(root: Path) -> tuple[Path, str]:
+    """Write a dist whose `binary-all` index, which apt reads, alone lists `data`."""
+    payload = "pool/main/d/data/data_1_all.deb"
+    key = "main/binary-all/Packages.gz"
+    stanza = f"Package: data\nVersion: 1\nArchitecture: all\nFilename: {payload}\nSize: 4\n"
+    write_dist(root, indices={key: gzip.compress(stanza.encode(), mtime=0)})
+    release = root / "dists/bookworm/Release"
+    release.write_text(
+        release.read_text().replace("Architectures: amd64\n", "Architectures: amd64 all\n")
+    )
+    (root / payload).parent.mkdir(parents=True)
+    (root / payload).write_bytes(b"data")
+    return root / "dists/bookworm" / key, payload
+
+
+def _binary_all_repo(root: Path) -> RepoRW:
+    params = RepoParams("bookworm", ["main"], verify_gpg=False)
+    repo = RepoRW(StorageFS(str(root)), params)
+    repo.load()
+    return repo
+
+
+def test_insert_of_an_all_package_leaves_the_binary_all_index_unchanged(tmp_path: Path) -> None:
+    index, _ = _write_binary_all(tmp_path)
+    before = index.read_bytes()
+    repo = _binary_all_repo(tmp_path)
+
+    assert repo.binary_archs() == ["amd64"]
+    new = make_package("pool/main/n/new/new_1_all.deb", Package="new", Architecture="all")
+    for arch in repo.binary_archs():
+        repo.insert_pkg("main", arch, new)
+    assert repo.save() is True
+
+    assert index.read_bytes() == before
+    slots = _binary_all_repo(tmp_path).components["main"].packages
+    assert str(new) in slots["amd64"].packages
+    assert str(new) not in slots["all"].packages
+
+
+def test_remove_drops_a_package_from_the_binary_all_index_and_deletes_it(tmp_path: Path) -> None:
+    _, payload = _write_binary_all(tmp_path)
+    repo = _binary_all_repo(tmp_path)
+
+    assert repo.remove_pkg({"Package": re.compile("data")}) is True
+    repo.save()
+
+    assert not (tmp_path / payload).exists()
+    assert _binary_all_repo(tmp_path).components["main"].packages["all"].packages == {}
+
+
 def _flat_packages(root: Path) -> list[str]:
     return re.findall(r"^Package: (\S+)$", (root / "Packages").read_text(), re.MULTILINE)
 
