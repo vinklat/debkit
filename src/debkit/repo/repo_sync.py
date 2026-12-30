@@ -188,18 +188,19 @@ class RepoSync(Repo):
         Returns:
             The index paths to delete, a root Release file the source does not publish included.
         """
+        unselected = existing_files - set(indices)
         # the target's own indices name these; any other held index is left to `check --fix`,
         # except a stale one, below
-        own_indices = target_repo.own_index_paths() & existing_files
+        own_indices = target_repo.own_index_paths() & unselected
         # `listed_indices` leaves out a root Release file a digest block names, so only the index
         # set, what the load found, keeps one
         source_listed = {entry.path for entry in self.release.listed_indices()}
         # an index the source still lists stays, since a new head or architecture can narrow the
         # source's selection alone, unless only the target parsed it
-        dropped = own_indices - set(indices) - source_listed
-        dropped |= self._unsourced_indices(target_repo) & (existing_files - set(indices))
+        dropped = own_indices - source_listed
+        dropped |= self._unsourced_indices(target_repo) & unselected
         # an index already dropped is not read again to learn whether it is stale
-        dropped |= self._stale_indices(indices, target_repo, existing_files - dropped)
+        dropped |= self._stale_indices(target_repo, unselected - dropped)
         # a path the old target Release listed as an index can be a source payload now; the
         # package scan is worth it only when something is left to delete
         return dropped - self._payload_files() if dropped else dropped
@@ -207,17 +208,17 @@ class RepoSync(Repo):
     def _unsourced_indices(self, target_repo: RepoRW) -> set[str]:
         """Collect the listed forms of each index the target parsed and this repo did not.
 
-        A full sync deletes the payloads only such an index names, so no form of it may stay. The
-        exclude globs do not count: a load ignores them, so an excluded form would name the
-        deleted payloads to every later one
+        A full sync deletes the payloads only such an index names, so the caller deletes each held
+        form the run does not select. The exclude globs do not count: a load ignores them, so an
+        excluded form would name the deleted payloads to every later one
         -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
             target_repo: The target repo to sync with.
 
         Returns:
-            The index paths either Release lists, held or not, a per-arch Release and its signature
-            included.
+            The index paths either Release lists, held or selected or not, a per-arch Release and
+            its signature included.
         """
         sourced = {
             packages.plain_indices_path
@@ -241,9 +242,7 @@ class RepoSync(Repo):
             and self.params.is_index_key(entry.key)
         }
 
-    def _stale_indices(
-        self, indices: Collection[str], target_repo: RepoRW, existing_files: set[str]
-    ) -> set[str]:
+    def _stale_indices(self, target_repo: RepoRW, unselected: set[str]) -> set[str]:
         """Collect the held indices this run does not select whose bytes the new Release refuses.
 
         A sync does not refresh an index its selection leaves out, while the Release it copies may
@@ -254,9 +253,8 @@ class RepoSync(Repo):
         here, since a later load may verify.
 
         Args:
-            indices: Every index path the index set holds.
             target_repo: The target repo to sync with.
-            existing_files: Held paths the sync does not already delete.
+            unselected: Held paths outside the index set the sync does not already delete.
 
         Returns:
             The unselected index paths the source Release lists with digests the held bytes fail.
@@ -264,8 +262,7 @@ class RepoSync(Repo):
         return {
             entry.path
             for entry in self.release.listed_indices()
-            if entry.path in existing_files
-            and entry.path not in indices
+            if entry.path in unselected
             and self._index_path_is_safe(entry)
             and self.params.is_index_key(entry.key)
             and not target_repo.release_agrees(entry.path, entry.digests)
