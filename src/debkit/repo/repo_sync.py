@@ -147,10 +147,8 @@ class RepoSync(Repo):
             copy_list, delete_list = self._plan_payloads(
                 diff, target_repo, existing_files, can_list=can_list
             )
-        # an unlisted target proves nothing held
-        dropped_indices = (
-            self._dropped_indices(indices, target_repo, existing_files) if can_list else set()
-        )
+        # an unlisted target proves nothing held, so its empty listing drops none
+        dropped_indices = self._dropped_indices(indices, target_repo, existing_files)
 
         logger.info("     indices: %d objects", len(indices))
         logger.info("   to remove: %d indices", len(dropped_indices))

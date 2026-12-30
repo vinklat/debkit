@@ -410,6 +410,7 @@ def test_build_sync_lists_non_listable_target_skips_repair_and_index_deletion() 
 
     # Only diff-derived copy + forced indices, no repair / no index deletion.
     assert "p2.deb" in copy_list
+    assert "p1.deb" not in copy_list
     for ix in INDICES:
         assert ix in copy_list
     assert delete_list == []
