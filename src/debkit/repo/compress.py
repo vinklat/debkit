@@ -110,15 +110,16 @@ def _bounded(new_decoder: Callable[[], _Decoder], data: bytes, max_size: int) ->
 
     Raises:
         SizeLimitError: The decoded data exceeds `max_size`.
-        CorruptStreamError: `data` is empty, or a stream ends before its end-of-stream marker or
-            does not decode.
+        CorruptStreamError: `data` holds nothing but NUL bytes, if any, or a stream ends before
+            its end-of-stream marker or does not decode.
 
     Returns:
         The decoded data of every stream, concatenated.
     """
-    # an empty index still compresses to some bytes, so none at all means a truncated object
-    if not data:
-        raise CorruptStreamError("compressed data is empty")
+    # an empty index still compresses to other bytes, so these are a damaged object; LZMA-alone
+    # has no magic bytes, so it would decode a run of NUL bytes to nothing
+    if not _NON_NUL.search(data):
+        raise CorruptStreamError("compressed data is empty or only NUL bytes")
     view = memoryview(data)
     out = bytearray()
     offset = 0

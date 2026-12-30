@@ -246,7 +246,7 @@ inherits, through the decoders in `repo/compress.py`.
 | -- | -- | -- |
 | Decompressed size | Decoding stops as soon as the output passes `MAX_INDICES_BYTES` (256 MiB), so a compression bomb is never inflated in full. | → `PackagesException` (Read) |
 | Stream integrity | A compressed index decodes to its end-of-stream marker; truncated or corrupt data is refused. | → `PackagesException` (Read) |
-| Zero-byte index | A compressed index of no bytes is refused, even with a matching digest or with digest checks off; an uncompressed one lists nothing. | → `PackagesException` (Read) |
+| Empty compressed index | A compressed index of no bytes, or of NUL bytes only, is refused, even with a matching digest or with digest checks off; an uncompressed one of no bytes lists nothing. | → `PackagesException` (Read) |
 | LZMA dictionary | An `.xz` or `.lzma` stream asking for a dictionary over 128 MiB is refused before it is allocated. | → `PackagesException` (Read) |
 | Stream padding | Any run of NUL bytes between or after compressed streams is skipped. | — |
 | Encoding | The decoded index is UTF-8, as Debian Policy 5.1 requires of control data. | → `PackagesException` (Read) |
