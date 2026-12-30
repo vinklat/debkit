@@ -1069,6 +1069,67 @@ def test_sync_deletes_a_parsed_index_with_the_payloads_the_source_url_leaves_out
     assert _sync_copies(action()) == []
 
 
+@pytest.mark.parametrize("form", ["Packages.xz", "Packages.zst"], ids=["read-form", "unread-form"])
+def test_sync_deletes_a_form_of_a_parsed_index_only_the_source_lists(
+    tmp_path: Path, form: str
+) -> None:
+    """An insert unlists the form it cannot rewrite; the source's Release would list it again,
+    naming the packages just deleted."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    contrib = "contrib/binary-amd64"
+    for base, date in ((src, _NEWER), (tgt, _OLDER)):
+        write_dist(base, packages={"con": "1"}, component="contrib")
+        index = (base / _PREFIX / contrib / "Packages.gz").read_bytes()
+        contents = lzma.compress(gzip.decompress(index))
+        listed: dict[str, bytes | None] = {f"{contrib}/Packages.gz": index}
+        if base == src:
+            listed[f"{contrib}/{form}"] = contents
+        write_dist(
+            base,
+            date=date,
+            detached_signature=True,
+            indices=listed,
+            release_components="main contrib",
+        )
+    (tgt / _PREFIX / contrib / form).write_bytes(contents)
+    action = _fs_action(StorageFS(str(src)), tgt, components=("main", "contrib"))
+    action.source_repo.params.components = ["main"]
+
+    assert _sync_deletes(action, tgt) == {
+        payload_path("con", "1", "contrib"),
+        f"{_PREFIX}/{contrib}/Packages.gz",
+        f"{_PREFIX}/{contrib}/{form}",
+    }
+
+
+@pytest.mark.parametrize("indices_only", [False, True], ids=["full", "indices-only"])
+@pytest.mark.parametrize("lister", ["src", "tgt"], ids=["source-lists", "target-lists"])
+def test_sync_keeps_a_held_file_an_unsafe_key_names_beside_a_parsed_index(
+    tmp_path: Path, lister: str, indices_only: bool
+) -> None:
+    """The key reads as a form of the index only the target parsed, but the index set refuses it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    index = "contrib/binary-amd64/Packages.gz"
+    unsafe: dict[str, bytes | None] = {f"{index}?backup": b"unrelated"}
+    write_dist(src, date=_NEWER, detached_signature=True, indices=unsafe if lister == "src" else {})
+    write_dist(tgt, packages={"con": "1"}, component="contrib")
+    parsed: dict[str, bytes | None] = {index: (tgt / _PREFIX / index).read_bytes()}
+    write_dist(
+        tgt,
+        date=_OLDER,
+        indices=parsed | unsafe if lister == "tgt" else parsed,
+        release_components="main contrib",
+    )
+    held = tgt / _PREFIX / f"{index}?backup"
+    held.write_bytes(b"unrelated")
+    sync = _fs_action(StorageFS(str(src)), tgt, components=("main", "contrib"))
+    sync.source_repo.params.components = ["main"]
+    sync.indices_only = indices_only
+
+    assert f"{_PREFIX}/{index}" in _sync_deletes(sync, tgt)
+    assert held.read_bytes() == b"unrelated"
+
+
 def test_sync_keeps_an_excluded_index_both_urls_select(tmp_path: Path) -> None:
     """Both loads parse `contrib`, so its payloads stay, and so must the index naming them; the
     source lists its per-arch Release without serving it."""

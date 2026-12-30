@@ -215,8 +215,8 @@ class RepoSync(Repo):
             target_repo: The target repo to sync with.
 
         Returns:
-            The index paths the target Release lists, held or not, a per-arch Release and its
-            signature included.
+            The index paths either Release lists, held or not, a per-arch Release and its signature
+            included.
         """
         sourced = {
             packages.plain_indices_path
@@ -232,8 +232,12 @@ class RepoSync(Repo):
         }
         return {
             entry.path
-            for entry in target_repo.release.listed_indices()
-            if plain_form(entry.path) in unsourced and self.params.is_index_key(entry.key)
+            # one only the source lists names the deleted payloads once its Release is copied
+            for release in (target_repo.release, self.release)
+            for entry in release.listed_indices()
+            if plain_form(entry.path) in unsourced
+            and self._index_path_is_safe(entry)
+            and self.params.is_index_key(entry.key)
         }
 
     def _stale_indices(

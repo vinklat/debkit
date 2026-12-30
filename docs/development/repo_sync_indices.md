@@ -164,10 +164,10 @@ filtered by selection rules and by what the source actually publishes.
   `Release` sits in a directory it does not own, so before, one listing `archive-key.gpg` or, at the
   storage root, `dists/bullseye/Release` made the sync overwrite that file and a later one delete
   it. `_get_indices()` applies the rule to source and target alike, so neither side can name such a
-  file. `_unsourced_indices()` reads the target's digest block itself, and `_stale_indices()` the
-  source's, so each applies the rule again. `only_payloads()` applies it too: a package the
-  `Release` lists beside its stanza would otherwise be neither index nor payload, and leave the
-  mirror → [VALIDATION.md](../../VALIDATION.md#filename-safety).
+  file. `_unsourced_indices()` reads both digest blocks itself, and `_stale_indices()` the source's,
+  so each applies the rule again. `only_payloads()` applies it too: a package the `Release` lists
+  beside its stanza would otherwise be neither index nor payload, and leave the mirror →
+  [VALIDATION.md](../../VALIDATION.md#filename-safety).
 - A binary package under the own `dists/<dist>/` is a payload, so a source that keeps its packages
   there is not read as empty, which would delete every mirrored package →
   [VALIDATION.md](../../VALIDATION.md#filename-safety). The prefix test cannot tell a dist nested in
