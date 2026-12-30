@@ -38,10 +38,14 @@ SOURCE_INDEX_NAME = "Sources"
 # whose suffix names no metadata -> [VALIDATION.md](VALIDATION.md#filename-safety).
 _BINARY_PACKAGE_SUFFIXES = (".deb", ".udeb", ".ddeb")
 
+# The compression suffixes a source tarball or a flat index can carry, whether or not debkit reads
+# the form -> [VALIDATION.md](VALIDATION.md#filename-safety).
+_COMPRESSION_SUFFIX = r"\.(?:gz|bz2|xz|lzma|lz4|zst)"
+
 # The files of a source package, as the `dpkg-source` formats name them; `.asc` signs an upstream
 # tarball -> [VALIDATION.md](VALIDATION.md#filename-safety).
 _SOURCE_PACKAGE_FILE = re.compile(
-    r"[^/]\.(?:dsc|diff\.gz|tar\.[a-z0-9]+(?:\.asc)?|git|gitshallow)\Z"
+    rf"[^/]\.(?:dsc|diff\.gz|tar{_COMPRESSION_SUFFIX}(?:\.asc)?|git|gitshallow)\Z"
 )
 
 # The indices of a flat layout, plain or compressed, whether or not debkit reads the form, with no
@@ -49,7 +53,7 @@ _SOURCE_PACKAGE_FILE = re.compile(
 # -> [VALIDATION.md](VALIDATION.md#filename-safety).
 _FLAT_INDEX_KEY = re.compile(
     rf"(?:{BINARY_INDEX_NAME}|{SOURCE_INDEX_NAME}|(?:Contents|Translation|Commands)-[^/.\s]+"
-    r"|Components-[^/.\s]+\.yml|icons-[^/.\s]+\.tar)(?:\.(?:gz|bz2|xz|lzma|lz4|zst))?"
+    rf"|Components-[^/.\s]+\.yml|icons-[^/.\s]+\.tar)(?:{_COMPRESSION_SUFFIX})?"
 )
 
 # The component key of a flat repository whose Release names no `Components`: a flat
