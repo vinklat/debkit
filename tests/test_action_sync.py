@@ -2758,8 +2758,11 @@ def _write_data(base: Path, date: str, amd64: bytes, others: dict[str, bytes]) -
         path.write_bytes(name.encode())
 
 
-@pytest.mark.parametrize("case", ["kept", "kept-source", "changed", "corrupt", "empty", "invalid"])
-def test_sync_keeps_a_dropped_payload_while_an_unselected_index_it_keeps_lists_it(
+@pytest.mark.parametrize(
+    "case",
+    ["kept", "kept-source", "changed", "delisted", "not-held", "corrupt", "empty", "invalid"],
+)
+def test_sync_keeps_a_dropped_payload_only_if_an_unselected_index_it_keeps_loads_and_lists_it(
     tmp_path: Path, case: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Regression (#92): only the selected indices kept a payload, so the sync deleted one that
@@ -2773,9 +2776,12 @@ def test_sync_keeps_a_dropped_payload_while_an_unselected_index_it_keeps_lists_i
     _fs_action(StorageFS(str(src)), tgt, archs=both).sync()
     held = tgt / _PREFIX / key
     assert held.exists()
+    if case == "not-held":
+        held.unlink()
 
     changed = _data_index(other, "core") if case == "changed" else index
-    _write_data(src, _NEWER, _data_index("amd64", "core"), {key: changed})
+    others = {} if case == "delisted" else {key: changed}
+    _write_data(src, _NEWER, _data_index("amd64", "core"), others)
     damaged = {
         "corrupt": b"not gzip",
         "empty": b"",
@@ -2785,7 +2791,8 @@ def test_sync_keeps_a_dropped_payload_while_an_unselected_index_it_keeps_lists_i
         held.write_bytes(damaged[case])
     deleted = _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt)
 
-    expected = {"changed": {_DATA, f"{_PREFIX}/{key}"}} | dict.fromkeys(damaged, {_DATA})
+    expected = {"changed": {_DATA, f"{_PREFIX}/{key}"}}
+    expected |= dict.fromkeys(("delisted", "not-held", *damaged), {_DATA})
     assert deleted == expected.get(case, set())
     assert ("only it lists may be deleted" in caplog.text) is (case in damaged)
     if not deleted:
@@ -2916,13 +2923,6 @@ def test_sync_stops_when_storage_fails_to_read_an_unselected_index_it_keeps(
     assert (tgt / _DATA).exists()
 
 
-@_FLAT_LAYOUTS
-def test_sync_of_a_flat_dist_deletes_a_payload_beside_a_componented_key(
-    tmp_path: Path, dist: str, prefix: str
-) -> None:
-    """A flat path ignores the component, so the key read as the target's own old index."""
-    src, tgt = tmp_path / "src", tmp_path / "tgt"
-    indices = {"main/binary-amd64/Packages.gz": _data_index("amd64")}
 def test_sync_reads_no_further_unselected_index_once_one_lists_every_dropped_payload(
     tmp_path: Path,
 ) -> None:
@@ -2946,12 +2946,20 @@ def test_sync_reads_no_further_unselected_index_once_one_lists_every_dropped_pay
     assert (tgt / _DATA).exists()
 
 
+@_FLAT_LAYOUTS
+def test_sync_of_a_flat_dist_deletes_a_payload_beside_a_componented_key(
+    tmp_path: Path, dist: str, prefix: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A flat path ignores the component, so the key read as the target's own old index."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    indices = {"main/binary-amd64/Packages.gz": _data_index("amd64")}
     gone = f"{prefix}gone_1_amd64.deb"
     write_flat(src, dist, date=_NEWER, indices=indices)
     write_flat(tgt, dist, date=_OLDER, indices=indices, stanza_path=gone)
     (tgt / gone).write_bytes(payload_bytes("1"))
 
     assert _sync_deletes(_flat_fs_action(src, tgt, dist), tgt) == {gone}
+    assert "Unselected index" not in caplog.text
 
 
 @pytest.mark.parametrize("case", ["reset-target", "relisted"])
