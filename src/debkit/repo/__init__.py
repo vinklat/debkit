@@ -301,9 +301,7 @@ class Repo:
         # a strict load that selects no architecture loads nothing, and a sync would plan
         # every target index and payload away -> [VALIDATION.md](VALIDATION.md#architectures)
         if mode is IndexLoad.STRICT and not archs:
-            raise RepoReadException(
-                "Release selects no architecture: it declares none and lists no index."
-            )
+            raise RepoReadException("Release selects no architecture: it names no usable one.")
 
         # a reload replaces the components: one the new Release drops must not survive
         self.components = {}

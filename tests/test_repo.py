@@ -1318,7 +1318,22 @@ def test_log_selection_lines_name_their_caller(caplog: pytest.LogCaptureFixture)
     assert {r.funcName for r in caplog.records} == {"_log_selection"}
 
 
-@pytest.mark.parametrize("field", ["all", "", "Bad!"])
+@pytest.mark.parametrize("flat", [False, True], ids=["componented", "flat"])
+@pytest.mark.parametrize(
+    ("field", "expected"),
+    [("all", ["all"]), ("all Bad!", ["all"]), ("all amd64", ["amd64"]), ("all source", ["source"])],
+)
+def test_architectures_field_selects_all_only_beside_no_other_architecture(
+    field: str, expected: list[str], flat: bool
+) -> None:
+    """A repository of `all` packages alone read as empty → VALIDATION.md#architectures."""
+    repo = _repo(make_params(flat=flat))
+    repo.release.fields = {"Architectures": field}
+
+    assert repo.get_archs() == expected
+
+
+@pytest.mark.parametrize("field", ["", "Bad!"])
 def test_architectures_field_keeping_no_token_selects_none(
     field: str, caplog: pytest.LogCaptureFixture
 ) -> None:

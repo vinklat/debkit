@@ -1229,8 +1229,9 @@ def select_from_release(release: RootRelease, params: RepoParams) -> ReleaseSele
 
     The source string's components win, else the Release `Components` field, else the flat slot.
     The `--architectures` selection wins; without one the Release tokens decide. A Release whose
-    `Architectures` field keeps no token selects none; one without it selects the empty arch of a
-    flat repo, or the binary architectures a componented one lists indices for
+    `Architectures` field keeps no token selects `all` when it lists it, else none, so a repository
+    of `all` packages alone does not read as empty; one without the field selects the empty arch of
+    a flat repo, or the binary architectures a componented one lists indices for
     -> [VALIDATION.md](VALIDATION.md#architectures).
 
     Args:
@@ -1248,6 +1249,8 @@ def select_from_release(release: RootRelease, params: RepoParams) -> ReleaseSele
         archs = list(params.archs)
     elif declared.kept or declared.field == "Architectures":
         archs = list(declared.kept)
+        if not archs and ARCH_ANY in release.fields["Architectures"].split():
+            archs = [ARCH_ANY]
     elif params.is_flat:
         archs = [""]
     else:

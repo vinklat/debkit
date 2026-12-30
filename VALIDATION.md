@@ -478,16 +478,17 @@ path.
 | Token | At most `ARCH_MAX` (64) lower-case letters, digits, and `-`, not starting with `-`, e.g. `amd64`, `hurd-i386`; a flag token is checked before any storage is opened. | Flag token → `ActionException` (Generic) |
 | Release token | A root Release `Architectures` or `Architecture` token follows the token rule. | Dropped and logged |
 | Per-arch Release | A component's `binary-<arch>/Release` or `source/Release` reads `Architecture` first, as Debian writes it there, and `Architectures` only when `Architecture` is absent; the slot's arch or `all` is listed. | Neither field → `ComponentException` (Read); mismatch → `ComponentException` (Read) |
+| `all` alone | Without `--architectures`, `all` is selected only when `Architectures` lists it and keeps no other token; beside another it is skipped. | — |
 | `all` index | In a componented layout, a load of a selected binary architecture also loads each selected component's `binary-all` index, as apt does, when `Architectures` lists `all` and `No-Support-for-Architecture-all` does not name `Packages`. | As for a selected architecture → [Index loading](#index-loading) |
 | `all` index not listed | A component whose `binary-all/Packages*` the root Release does not list loads without it. | — |
-| `all` index apt ignores | Without that condition, `binary-all` is mirrored but loaded only when `--architectures` names `all`. | — |
-| `all` index and `insert` | `all` never joins the selected architectures that way, so `insert` never writes `binary-all`; `remove` drops a package from it as from any loaded index. | — |
+| `all` index apt ignores | Without that condition, `binary-all` is mirrored but loaded only when `all` is selected. | — |
+| `all` index and `insert` | `insert` never writes `binary-all`, even with `all` selected; `remove` drops a package from it as from any loaded index. | — |
 | No Release token | A root Release with neither `Architectures` nor a valid `Architecture` token selects the empty arch in a flat repo; a componented one selects each arch its digest block lists `<component>/binary-<arch>/Packages*` for, under the token rule, `all` skipped. | Bad token dropped and logged |
 | No architecture | A strict load, the `sync` source, that selects no architecture loads nothing, so a sync would delete every package the target lists. | → `RepoReadException` (Read) |
 | Upload token | Every `.changes` `Architecture` token and the `.deb` control `Architecture` follow the token rule, checked before the transfer. | → `ActionException` (Generic) |
 | Index slot | `Component.insert_pkg` refuses an arch that is neither empty nor a token, whatever its caller checked. | → `ComponentException` (Read) |
-| Insert target | A `.deb` goes to its control `Architecture` alone; an `all` or missing one goes to every root Release architecture but `source`. The `.changes` field and its file order play no part. | — |
-| No binary target | An `all` or arch-less `.deb` while the root Release lists no architecture but `source`, refused before its transfer. | → `ActionException` (Generic) |
+| Insert target | A `.deb` goes to its control `Architecture` alone; an `all` or missing one goes to every root Release architecture but `source` and `all`. The `.changes` field and its file order play no part. | — |
+| No binary target | An `all` or arch-less `.deb` while the root Release lists no architecture but `source` and `all`, refused before its transfer. | → `ActionException` (Generic) |
 | `source` | Selects the source pseudo-architecture: `<component>/source/Sources*` is parsed and every payload it lists joins the package set. The index is mirrored, never regenerated. | — |
 
 ## S3 canned ACLs

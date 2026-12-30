@@ -2871,6 +2871,24 @@ def test_sync_copies_and_deletes_a_package_only_a_binary_all_index_apt_reads_lis
     assert _check_action(StorageFS(str(tgt))).check() is True
 
 
+def test_a_mirror_of_an_all_only_repository_lists_its_packages(tmp_path: Path) -> None:
+    """It read as empty, and a sync without a selection said its Release lists no index."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    others = {_ALL_KEY: _data_index("all")}
+    _write_data(src, _OLDER, _data_index("amd64"), others, "Architectures: all\n")
+
+    _fs_action(StorageFS(str(src)), tgt, archs=()).sync()
+    # `list`, `stats`, and `remove` take no architectures
+    repo = RepoRW(StorageFS(str(tgt)), RepoParams("bookworm", ["main"], verify_gpg=False))
+    repo.load()
+
+    assert (tgt / _DATA).read_bytes() == b"data"
+    assert {arch: slot["packages_total"] for arch, slot in repo.stats()["main"].items()} == {
+        "all": 1
+    }
+    assert _check_action(StorageFS(str(tgt)), archs=()).check() is True
+
+
 def test_sync_copies_no_package_only_a_binary_all_index_apt_ignores_lists(tmp_path: Path) -> None:
     """Debian lists its `all` packages in every binary index, so its `binary-all` is not read."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"

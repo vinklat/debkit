@@ -24,7 +24,7 @@ from debkit.repo import Repo
 from debkit.repo.component import Component, IndexLoad, container_for
 from debkit.repo.package import PackageException
 from debkit.repo.packages import PackagesException
-from debkit.repo.params import FLAT_COMPONENT, SOURCE_ARCH
+from debkit.repo.params import ARCH_ANY, FLAT_COMPONENT, SOURCE_ARCH
 from debkit.repo.release import ROOT_RELEASE_KEYS, RootRelease
 from debkit.repo.shared_root import (
     SharedRoot,
@@ -272,17 +272,18 @@ class RepoRW(Repo):
         """Get the repository architectures a binary package can be inserted into.
 
         A mirrored `Sources` index is read-only, so `source` never receives a `.deb`
-        -> [VALIDATION.md](VALIDATION.md#sources-stanzas). The empty arch names no
+        -> [VALIDATION.md](VALIDATION.md#sources-stanzas). An `all` package goes to the index
+        of each other architecture, never to `binary-all`. The empty arch names no
         `binary-<arch>/` directory, so only a flat repo inserts under it
         -> [VALIDATION.md](VALIDATION.md#architectures).
 
         Returns:
-            The repository architectures without the source one.
+            The repository architectures without `source` and `all`.
         """
         return [
             arch
             for arch in self.get_archs()
-            if arch != SOURCE_ARCH and (arch or self.params.is_flat)
+            if arch not in (SOURCE_ARCH, ARCH_ANY) and (arch or self.params.is_flat)
         ]
 
     def _component_for_insert(self, component_name: str) -> Component:

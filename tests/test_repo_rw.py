@@ -1942,14 +1942,25 @@ def test_binary_archs_reads_the_release_setup_just_wrote() -> None:
         (["source"], False, []),
         ([""], False, []),
         ([""], True, [""]),
+        (["amd64", "all"], False, ["amd64"]),
+        (["all"], False, []),
+        (["all"], True, []),
     ],
-    ids=["source-dropped", "source-only", "empty-arch-componented", "empty-arch-flat"],
+    ids=[
+        "source-dropped",
+        "source-only",
+        "empty-arch-componented",
+        "empty-arch-flat",
+        "all-dropped",
+        "all-only",
+        "all-only-flat",
+    ],
 )
-def test_binary_archs_drops_the_source_arch_and_a_componented_empty_one(
+def test_binary_archs_drops_source_all_and_a_componented_empty_arch(
     archs: list[str], flat: bool, expected: list[str]
 ) -> None:
-    """A mirrored `Sources` index is read-only, and the empty arch names no `binary-<arch>/`
-    directory, so only a flat repo inserts under it."""
+    """A mirrored `Sources` index is read-only, an insert never writes `binary-all`, and the empty
+    arch names no `binary-<arch>/` directory, so only a flat repo inserts under it."""
     params = make_params(flat=flat)
     params.archs = archs
     repo = RepoRW(make_storage_mock(), params)
