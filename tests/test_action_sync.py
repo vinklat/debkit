@@ -1139,6 +1139,26 @@ def test_sync_keeps_a_held_file_an_unsafe_key_names_beside_a_parsed_index(
     assert held.read_bytes() == b"unrelated"
 
 
+@pytest.mark.parametrize("lister", ["src", "tgt"], ids=["source-lists", "target-lists"])
+def test_sync_keeps_a_held_file_a_flat_release_lists_beside_a_parsed_index(
+    tmp_path: Path, lister: str
+) -> None:
+    """The key reads as a form of the index only the target parsed, but it names no index."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    unrelated, sources = {"Sources.gpg": b"unrelated"}, {"Sources.gz": gzip.compress(b"")}
+    write_flat(src, date=_NEWER, indices=unrelated if lister == "src" else None)
+    write_flat(tgt, date=_OLDER, indices=sources | unrelated if lister == "tgt" else sources)
+    (tgt / "Sources.gpg").write_bytes(b"unrelated")
+    # only the target's Release declares `source`
+    release = tgt / "Release"
+    release.write_bytes(release.read_bytes().replace(b"s: amd64\n", b"s: amd64 source\n"))
+    action = _flat_fs_action(src, tgt, "/")
+    for repo in (action.source_repo, action.target_repo):
+        repo.params.archs = None
+
+    assert _sync_deletes(action, tgt) == {"Sources.gz"}
+
+
 def test_sync_keeps_an_excluded_index_both_urls_select(tmp_path: Path) -> None:
     """Both loads parse `contrib`, so its payloads stay, and so must the index naming them; the
     source lists its per-arch Release without serving it."""
