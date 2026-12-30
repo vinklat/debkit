@@ -429,7 +429,7 @@ class Packages:
         comp: str,
         arch: str,
     ) -> None:
-        """Load 'Packages' indices file from repo; an empty one loads no package.
+        """Load 'Packages' indices file from repo; one that decodes to nothing loads no package.
 
         Args:
             root_release: The root release object.
