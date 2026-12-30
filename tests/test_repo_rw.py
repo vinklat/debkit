@@ -494,7 +494,7 @@ def test_remove_pkg_holds_one_unloaded_index_at_a_time(tmp_path: Path) -> None:
 
 
 def test_kept_payloads_returns_only_the_candidates_an_index_lists(tmp_path: Path) -> None:
-    """Every path of every unselected index stayed in memory, though a sync deletes only a few."""
+    """A path outside the candidates is left out, and the repo's own digest checks stay on."""
     listed = [payload_path("foo", "1"), payload_path("bar", "1")]
     # one index read before the listing one does not load, and one read after it lists neither
     others: dict[str, bytes | None] = {
