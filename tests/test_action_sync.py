@@ -1458,6 +1458,11 @@ def _corrupt_index(base: Path) -> None:
     (base / "dists/bullseye/main/binary-amd64/Packages.gz").write_bytes(b"corrupt")
 
 
+def _empty_index(base: Path) -> None:
+    """Regression: a zero-byte index loaded as one listing nothing, so the sync purged bar."""
+    (base / "dists/bullseye/main/binary-amd64/Packages.gz").write_bytes(b"")
+
+
 def _missing_index(base: Path) -> None:
     """Regression: the skipped arch left bar unclaimed, so the sync purged it."""
     (base / "dists/bullseye/main/binary-amd64/Packages.gz").unlink()
@@ -1477,8 +1482,14 @@ def _unsafe_dist_name(base: Path) -> None:
 
 @pytest.mark.parametrize(
     "damage",
-    [_corrupt_index, _missing_index, _malformed_inrelease_only, _unsafe_dist_name],
-    ids=["corrupt-index", "missing-index", "malformed-inrelease-only", "unsafe-dist-name"],
+    [_corrupt_index, _empty_index, _missing_index, _malformed_inrelease_only, _unsafe_dist_name],
+    ids=[
+        "corrupt-index",
+        "empty-index",
+        "missing-index",
+        "malformed-inrelease-only",
+        "unsafe-dist-name",
+    ],
 )
 def test_sync_deletes_only_its_own_tree_while_another_dist_does_not_load(
     tmp_path: Path, damage: Callable[[Path], None]
@@ -2708,6 +2719,253 @@ def test_sync_deletes_an_unselected_index_the_source_changed(
     check = _check_action(StorageFS(str(tgt)), fix=True, archs=archs)
     check.target_repo.params.indices_exclude = excludes
     assert check.check() is True
+
+
+_DATA = "pool/main/d/data/data_1_all.deb"
+
+
+def _data_index(arch: str, *names: str) -> bytes:
+    """A gzipped index listing `data`, or the given packages, for `arch`; `Sources` for source."""
+    if arch == "source":
+        directory, _, name = _DATA.rpartition("/")
+        digest = hashlib.sha256(b"data").hexdigest()
+        text = f"Package: data\nDirectory: {directory}\nChecksums-Sha256:\n {digest} 4 {name}\n"
+    else:
+        text = "\n".join(
+            f"Package: {name}\nVersion: 1\nArchitecture: all\n"
+            f"Filename: {_DATA.replace('data', name)}\nSize: 4\n"
+            f"SHA256: {hashlib.sha256(name.encode()).hexdigest()}\n"
+            for name in names or ("data",)
+        )
+    return gzip.compress(text.encode(), mtime=0)
+
+
+def _write_data(base: Path, date: str, amd64: bytes, others: dict[str, bytes]) -> None:
+    """Write bookworm with the `data` payload, an amd64 index, and the `others`, key -> content."""
+    write_dist(
+        base,
+        date=date,
+        detached_signature=True,
+        indices={"main/binary-amd64/Packages.gz": amd64, **others},
+    )
+    release = base / _PREFIX / "Release"
+    release.write_bytes(
+        release.read_bytes().replace(b"Architectures: amd64\n", b"Architectures: amd64 arm64\n")
+    )
+    for name in ("data", "core"):
+        path = base / _DATA.replace("data", name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(name.encode())
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["kept", "kept-source", "changed", "delisted", "not-held", "corrupt", "empty", "invalid"],
+)
+def test_sync_keeps_a_dropped_payload_only_if_an_unselected_index_it_keeps_loads_and_lists_it(
+    tmp_path: Path, case: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Regression (#92): only the selected indices kept a payload, so the sync deleted one that
+    the index of an architecture no longer mirrored still listed, and `check` missed it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    other = "source" if case == "kept-source" else "arm64"
+    key = "main/source/Sources.gz" if other == "source" else "main/binary-arm64/Packages.gz"
+    both = ("amd64", other)
+    index = _data_index(other)
+    _write_data(src, _OLDER, _data_index("amd64", "core", "data"), {key: index})
+    _fs_action(StorageFS(str(src)), tgt, archs=both).sync()
+    held = tgt / _PREFIX / key
+    assert held.exists()
+    if case == "not-held":
+        held.unlink()
+
+    changed = _data_index(other, "core") if case == "changed" else index
+    others = {} if case == "delisted" else {key: changed}
+    _write_data(src, _NEWER, _data_index("amd64", "core"), others)
+    damaged = {
+        "corrupt": b"not gzip",
+        "empty": b"",
+        "invalid": gzip.compress(b"Package: data\n"),
+    }
+    if case in damaged:
+        held.write_bytes(damaged[case])
+    deleted = _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt)
+
+    expected = {"changed": {_DATA, f"{_PREFIX}/{key}"}}
+    expected |= dict.fromkeys(("delisted", "not-held", *damaged), {_DATA})
+    assert deleted == expected.get(case, set())
+    assert ("only it lists may be deleted" in caplog.text) is (case in damaged)
+    if not deleted:
+        assert _check_action(StorageFS(str(tgt)), archs=both).check() is True
+
+
+def test_sync_keeps_a_payload_the_kept_form_of_a_partly_deleted_index_lists(
+    tmp_path: Path,
+) -> None:
+    """The load prefers `.xz`, so it read the damaged copy the sync deletes, not the kept `.gz`."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    gz, xz = (f"main/binary-arm64/Packages.{form}" for form in ("gz", "xz"))
+    index = _data_index("arm64")
+    plain = gzip.decompress(index)
+    old = {gz: index, xz: lzma.compress(plain)}
+    _write_data(src, _OLDER, _data_index("amd64", "core", "data"), old)
+    _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "arm64")).sync()
+    (tgt / _PREFIX / xz).write_bytes(b"not xz")
+
+    new = {gz: index, xz: lzma.compress(plain, check=lzma.CHECK_CRC32)}
+    assert new[xz] != old[xz]
+    _write_data(src, _NEWER, _data_index("amd64", "core"), new)
+
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == {f"{_PREFIX}/{xz}"}
+
+
+def test_sync_deletes_a_payload_only_the_old_copy_of_a_selected_index_lists(
+    tmp_path: Path,
+) -> None:
+    """A sync selects `binary-all` without parsing it, so the old copy it replaces kept an outdated
+    `all` package, and `check` reported the orphan."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    key = "main/binary-all/Packages.gz"
+    old, new = ("core", "data"), ("core",)
+    _write_data(src, _OLDER, _data_index("amd64", *old), {key: _data_index("all", *old)})
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    _write_data(src, _NEWER, _data_index("amd64", *new), {key: _data_index("all", *new)})
+
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == {_DATA}
+    assert (tgt / _PREFIX / key).read_bytes() == _data_index("all", *new)
+    assert _check_action(StorageFS(str(tgt))).check() is True
+
+
+def test_sync_leaves_a_payload_it_kept_once_the_unselected_index_changes(tmp_path: Path) -> None:
+    """No index the sync selects names the package any more, so only `check --fix` deletes it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    key = "main/binary-arm64/Packages.gz"
+    listed, dropped = _data_index("arm64"), _data_index("arm64", "core")
+    _write_data(src, _OLDER, _data_index("amd64", "core", "data"), {key: listed})
+    _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "arm64")).sync()
+    _write_data(src, _NEWER, _data_index("amd64", "core"), {key: listed})
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == set()
+
+    _write_data(src, "Sun, 01 Nov 2026 00:00:00 UTC", _data_index("amd64", "core"), {key: dropped})
+
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == {f"{_PREFIX}/{key}"}
+    assert (tgt / _DATA).exists()
+
+
+@pytest.mark.parametrize("case", ["listed", "not-held"])
+def test_sync_reads_no_unselected_index_without_a_payload_to_delete(
+    tmp_path: Path, case: str
+) -> None:
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    key, index = "main/binary-arm64/Packages.gz", _data_index("arm64")
+    _write_data(src, _OLDER, _data_index("amd64"), {key: index})
+    _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "arm64")).sync()
+    names = ("core",) if case == "not-held" else ("core", "data")
+    if case == "not-held":
+        (tgt / _DATA).unlink()
+    _write_data(src, _NEWER, _data_index("amd64", *names), {key: index})
+    sync = _fs_action(StorageFS(str(src)), tgt)
+
+    storage = sync.target_repo.storage
+
+    with patch.object(storage, "get", wraps=storage.get) as get:
+        sync.sync()
+
+    read = {call.args[0] for call in get.call_args_list}
+    assert f"{_PREFIX}/main/binary-amd64/Packages.gz" in read
+    assert f"{_PREFIX}/{key}" not in read
+
+
+def test_sync_keeps_a_dropped_payload_an_index_of_an_unselected_component_lists(
+    tmp_path: Path,
+) -> None:
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    other = {"contrib/binary-amd64/Packages.gz": _data_index("amd64")}
+    both = ("main", "contrib")
+
+    def write(date: str, *names: str) -> None:
+        _write_data(src, date, _data_index("amd64", *names), other)
+        release = src / _PREFIX / "Release"
+        release.write_bytes(
+            release.read_bytes().replace(b"Components: main\n", b"Components: main contrib\n")
+        )
+
+    write(_OLDER, "core", "data")
+    _fs_action(StorageFS(str(src)), tgt, components=both).sync()
+    write(_NEWER, "core")
+
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == set()
+    assert _check_action(StorageFS(str(tgt)), components=both).check() is True
+
+
+class _UnreadableArm64FS(StorageFS):
+    """A backend whose every read of an arm64 index fails."""
+
+    def get(self, path: str, *, max_size: int | None = None) -> bytes:
+        if "/binary-arm64/" in path:
+            raise StorageException(f"backend down reading {path}")
+        return super().get(path, max_size=max_size)
+
+    def get_stream(self, path: str) -> IO[bytes]:
+        if "/binary-arm64/" in path:
+            raise StorageException(f"backend down reading {path}")
+        return super().get_stream(path)
+
+
+def test_sync_stops_when_storage_fails_to_read_an_unselected_index_it_keeps(
+    tmp_path: Path,
+) -> None:
+    """A backend failure is no unreadable index: skipped, it would delete what the index lists."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    other = {"main/binary-arm64/Packages.gz": _data_index("arm64")}
+    _write_data(src, _OLDER, _data_index("amd64", "core", "data"), other)
+    _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "arm64")).sync()
+    _write_data(src, _NEWER, _data_index("amd64", "core"), other)
+
+    sync = _fs_action(StorageFS(str(src)), target_storage=_UnreadableArm64FS(str(tgt)))
+    with pytest.raises(StorageException, match="backend down reading"):
+        sync.sync()
+
+    assert (tgt / _DATA).exists()
+
+
+def test_sync_reads_no_further_unselected_index_once_one_lists_every_dropped_payload(
+    tmp_path: Path,
+) -> None:
+    """The later ones could spare nothing more, yet a storage failure in one stopped the sync."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    arm64, source = "main/binary-arm64/Packages.gz", "main/source/Sources.gz"
+    other = {arm64: _data_index("arm64"), source: _data_index("source")}
+    _write_data(src, _OLDER, _data_index("amd64", "core", "data"), other)
+    _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "arm64", "source")).sync()
+    _write_data(src, _NEWER, _data_index("amd64", "core"), other)
+    sync = _fs_action(StorageFS(str(src)), tgt)
+    storage = sync.target_repo.storage
+
+    with patch.object(storage, "get", wraps=storage.get) as get:
+        sync.sync()
+
+    read = {call.args[0] for call in get.call_args_list}
+    assert f"{_PREFIX}/{arm64}" in read
+    assert f"{_PREFIX}/{source}" not in read
+    assert (tgt / _PREFIX / source).exists()
+    assert (tgt / _DATA).exists()
+
+
+@_FLAT_LAYOUTS
+def test_sync_of_a_flat_dist_deletes_a_payload_beside_a_componented_key(
+    tmp_path: Path, dist: str, prefix: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A flat path ignores the component, so the key read as the target's own old index."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    indices = {"main/binary-amd64/Packages.gz": _data_index("amd64")}
+    gone = f"{prefix}gone_1_amd64.deb"
+    write_flat(src, dist, date=_NEWER, indices=indices)
+    write_flat(tgt, dist, date=_OLDER, indices=indices, stanza_path=gone)
+    (tgt / gone).write_bytes(payload_bytes("1"))
+
+    assert _sync_deletes(_flat_fs_action(src, tgt, dist), tgt) == {gone}
+    assert "Unselected index" not in caplog.text
 
 
 @pytest.mark.parametrize("case", ["reset-target", "relisted"])

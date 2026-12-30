@@ -493,6 +493,39 @@ def test_remove_pkg_holds_one_unloaded_index_at_a_time(tmp_path: Path) -> None:
     assert held == [0] * 7
 
 
+def test_kept_payloads_returns_only_the_candidates_an_index_lists(tmp_path: Path) -> None:
+    """A path outside the candidates is left out, and the repo's own digest checks stay on."""
+    listed = [payload_path("foo", "1"), payload_path("bar", "1")]
+    # one index read before the listing one does not load, and one read after it lists neither
+    others: dict[str, bytes | None] = {
+        "main/binary-all/Packages.gz": b"not gzip",
+        "main/binary-arm64/Packages.gz": _index_listing("pool/arm64.deb"),
+    }
+    write_dist(tmp_path, packages={"foo": "1", "bar": "1"}, indices=others)
+    repo = RepoRW(StorageFS(str(tmp_path)), RepoParams("bookworm", ["main"], verify_gpg=False))
+    repo.load()
+
+    slots = {"main": {"all", "amd64", "arm64"}}
+    kept = repo.kept_payloads(repo.release, slots, {listed[0], "pool/other.deb"})
+
+    assert kept == {listed[0]}
+    assert repo.params.verify_digests is True
+
+
+def test_kept_payloads_ignores_the_per_arch_release_of_an_index(tmp_path: Path) -> None:
+    """Loaded through `Component`, a mismatched Release would cost the payload its index lists."""
+    payload = payload_path("foo", "1")
+    others: dict[str, bytes | None] = {
+        "main/binary-arm64/Packages.gz": _index_listing(payload),
+        "main/binary-arm64/Release": b"Architecture: amd64\n",
+    }
+    write_dist(tmp_path, packages={"foo": "1"}, indices=others)
+    repo = RepoRW(StorageFS(str(tmp_path)), RepoParams("bookworm", ["main"], verify_gpg=False))
+    repo.load()
+
+    assert repo.kept_payloads(repo.release, {"main": {"arm64"}}, {payload}) == {payload}
+
+
 def test_remove_pkg_keeps_a_payload_an_own_sources_index_lists(tmp_path: Path) -> None:
     payload = payload_path("foo", "2")
     directory, _, name = payload.rpartition("/")

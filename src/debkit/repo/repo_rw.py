@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import re
+from copy import copy
 from email.utils import formatdate
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -20,9 +21,11 @@ from txstore import (
 
 from debkit._escape import brief_error, quote_brief
 from debkit.repo import Repo
-from debkit.repo.component import Component, IndexLoad
+from debkit.repo.component import Component, IndexLoad, container_for
+from debkit.repo.package import PackageException
+from debkit.repo.packages import PackagesException
 from debkit.repo.params import FLAT_COMPONENT, SOURCE_ARCH
-from debkit.repo.release import ROOT_RELEASE_KEYS
+from debkit.repo.release import ROOT_RELEASE_KEYS, RootRelease
 from debkit.repo.shared_root import (
     SharedRoot,
     listed_slots,
@@ -218,6 +221,52 @@ class RepoRW(Repo):
                 component.load([arch], IndexLoad.STRICT)
                 payloads.update(map(str, component.packages[arch].packages.values()))
         return payloads
+
+    def kept_payloads(
+        self, root_release: RootRelease, slots: Mapping[str, set[str]], candidates: set[str]
+    ) -> set[str]:
+        """Collect the candidates listed by held indices a sync keeps without selecting them.
+
+        They only keep a payload, so they are read without digest checks, and one that does not
+        load keeps none rather than stopping the sync
+        -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Args:
+            root_release: The source's root Release, which the sync copies, without the indices it
+                selects or deletes; the own one may be older than the held indices.
+            slots: Index head -> the archs whose index to read, `SOURCE_ARCH` included.
+            candidates: Payload paths the sync would delete.
+
+        Raises:
+            StorageException: If the backend fails to read such an index.
+
+        Returns:
+            The candidates at least one such index lists.
+        """
+        params = copy(self.params)
+        params.verify_digests = False
+        # once an index lists each candidate, a further one could spare nothing more
+        unlisted = set(candidates)
+        for head, archs in sorted(slots.items()):
+            for arch in sorted(archs):
+                if not unlisted:
+                    return set(candidates)
+                # a container per arch, so one parsed index is held at a time; not a `Component`,
+                # whose load also refuses a readable index over its per-arch Release
+                packages = container_for(arch)(self.storage, params)
+                try:
+                    packages.load(root_release, head, arch)
+                except (PackagesException, PackageException) as exc:
+                    logger.warning(
+                        "Unselected index of %s: %s does not load; a dropped package only it "
+                        "lists may be deleted: %s",
+                        quote_brief(head),
+                        quote_brief(arch),
+                        brief_error(exc),
+                    )
+                    continue
+                unlisted -= packages.packages.keys()
+        return candidates - unlisted
 
     def binary_archs(self) -> list[str]:
         """Get the repository architectures a binary package can be inserted into.

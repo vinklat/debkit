@@ -24,14 +24,21 @@ Rel --> Src: IndexEntry(key, path, digests) per record
 
 note over Src: every other entry that IndexSelection.selects,\n_index_path_is_safe and RepoParams.is_index_key\naccept is kept, not known published
 
-Src -> Src: _plan_payloads: copy the payloads the package diff or, with\ndigests checked, a flat Release changes, repair missing ones,\ndelete those the diff drops (skipped with --indices-only)
-Src -> Tgt: shared_root(listing): load every other dists/<dist>/ unverified
-note right: a payload removal keeps what another dist claims;\none that does not load limits deletion to the own dists/<dist>/;\na payload another dist pins is overwritten only with the bytes it holds
-
 Src -> Src: _dropped_indices: delete the held indices the target's own\nRelease names and the source's does not, those only the target parsed,\nexcluded or not (_unsourced_indices), the unselected ones whose\nheld bytes the source's Release refuses (_stale_indices), and a root\nRelease file the source does not publish (RepoRW.own_index_paths)
 opt a held unselected index not dropped yet, which the source's Release lists with a SHA digest and the target's with no matching one
   Src -> Tgt: held_digests(path)
   Tgt -> TStor: exists(path), get_digests(path)
+end
+
+Src -> Src: _plan_payloads: copy the payloads the package diff or, with\ndigests checked, a flat Release changes, repair missing ones,\ndelete those the diff drops (skipped with --indices-only)
+Src -> Tgt: shared_root(listing): load every other dists/<dist>/ unverified
+note right: a payload removal keeps what another dist claims;\none that does not load limits deletion to the own dists/<dist>/;\na payload another dist pins is overwritten only with the bytes it holds
+
+opt a held payload is still to delete
+  Src -> Tgt: kept_payloads(source Release with only the held indices\nneither selected nor dropped, their slots, payloads to delete)
+  Tgt -> TStor: read the held unselected indices the sync keeps, the source's\nRelease lists and its load did not parse, digests unchecked,\nuntil those read list every payload to delete
+  Tgt --> Src: the payloads to delete that they list, kept
+  note right: one that does not load keeps none and logs a warning
 end
 
 Src -> Src: _indices_to_copy(forced, can_list)

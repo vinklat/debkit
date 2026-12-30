@@ -150,6 +150,14 @@ def test_decompress_refuses_a_truncated_stream(codec: Codec) -> None:
         codec.decompress(codec.compress(_DATA)[:-8], len(_DATA))
 
 
+@pytest.mark.parametrize("size", [0, 18, 4096])
+@pytest.mark.parametrize("codec", _COMPRESSED, ids=_ids)
+def test_decompress_refuses_empty_or_nul_filled_data(codec: Codec, size: int) -> None:
+    """Even an empty index compresses to other bytes, yet 18 NUL bytes are an LZMA-alone stream."""
+    with pytest.raises(CorruptStreamError, match="empty or only NUL"):
+        codec.decompress(bytes(size), 1024)
+
+
 @pytest.mark.parametrize("codec", _COMPRESSED, ids=_ids)
 def test_decompress_refuses_data_that_does_not_decode(codec: Codec) -> None:
     with pytest.raises(CorruptStreamError):

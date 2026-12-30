@@ -151,6 +151,10 @@ never probed.
 | Sync orphans | A sync keeps every other held path: one no index names, or one named only by an index that is outside the selection, was skipped as unreadable, or belongs to a target that did not load; `check --fix` alone purges orphans → [CONFIG.md](CONFIG.md#check) | — |
 | Skipped payload deletion | A dropped payload a sync does not delete, under `--indices-only` or the shared root unknown row, becomes an orphan: the new indices no longer name it, so no later sync deletes it | — |
 | Payload shared by indices | Under the sync deletion row, a payload dropped from one source index stays while another selected one lists it, as an `all` payload removed from one architecture | — |
+| Payload an unselected index lists | In a componented layout, a dropped payload also stays while it is listed by a held binary or source index that the run does not select, the source's root Release lists, and the sync does not delete | — |
+| Payload an unselected index kept | A payload kept under the payload an unselected index lists row falls under the sync orphans row in every later sync whose target load parses no index that lists it | — |
+| Deletion of a kept payload | Once a target load parses an index that lists it, it is a payload like any other: dropped when no index the source load parsed lists it, as after the source removed it there or when only the target URL names that index's component | — |
+| Unselected index read | A sync reads such an index, unless its loads already parsed it, only when it would otherwise delete a held payload, by the source's root Release and without digest checks, since the index only keeps payloads | One that does not load keeps none, logged as a warning → [Index loading](#index-loading) |
 | Remove payload deletion | In a componented layout, `remove` deletes the payload of a dropped stanza only when no binary or source index of the own dist that the Release lists and storage holds still lists it, whether or not the source string or `Architectures` selects that index | — |
 | Remove unselected index | In a componented layout, `remove` reads an index its load left out or skipped only when no loaded index still lists a dropped payload, even one another dist then keeps | One that does not load stops `remove` before any delete → [Index loading](#index-loading) |
 | Remove without a listing | In a componented layout on a storage that cannot list, `remove` treats every listed index its load left out or skipped as held, so an absent one stops it too | As a strict load → [Index loading](#index-loading) |
@@ -243,6 +247,7 @@ inherits, through the decoders in `repo/compress.py`.
 | -- | -- | -- |
 | Decompressed size | Decoding stops as soon as the output passes `MAX_INDICES_BYTES` (256 MiB), so a compression bomb is never inflated in full. | → `PackagesException` (Read) |
 | Stream integrity | A compressed index decodes to its end-of-stream marker; truncated or corrupt data is refused. | → `PackagesException` (Read) |
+| Empty compressed index | A compressed index of no bytes, or of NUL bytes only, is refused, even with a matching digest or with digest checks off; an uncompressed one of no bytes lists nothing. | → `PackagesException` (Read) |
 | LZMA dictionary | An `.xz` or `.lzma` stream asking for a dictionary over 128 MiB is refused before it is allocated. | → `PackagesException` (Read) |
 | Stream padding | Any run of NUL bytes between or after compressed streams is skipped. | — |
 | Encoding | The decoded index is UTF-8, as Debian Policy 5.1 requires of control data. | → `PackagesException` (Read) |
@@ -256,7 +261,8 @@ Implemented by `Component.load()` in `repo/component.py`, called through `Repo.l
 `remove`, `PURGE` for `check --fix`, `READ_ONLY` for the rest. `remove` also calls
 `Component.load()` directly, `STRICT`, for the held componented indices its own load left out or
 skipped → [Index selection](#index-selection). `insert` calls it, `WRITABLE`, through
-`RepoRW.load_unloaded()`.
+`RepoRW.load_unloaded()`. `RepoRW.kept_payloads()` loads the `Packages` or `Sources` container
+alone, for the unselected indices a `sync` keeps → [Index selection](#index-selection).
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
@@ -270,7 +276,7 @@ skipped → [Index selection](#index-selection). `insert` calls it, `WRITABLE`, 
 | Unreadable binary index | An unreadable index of a binary architecture stops the `WRITABLE` load of `insert` and `remove`: either command would otherwise replace that index or delete what it lists. | → `ComponentException` (Read) |
 | Index storage failure | Storage fails while probing for or reading a listed index: a backend failure, not an unreadable index, so every mode stops, the skipping ones included. | → `StorageException` (Generic) |
 | Index form storage cannot name | A listed form no codec reads, whose name storage cannot hold, is an index storage failure when no readable form of the index is held. | → `StorageException` (Generic) |
-| Skipped unreadable index | `list`, `dump`, `stats`, `check` without `--fix`, and the `sync` target, which plans from the source, skip an unreadable index with a warning naming its cause, such as a refused redirect. | Logged |
+| Skipped unreadable index | `list`, `dump`, `stats`, `check` without `--fix`, and the `sync` target, which plans from the source, skip an unreadable index with a warning naming its cause, such as a refused redirect. The read of an unselected index by a `sync` → [Index selection](#index-selection). | Logged |
 | Sources index | A mirrored `Sources` index is never written, so the `WRITABLE` load of `insert` and `remove` skips an unreadable one; the later read by `remove` → [Index selection](#index-selection). | Logged |
 | Index digest | A digest mismatch is never skipped; the `sync` target resets instead → [Index selection](#index-selection). | → `ChecksumException` (Distrustful) |
 
