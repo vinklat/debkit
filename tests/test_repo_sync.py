@@ -2018,22 +2018,6 @@ def test_build_sync_lists_skips_a_payload_the_release_owns() -> None:
     assert index.path not in copy_list
 
 
-def test_build_sync_lists_skips_a_payload_a_component_release_owns() -> None:
-    """A component Release owns its keys as the root does, so its block counts too."""
-    index = _entry("main/binary-amd64/foo_1_amd64.deb")
-    rogue = make_package(index.path)
-    src, tgt = _two_repos(
-        src_components={"main": {"amd64": [rogue]}},
-        tgt_components={"main": {"amd64": []}},
-        tgt_list=list(INDICES),
-    )
-    src.components["main"].packages["amd64"].release.digests = {index.key: dict(index.digests)}
-
-    copy_list, _, _ = src.build_sync_lists(tgt)
-
-    assert index.path not in copy_list
-
-
 def test_build_sync_lists_keeps_a_held_payload_the_release_owns() -> None:
     """The index set decides the unselected index, so a stanza naming it deletes nothing."""
     index = _entry("main/binary-amd64/foo_1_amd64.deb")

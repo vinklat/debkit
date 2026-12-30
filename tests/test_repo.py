@@ -97,9 +97,11 @@ def test_verify_checksum_ignores_a_stanza_naming_a_root_release_file() -> None:
     assert repo.verify_checksum("dists/bookworm/Release", _DIGEST) is False
 
 
-def test_verify_checksum_accepts_an_index_listed_in_the_component_release() -> None:
+def test_verify_checksum_accepts_an_index_the_component_release_verifies() -> None:
+    """The root Release lists every index; any block that lists it too may verify it."""
     repo = _repo()
     _with_component_package(repo, _DEB, _DIGEST)
+    repo.release.digests = {"main/binary-amd64/Packages": _OTHER_DIGEST}
     packages = repo.components["main"].packages["amd64"]
     packages.release.digests = {"main/binary-amd64/Packages": _DIGEST}
 
@@ -870,13 +872,16 @@ def test_verify_checksum_accepts_a_listed_index_matching_the_root_release() -> N
     assert repo.verify_checksum(_INDEX_PATH, _DIGEST) is True
 
 
-def test_verify_checksum_rejects_a_stanza_shadowing_a_component_listed_index() -> None:
-    """A component Release is chained to the root by digest, so it owns its keys too."""
+def test_verify_checksum_uses_the_stanza_for_a_package_only_a_component_release_lists() -> None:
+    """Regression (#94): only the root Release makes a path an index, so the stanza decides."""
     repo = _repo()
-    _with_component_package(repo, _INDEX_PATH, _OTHER_DIGEST)
-    repo.components["main"].packages["amd64"].release.digests = {_INDEX_KEY: _DIGEST}
+    path = "dists/bookworm/main/binary-amd64/hello_1.0_amd64.deb"
+    _with_component_package(repo, path, _DIGEST)
+    release = repo.components["main"].packages["amd64"].release
+    release.digests = {repo.params.release_key(path): _OTHER_DIGEST}
 
-    assert repo.verify_checksum(_INDEX_PATH, _OTHER_DIGEST) is False
+    assert repo.verify_checksum(path, _DIGEST) is True
+    assert repo.verify_checksum(path, _OTHER_DIGEST) is False
 
 
 def test_verify_checksum_still_uses_the_index_for_a_path_no_release_lists() -> None:

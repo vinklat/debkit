@@ -96,17 +96,19 @@ hash-block layer over them is `repo/hashes.py`.
    other bytes → `ChecksumException` (Distrustful). No stanza can plan that copy →
    [VALIDATION.md](VALIDATION.md#filename-safety).
 2. A matching entry in any component package index, whatever the path's suffix, but only for a path
-   no `Release` digest block lists: each container keys by the `Filename` field it parsed, so a path
-   no index names misses and falls through.
-3. Any `Release` digest block, root or per-component: a disjunction over one iterator, so which
-   block answers is not observable.
+   the root `Release` does not list: each container keys by the `Filename` field it parsed, so a
+   path no index names misses and falls through.
+3. For a path the root `Release` lists, any `Release` digest block that lists it, root or
+   per-component: a disjunction over one iterator, so which block answers is not observable.
 
 A `sync` writes a root Release file from the bytes its signature and freshness checks read, never
 from a second fetch, so other bytes the source serves after the load do not reach the target.
 
-A signed `Release` owns every key in its digest block, so step 2 is skipped for such a key and the
-digest decides. A package index is remote metadata, and a stanza naming a listed index would
-otherwise define that path's content in place of the GPG-rooted digest.
+The signed root `Release` owns every key in its digest block, so step 2 is skipped for such a key
+and the digest decides. A package index is remote metadata, and a stanza naming a listed index would
+otherwise define that path's content in place of the GPG-rooted digest. A key only a per-component
+`Release` lists is no index → [VALIDATION.md](VALIDATION.md#index-selection), so step 2 answers for
+it, as apt checks a package against its stanza alone.
 
 Steps 1 and 3 look the path up under its Release key, `RepoParams.release_key()`, whatever its
 suffix: a Release-listed `.tar.gz` such as a dep11 icon tarball is an index, not a package →

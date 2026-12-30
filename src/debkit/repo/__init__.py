@@ -380,10 +380,9 @@ class Repo:
         return diff
 
     def _release_blocks(self) -> Generator[Release]:
-        """Yield every Release whose digest block is authoritative for this repo.
+        """Yield every Release whose digest block may verify an index of this repo.
 
-        The ownership test and the digest check read the same blocks, so both walk
-        this one iterator -> [CRYPTO.md](CRYPTO.md#verification-order).
+        -> [CRYPTO.md](CRYPTO.md#verification-order).
 
         Yields:
             The root Release, then every component Release.
@@ -393,19 +392,6 @@ class Repo:
         for component in self.components.values():
             for packages in component.containers():
                 yield packages.release
-
-    def _release_keys(self) -> set[str]:
-        """Collect every key a signed Release digest block covers.
-
-        The root Release is GPG-verified and every component Release is chained to it
-        by digest, so a key either Release lists is authoritative for that path. A
-        package stanza naming the same key must not outrank it
-        -> [CRYPTO.md](CRYPTO.md#verification-order).
-
-        Returns:
-            Every key a Release digest block lists.
-        """
-        return {key for release in self._release_blocks() for key in release.digests}
 
     def _records(self, filename: str) -> list[dict[str, str]]:
         """Collect the records a file is checked against, each with its digests and `Size`.
@@ -430,21 +416,21 @@ class Repo:
             fetched = self.release.root_digests.get(release_key)
             return [] if fetched is None else [fetched]
 
-        # a package index is remote metadata, so a stanza naming a path the signed Release
+        # a package index is remote metadata, so a stanza naming a path the signed root Release
         # also covers would define that path's content instead of the GPG-rooted Release.
-        # The Release owns every key inside its digest block, keyed by the path it lists, and
-        # is checked against exactly the blocks that granted it that ownership. `release_key`
-        # returns a path outside the layout as is, so one spelled like a key is told apart
-        # -> [CRYPTO.md](CRYPTO.md#verification-order)
-        owned = [
-            release.digests[release_key]
-            for release in self._release_blocks()
-            if release_key in release.digests and self.params.indices_path(release_key) == filename
-        ]
-        if owned:
-            return owned
+        # The root Release owns every key inside its digest block, keyed by the path it lists, and
+        # any block listing that key may verify it; a key only a per-arch Release lists is no index
+        # -> `only_payloads`. `release_key` returns a path outside the layout as is, so one spelled
+        # like a key is told apart -> [CRYPTO.md](CRYPTO.md#verification-order)
+        listed = release_key in self.release.digests
+        if listed and self.params.indices_path(release_key) == filename:
+            return [
+                release.digests[release_key]
+                for release in self._release_blocks()
+                if release_key in release.digests
+            ]
 
-        # only paths outside every block fall to the containers, each keyed by the `Filename`
+        # only paths the root Release does not list fall here, each keyed by the `Filename`
         # field it parsed, so this is one dict lookup and a path no index names simply misses.
         # No suffix gate here: `only_payloads` already drops a path without a package file suffix
         return [
@@ -600,11 +586,11 @@ class Repo:
     def only_payloads(self, paths: Iterable[str]) -> set[str]:
         """Drop the stanza paths that are no payload: Release-listed, or not a package file.
 
-        The storage path of a key a Release digest block lists is an index, not a payload: the
-        index set alone decides whether it is copied or deleted, so index selection and the
-        payload copy and removal cannot disagree
-        -> [VALIDATION.md](VALIDATION.md#index-selection). A listed key the index set refuses in a
-        flat layout, as a package, is no index, so its stanza decides.
+        The storage path of a key the root Release lists is an index, not a payload: the index set
+        alone decides whether it is copied or deleted, so index selection and the payload copy and
+        removal cannot disagree -> [VALIDATION.md](VALIDATION.md#index-selection). The index set
+        reads no other Release, so a package only a per-arch one lists is a payload. A listed key
+        the index set refuses in a flat layout, as a package, is no index, so its stanza decides.
 
         A path that does not end like a package file may be anyone's, as a key or another
         repository's `Release`, so it is never copied, verified, or deleted as a payload. That
@@ -618,8 +604,8 @@ class Repo:
             The paths that are payloads.
         """
         ret: set[str] = set()
-        # one walk of the Release blocks, not one per package
-        index_keys = {key for key in self._release_keys() if self.params.is_index_key(key)}
+        # one walk of the digest block, not one per package
+        index_keys = {key for key in self.release.digests if self.params.is_index_key(key)}
 
         # a hostile index can name many such paths
         with CappedLines(logger, "non-package paths in indices") as refused:
