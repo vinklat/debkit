@@ -97,8 +97,8 @@ def split_deb_source(source: str) -> list[str]:
     Fields are separated by any whitespace run. A raw space in the credentials of the URL ends the
     URL field early, so the rest of a password would pass for a dist or component, which messages
     name -> [CONFIG.md](CONFIG.md#secrets). The `@` that ends the credentials then follows the URL.
-    A space in its query does the same and leaves no such mark, so any query is refused here, before
-    a caller logs a field; storage takes none either.
+    A space in its query does the same and leaves no such mark, so a `?` in the URL field is refused
+    here, before a caller logs a field; storage takes no query either.
 
     Args:
         source: The deb source string, or a URL alone.
@@ -116,7 +116,7 @@ def split_deb_source(source: str) -> list[str]:
         )
     if fields and "?" in fields[0]:
         raise RepoParamsException(
-            "the URL holds '?': it takes no query; percent-encode a '?' in its credentials or path"
+            "the URL holds '?': it takes no query; percent-encode a '?' in its credentials"
         )
     return fields
 

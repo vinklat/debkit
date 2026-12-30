@@ -509,8 +509,8 @@ def test_open_target_repo_logs_no_credentials_a_space_splits(
 
 
 def test_open_target_repo_logs_no_query_a_space_splits(caplog: pytest.LogCaptureFixture) -> None:
-    """Regression (#93): the tail of the query was logged as the dist."""
-    pars = storage_namespace(target_url="https://host.invalid/r?token=ab SECRET bookworm main")
+    """Regression (#93): `redact_url` keeps a tail after `#`, so the refusal precedes the log."""
+    pars = storage_namespace(target_url="https://host.invalid/r?t=a#b SECRET bookworm main")
     with (
         caplog.at_level(logging.DEBUG),
         pytest.raises(RepoParamsException, match="percent-encode") as excinfo,
