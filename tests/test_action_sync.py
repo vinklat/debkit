@@ -1070,11 +1070,13 @@ def test_sync_deletes_a_parsed_index_with_the_payloads_the_source_url_leaves_out
 
 
 @pytest.mark.parametrize("form", ["Packages.xz", "Packages.zst"], ids=["read-form", "unread-form"])
-def test_sync_deletes_a_form_of_a_parsed_index_only_the_source_lists(
-    tmp_path: Path, form: str
+@pytest.mark.parametrize("lister", ["src", "tgt"], ids=["source-lists", "target-lists"])
+def test_sync_deletes_an_excluded_form_of_a_parsed_index_one_release_lists(
+    tmp_path: Path, lister: str, form: str
 ) -> None:
     """An insert unlists the form it cannot rewrite; the source's Release would list it again,
-    naming the packages just deleted."""
+    naming the packages just deleted. The glob takes a form only the target lists out of the
+    target's own indices."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     contrib = "contrib/binary-amd64"
     for base, date in ((src, _NEWER), (tgt, _OLDER)):
@@ -1082,7 +1084,7 @@ def test_sync_deletes_a_form_of_a_parsed_index_only_the_source_lists(
         index = (base / _PREFIX / contrib / "Packages.gz").read_bytes()
         contents = lzma.compress(gzip.decompress(index))
         listed: dict[str, bytes | None] = {f"{contrib}/Packages.gz": index}
-        if base == src:
+        if base == tmp_path / lister:
             listed[f"{contrib}/{form}"] = contents
         write_dist(
             base,
@@ -1094,6 +1096,8 @@ def test_sync_deletes_a_form_of_a_parsed_index_only_the_source_lists(
     (tgt / _PREFIX / contrib / form).write_bytes(contents)
     action = _fs_action(StorageFS(str(src)), tgt, components=("main", "contrib"))
     action.source_repo.params.components = ["main"]
+    for repo in (action.source_repo, action.target_repo):
+        repo.params.indices_exclude = [f"*/{form}"]
 
     with patch.object(action.target_repo, "held_digests") as held_digests:
         deleted = _sync_deletes(action, tgt)
