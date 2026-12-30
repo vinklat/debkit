@@ -8,6 +8,7 @@ import io
 import json
 import logging
 import lzma
+import re
 from argparse import Namespace
 from collections.abc import Callable, Iterator
 from copy import copy
@@ -1194,26 +1195,14 @@ def test_sync_keeps_an_excluded_index_a_dropped_flat_stanza_named(
     assert _sync_deletes(action, tgt) == set()
 
 
-@pytest.mark.parametrize("lister", ["root", "per-arch"])
-def test_sync_copies_no_excluded_index_an_own_tree_stanza_names(
-    tmp_path: Path, lister: str
-) -> None:
+def test_sync_copies_no_excluded_index_an_own_tree_stanza_names(tmp_path: Path) -> None:
     """The stanza passed for a package, so the sync copied what the index set leaves out."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     # the one kind of path in the own tree a `Packages` load keeps
     key, data = "main/binary-amd64/foo_1_amd64.deb", payload_bytes("1")
     index_key, stanza = _packages_naming(f"{_PREFIX}/{key}", data)
-    block = f"SHA256:\n {hashlib.sha256(data).hexdigest()} {len(data)} {key}\n"
-    listing: dict[str, bytes | None] = (
-        {key: data}
-        if lister == "root"
-        else {
-            "main/binary-amd64/Release": f"Component: main\nArchitecture: amd64\n{block}".encode()
-        }
-    )
-    indices = {index_key: gzip.compress(stanza, mtime=0), **listing}
+    indices: dict[str, bytes | None] = {index_key: gzip.compress(stanza, mtime=0), key: data}
     write_dist(src, date=_NEWER, detached_signature=True, indices=indices)
-    (src / _PREFIX / key).write_bytes(data)
     action = _fs_action(StorageFS(str(src)), tgt)
     action.source_repo.params.indices_exclude = ["*.deb"]
 
@@ -1221,6 +1210,89 @@ def test_sync_copies_no_excluded_index_an_own_tree_stanza_names(
 
     assert f"{_PREFIX}/{index_key}" in copied
     assert f"{_PREFIX}/{key}" not in copied
+
+
+_OWN_TREE_DEB = "main/binary-amd64/foo_1_amd64.deb"
+
+
+def _write_per_arch_listed_package(
+    base: Path, *, listed: bytes = payload_bytes("1"), date: str = _NEWER
+) -> None:
+    """Write bookworm with one package, in its own tree, that its per-arch Release lists with the
+    digest of `listed` and its root Release does not."""
+    data = payload_bytes("1")
+    index_key, stanza = _packages_naming(f"{_PREFIX}/{_OWN_TREE_DEB}", data)
+    block = f"SHA256:\n {hashlib.sha256(listed).hexdigest()} {len(listed)} {_OWN_TREE_DEB}\n"
+    indices: dict[str, bytes | None] = {
+        index_key: gzip.compress(stanza, mtime=0),
+        "main/binary-amd64/Release": f"Component: main\nArchitecture: amd64\n{block}".encode(),
+    }
+    write_dist(base, date=date, detached_signature=True, indices=indices)
+    (base / _PREFIX / _OWN_TREE_DEB).write_bytes(data)
+    # the index above replaced the one naming it, so it would be an orphan
+    (base / payload_path("foo", "1")).unlink()
+
+
+@pytest.mark.parametrize("listed", [payload_bytes("1"), b"other"], ids=["same", "other-digest"])
+def test_sync_mirrors_a_package_only_a_per_arch_release_lists(
+    tmp_path: Path, listed: bytes
+) -> None:
+    """Regression (#94): the package was neither payload nor index, so the sync left it out and
+    exited 0; its stanza verifies it, whatever that Release records."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_per_arch_listed_package(src, listed=listed)
+
+    _fs_action(StorageFS(str(src)), tgt).sync()
+
+    path = f"{_PREFIX}/{_OWN_TREE_DEB}"
+    assert _objects(tgt)[path] == (src / path).read_bytes()
+    assert _check_action(StorageFS(str(tgt))).check() is True
+
+
+def test_check_and_sync_find_a_missing_package_only_a_per_arch_release_lists(
+    tmp_path: Path,
+) -> None:
+    """Regression (#94): `check` passed on a mirror without the package, and no sync repaired it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    for base in (src, tgt):
+        _write_per_arch_listed_package(base)
+    (tgt / _PREFIX / _OWN_TREE_DEB).unlink()
+
+    assert _check_action(StorageFS(str(tgt))).check() is False
+    _fs_action(StorageFS(str(src)), tgt).sync()
+
+    assert (tgt / _PREFIX / _OWN_TREE_DEB).read_bytes() == payload_bytes("1")
+
+
+def test_check_fix_keeps_a_package_only_a_per_arch_release_lists(tmp_path: Path) -> None:
+    """Regression (#94): the held package read as an orphan, so `check --fix` deleted it."""
+    _write_per_arch_listed_package(tmp_path)
+    held = _objects(tmp_path)
+
+    assert _check_action(StorageFS(str(tmp_path)), fix=True).check() is True
+    assert _objects(tmp_path) == held
+
+
+def test_sync_deletes_a_dropped_package_only_a_per_arch_release_lists(tmp_path: Path) -> None:
+    """The target's per-arch Release lists the package too, which must not keep it (#94)."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(src, date=_NEWER, detached_signature=True)
+    _write_per_arch_listed_package(tgt, date=_OLDER)
+
+    deleted = _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt)
+
+    assert deleted == {f"{_PREFIX}/{_OWN_TREE_DEB}", f"{_PREFIX}/main/binary-amd64/Release"}
+
+
+def test_remove_deletes_a_package_only_a_per_arch_release_lists(tmp_path: Path) -> None:
+    """Regression (#94): `remove` dropped the stanza and left the file."""
+    _write_per_arch_listed_package(tmp_path)
+    repo = RepoRW(StorageFS(str(tmp_path)), RepoParams("bookworm", ["main"], ["amd64"]))
+    repo.load()
+
+    assert repo.remove_pkg({"Package": re.compile("^evil$")}) is True
+
+    assert not (tmp_path / _PREFIX / _OWN_TREE_DEB).exists()
 
 
 _ICONS = "main/dep11/icons-64x64.tar.gz"

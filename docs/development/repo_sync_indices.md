@@ -143,18 +143,22 @@ filtered by selection rules and by what the source actually publishes.
   `Components` names it. Heads are remote, so the selection rules limit what they can change →
   [VALIDATION.md](../../VALIDATION.md#index-selection); a head that is a selected component followed
   only by index directories is a known gap → [ROADMAP.md](../../ROADMAP.md#known-deviations).
-- A parsed stanza cannot put a dropped index back. A `Filename` at the storage path of a key a
-  Release digest block lists is an index whatever names it, except in a flat layout, where the key
-  must also pass the index name rule below. An index leaves the package set and the rules above
-  settle it alone: otherwise a flat stanza naming an excluded `icons-64x64.tar.gz`, which the file
-  name rule below accepts, would copy that index as an ordinary payload, and `check --fix` would
-  spare it for being a package. A digest block need not list the root Release files, which a flat
-  repository's stanza can name; that file name rule drops those. Before, a sync could delete the
-  `Release` it had just copied. A componented Release lists no pool object, own-tree payloads rest
-  on an assumed suffix rule, and `release_key` returns a path outside the layout as is, so
-  `only_payloads()` also compares the key's storage path: no real payload is dropped →
+- A parsed stanza cannot put a dropped index back. A `Filename` at the storage path of a key the
+  root Release lists is an index whatever names it, except in a flat layout, where the key must also
+  pass the index name rule below. An index leaves the package set and the rules above settle it
+  alone: otherwise a flat stanza naming an excluded `icons-64x64.tar.gz`, which the file name rule
+  below accepts, would copy that index as an ordinary payload, and `check --fix` would spare it for
+  being a package. A digest block need not list the root Release files, which a flat repository's
+  stanza can name; that file name rule drops those. Before, a sync could delete the `Release` it had
+  just copied. A componented Release lists no pool object, own-tree payloads rest on an assumed
+  suffix rule, and `release_key` returns a path outside the layout as is, so `only_payloads()` also
+  compares the key's storage path: no real payload is dropped →
   [VALIDATION.md](../../VALIDATION.md#index-selection),
   [VALIDATION.md](../../VALIDATION.md#filename-safety).
+- `only_payloads()` reads the same digest block as the index set, the root one. Before, it read the
+  per-arch ones too, so a package only such a `Release` listed was neither index nor payload: a sync
+  left it out, and `check --fix` deleted a held one →
+  [VALIDATION.md](../../VALIDATION.md#index-selection).
 - The file name rule for payloads guards the files of others in a shared root. Before, a source
   could name a file of the target root it has no part in, as a key or a flat repository's `Release`,
   so the sync overwrote it and a later one deleted it. The rule sits in this filter, not in the
@@ -175,7 +179,7 @@ filtered by selection rules and by what the source actually publishes.
 - `by-hash/` objects are not mirrored because the Release does not list them. apt falls back to the
   canonical index path after a 404 → [ROADMAP.md](../../ROADMAP.md#known-deviations).
 - Index checksums need no new verification path: `Repo.verify_checksum` maps the path back through
-  `RepoParams.release_key()`, and a Release digest block decides a listed key →
+  `RepoParams.release_key()`, and the Release digest blocks decide a key the root one lists →
   [CRYPTO.md](../../CRYPTO.md#verification-order). With digests checked, the same blocks cap the
   copy: an index past the largest `Size` they list is refused, and one a block lists with no usable
   `Size` copies uncapped → [VALIDATION.md](../../VALIDATION.md#object-sizes).
@@ -229,7 +233,9 @@ refuses a loaded index past its recorded `Size` at the source load, before any c
 holds, and the check that reads one as an orphan; `tests/test_params.py` covers
 `is_own_tree_payload` and pins the nested-dist deviation, `tests/test_packages.py` and
 `tests/test_sources.py` the own-tree exemption and its `Sources` refusal, and
-`tests/test_action_sync.py` mirroring, keeping, and deleting own-tree payloads;
+`tests/test_action_sync.py` mirroring, keeping, and deleting own-tree payloads, and for one only a
+per-arch `Release` lists also the check that reports it missing, the sync that then copies it, and
+its removal; `tests/test_repo.py` covers that its stanza, not that `Release`, verifies it;
 `tests/test_params.py` covers `is_package_file`, `tests/test_repo_rw.py` the remove and the check
 that leave a file alone that is no package, and `tests/test_action_sync.py` the sync that keeps such
 a file, unrelated files, and neighbours, the one that deletes a parsed index with its payloads, the
