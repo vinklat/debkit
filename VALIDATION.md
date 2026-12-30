@@ -135,7 +135,7 @@ never probed.
 | Unparsed index scope | The unparsed-index rule is structural, so an exclude glob cannot switch it off | — |
 | Compression forms | Every compression of an index the Release lists is its own entry, uncompressed included; the rules above never prefer one form, so the mirror serves every form its signed Release names | — |
 | Unpublished entry | A selected path the source does not publish stays in the set; its deletion follows the sync deletion of a listed index row | — |
-| Sync deletion | Except under the parsed and stale index rows, a sync deletes only a held path the target's own indices named and the source's do not: a payload of a loaded index, an index the target's root Release lists under the run's selection, or a root Release file | — |
+| Sync deletion | Except under the parsed and stale index rows, a sync deletes only a held path the target's own indices named and the source's do not: a payload of a loaded index, an index the target's root Release lists under the run's selection, or a root Release file. The payload shared by indices row keeps some payloads | — |
 | Sync deletion in a shared root | The shared root rows below limit the deletion of a payload, never of an index, which lies in the own `dists/<dist>/` or directly in the flat directory | — |
 | Sync deletion of indices only | `--indices-only` deletes the same indices and root Release files as a full sync, and no payload | — |
 | Sync deletion of an index a stanza named | A held path the source's root Release lists as an index is deleted only as one, so also with `--indices-only`, even when the target's `Packages` named it: the payload naming an index row decides. A package a flat Release lists is a payload | — |
@@ -151,6 +151,8 @@ never probed.
 | Sync orphans | A sync keeps every other held path: one no index names, or one named only by an index that is outside the selection, was skipped as unreadable, or belongs to a target that did not load; `check --fix` alone purges orphans → [CONFIG.md](CONFIG.md#check) | — |
 | Skipped payload deletion | A dropped payload a sync does not delete, under `--indices-only` or the shared root unknown row, becomes an orphan: the new indices no longer name it, so no later sync deletes it | — |
 | Payload shared by indices | Under the sync deletion row, a payload dropped from one source index stays while another selected one lists it, as an `all` payload removed from one architecture | — |
+| Payload an unselected index lists | In a componented layout, it also stays while a held binary or source index lists it that the run does not select, the source's root Release lists, and the sync does not delete | — |
+| Unselected index read | A sync reads such an index only when it would otherwise delete a held payload, by the source's root Release and without digest checks, since the index only keeps payloads | One that does not load keeps none, logged as a warning → [Index loading](#index-loading) |
 | Remove payload deletion | In a componented layout, `remove` deletes the payload of a dropped stanza only when no binary or source index of the own dist that the Release lists and storage holds still lists it, whether or not the source string or `Architectures` selects that index | — |
 | Remove unselected index | In a componented layout, `remove` reads an index its load left out or skipped only when no loaded index still lists a dropped payload, even one another dist then keeps | One that does not load stops `remove` before any delete → [Index loading](#index-loading) |
 | Remove without a listing | In a componented layout on a storage that cannot list, `remove` treats every listed index its load left out or skipped as held, so an absent one stops it too | As a strict load → [Index loading](#index-loading) |
@@ -256,7 +258,8 @@ Implemented by `Component.load()` in `repo/component.py`, called through `Repo.l
 `remove`, `PURGE` for `check --fix`, `READ_ONLY` for the rest. `remove` also calls
 `Component.load()` directly, `STRICT`, for the held componented indices its own load left out or
 skipped → [Index selection](#index-selection). `insert` calls it, `WRITABLE`, through
-`RepoRW.load_unloaded()`.
+`RepoRW.load_unloaded()`. `RepoRW.kept_payloads()` loads the `Packages` or `Sources` container
+alone, for the unselected indices a `sync` keeps → [Index selection](#index-selection).
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
@@ -270,7 +273,7 @@ skipped → [Index selection](#index-selection). `insert` calls it, `WRITABLE`, 
 | Unreadable binary index | An unreadable index of a binary architecture stops the `WRITABLE` load of `insert` and `remove`: either command would otherwise replace that index or delete what it lists. | → `ComponentException` (Read) |
 | Index storage failure | Storage fails while probing for or reading a listed index: a backend failure, not an unreadable index, so every mode stops, the skipping ones included. | → `StorageException` (Generic) |
 | Index form storage cannot name | A listed form no codec reads, whose name storage cannot hold, is an index storage failure when no readable form of the index is held. | → `StorageException` (Generic) |
-| Skipped unreadable index | `list`, `dump`, `stats`, `check` without `--fix`, and the `sync` target, which plans from the source, skip an unreadable index with a warning naming its cause, such as a refused redirect. | Logged |
+| Skipped unreadable index | `list`, `dump`, `stats`, `check` without `--fix`, and the `sync` target, which plans from the source, skip an unreadable index with a warning naming its cause, such as a refused redirect. So does a `sync` reading an unselected index it keeps. | Logged |
 | Sources index | A mirrored `Sources` index is never written, so the `WRITABLE` load of `insert` and `remove` skips an unreadable one; the later read by `remove` → [Index selection](#index-selection). | Logged |
 | Index digest | A digest mismatch is never skipped; the `sync` target resets instead → [Index selection](#index-selection). | → `ChecksumException` (Distrustful) |
 

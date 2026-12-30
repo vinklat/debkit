@@ -87,6 +87,11 @@ filtered by selection rules and by what the source actually publishes.
   cannot condemn an index: it is older than the bytes once the sync of a nested dist refreshed them,
   and records nothing after a reset. It can only spare the read →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
+- `RepoSync.build_sync_lists()` plans the dropped indices before the payloads: an unselected index
+  the sync keeps can still list a payload the selected ones dropped. `RepoRW.kept_payloads()` reads
+  it by the source's Release, since the target's can be older than the bytes, and tolerates one that
+  does not load, where `remove` stops: a corrupt index nobody mirrors any more must not fail every
+  sync → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - `Repo._get_indices()` keeps a selected index the source lists but does not publish, so its absence
   there never reads as a drop. A listed root Release file is no such index: a sync deletes a held
   one the source load did not find. Which held indices a sync keeps, and why an absent one does not

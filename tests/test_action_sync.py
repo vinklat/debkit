@@ -2710,6 +2710,86 @@ def test_sync_deletes_an_unselected_index_the_source_changed(
     assert check.check() is True
 
 
+_DATA = "pool/main/d/data/data_1_all.deb"
+
+
+def _data_index(arch: str, *names: str) -> bytes:
+    """A gzipped index listing `data`, or the given packages, for `arch`; `Sources` for source."""
+    if arch == "source":
+        directory, _, name = _DATA.rpartition("/")
+        digest = hashlib.sha256(b"data").hexdigest()
+        text = f"Package: data\nDirectory: {directory}\nChecksums-Sha256:\n {digest} 4 {name}\n"
+    else:
+        text = "\n".join(
+            f"Package: {name}\nVersion: 1\nArchitecture: all\n"
+            f"Filename: {_DATA.replace('data', name)}\nSize: 4\n"
+            f"SHA256: {hashlib.sha256(name.encode()).hexdigest()}\n"
+            for name in names or ("data",)
+        )
+    return gzip.compress(text.encode(), mtime=0)
+
+
+def _write_data(base: Path, date: str, amd64: bytes, other_key: str, other: bytes) -> None:
+    """Write bookworm with the `data` payload, an amd64 index, and one of another architecture."""
+    write_dist(
+        base,
+        date=date,
+        detached_signature=True,
+        indices={"main/binary-amd64/Packages.gz": amd64, other_key: other},
+    )
+    release = base / _PREFIX / "Release"
+    release.write_bytes(
+        release.read_bytes().replace(b"Architectures: amd64\n", b"Architectures: amd64 arm64\n")
+    )
+    for name in ("data", "core"):
+        path = base / _DATA.replace("data", name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(name.encode())
+
+
+@pytest.mark.parametrize("case", ["kept", "kept-source", "changed", "corrupt"])
+def test_sync_keeps_a_dropped_payload_while_an_unselected_index_it_keeps_lists_it(
+    tmp_path: Path, case: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Regression (#92): only the selected indices kept a payload, so the sync deleted one that
+    the index of an architecture no longer mirrored still listed, and `check` missed it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    other = "source" if case == "kept-source" else "arm64"
+    key = "main/source/Sources.gz" if other == "source" else "main/binary-arm64/Packages.gz"
+    both = ("amd64", other)
+    index = _data_index(other)
+    _write_data(src, _OLDER, _data_index("amd64", "core", "data"), key, index)
+    _fs_action(StorageFS(str(src)), tgt, archs=both).sync()
+    held = tgt / _PREFIX / key
+    assert held.exists()
+
+    changed = _data_index(other, "core") if case == "changed" else index
+    _write_data(src, _NEWER, _data_index("amd64", "core"), key, changed)
+    if case == "corrupt":
+        held.write_bytes(b"not gzip")
+    deleted = _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt)
+
+    expected = {"changed": {_DATA, f"{_PREFIX}/{key}"}, "corrupt": {_DATA}}
+    assert deleted == expected.get(case, set())
+    assert ("keeps no package" in caplog.text) is (case == "corrupt")
+    if not deleted:
+        assert _check_action(StorageFS(str(tgt)), archs=both).check() is True
+
+
+def test_sync_reads_no_unselected_index_without_a_payload_to_delete(tmp_path: Path) -> None:
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    key, index = "main/binary-arm64/Packages.gz", _data_index("arm64")
+    _write_data(src, _OLDER, _data_index("amd64"), key, index)
+    _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "arm64")).sync()
+    _write_data(src, _NEWER, _data_index("amd64", "core", "data"), key, index)
+    sync = _fs_action(StorageFS(str(src)), tgt)
+
+    with patch.object(sync.target_repo, "kept_payloads") as kept_payloads:
+        sync.sync()
+
+    kept_payloads.assert_not_called()
+
+
 @pytest.mark.parametrize("case", ["reset-target", "relisted"])
 def test_sync_deletes_a_stale_index_the_target_release_does_not_settle(
     tmp_path: Path, case: str
