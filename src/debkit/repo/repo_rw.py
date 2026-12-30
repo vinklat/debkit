@@ -251,7 +251,8 @@ class RepoRW(Repo):
             for arch in sorted(archs):
                 if not unlisted:
                     return set(candidates)
-                # a container per arch, so one parsed index is held at a time
+                # a container per arch, so one parsed index is held at a time; not a `Component`,
+                # whose load also refuses a readable index over its per-arch Release
                 packages = container_for(arch)(self.storage, params)
                 try:
                     packages.load(root_release, head, arch)

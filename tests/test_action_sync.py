@@ -2852,12 +2852,18 @@ def test_sync_leaves_a_payload_it_kept_once_the_unselected_index_changes(tmp_pat
     assert (tgt / _DATA).exists()
 
 
-def test_sync_reads_no_unselected_index_without_a_payload_to_delete(tmp_path: Path) -> None:
+@pytest.mark.parametrize("case", ["listed", "not-held"])
+def test_sync_reads_no_unselected_index_without_a_payload_to_delete(
+    tmp_path: Path, case: str
+) -> None:
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     key, index = "main/binary-arm64/Packages.gz", _data_index("arm64")
     _write_data(src, _OLDER, _data_index("amd64"), {key: index})
     _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "arm64")).sync()
-    _write_data(src, _NEWER, _data_index("amd64", "core", "data"), {key: index})
+    names = ("core",) if case == "not-held" else ("core", "data")
+    if case == "not-held":
+        (tgt / _DATA).unlink()
+    _write_data(src, _NEWER, _data_index("amd64", *names), {key: index})
     sync = _fs_action(StorageFS(str(src)), tgt)
 
     storage = sync.target_repo.storage
