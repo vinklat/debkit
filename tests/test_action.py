@@ -508,6 +508,18 @@ def test_open_target_repo_logs_no_credentials_a_space_splits(
     assert caplog.messages == []
 
 
+def test_open_target_repo_logs_no_query_a_space_splits(caplog: pytest.LogCaptureFixture) -> None:
+    """Regression (#93): the tail of the query was logged as the dist."""
+    pars = storage_namespace(target_url="https://host.invalid/r?token=ab SECRET bookworm main")
+    with (
+        caplog.at_level(logging.DEBUG),
+        pytest.raises(RepoParamsException, match="percent-encode") as excinfo,
+    ):
+        open_target_repo(pars, gpg=None)
+    assert "SECRET" not in str(excinfo.value)
+    assert caplog.messages == []
+
+
 def test_attach_storage_root_never_follows_redirects(monkeypatch: pytest.MonkeyPatch) -> None:
     """`log`, `revert`, and `prune` verify nothing they read → STORAGE.md#construction."""
     seen = record_redirects(monkeypatch)

@@ -102,6 +102,35 @@ def test_a_space_in_the_credentials_raises_without_naming_a_field(
     assert caplog.messages == []
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        f"https://host/r?token=ab {_SECRET} bookworm main",
+        f"https://host/r?token=ab /{_SECRET} bookworm main",
+        f"https://host/r?token=ab {_SECRET}",
+        f"https://host/r?token={_SECRET}",
+        f"https://host/r? {_SECRET} main",
+    ],
+    ids=["dist", "unsafe-dist", "flat", "url", "empty-query"],
+)
+def test_a_query_raises_without_naming_a_field(
+    source: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Regression (#93): a space split the query, so its tail was printed and logged as the dist."""
+    with (
+        caplog.at_level(logging.DEBUG, logger="debkit.repo.params"),
+        pytest.raises(RepoParamsException, match="percent-encode") as excinfo,
+    ):
+        RepoParams().from_deb_source(source)
+
+    assert _SECRET not in str(excinfo.value)
+    assert caplog.messages == []
+
+
+def test_an_encoded_question_mark_in_the_url_parses() -> None:
+    assert RepoParams().from_deb_source("https://host/r%3Fa bookworm main") == "https://host/r%3Fa"
+
+
 def test_non_string_input_raises() -> None:
     with pytest.raises(RepoParamsException):
         RepoParams().from_deb_source(None)

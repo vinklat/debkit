@@ -284,7 +284,7 @@ def attach_storage_root(pars: Namespace, url: str, create_path: bool = False) ->
         create_path: Create the destination bucket/directory if missing.
 
     Raises:
-        RepoParamsException: If a space splits the credentials of the URL.
+        RepoParamsException: If a space splits the credentials of the URL, or it holds a query.
         StorageException: If the URL is blank.
 
     Returns:
@@ -361,7 +361,8 @@ def open_target_repo(
     Returns:
         The target repository, not yet loaded.
     """
-    # refuses credentials a raw space splits before the line below, which `redact_url` may not mask
+    # refuses credentials or a query a raw space splits before the line below, which `redact_url`
+    # may not mask
     split_deb_source(pars.target_url)
     # `--target-url` is required, so every action has a target
     logger.debug("Prepare target URL: %s", redact_url(pars.target_url))
