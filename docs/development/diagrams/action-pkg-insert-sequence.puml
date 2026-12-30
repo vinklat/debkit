@@ -74,7 +74,7 @@ end
 
 ActionInsert -> Tgt: diff(target_before)
 Tgt --> ActionInsert: ret_diff
-opt ret_diff non-empty
+opt ret_diff non-empty, or insert_pkg dropped a flat Release entry
   ActionInsert -> Tgt: save()
   Tgt -> TStor: put Packages / Release (staged)
   alt GPG verification on
