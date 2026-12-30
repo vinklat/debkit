@@ -777,6 +777,23 @@ def test_insert_pkg_into_flat_repo_joins_its_single_component(tmp_path: Path) ->
     assert reloaded.stats()["/"]["amd64"]["packages_total"] == 2
 
 
+def test_insert_pkg_keeps_the_flat_release_entry_of_another_file(tmp_path: Path) -> None:
+    """A flat Release in a directory lists `d/pool/...` under the key that spells `pool/...`."""
+    key = "pool/n/new/new_1_amd64.deb"
+    write_flat(tmp_path, "d", indices={key: b"other"})
+    params = _flat_params(tmp_path, ["amd64"], "d")
+    repo = RepoRW(StorageFS(str(tmp_path)), params)
+    repo.load()
+
+    repo.insert_pkg("main", "amd64", make_package(key, Package="new"))
+    repo.save()
+
+    reloaded = RepoRW(StorageFS(str(tmp_path)), params)
+    reloaded.load()
+    assert key in {str(package) for package in reloaded.get_packages()}
+    assert reloaded.release.digests[key]["SHA256"] == hashlib.sha256(b"other").hexdigest()
+
+
 @pytest.mark.parametrize("name", ["Components", "components"])
 def test_setup_of_a_flat_repo_drops_the_components_field(tmp_path: Path, name: str) -> None:
     """Regression: a new flat repo kept `Components: main` from the insert defaults; the name

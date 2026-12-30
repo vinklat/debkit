@@ -108,6 +108,7 @@ not copied here.
 | Insert pool object refusal | On a real root, an insert whose pool key another dist, or another arch's upload of the same file name, holds with different bytes is refused and leaves the held bytes → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Insert pool object pass | Identical bytes into another dist pass, and so does a re-insert after `check --fix` deleted a corrupt object no index records → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Insert pool object record | At a flat storage root whose `Release` lists the pool key with other bytes, a package inserted after `remove`, or where no index names the key, passes `check` → [VALIDATION.md](VALIDATION.md#filename-safety). |
+| Insert pool object record, other file | In a flat layout in a directory, an insert keeps the `Release` entry whose key reads like its pool key but names a file in that directory → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Insert unloaded index | On a real root, componented and flat, `insert` keeps the packages of a held index its load left out, by component or by architecture → [VALIDATION.md](VALIDATION.md#index-loading). |
 | Insert missing index | An `insert` still starts an index its load left out that is missing → [VALIDATION.md](VALIDATION.md#index-loading). |
 | Insert unloaded index diff | An `insert` into a held index its load left out reports only the new package, and an identical package saves nothing → [VALIDATION.md](VALIDATION.md#index-loading). |
