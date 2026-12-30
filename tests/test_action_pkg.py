@@ -1664,6 +1664,49 @@ def test_insert_refuses_an_all_package_where_only_all_is_declared(tmp_path: Path
     assert (root / "dists/bookworm" / _ALL_KEY).read_bytes() == _OLD_INDEX
 
 
+@pytest.mark.parametrize(
+    ("line", "arch", "expected"),
+    [
+        ("Architectures: amd64 all\n", "riscv64", "Architectures: amd64 all riscv64\n"),
+        ("Architectures: all\n", "amd64", "Architectures: all amd64\n"),
+        ("Architecture: amd64\n", "riscv64", "Architecture: amd64 riscv64\n"),
+        ("", "riscv64", ""),
+    ],
+    ids=["undeclared", "all-only", "singular", "no-field"],
+)
+def test_insert_declares_its_architecture_so_other_commands_read_the_index(
+    tmp_path: Path, line: str, arch: str, expected: str
+) -> None:
+    """Regression: the Release did not name it, so `list` and `remove` missed the package."""
+    root = tmp_path / "repo"
+    write_dist(root, indices={_ALL_KEY: _OLD_INDEX})
+    _declare(root, line)
+
+    _staged_new(tmp_path, component="main", arch=arch).insert()
+
+    release = (root / "dists/bookworm/Release").read_text()
+    assert "".join(re.findall(r"^Architectures?: .*\n", release, re.MULTILINE)) == expected
+    deb = root / pool_path("main", "new", f"new_1_{arch}.deb")
+    assert deb.exists()
+    pattern = ["--pkg-pattern", '{"Package": "^new$"}']
+    ActionRemove(_fs_pars(tmp_path, "remove", *pattern)).remove()
+    assert not deb.exists()
+
+
+def test_insert_declares_a_new_architecture_of_a_flat_repository(tmp_path: Path) -> None:
+    root, incoming = tmp_path / "repo", tmp_path / "in"
+    write_flat(root)
+    incoming.mkdir()
+    deb = make_deb(b"Package: new\nVersion: 1\nArchitecture: riscv64\n")
+    (incoming / "new_1_riscv64.deb").write_bytes(deb)
+    target = ["--target-url", f"fs://{root} /", "--skip-verify-gpg"]
+    upload = ["--deb-filename", "new_1_riscv64.deb", "--incoming-url", f"fs://{incoming}"]
+
+    ActionInsert(parse_cli([*target, "insert", *upload])).insert()
+
+    assert "\nArchitectures: amd64 riscv64\n" in (root / "Release").read_text()
+
+
 def test_insert_of_an_identical_package_into_an_unnamed_component_saves_nothing(
     tmp_path: Path,
 ) -> None:

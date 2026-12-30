@@ -117,6 +117,14 @@ class RepoRW(Repo):
             # -> [VALIDATION.md](VALIDATION.md#repository-index-paths)
             if not self.params.is_flat:
                 self.release.merge_components(self.components)
+            # `insert` may have started the index of an undeclared architecture, which a load that
+            # takes its architectures from the Release would miss
+            self.release.merge_architectures(
+                arch
+                for component in self.components.values()
+                for arch in component.packages
+                if arch not in ("", SOURCE_ARCH, ARCH_ANY)
+            )
             # the fields just changed, and so did the index digests the components recorded
             self.release.modified = True
             self.release.save()

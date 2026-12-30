@@ -1585,6 +1585,32 @@ def test_merge_components_keeps_every_raw_token_and_appends_new_names() -> None:
 
 
 @pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({"Architectures": "amd64 Bad! all"}, {"Architectures": "amd64 Bad! all riscv64"}),
+        ({"Architectures": "all"}, {"Architectures": "all amd64 riscv64"}),
+        ({"Architectures": ""}, {"Architectures": "amd64 riscv64"}),
+        ({"Architecture": "amd64"}, {"Architecture": "amd64 riscv64"}),
+        (
+            {"Architectures": "amd64", "Architecture": "arm64"},
+            {"Architectures": "amd64 riscv64", "Architecture": "arm64"},
+        ),
+        ({"Architecture": "Bad!"}, {"Architecture": "Bad!"}),
+        ({}, {}),
+    ],
+    ids=["appended", "all-only", "empty", "singular", "both", "singular-unused", "no-field"],
+)
+def test_merge_architectures_extends_only_the_field_that_selects(
+    fields: dict[str, str], expected: dict[str, str]
+) -> None:
+    """A field added where none selects would hide the listed indices that do."""
+    release = _dated(fields)
+    before = dict(release.fields)
+    release.merge_architectures(["amd64", "riscv64"])
+    assert dict(release.fields) == before | expected
+
+
+@pytest.mark.parametrize(
     ("fields", "padded", "target_date"),
     [
         ({"Date": OLD_DATE.replace(" ", " " * 10_000, 1)}, "Date", NEW_DATE),

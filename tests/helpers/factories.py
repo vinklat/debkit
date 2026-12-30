@@ -264,6 +264,7 @@ def _attach_state(
     repo.release.arch_tokens.side_effect = partial(RootRelease.arch_tokens, release)
     repo.release.listed_arch_tokens.side_effect = partial(RootRelease.listed_arch_tokens, release)
     repo.release.merge_components.side_effect = partial(RootRelease.merge_components, release)
+    repo.release.merge_architectures.side_effect = partial(RootRelease.merge_architectures, release)
     if components:
         comp_indices = component_indices or {}
         for cname, archs in components.items():

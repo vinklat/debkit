@@ -873,6 +873,22 @@ class RootRelease(Release):
         listed = self.fields.get("Components", "").split()
         self.fields["Components"] = " ".join(dict.fromkeys([*listed, *names]))
 
+    def merge_architectures(self, names: Iterable[str]) -> None:
+        """Append `names` to the field that selects the architectures, keeping every token.
+
+        That is `Architectures`, else a singular `Architecture` that keeps a token. A Release
+        where neither selects is left so: its listed indices decide, and a new field would hide
+        those it does not name -> [VALIDATION.md](VALIDATION.md#repository-index-paths).
+
+        Args:
+            names: The architecture names to list, under the token rule.
+        """
+        declared = self.arch_tokens()
+        if declared.field is None or not (declared.kept or declared.field == "Architectures"):
+            return
+        listed = self.fields[declared.field].split()
+        self.fields[declared.field] = " ".join(dict.fromkeys([*listed, *names]))
+
     @property
     def signature_mode(self) -> SignatureMode:
         """How a root load and save treat signatures, from the GPG switch and the `GnuPG`.

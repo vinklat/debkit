@@ -69,6 +69,9 @@ is in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
 - `target.save()` leaves no root Release entry describing the old content of an index it changed: it
   may refresh or unlist the entry of a form it does not write, and an unlisted file stays in storage
   → [VALIDATION.md](../../VALIDATION.md#repository-index-paths).
+- `target.save()` adds an architecture the package brought to the root Release `Architectures`, so
+  the commands that take theirs from it, as `list` and `remove`, read its index →
+  [VALIDATION.md](../../VALIDATION.md#repository-index-paths).
 - An index the package goes to that the root Release lists and the target's load left out is loaded
   before the transfer, and joins the diff's snapshot, so the packages it already lists are kept and
   not reported as inserted; a held one that does not load discards the transaction. One that is
