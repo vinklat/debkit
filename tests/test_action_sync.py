@@ -2828,8 +2828,8 @@ def test_sync_keeps_a_payload_the_kept_form_of_a_partly_deleted_index_lists(
 def test_sync_deletes_a_payload_only_the_old_copy_of_a_selected_index_lists(
     tmp_path: Path,
 ) -> None:
-    """A sync selects `binary-all` without parsing it, so the old copy it replaces kept an outdated
-    `all` package, and `check` reported the orphan."""
+    """A sync selects a `binary-all` apt ignores without parsing it, so the old copy it replaces
+    kept an outdated `all` package, and `check` reported the orphan."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     key = "main/binary-all/Packages.gz"
     old, new = ("core", "data"), ("core",)
@@ -2896,7 +2896,11 @@ def test_a_mirror_of_an_all_only_repository_lists_its_packages(
     assert _check_action(StorageFS(str(tgt)), archs=archs).check() is True
 
 
-@pytest.mark.parametrize("declared", ["", "Architectures:\n"], ids=["no-field", "empty-field"])
+@pytest.mark.parametrize(
+    "declared",
+    ["", "Architectures:\n", "Architecture: all\n"],
+    ids=["no-field", "empty-field", "singular-all"],
+)
 def test_sync_copies_a_package_only_binary_all_lists_where_no_architecture_is_declared(
     tmp_path: Path, declared: str
 ) -> None:

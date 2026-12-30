@@ -1367,6 +1367,34 @@ def test_architectures_field_keeping_no_token_selects_none(
     assert "using its indices" not in caplog.text
 
 
+@pytest.mark.parametrize("others", [True, False], ids=["with-amd64", "alone"])
+@pytest.mark.parametrize(
+    ("fields", "selects"),
+    [({}, True), ({"Architectures": ""}, False), ({"Architecture": "all"}, True)],
+    ids=["no-field", "empty-field", "singular-all"],
+)
+def test_load_without_a_declared_architecture_reads_binary_all_only_beside_a_listed_one(
+    monkeypatch: pytest.MonkeyPatch, fields: dict[str, str], selects: bool, others: bool
+) -> None:
+    """`list` and `remove` name no architectures → VALIDATION.md#architectures."""
+    repo = _repo(RepoParams("bookworm", ["main"], None))
+    loaded: list[str] = []
+
+    def load(_component: Component, archs: list[str], _mode: IndexLoad) -> int:
+        loaded.extend(archs)
+        return 0
+
+    monkeypatch.setattr(repo.release, "load", lambda: True)
+    monkeypatch.setattr(Component, "load", load)
+    repo.release.fields = fields
+    keys = ["main/binary-all/Packages", *(["main/binary-amd64/Packages"] if others else [])]
+    repo.release.digests = {key: dict(_DIGEST) for key in keys}
+
+    repo.load()
+
+    assert loaded == (["amd64", "all"] if selects and others else [])
+
+
 def test_index_path_arch_warning_shortens_a_long_directory(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

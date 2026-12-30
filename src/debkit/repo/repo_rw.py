@@ -139,7 +139,7 @@ class RepoRW(Repo):
     def remove_pkg(self, fields_patterns: dict[str, re.Pattern[str]]) -> bool:
         """Drop packages matching ``fields_patterns`` from the indices and delete their payloads.
 
-        Several arch indices list one `all` payload, so each payload is deleted once, and only
+        Several arch indices may list one `all` payload, so each payload is deleted once, and only
         when no index of the own dist still lists it, loaded or not; a flat layout consults only
         its loaded ones. A payload another dist sharing the root lists is kept, and so is every
         payload while another dist's claims are unknown. A path that is an index, a root Release

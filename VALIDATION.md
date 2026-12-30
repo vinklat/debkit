@@ -468,7 +468,7 @@ before the target is read; `Packages.remove()` matches the compiled patterns; fl
 
 ## Architectures
 
-Used by `ActionSync` and `insert`; flag → [CONFIG.md](CONFIG.md#sync). The token rule is
+Used by every command that loads a repository; flag → [CONFIG.md](CONFIG.md#sync). The token rule is
 `is_valid_arch()` in `repo/params.py`: a token names the `binary-<arch>/` directory of a storage
 path.
 
