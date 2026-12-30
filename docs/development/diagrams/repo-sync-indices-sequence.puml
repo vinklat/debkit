@@ -28,8 +28,8 @@ Src -> Src: _plan_payloads: copy the payloads the package diff or, with\ndigests
 Src -> Tgt: shared_root(listing): load every other dists/<dist>/ unverified
 note right: a payload removal keeps what another dist claims;\none that does not load limits deletion to the own dists/<dist>/;\na payload another dist pins is overwritten only with the bytes it holds
 
-Src -> Src: _dropped_indices: delete the held indices the target's own\nRelease names and the source's does not, the parsed ones the\nsource does not select, the unselected ones whose held bytes its\nRelease refuses, and a root Release file the source\ndoes not publish (RepoRW.own_index_paths)
-opt a held unselected index the source's Release lists, with no matching digest in the target's
+Src -> Src: _dropped_indices: delete the held indices the target's own\nRelease names and the source's does not, those only the target parsed,\nexcluded or not (_unsourced_indices), the unselected ones whose\nheld bytes the source's Release refuses (_stale_indices), and a root\nRelease file the source does not publish (RepoRW.own_index_paths)
+opt a held unselected index the source's Release lists with a SHA digest, and no matching digest in the target's
   Src -> Tgt: held_digests(path)
   Tgt -> TStor: exists(path), get_digests(path)
 end

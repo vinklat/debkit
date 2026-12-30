@@ -2,7 +2,8 @@
 
 Owns: input constraints at the CLI, environment, storage-URL, and `RepoParams` boundaries,
 path-safety rules, and the sync index selection, including which selected entries a sync copies,
-skips, or recopies. Routing → [AGENTS.md](AGENTS.md#canonical-sources).
+skips, or recopies, and which held paths it deletes. Routing →
+[AGENTS.md](AGENTS.md#canonical-sources).
 
 ## Principles
 
@@ -136,15 +137,15 @@ never probed.
 | Sync deletion | Except under the parsed and stale index rows, a sync deletes only a held path the target's own indices named and the source's do not: a payload of a loaded index, an index the target's root Release lists under the run's selection, or a root Release file | — |
 | Sync deletion in a shared root | The shared root rows below limit the deletion of a payload, never of an index, which lies in the own `dists/<dist>/` or directly in the flat directory | — |
 | Sync deletion of indices only | `--indices-only` deletes the same indices and root Release files as a full sync, and no payload | — |
-| Sync deletion of an index a stanza named | A held path the source's root Release lists is deleted only as an index, so also with `--indices-only`, even when the target's `Packages` named it: the payload naming an index row decides | — |
+| Sync deletion of an index a stanza named | A held path the source's root Release lists as an index is deleted only as one, so also with `--indices-only`, even when the target's `Packages` named it: the payload naming an index row decides. A package a flat Release lists is a payload | — |
 | Sync deletion of a listed index | An index the source's root Release lists is never deleted, even when a head or architecture new in that Release takes it out of the selection, except under the parsed and stale index rows | — |
-| Sync deletion of a parsed index | An index the target load parsed and the source load did not, as one of a component only the target URL names, is deleted even when the source's root Release lists it, since a full sync deletes the payloads only that index names | — |
+| Sync deletion of a parsed index | An index the target load parsed, the source load did not, and the run does not select, as one of a component only the target URL names, is deleted even when the source's root Release lists it, since a full sync deletes the payloads only that index names | — |
 | Sync deletion of parsed index forms | Such a parsed index is deleted in every form the target's root Release lists, excluded or not, since a load ignores the globs → [Index exclude globs](#index-exclude-globs) | — |
-| Sync deletion beside a parsed Release | A per-arch `Release` the target load parsed counts as a parsed index, and every listed file named after it, as `Release.gpg`, goes with it | — |
+| Sync deletion beside a parsed index | The per-arch `Release` the target load parsed beside such an index, and every listed file named after it, as `Release.gpg`, goes with that index; alone, it is no parsed index | — |
 | Sync deletion of a stale index | A held index the run does not select is deleted when its bytes do not match the digests the source's root Release lists for it: the sync copies the new Release and not the index, so every load that reads it would fail → [Index loading](#index-loading) | — |
 | Stale index check | The held bytes are read only when the target's root Release records no SHA digest matching the source's for the index; one with a match is kept unread | — |
 | Stale index check under `--skip-verify` | The check runs there too, since a later load without the flag, and apt, still verify the digest | — |
-| Stale index without a SHA digest | An index the source lists without a SHA digest matches no held bytes, so a held copy the run does not select is deleted even when current → [CRYPTO.md](CRYPTO.md#checksums) | — |
+| Stale index without a SHA digest | An index the source lists without a SHA digest matches no held bytes, so a held copy the run does not select is deleted unread, even when current → [CRYPTO.md](CRYPTO.md#checksums) | — |
 | Stale index with an unsafe key | A key the `RepoSync` index set row refuses names no stale index, so a held file at its path is kept → [Filename safety](#filename-safety) | — |
 | Sync orphans | A sync keeps every other held path: one no index names, or one named only by an index that is outside the selection, was skipped as unreadable, or belongs to a target that did not load; `check --fix` alone purges orphans → [CONFIG.md](CONFIG.md#check) | — |
 | Skipped payload deletion | A dropped payload a sync does not delete, under `--indices-only` or the shared root unknown row, becomes an orphan: the new indices no longer name it, so no later sync deletes it | — |
