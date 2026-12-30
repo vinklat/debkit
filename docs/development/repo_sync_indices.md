@@ -118,10 +118,10 @@ filtered by selection rules and by what the source actually publishes.
   several known architectures end at one token the longest owns it, so selecting `kfreebsd-amd64`
   keeps its indices even while plain `amd64` is unselected →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
-- `all` passes the selection without being a selected architecture, unless `Architectures` lists
-  nothing else. `Repo.load()` adds it to the architectures of a component whose `binary-all` index
-  apt reads, so its packages join the package set, while `insert`, whose targets
-  `RepoRW.binary_archs()` names, never writes that index →
+- `all` passes the selection without being a selected architecture, unless `--architectures` names
+  it or `Architectures` lists nothing else but `source`. `Repo.load()` adds it to the architectures
+  of a component whose `binary-all` index apt reads, so its packages join the package set, while
+  `insert`, whose targets `RepoRW.binary_archs()` names, never writes that index →
   [VALIDATION.md](../../VALIDATION.md#architectures).
 - A Release token such as `x86_64` fails the token rule, so it is never a known architecture and the
   token match cannot see `binary-x86_64/`. Before, its indices were mirrored whatever

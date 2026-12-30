@@ -32,6 +32,7 @@ from debkit.repo.params import (
     ARCH_ANY,
     BINARY_INDEX_NAME,
     FLAT_COMPONENT,
+    SOURCE_ARCH,
     is_safe_name,
     is_valid_arch,
 )
@@ -842,14 +843,17 @@ class RootRelease(Release):
         """Report whether apt reads the `binary-all` indices of this Release.
 
         `No-Support-for-Architecture-all: Packages` says every binary index lists the `all`
-        packages too, as Debian's do -> [VALIDATION.md](VALIDATION.md#architectures).
+        packages too, as Debian's do. apt takes a Release without an `Architectures` token to
+        support every architecture, and never reads the singular `Architecture`
+        -> [VALIDATION.md](VALIDATION.md#architectures).
 
         Returns:
-            True when `Architectures` lists `all` and that field does not name `Packages`.
+            True when `Architectures` lists `all` or has no token, and that field does not name
+            `Packages`.
         """
         declared = self.fields.get("Architectures", "").split()
         unsupported = self.fields.get("No-Support-for-Architecture-all", "").split()
-        return ARCH_ANY in declared and BINARY_INDEX_NAME not in unsupported
+        return (not declared or ARCH_ANY in declared) and BINARY_INDEX_NAME not in unsupported
 
     def merge_components(self, names: Iterable[str]) -> None:
         """Append `names` to the raw `Components` field, keeping every token already listed.
@@ -1229,9 +1233,9 @@ def select_from_release(release: RootRelease, params: RepoParams) -> ReleaseSele
 
     The source string's components win, else the Release `Components` field, else the flat slot.
     The `--architectures` selection wins; without one the Release tokens decide. A Release whose
-    `Architectures` field keeps no token selects `all` when it lists it, else none, so a repository
-    of `all` packages alone does not read as empty; one without the field selects the empty arch of
-    a flat repo, or the binary architectures a componented one lists indices for
+    `Architectures` field keeps no token but `source` also selects `all` when it lists it, so a
+    repository of `all` packages alone does not read as empty; one without the field selects the
+    empty arch of a flat repo, or the binary architectures a componented one lists indices for
     -> [VALIDATION.md](VALIDATION.md#architectures).
 
     Args:
@@ -1249,8 +1253,9 @@ def select_from_release(release: RootRelease, params: RepoParams) -> ReleaseSele
         archs = list(params.archs)
     elif declared.kept or declared.field == "Architectures":
         archs = list(declared.kept)
-        if not archs and ARCH_ANY in release.fields["Architectures"].split():
-            archs = [ARCH_ANY]
+        declares_all = ARCH_ANY in release.fields.get("Architectures", "").split()
+        if declares_all and set(archs) <= {SOURCE_ARCH}:
+            archs.append(ARCH_ANY)
     elif params.is_flat:
         archs = [""]
     else:

@@ -1560,8 +1560,10 @@ def test_listed_arch_tokens_reads_selected_components_and_drops_bad_dirs() -> No
     [
         ({"Architectures": "amd64 all"}, True),
         ({"Architectures": "amd64"}, False),
-        ({"Architecture": "all"}, False),
-        ({}, False),
+        ({"Architectures": ""}, True),
+        ({"Architecture": "amd64"}, True),
+        ({}, True),
+        ({"No-Support-for-Architecture-all": "Packages"}, False),
         ({"Architectures": "all amd64", "No-Support-for-Architecture-all": "Packages"}, False),
         ({"Architectures": "all amd64", "no-support-for-architecture-all": "Packages"}, False),
         ({"Architectures": "all", "No-Support-for-Architecture-all": "Contents Packages"}, False),

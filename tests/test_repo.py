@@ -506,7 +506,7 @@ def test_load_strict_refuses_a_release_selecting_no_architecture(
     repo = _repo(RepoParams("bookworm", ["main"], None))
     monkeypatch.setattr(repo.release, "load", lambda: True)
 
-    with pytest.raises(RepoReadException, match="selects no architecture"):
+    with pytest.raises(RepoReadException, match="selects no architecture; name the architectures"):
         repo.load(IndexLoad.STRICT)
 
 
@@ -871,8 +871,21 @@ def test_load_resolves_the_selection_again_for_a_reloaded_release(
             {"main": ["all", "amd64"], "contrib": ["all", "amd64"]},
         ),
         (make_params(flat=True), "amd64 all", {"main": ["amd64"]}),
+        (
+            RepoParams("bookworm", None, ["amd64"], indices_exclude=["*/binary-all/*"]),
+            "amd64 all",
+            {"main": ["amd64", "all"], "contrib": ["amd64"]},
+        ),
     ],
-    ids=["selected", "declared", "all-not-declared", "source-only", "all-selected", "flat"],
+    ids=[
+        "selected",
+        "declared",
+        "all-not-declared",
+        "source-only",
+        "all-selected",
+        "flat",
+        "excluded",
+    ],
 )
 def test_load_adds_all_only_to_a_component_whose_listed_index_apt_reads(
     monkeypatch: pytest.MonkeyPatch,
@@ -880,7 +893,7 @@ def test_load_adds_all_only_to_a_component_whose_listed_index_apt_reads(
     field: str,
     expected: dict[str, list[str]],
 ) -> None:
-    """The selection itself never gains `all`, so an insert cannot target it (#98)."""
+    """Loading adds `all` per component and leaves the selection unchanged (#98)."""
     repo = _repo(params)
     loaded: dict[str, list[str]] = {}
 
@@ -1321,9 +1334,14 @@ def test_log_selection_lines_name_their_caller(caplog: pytest.LogCaptureFixture)
 @pytest.mark.parametrize("flat", [False, True], ids=["componented", "flat"])
 @pytest.mark.parametrize(
     ("field", "expected"),
-    [("all", ["all"]), ("all Bad!", ["all"]), ("all amd64", ["amd64"]), ("all source", ["source"])],
+    [
+        ("all", ["all"]),
+        ("all Bad!", ["all"]),
+        ("all amd64", ["amd64"]),
+        ("all source", ["source", "all"]),
+    ],
 )
-def test_architectures_field_selects_all_only_beside_no_other_architecture(
+def test_architectures_field_selects_all_only_beside_no_binary_architecture(
     field: str, expected: list[str], flat: bool
 ) -> None:
     """A repository of `all` packages alone read as empty → VALIDATION.md#architectures."""

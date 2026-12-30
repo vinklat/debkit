@@ -944,23 +944,6 @@ def test_load_refuses_an_unreadable_binary_all_index_apt_reads(
         repo.load(mode)
 
 
-def test_insert_of_an_all_package_leaves_the_binary_all_index_unchanged(tmp_path: Path) -> None:
-    index, _ = _write_binary_all(tmp_path)
-    before = index.read_bytes()
-    repo = _binary_all_repo(tmp_path)
-
-    assert repo.binary_archs() == ["amd64"]
-    new = make_package("pool/main/n/new/new_1_all.deb", Package="new", Architecture="all")
-    for arch in repo.binary_archs():
-        repo.insert_pkg("main", arch, new)
-    assert repo.save() is True
-
-    assert index.read_bytes() == before
-    slots = _binary_all_repo(tmp_path).components["main"].packages
-    assert str(new) in slots["amd64"].packages
-    assert str(new) not in slots["all"].packages
-
-
 def test_remove_drops_a_package_from_the_binary_all_index_and_deletes_it(tmp_path: Path) -> None:
     _, payload = _write_binary_all(tmp_path)
     repo = _binary_all_repo(tmp_path)

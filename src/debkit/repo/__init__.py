@@ -248,8 +248,8 @@ class Repo:
     def _component_archs(self, component: Component, archs: list[str]) -> list[str]:
         """Add `all` to the architectures one component loads, where apt reads its index too.
 
-        The selection itself never gains it: `insert` takes its target indices from there
-        -> [VALIDATION.md](VALIDATION.md#architectures).
+        Added per component, since the root Release may list the index for only some; `insert`
+        never targets it -> `RepoRW.binary_archs`, [VALIDATION.md](VALIDATION.md#architectures).
 
         Args:
             component: The component to load.
@@ -301,7 +301,9 @@ class Repo:
         # a strict load that selects no architecture loads nothing, and a sync would plan
         # every target index and payload away -> [VALIDATION.md](VALIDATION.md#architectures)
         if mode is IndexLoad.STRICT and not archs:
-            raise RepoReadException("Release selects no architecture: it names no usable one.")
+            raise RepoReadException(
+                "Release selects no architecture; name the architectures to load."
+            )
 
         # a reload replaces the components: one the new Release drops must not survive
         self.components = {}
@@ -363,8 +365,8 @@ class Repo:
     def get_packages(self) -> Generator[Package]:
         """Get every package of the repository, each payload once.
 
-        A flat layout shares one index across its arch slots, and an `all` package sits in
-        every binary index of its component, so a payload is yielded for its first slot only.
+        A flat layout shares one index across its arch slots, and several binary indices of a
+        component may list one `all` package, so a payload is yielded for its first slot only.
 
         Yields:
             The package.

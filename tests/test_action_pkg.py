@@ -1631,6 +1631,39 @@ def test_insert_keeps_the_index_of_an_arch_the_release_does_not_declare(tmp_path
     assert _index_names(tmp_path, key) == ["old", "new"]
 
 
+def _declare(root: Path, line: str) -> None:
+    """Replace the `Architectures: amd64` line of the bookworm Release with *line*."""
+    release = root / "dists/bookworm/Release"
+    text = release.read_text()
+    assert "Architectures: amd64\n" in text
+    release.write_text(text.replace("Architectures: amd64\n", line))
+
+
+_ALL_KEY = "main/binary-all/Packages.gz"
+
+
+def test_insert_of_an_all_package_leaves_the_binary_all_index_unchanged(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    write_dist(root, indices={_ALL_KEY: _OLD_INDEX})
+    _declare(root, "Architectures: amd64 all\n")
+
+    _staged_new(tmp_path, component="main", arch="all").insert()
+
+    assert (root / "dists/bookworm" / _ALL_KEY).read_bytes() == _OLD_INDEX
+    assert _index_names(tmp_path, "main/binary-amd64/Packages.gz") == ["foo", "new"]
+
+
+def test_insert_refuses_an_all_package_where_only_all_is_declared(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    write_dist(root, indices={_ALL_KEY: _OLD_INDEX})
+    _declare(root, "Architectures: all\n")
+
+    with pytest.raises(ActionException, match="lists no binary architecture"):
+        _staged_new(tmp_path, component="main", arch="all").insert()
+
+    assert (root / "dists/bookworm" / _ALL_KEY).read_bytes() == _OLD_INDEX
+
+
 def test_insert_of_an_identical_package_into_an_unnamed_component_saves_nothing(
     tmp_path: Path,
 ) -> None:

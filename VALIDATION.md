@@ -478,10 +478,10 @@ path.
 | Token | At most `ARCH_MAX` (64) lower-case letters, digits, and `-`, not starting with `-`, e.g. `amd64`, `hurd-i386`; a flag token is checked before any storage is opened. | Flag token → `ActionException` (Generic) |
 | Release token | A root Release `Architectures` or `Architecture` token follows the token rule. | Dropped and logged |
 | Per-arch Release | A component's `binary-<arch>/Release` or `source/Release` reads `Architecture` first, as Debian writes it there, and `Architectures` only when `Architecture` is absent; the slot's arch or `all` is listed. | Neither field → `ComponentException` (Read); mismatch → `ComponentException` (Read) |
-| `all` alone | Without `--architectures`, `all` is selected only when `Architectures` lists it and keeps no other token; beside another it is skipped. | — |
-| `all` index | In a componented layout, a load of a selected binary architecture also loads each selected component's `binary-all` index, as apt does, when `Architectures` lists `all` and `No-Support-for-Architecture-all` does not name `Packages`. | As for a selected architecture → [Index loading](#index-loading) |
-| `all` index not listed | A component whose `binary-all/Packages*` the root Release does not list loads without it. | — |
-| `all` index apt ignores | Without that condition, `binary-all` is mirrored but loaded only when `all` is selected. | — |
+| `all` alone | When no `--architectures` token selects, as with an empty value or in a command without the flag, `all` is selected only when `Architectures` lists it and keeps no other token but `source`; beside another it is skipped. | — |
+| `all` index | In a componented layout, a load of a selected binary architecture also loads each selected component's `binary-all` index, as apt does, when `Architectures` lists `all` or has no token, and `No-Support-for-Architecture-all` does not name `Packages`. | As for a selected architecture → [Index loading](#index-loading) |
+| `all` index not listed | Unless `all` is itself selected, a component whose `binary-all/Packages*` the root Release does not list loads without it. | `all` selected → [Index loading](#index-loading) |
+| `all` index apt ignores | Where apt does not read it, `binary-all` is mirrored but loaded only when `all` is selected. | — |
 | `all` index and `insert` | `insert` never writes `binary-all`, even with `all` selected; `remove` drops a package from it as from any loaded index. | — |
 | No Release token | A root Release with neither `Architectures` nor a valid `Architecture` token selects the empty arch in a flat repo; a componented one selects each arch its digest block lists `<component>/binary-<arch>/Packages*` for, under the token rule, `all` skipped. | Bad token dropped and logged |
 | No architecture | A strict load, the `sync` source, that selects no architecture loads nothing, so a sync would delete every package the target lists. | → `RepoReadException` (Read) |
