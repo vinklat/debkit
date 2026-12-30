@@ -2923,6 +2923,29 @@ def test_sync_of_a_flat_dist_deletes_a_payload_beside_a_componented_key(
     """A flat path ignores the component, so the key read as the target's own old index."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     indices = {"main/binary-amd64/Packages.gz": _data_index("amd64")}
+def test_sync_reads_no_further_unselected_index_once_one_lists_every_dropped_payload(
+    tmp_path: Path,
+) -> None:
+    """The later ones could spare nothing more, yet a storage failure in one stopped the sync."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    arm64, source = "main/binary-arm64/Packages.gz", "main/source/Sources.gz"
+    other = {arm64: _data_index("arm64"), source: _data_index("source")}
+    _write_data(src, _OLDER, _data_index("amd64", "core", "data"), other)
+    _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "arm64", "source")).sync()
+    _write_data(src, _NEWER, _data_index("amd64", "core"), other)
+    sync = _fs_action(StorageFS(str(src)), tgt)
+    storage = sync.target_repo.storage
+
+    with patch.object(storage, "get", wraps=storage.get) as get:
+        sync.sync()
+
+    read = {call.args[0] for call in get.call_args_list}
+    assert f"{_PREFIX}/{arm64}" in read
+    assert f"{_PREFIX}/{source}" not in read
+    assert (tgt / _PREFIX / source).exists()
+    assert (tgt / _DATA).exists()
+
+
     gone = f"{prefix}gone_1_amd64.deb"
     write_flat(src, dist, date=_NEWER, indices=indices)
     write_flat(tgt, dist, date=_OLDER, indices=indices, stanza_path=gone)

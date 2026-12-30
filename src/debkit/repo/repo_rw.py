@@ -245,9 +245,12 @@ class RepoRW(Repo):
         """
         params = copy(self.params)
         params.verify_digests = False
-        payloads: set[str] = set()
+        # once an index lists each candidate, a further one could spare nothing more
+        unlisted = set(candidates)
         for head, archs in sorted(slots.items()):
             for arch in sorted(archs):
+                if not unlisted:
+                    return set(candidates)
                 # a container per arch, so one parsed index is held at a time
                 packages = container_for(arch)(self.storage, params)
                 try:
@@ -261,8 +264,8 @@ class RepoRW(Repo):
                         brief_error(exc),
                     )
                     continue
-                payloads |= candidates & packages.packages.keys()
-        return payloads
+                unlisted -= packages.packages.keys()
+        return candidates - unlisted
 
     def binary_archs(self) -> list[str]:
         """Get the repository architectures a binary package can be inserted into.
