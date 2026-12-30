@@ -2940,6 +2940,37 @@ def test_sync_fails_on_a_listed_binary_all_index_the_source_does_not_publish(
     assert _objects(tgt) == before
 
 
+def test_sync_with_binary_all_excluded_still_copies_the_packages_only_it_lists(
+    tmp_path: Path,
+) -> None:
+    """A load ignores the globs, so the source has the package and the mirror lacks its index."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    others = {_ALL_KEY: _data_index("all")}
+    _write_data(src, _OLDER, _data_index("amd64", "core"), others, _READS_ALL)
+
+    def sync() -> None:
+        action = _fs_action(StorageFS(str(src)), tgt)
+        for repo in (action.source_repo, action.target_repo):
+            repo.params.indices_exclude = ["*/binary-all/*"]
+        action.sync()
+
+    def check(*, fix: bool = False) -> bool:
+        action = _check_action(StorageFS(str(tgt)), fix=fix)
+        action.target_repo.params.indices_exclude = ["*/binary-all/*"]
+        return action.check()
+
+    sync()
+    assert (tgt / _DATA).read_bytes() == b"data"
+    assert not (tgt / _PREFIX / _ALL_KEY).exists()
+
+    # nothing in the mirror names the package, so it is an orphan until the next sync
+    assert check() is False
+    assert check(fix=True) is True
+    assert not (tgt / _DATA).exists()
+    sync()
+    assert (tgt / _DATA).read_bytes() == b"data"
+
+
 def test_sync_leaves_a_payload_it_kept_once_the_unselected_index_changes(tmp_path: Path) -> None:
     """No index the sync selects names the package any more, so only `check --fix` deletes it."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"

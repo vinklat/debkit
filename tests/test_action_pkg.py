@@ -1629,6 +1629,9 @@ def test_insert_keeps_the_index_of_an_arch_the_release_does_not_declare(tmp_path
     _staged_new(tmp_path, component="main", arch="arm64").insert()
 
     assert _index_names(tmp_path, key) == ["old", "new"]
+    # an insert by an older debkit left the Release so, and this one repairs it
+    release = (tmp_path / "repo/dists/bookworm/Release").read_text()
+    assert "\nArchitectures: amd64 arm64\n" in release
 
 
 def _declare(root: Path, line: str) -> None:
@@ -1691,6 +1694,16 @@ def test_insert_declares_its_architecture_so_other_commands_read_the_index(
     pattern = ["--pkg-pattern", '{"Package": "^new$"}']
     ActionRemove(_fs_pars(tmp_path, "remove", *pattern)).remove()
     assert not deb.exists()
+
+
+def test_insert_declares_an_architecture_only_a_later_component_holds(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    write_dist(root, indices={_CONTRIB: _OLD_INDEX}, release_components="main contrib")
+
+    _staged_new(tmp_path, arch="riscv64").insert()
+
+    release = (root / "dists/bookworm/Release").read_text()
+    assert "\nArchitectures: amd64 riscv64\n" in release
 
 
 def test_insert_leaves_an_empty_architectures_field_so_the_other_indices_stay_read(
