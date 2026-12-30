@@ -97,6 +97,8 @@ def split_deb_source(source: str) -> list[str]:
     Fields are separated by any whitespace run. A raw space in the credentials of the URL ends the
     URL field early, so the rest of a password would pass for a dist or component, which messages
     name -> [CONFIG.md](CONFIG.md#secrets). The `@` that ends the credentials then follows the URL.
+    A space in its query does the same and leaves no such mark, so a `?` in the URL field is refused
+    here, before a caller logs a field; storage takes no query either.
 
     Args:
         source: The deb source string, or a URL alone.
@@ -105,12 +107,16 @@ def split_deb_source(source: str) -> list[str]:
         The fields, the URL first; empty for a blank string.
 
     Raises:
-        RepoParamsException: If a field after the URL holds `@`.
+        RepoParamsException: If a field after the URL holds `@`, or the URL holds `?`.
     """
     fields = source.split()
     if any("@" in field for field in fields[1:]):
         raise RepoParamsException(
             "a dist or component holds '@': percent-encode a space in the credentials of the URL"
+        )
+    if fields and "?" in fields[0]:
+        raise RepoParamsException(
+            "the URL holds '?': it takes no query; percent-encode a '?' in its credentials"
         )
     return fields
 
@@ -228,8 +234,8 @@ class RepoParams:
             The source URL, which opens the storage.
 
         Raises:
-            RepoParamsException: If the deb source string is invalid, or a space splits the
-                credentials of its URL.
+            RepoParamsException: If the deb source string is invalid, a space splits the
+                credentials of its URL, or its URL holds a query.
             RepoParamsException: If a componented source names an unsafe dist or component.
         """
         if not isinstance(deb_source, str):
