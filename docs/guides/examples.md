@@ -422,11 +422,14 @@ one, and checking any other dist can delete packages that only the nested one li
 
 Deletes orphan files not referenced by any index and files with invalid checksums. After you stop
 mirroring a component, an architecture, or an index, a `sync` leaves its packages in place, and its
-index files until the source changes them, so run this then. Run it also after a
-`sync --indices-only`, once a full `sync` has followed: no later `sync` deletes the packages the
-source dropped in between → [VALIDATION.md](../../VALIDATION.md#index-selection). Run it too after a
-`sync` that repaired a damaged mirror, one whose `Release` was missing or whose package index was
-missing, unreadable, or failed its checksum: that `sync` can leave files the source dropped →
+index files until the source changes them, so run this then. The exception is a package that what
+you still mirror also listed, as an `all` package: a `sync` deletes it once the source drops it
+there, even while an index left in place lists it →
+[VALIDATION.md](../../VALIDATION.md#index-selection). Run it also after a `sync --indices-only`,
+once a full `sync` has followed: no later `sync` deletes the packages the source dropped in between
+→ [VALIDATION.md](../../VALIDATION.md#index-selection). Run it too after a `sync` that repaired a
+damaged mirror, one whose `Release` was missing or whose package index was missing, unreadable, or
+failed its checksum: that `sync` can leave files the source dropped →
 [VALIDATION.md](../../VALIDATION.md#index-selection). Beside another dist that lacks an index its
 `Release` lists, as a mirror of fewer architectures, neither a sync nor a check deletes leftover
 `pool/` packages, and a check does not report them; a warning names that dist →
