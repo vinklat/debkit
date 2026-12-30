@@ -22,7 +22,7 @@ from debkit.repo.shared_root import SharedRoot, listed_slots
 
 if TYPE_CHECKING:
     from debkit.repo.package import Package
-    from debkit.repo.release import Release, RootRelease
+    from debkit.repo.release import Release
     from debkit.repo.repo_diff import RepoDiff
     from debkit.repo.repo_rw import RepoRW
 
@@ -278,27 +278,43 @@ class RepoSync(Repo):
             )
         }
 
-    def _kept_slots(self, kept_release: RootRelease) -> dict[str, set[str]]:
-        """Map the held indices the sync keeps and this repo did not parse to their slots.
+    def _kept_payloads(
+        self,
+        target_repo: RepoRW,
+        existing_files: set[str],
+        settled_indices: set[str],
+        candidates: set[str],
+    ) -> set[str]:
+        """Collect the candidates listed by a held index the sync keeps and this repo did not parse.
 
         Only an index this repo's Release lists counts: the sync copies that Release, and no load
         reads an index it does not list -> [VALIDATION.md](VALIDATION.md#index-loading).
 
         Args:
-            kept_release: This repo's root Release, listing only the indices the sync keeps.
+            target_repo: The target repo to sync with.
+            existing_files: Paths the target listing returned.
+            settled_indices: Index paths the sync selects or deletes.
+            candidates: Payload paths the sync would delete.
 
         Returns:
-            Index head -> its archs, `SOURCE_ARCH` included; none for a flat layout.
+            The candidates at least one such index lists; none for a flat layout.
         """
         if self.params.is_flat:
-            return {}
-        slots = listed_slots(
-            entry.key for entry in kept_release.listed_indices() if self._index_path_is_safe(entry)
-        )
+            return set()
+        # a form the sync replaces or deletes is still held here, and a load could prefer it
+        kept_release = copy(self.release)
+        kept_release.digests = {
+            entry.key: entry.digests
+            for entry in self.release.listed_indices()
+            if entry.path in existing_files
+            and entry.path not in settled_indices
+            and self._index_path_is_safe(entry)
+        }
+        slots = listed_slots(kept_release.digests)
         # what this repo parsed is among its payloads already
         for head in slots.keys() & self.components.keys():
             slots[head] -= self.components[head].packages.keys()
-        return slots
+        return target_repo.kept_payloads(kept_release, slots, candidates)
 
     def _plan_payloads(
         self,
@@ -363,16 +379,8 @@ class RepoSync(Repo):
         remove_pkg_files &= existing_files
         # an unselected index the sync keeps can still list one; reading it is worth it only then
         if remove_pkg_files:
-            # a form the sync replaces or deletes is still held here, and a load could prefer it
-            kept_release = copy(self.release)
-            kept_release.digests = {
-                key: digests
-                for key, digests in self.release.digests.items()
-                if (path := self.params.indices_path(key)) in existing_files
-                and path not in settled_indices
-            }
-            remove_pkg_files -= target_repo.kept_payloads(
-                kept_release, self._kept_slots(kept_release), remove_pkg_files
+            remove_pkg_files -= self._kept_payloads(
+                target_repo, existing_files, settled_indices, remove_pkg_files
             )
 
         logger.info(" source repo: %d packages (total)", len(all_pkg_files))
