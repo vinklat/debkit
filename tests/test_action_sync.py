@@ -8,6 +8,7 @@ import io
 import json
 import logging
 import lzma
+import re
 from argparse import Namespace
 from collections.abc import Callable, Iterator
 from copy import copy
@@ -1214,7 +1215,9 @@ def test_sync_copies_no_excluded_index_an_own_tree_stanza_names(tmp_path: Path) 
 _OWN_TREE_DEB = "main/binary-amd64/foo_1_amd64.deb"
 
 
-def _write_per_arch_listed_package(base: Path, *, listed: bytes = payload_bytes("1")) -> None:
+def _write_per_arch_listed_package(
+    base: Path, *, listed: bytes = payload_bytes("1"), date: str = _NEWER
+) -> None:
     """Write bookworm with one package, in its own tree, that its per-arch Release lists with the
     digest of `listed` and its root Release does not."""
     data = payload_bytes("1")
@@ -1224,7 +1227,7 @@ def _write_per_arch_listed_package(base: Path, *, listed: bytes = payload_bytes(
         index_key: gzip.compress(stanza, mtime=0),
         "main/binary-amd64/Release": f"Component: main\nArchitecture: amd64\n{block}".encode(),
     }
-    write_dist(base, date=_NEWER, detached_signature=True, indices=indices)
+    write_dist(base, date=date, detached_signature=True, indices=indices)
     (base / _PREFIX / _OWN_TREE_DEB).write_bytes(data)
     # the index above replaced the one naming it, so it would be an orphan
     (base / payload_path("foo", "1")).unlink()
@@ -1268,6 +1271,28 @@ def test_check_fix_keeps_a_package_only_a_per_arch_release_lists(tmp_path: Path)
 
     assert _check_action(StorageFS(str(tmp_path)), fix=True).check() is True
     assert _objects(tmp_path) == held
+
+
+def test_sync_deletes_a_dropped_package_only_a_per_arch_release_lists(tmp_path: Path) -> None:
+    """The target's per-arch Release lists the package too, which must not keep it (#94)."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(src, date=_NEWER, detached_signature=True)
+    _write_per_arch_listed_package(tgt, date=_OLDER)
+
+    deleted = _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt)
+
+    assert deleted == {f"{_PREFIX}/{_OWN_TREE_DEB}", f"{_PREFIX}/main/binary-amd64/Release"}
+
+
+def test_remove_deletes_a_package_only_a_per_arch_release_lists(tmp_path: Path) -> None:
+    """Regression (#94): `remove` dropped the stanza and left the file."""
+    _write_per_arch_listed_package(tmp_path)
+    repo = RepoRW(StorageFS(str(tmp_path)), RepoParams("bookworm", ["main"], ["amd64"]))
+    repo.load()
+
+    assert repo.remove_pkg({"Package": re.compile("^evil$")}) is True
+
+    assert not (tmp_path / _PREFIX / _OWN_TREE_DEB).exists()
 
 
 _ICONS = "main/dep11/icons-64x64.tar.gz"
