@@ -2747,7 +2747,7 @@ def _write_data(base: Path, date: str, amd64: bytes, others: dict[str, bytes]) -
         path.write_bytes(name.encode())
 
 
-@pytest.mark.parametrize("case", ["kept", "kept-source", "changed", "corrupt"])
+@pytest.mark.parametrize("case", ["kept", "kept-source", "changed", "corrupt", "invalid"])
 def test_sync_keeps_a_dropped_payload_while_an_unselected_index_it_keeps_lists_it(
     tmp_path: Path, case: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -2765,13 +2765,14 @@ def test_sync_keeps_a_dropped_payload_while_an_unselected_index_it_keeps_lists_i
 
     changed = _data_index(other, "core") if case == "changed" else index
     _write_data(src, _NEWER, _data_index("amd64", "core"), {key: changed})
-    if case == "corrupt":
-        held.write_bytes(b"not gzip")
+    damaged = {"corrupt": b"not gzip", "invalid": gzip.compress(b"Package: data\n")}
+    if case in damaged:
+        held.write_bytes(damaged[case])
     deleted = _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt)
 
-    expected = {"changed": {_DATA, f"{_PREFIX}/{key}"}, "corrupt": {_DATA}}
+    expected = {"changed": {_DATA, f"{_PREFIX}/{key}"}, "corrupt": {_DATA}, "invalid": {_DATA}}
     assert deleted == expected.get(case, set())
-    assert ("only it lists may be deleted" in caplog.text) is (case == "corrupt")
+    assert ("only it lists may be deleted" in caplog.text) is (case in damaged)
     if not deleted:
         assert _check_action(StorageFS(str(tgt)), archs=both).check() is True
 
@@ -2804,10 +2805,82 @@ def test_sync_reads_no_unselected_index_without_a_payload_to_delete(tmp_path: Pa
     _write_data(src, _NEWER, _data_index("amd64", "core", "data"), {key: index})
     sync = _fs_action(StorageFS(str(src)), tgt)
 
-    with patch.object(sync.target_repo, "kept_payloads") as kept_payloads:
+    storage = sync.target_repo.storage
+
+    with patch.object(storage, "get", wraps=storage.get) as get:
         sync.sync()
 
-    kept_payloads.assert_not_called()
+    read = {call.args[0] for call in get.call_args_list}
+    assert f"{_PREFIX}/main/binary-amd64/Packages.gz" in read
+    assert f"{_PREFIX}/{key}" not in read
+
+
+def test_sync_keeps_a_dropped_payload_an_index_of_an_unselected_component_lists(
+    tmp_path: Path,
+) -> None:
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    other = {"contrib/binary-amd64/Packages.gz": _data_index("amd64")}
+    both = ("main", "contrib")
+
+    def write(date: str, *names: str) -> None:
+        _write_data(src, date, _data_index("amd64", *names), other)
+        release = src / _PREFIX / "Release"
+        release.write_bytes(
+            release.read_bytes().replace(b"Components: main\n", b"Components: main contrib\n")
+        )
+
+    write(_OLDER, "core", "data")
+    _fs_action(StorageFS(str(src)), tgt, components=both).sync()
+    write(_NEWER, "core")
+
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == set()
+    assert _check_action(StorageFS(str(tgt)), components=both).check() is True
+
+
+class _UnreadableArm64FS(StorageFS):
+    """A backend whose every read of an arm64 index fails."""
+
+    def get(self, path: str, *, max_size: int | None = None) -> bytes:
+        if "/binary-arm64/" in path:
+            raise StorageException(f"backend down reading {path}")
+        return super().get(path, max_size=max_size)
+
+    def get_stream(self, path: str) -> IO[bytes]:
+        if "/binary-arm64/" in path:
+            raise StorageException(f"backend down reading {path}")
+        return super().get_stream(path)
+
+
+def test_sync_stops_when_storage_fails_to_read_an_unselected_index_it_keeps(
+    tmp_path: Path,
+) -> None:
+    """A backend failure is no unreadable index: skipped, it would delete what the index lists."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    other = {"main/binary-arm64/Packages.gz": _data_index("arm64")}
+    _write_data(src, _OLDER, _data_index("amd64", "core", "data"), other)
+    _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "arm64")).sync()
+    _write_data(src, _NEWER, _data_index("amd64", "core"), other)
+
+    sync = _fs_action(StorageFS(str(src)), target_storage=_UnreadableArm64FS(str(tgt)))
+    with pytest.raises(StorageException, match="backend down reading"):
+        sync.sync()
+
+    assert (tgt / _DATA).exists()
+
+
+@_FLAT_LAYOUTS
+def test_sync_of_a_flat_dist_deletes_a_payload_beside_a_componented_key(
+    tmp_path: Path, dist: str, prefix: str
+) -> None:
+    """A flat path ignores the component, so the key read as the target's own old index."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    indices = {"main/binary-amd64/Packages.gz": _data_index("amd64")}
+    gone = f"{prefix}gone_1_amd64.deb"
+    write_flat(src, dist, date=_NEWER, indices=indices)
+    write_flat(tgt, dist, date=_OLDER, indices=indices, stanza_path=gone)
+    (tgt / gone).write_bytes(payload_bytes("1"))
+
+    assert _sync_deletes(_flat_fs_action(src, tgt, dist), tgt) == {gone}
 
 
 @pytest.mark.parametrize("case", ["reset-target", "relisted"])
