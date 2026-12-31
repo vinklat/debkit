@@ -462,6 +462,35 @@ def test_sync_refuses_an_index_past_its_recorded_size(tmp_path: Path) -> None:
     assert not (tmp_path / "tgt" / "pool").exists()
 
 
+@pytest.mark.parametrize("longer", [False, True], ids=["other-bytes", "past-its-size"])
+def test_sync_leaves_out_an_unproven_index_the_source_serves_damaged(
+    tmp_path: Path, longer: bool
+) -> None:
+    """Regression: packages.icinga.com serves the `.gz` bytes under the bare name, which failed
+    the whole sync. The skipped copy commits cleanly and forces no later pass."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    contents = b"usr/share/doc/foo/copyright\tmain/foo\n" * 200
+    packed = gzip.compress(contents, mtime=0)
+    bare = f"{_PREFIX}/main/Contents-amd64"
+    write_dist(
+        src,
+        packages={"foo": "3"},
+        detached_signature=True,
+        indices={"main/Contents-amd64": contents, "main/Contents-amd64.gz": packed},
+    )
+    (src / bare).write_bytes(contents + b"x" if longer else packed)
+    tgt.mkdir()
+
+    copied = _sync_copies(_fs_action(StorageFS(str(src)), tgt))
+
+    assert bare in copied
+    assert not (tgt / bare).exists()
+    assert (tgt / f"{bare}.gz").read_bytes() == packed
+    assert (tgt / payload_path("foo", "3")).exists()
+    assert (tgt / _PREFIX / "Release").exists()
+    assert _sync_copies(_fs_action(StorageFS(str(src)), tgt)) == []
+
+
 class _SwapReleaseCopyFS(StorageFS):
     """Serve other bytes to every copy of the root Release, as a hostile source may."""
 

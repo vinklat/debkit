@@ -209,11 +209,13 @@ mirror does not need all of it:
 debkit sync --indices-exclude '*/i18n/*,*/dep11/icons-*'
 ```
 
-Two kinds of file are skipped with a warning. From a flat repository, whose URL names no component,
-a sync mirrors only the listed files named like an index and not in a subdirectory, so not
-`md5sum.txt` or `dep11/`. From any repository, it skips a package whose file name does not end like
-a Debian one, as `.ipk`, though the mirrored index still lists it →
-[VALIDATION.md](../../VALIDATION.md#filename-safety).
+Three kinds of file are skipped with a warning. From a flat repository, whose URL names no
+component, a sync mirrors only the listed files named like an index and not in a subdirectory, so
+not `md5sum.txt` or `dep11/`. From any repository, it skips a package whose file name does not end
+like a Debian one, as `.ipk`, though the mirrored index still lists it →
+[VALIDATION.md](../../VALIDATION.md#filename-safety). It also skips an index the source lists but
+refuses (HTTP 403 or 410) or serves with the wrong content, unless the sync reads its packages from
+that file or the mirror already holds it → [VALIDATION.md](../../VALIDATION.md#index-selection).
 
 Every compression the source publishes is mirrored too, uncompressed forms included →
 [VALIDATION.md](../../VALIDATION.md#index-selection). A glob that names the bare file drops only

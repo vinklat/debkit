@@ -67,7 +67,8 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
   is discarded, so no partial commit is produced. A digest mismatch also deletes the mismatching
   target object → [CRYPTO.md](../../CRYPTO.md#verification-failures); with digests checked, a
   transfer past its recorded `Size` stops without leaving one, and is not retried; when a cap
-  applies → [VALIDATION.md](../../VALIDATION.md#object-sizes).
+  applies → [VALIDATION.md](../../VALIDATION.md#object-sizes). An unproven index raises on neither
+  and is skipped → [repo_sync_indices.md](repo_sync_indices.md#details-that-matter).
 - A payload that several source indices list with different digests is copied against the digests of
   the first package the diff copies for it (added before updated), unless a flat `Release` lists the
   payload: with digests checked, its digest then decides, even when no stanza changed. Once the

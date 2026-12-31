@@ -80,10 +80,16 @@ loop each path in plan.copy
     Tgt --> Src: digests
     opt digests are checked and no record verifies them
       Src -> Tgt: delete(path)
-      Src --> ActionSync: ChecksumException
+      alt path in plan.unproven
+        note right of Src: skipped with a warning
+      else any other path
+        Src --> ActionSync: ChecksumException
+      end
     end
-  else past max_size (never a root Release file)
+  else past max_size (never a root Release file), path not in plan.unproven
     Src --> ActionSync: ChecksumException\n[copy stopped at the cap; not retried]
+  else past max_size or HTTP 403 or 410, path in plan.unproven
+    note right of Src: skipped with a warning,\nnever retried
   else StorageNotFoundException, path in plan.unproven
     note right of Src: skipped, logged at debug,\nnever retried
   else any other StorageException

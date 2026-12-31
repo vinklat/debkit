@@ -23,6 +23,7 @@ from helpers.factories import (
 from helpers.logs import not_logged
 from txstore import (
     StorageException,
+    StorageHTTPStatusException,
     StorageNotFoundException,
     StorageNotSupportedException,
     StorageTooLargeException,
@@ -1344,18 +1345,26 @@ def test_build_sync_lists_never_lists_or_probes_the_source() -> None:
     assert unproven == {entry.path for entry in entries}
 
 
-def _serve_all_but(src: RepoSync, missing: str) -> MagicMock:
-    """Make the source transfer every object except `missing`, which it 404s."""
+def _serve_all_but(src: RepoSync, missing: str, error: StorageException | None = None) -> MagicMock:
+    """Make the source transfer every object except `missing`, which fails with `error`.
+
+    `error` defaults to the not-found a 404 gives.
+    """
 
     def transfer(path: str, *_a: object, **_k: object) -> dict[str, str]:
         if path == missing:
-            raise StorageNotFoundException(f"not found: {path}")
+            raise error or StorageNotFoundException(f"not found: {path}")
         return {}
 
     src_storage = _mock_storage(src)
     src_storage.transfer.side_effect = transfer
     src.verify_checksum = MagicMock(return_value=True)  # type: ignore[method-assign]
     return src_storage
+
+
+def _http_error(status: int) -> StorageHTTPStatusException:
+    """The error txstore's HTTP backend raises for `status`."""
+    return StorageHTTPStatusException(f"HTTP GET http://src/x: status {status}", status=status)
 
 
 def test_sync_skips_an_unproven_index_the_source_does_not_publish() -> None:
@@ -1380,9 +1389,75 @@ def test_sync_skips_an_unproven_index_the_source_does_not_publish() -> None:
     assert set(INDICES) <= written
 
 
-@pytest.mark.parametrize("held", [True, False], ids=["held", "parse-proven"])
-def test_sync_fails_on_a_proven_index_the_source_stops_serving(held: bool) -> None:
-    """Only an unproven index may be missing: a held or parse-proven one fails the run."""
+def _repos_with_an_unproven_index() -> tuple[RepoSync, RepoRW, SyncPlan, str]:
+    """A forced pass over a listed index no parse proved and the target lacks, and its path."""
+    pkg = make_package("p1.deb")
+    index = _entry("main/Contents-amd64")
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [pkg]}},
+        tgt_components={"main": {"amd64": [pkg]}},
+        tgt_list=["p1.deb", *INDICES],
+        listed=[index],
+    )
+    plan = src.build_sync_lists(tgt)
+    assert plan.unproven == {index.path}
+    return src, tgt, plan, index.path
+
+
+@pytest.mark.parametrize(
+    ("error", "cause"),
+    [
+        (_http_error(403), "status 403"),
+        (_http_error(410), "status 410"),
+        (StorageTooLargeException("too large"), "larger than the 1 bytes recorded"),
+        (None, "content verify mismatch"),
+    ],
+    ids=["403", "410", "past-size", "mismatch"],
+)
+def test_sync_skips_an_unproven_index_the_source_does_not_serve_intact(
+    caplog: pytest.LogCaptureFixture, error: StorageException | None, cause: str
+) -> None:
+    """A refusal or other bytes say no more than a 404 does, so the sync warns and moves on."""
+    src, tgt, plan, path = _repos_with_an_unproven_index()
+    # no storage error names the index, so every object transfers and only its digests fail
+    src_storage = _serve_all_but(src, path if error else "", error)
+    src.max_recorded_size = MagicMock(return_value=1)  # type: ignore[method-assign]
+    src.verify_checksum = MagicMock(  # type: ignore[method-assign]
+        side_effect=lambda file, _digests: file != path
+    )
+
+    with caplog.at_level(logging.WARNING):
+        src.sync(tgt, plan)
+
+    transferred = [call.args[0] for call in src_storage.transfer.call_args_list]
+    assert transferred.count(path) == 1
+    tgt_storage = _mock_storage(tgt)
+    written = {call.args[0] for call in tgt_storage.add_metadata.call_args_list}
+    assert path not in written
+    assert set(INDICES) <= written
+    # a refused or capped transfer leaves no object to delete
+    deleted = [call.args[0] for call in tgt_storage.delete.call_args_list]
+    assert deleted == ([] if error else [path])
+    [line] = caplog.messages
+    assert line.startswith(f"{quote_brief(path)} listed in Release but not served intact: ")
+    assert cause in line
+
+
+@pytest.mark.parametrize("status", [401, 429, 503])
+def test_sync_retries_an_unproven_index_on_any_other_http_status(status: int) -> None:
+    """Only a 403 or 410 reads as not published; the rest may pass, so they fail the run."""
+    src, tgt, plan, path = _repos_with_an_unproven_index()
+    src_storage = _serve_all_but(src, path, _http_error(status))
+
+    with pytest.raises(RepoSyncException, match="^Repo sync: Max retries reached"):
+        src.sync(tgt, plan)
+
+    transferred = [call.args[0] for call in src_storage.transfer.call_args_list]
+    assert transferred.count(path) == TRANSFER_MAX_ERR_RETRIES
+
+
+def _repos_with_a_proven_index(held: bool) -> tuple[RepoSync, RepoRW, SyncPlan, str]:
+    """A pass copying an index the target holds, or one the source load parsed, and its path."""
     pkg = make_package("p1.deb")
     index = _entry("main/binary-amd64/Packages.xz")
     src, tgt = _two_repos(
@@ -1394,12 +1469,35 @@ def test_sync_fails_on_a_proven_index_the_source_stops_serving(held: bool) -> No
         tgt_listed=[_entry("main/binary-amd64/Packages.xz", digest="bbbb")],
         src_component_indices=None if held else {"main": [index.path]},
     )
-    copy_list, delete_list, unproven = src.build_sync_lists(tgt)
-    _serve_all_but(src, index.path)
+    plan = src.build_sync_lists(tgt)
+    assert index.path in plan.copy
+    return src, tgt, plan, index.path
 
-    assert index.path in copy_list
+
+@pytest.mark.parametrize("error", [None, _http_error(403)], ids=["404", "403"])
+@pytest.mark.parametrize("held", [True, False], ids=["held", "parse-proven"])
+def test_sync_fails_on_a_proven_index_the_source_stops_serving(
+    held: bool, error: StorageException | None
+) -> None:
+    """Only an unproven index may be missing: a held or parse-proven one fails the run."""
+    src, tgt, plan, path = _repos_with_a_proven_index(held)
+    _serve_all_but(src, path, error)
+
     with pytest.raises(RepoSyncException, match="^Repo sync: Max retries reached"):
-        src.sync(tgt, SyncPlan(copy_list, delete_list, unproven))
+        src.sync(tgt, plan)
+
+
+@pytest.mark.parametrize("held", [True, False], ids=["held", "parse-proven"])
+def test_sync_refuses_a_proven_index_with_other_bytes(held: bool) -> None:
+    """Bytes that contradict the Release are skipped only for an unproven index."""
+    src, tgt, plan, path = _repos_with_a_proven_index(held)
+    _serve_all_but(src, "")
+    src.verify_checksum = MagicMock(  # type: ignore[method-assign]
+        side_effect=lambda file, _digests: file != path
+    )
+
+    with pytest.raises(ChecksumException, match="Content verify mismatch"):
+        src.sync(tgt, plan)
 
 
 def test_build_sync_lists_unpublished_listed_index_in_target_is_not_deleted() -> None:

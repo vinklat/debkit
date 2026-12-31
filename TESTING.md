@@ -99,6 +99,7 @@ not copied here.
 | Sync source indices | Source indices follow the `source` selection, and an index directory nothing parses is dropped. |
 | Sync index safety | An unsafe Release-listed path is dropped and logged; the source is never listed or probed. |
 | Sync index publication | An unproven index the source lacks is skipped at transfer while a proven one fails the run → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync index not served intact | An unproven index refused with 403 or 410, with other bytes, or past its `Size` is skipped with a warning, also on a real tree; another HTTP status, or a proven index, fails the run → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync flat layouts | The flat layouts round-trip their prefix through `release_key`. |
 | Sync index copying | An index whose target digests match is skipped, and a stale one is recopied. |
 | Sync root Release copy | The root Release files are written as the bytes their load fetched, whatever a later fetch would return, with digests verified or not, and only when both signed forms agree → [CRYPTO.md](CRYPTO.md#verification-order). |
