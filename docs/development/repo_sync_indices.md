@@ -27,9 +27,9 @@ names, own-tree payloads kept), [STYLE.md](../../STYLE.md#logging) (capped warni
 | Path safety | txstore | `is_unsafe_path()` rejects an unsafe index key → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Source payloads | `repo/sources.py` | `Sources` expands each stanza into one package per payload file |
 | Payload paths | `repo/__init__.py`, `repo/params.py` | `Repo.only_payloads()` filters binary and source stanza paths → [VALIDATION.md](../../VALIDATION.md#index-selection), with `is_package_file()` for the name → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
-| Index keys | `repo/params.py`, `repo/__init__.py`, `repo/repo_sync.py` | `RepoParams.is_index_key()` reports whether a listed key can be an index of the layout; `Repo._get_indices()`, `Repo.only_payloads()`, `RepoSync._unsourced_indices()`, and `RepoSync._stale_indices()` apply it → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
+| Index keys | `repo/params.py`, `repo/__init__.py`, `repo/release.py` | `RepoParams.is_index_key()` reports whether a listed key can be an index of the layout; `Repo._get_indices()`, `Repo.only_payloads()`, and `Release.listed_indices()` apply it → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Index tree payloads | `repo/params.py`, `repo/packages.py`, `repo/sources.py` | `RepoParams.is_index_tree_key()` reports a key under `dists/`: `Packages` drops and logs the stanza unless `RepoParams.is_own_tree_payload()` exempts it, `Sources` refuses its `Directory` → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
-| Manifest | `repo/release.py` | `IndexEntry`, `Release.listed_indices()` over the digest block; `select_from_release()` → `ReleaseSelection`: the selected components and archs, the root Release `declared` tokens, and the `listed` index-path architectures → [VALIDATION.md](../../VALIDATION.md#architectures); it logs nothing → [STYLE.md](../../STYLE.md#logging) |
+| Manifest | `repo/release.py` | `IndexEntry`, `Release.listed_files()` over the digest block, and `Release.listed_indices()`, the index keys alone; `select_from_release()` → `ReleaseSelection`: the selected components and archs, the root Release `declared` tokens, and the `listed` index-path architectures → [VALIDATION.md](../../VALIDATION.md#architectures); it logs nothing → [STYLE.md](../../STYLE.md#logging) |
 | Selection | `repo/index_selection.py` | `IndexSelection.selects()` applies the selection rules to one key; `ComponentNames` splits it into its component and the rest, which the structural rules read → [VALIDATION.md](../../VALIDATION.md#index-selection) |
 | Index set | `repo/__init__.py` | `Repo._get_indices()` takes one selection through `Repo._select()`, which logs what it dropped, and builds path → `IndexTarget` (expected digests, and whether a parse proved the path) |
 | Shared root | `repo/shared_root.py` | `shared_root_claims()` loads every other `dists/<dist>/`; `SharedRoot.deletable()` keeps what it claims, `SharedRoot.replaceable()` what it pins |
@@ -232,11 +232,11 @@ filtered by selection rules and by what the source actually publishes.
 
 ## Testing notes
 
-`tests/test_release.py` covers `listed_indices` across the three layouts, keeps the last of a field
-repeated in another case, does not repair a continuation across an empty line, and reads
-`Components`, `Architectures`, and a hash block named in any case and writes the block in the
-`Algorithms` spelling; `tests/test_params.py` covers the `indices_path` / `release_key` round trip
-and the index keys of both layouts; `is_unsafe_path` is txstore's and tested there →
+`tests/test_release.py` covers `listed_indices` across the three layouts, without a listed package,
+keeps the last of a field repeated in another case, does not repair a continuation across an empty
+line, and reads `Components`, `Architectures`, and a hash block named in any case and writes the
+block in the `Algorithms` spelling; `tests/test_params.py` covers the `indices_path` / `release_key`
+round trip and the index keys of both layouts; `is_unsafe_path` is txstore's and tested there →
 [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.9/VALIDATION.md#filename-safety);
 `tests/test_sources.py` covers the `Sources` expansion, reads its field names in any case, and keeps
 the last of a field repeated in another case; `tests/test_index_selection.py` covers

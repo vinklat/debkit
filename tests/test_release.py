@@ -679,6 +679,15 @@ def test_listed_indices_leaves_out_the_root_release_files() -> None:
     assert [entry.key for entry in r.listed_indices()] == [per_arch]
 
 
+def test_listed_indices_leaves_out_a_listed_package() -> None:
+    """A Release can list a package too, which `listed_files` returns."""
+    r = Release(make_storage_mock(), _params())
+    index, package = "main/binary-amd64/Packages.gz", "main/pool/f/foo/foo_1_amd64.deb"
+    r.digests = {package: {}, index: {}}
+    assert [entry.key for entry in r.listed_files()] == [index, package]
+    assert [entry.key for entry in r.listed_indices()] == [index]
+
+
 def test_listed_indices_empty_release_returns_empty() -> None:
     """A Release with no digest block lists nothing."""
     assert Release(make_storage_mock(), _params()).listed_indices() == []

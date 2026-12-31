@@ -536,7 +536,7 @@ class Repo:
             CappedLines(logger, "unsafe index paths in Release") as unsafe,
             CappedLines(logger, "non-index paths in Release") as foreign,
         ):
-            for entry in self.release.listed_indices():
+            for entry in self.release.listed_files():
                 if entry.path in ret:
                     continue
 
