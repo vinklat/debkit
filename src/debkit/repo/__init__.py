@@ -446,6 +446,9 @@ class Repo:
             and self.params.indices_path(release_key) == filename
         )
         if listed:
+            # any block may verify an index, but the root one alone decides for a package
+            if not self.params.is_index_key(release_key):
+                return [self.release.digests[release_key]]
             return [
                 release.digests[release_key]
                 for release in self._release_blocks()

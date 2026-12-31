@@ -100,8 +100,9 @@ hash-block layer over them is `repo/hashes.py`.
 2. A matching entry in any component package index, whatever the path's suffix, but only for a path
    the root `Release` does not list: each container keys by the `Filename` field it parsed, so a
    path no index names misses and falls through.
-3. For a path the root `Release` lists, any `Release` digest block that lists it, root or
-   per-component: a disjunction over one iterator, so which block answers is not observable.
+3. For an index the root `Release` lists, any `Release` digest block that lists it, root or
+   per-component: a disjunction over one iterator, so which block answers is not observable. For a
+   package it lists, which is no index, the root block alone.
 
 A `sync` writes a root Release file from the bytes its signature and freshness checks read, never
 from a second fetch, so other bytes the source serves after the load do not reach the target.
