@@ -24,8 +24,9 @@ class RepoParamsException(Exception):
 # `<component>/source/` and are named `Sources`, never `binary-source/Packages`.
 SOURCE_ARCH = "source"
 
-# Debian's architecture-independent pseudo-architecture: its packages serve every
-# binary architecture, so it is always selected and never loaded as its own container.
+# Debian's architecture-independent pseudo-architecture: its packages serve every binary
+# architecture, so its indices are always mirrored, and loaded where apt reads them
+# -> [VALIDATION.md](VALIDATION.md#architectures).
 ARCH_ANY = "all"
 
 # The Debian index layout below a component: `binary-<arch>/Packages*` and `source/Sources*`

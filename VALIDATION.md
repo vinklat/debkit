@@ -89,6 +89,8 @@ Built by `RepoParams.indices_path()` from the layout prefix, component, and inne
 | Missing Components field | A componented repository whose source string names no components and whose root Release has no `Components` field selects the flat slot `/`, logged as a warning; components the source string names read no field and log nothing. |
 | Flat Components field | A new flat repository is set up without `Components`; a save never rewrites the field, so a loaded one is kept. |
 | Componented Components field | A save keeps every token the loaded field lists, in order, even one the load did not select or dropped, and appends each component the source string names or `insert` adds to that the field does not list, even one with no index. |
+| Architectures field | A save keeps every token of `Architectures`, or without that field of an `Architecture` that keeps a token, and appends each loaded architecture it lacks, as one `insert` adds; never `source` or `all`. |
+| Missing or empty Architectures field | A save adds no missing `Architectures` and leaves an empty one empty: apt then reads every listed index, and a first token would hide the others. |
 | Flat pool key | `--component` still names the pool key of a flat insert → [Filename safety](#filename-safety). |
 | Flat index | Every arch slot of a flat component shares one `Packages` container, and one `Sources` container, since the layout names one file whatever the arch; it is saved once. |
 | Flat index report | `stats` and `dump` report a flat arch slot as its arch and `all` packages, as a componented `binary-<arch>/` index lists them. |
@@ -126,7 +128,7 @@ never probed.
 | Component selection | A key is selected only when its component is selected, so `main/debug` stays out of a source string selecting `main`; a key with a `/` under no selected or nested component is dropped | — |
 | Selected index directory | A name the source string selects splits like any other, whatever its last segment, so selecting `main/source` beside `main` gives it `main/source/Sources*` | A strict load of it finds no index of its own → `ComponentException` (Read) |
 | No component | A key with no `/`, or any key of a flat repository, belongs to no component, so the component rules pass it; which flat keys are indices → [Filename safety](#filename-safety) | — |
-| Known architectures | The selected architectures plus every root Release token the Release token rule keeps, whatever `--architectures` selects → [Architectures](#architectures) | — |
+| Known architectures | The selected architectures plus every root Release token the Release token rule keeps but `all`, whatever `--architectures` selects, so an `all` token never leaves an index out → [Architectures](#architectures) | — |
 | Architecture token | A `-<arch>` run ending at `.`, `/`, or the key end, matched only against the known architectures; where several end at one token the longest owns it | — |
 | Invalid architecture directory | A key under a `binary-<name>/` directory whose `<name>` is empty or fails the token rule, as `binary-x86_64/`, is dropped, since `--architectures` can never select it → [Architectures](#architectures) | — |
 | Structural rule scope | The architecture-token, invalid-directory, source, and unparsed rules read the key below its component segment, so a component name such as `extra-armhf` or `installer-extras` never trips them | — |
@@ -312,7 +314,7 @@ Parsed by `Release.parse()` through the email parser and written by `Release.ser
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
-| Multi-line value | Continuation lines are kept, so a folded `Description` or a wrapped `Architectures` survives a rewrite. | — |
+| Multi-line value | Continuation lines are kept, so a folded `Description` or a wrapped `Architectures` survives a rewrite; a save writes `Components`, and an `Architectures` it adds to, on one line → [Repository index paths](#repository-index-paths). | — |
 | Encoding | Values are written verbatim as UTF-8; no MIME encoding, date reformatting, or rewrapping. | — |
 | Blank continuation | A continuation line of only spaces or tabs, which apt continues over but a deb822 reader ends the stanza at, is written as ` .`, the empty-line form. | — |
 
@@ -466,7 +468,7 @@ before the target is read; `Packages.remove()` matches the compiled patterns; fl
 
 ## Architectures
 
-Used by `ActionSync` and `insert`; flag → [CONFIG.md](CONFIG.md#sync). The token rule is
+Used by every command that loads a repository; flag → [CONFIG.md](CONFIG.md#sync). The token rule is
 `is_valid_arch()` in `repo/params.py`: a token names the `binary-<arch>/` directory of a storage
 path.
 
@@ -478,12 +480,17 @@ path.
 | Token | At most `ARCH_MAX` (64) lower-case letters, digits, and `-`, not starting with `-`, e.g. `amd64`, `hurd-i386`; a flag token is checked before any storage is opened. | Flag token → `ActionException` (Generic) |
 | Release token | A root Release `Architectures` or `Architecture` token follows the token rule. | Dropped and logged |
 | Per-arch Release | A component's `binary-<arch>/Release` or `source/Release` reads `Architecture` first, as Debian writes it there, and `Architectures` only when `Architecture` is absent; the slot's arch or `all` is listed. | Neither field → `ComponentException` (Read); mismatch → `ComponentException` (Read) |
+| `all` alone | When no `--architectures` token selects, as with an empty value or in a command without the flag, `all` is selected only when `Architectures` lists it and keeps no other token but `source`; beside another it is skipped. | — |
+| `all` index | In a componented layout, a load of a selected binary architecture also loads each selected component's `binary-all` index, as apt does, when `Architectures` lists `all` or has no token, and `No-Support-for-Architecture-all` does not name `Packages`. | As for a selected architecture → [Index loading](#index-loading) |
+| `all` index not listed | Unless `all` is itself selected, a component whose `binary-all/Packages*` the root Release does not list loads without it. | `all` selected → [Index loading](#index-loading) |
+| `all` index apt ignores | Where apt does not read it, `binary-all` is loaded only when `all` is selected; whether it is mirrored → [Index selection](#index-selection). | — |
+| `all` index and `remove` | `remove` drops a package from a loaded `binary-all` index as from any other. | — |
 | No Release token | A root Release with neither `Architectures` nor a valid `Architecture` token selects the empty arch in a flat repo; a componented one selects each arch its digest block lists `<component>/binary-<arch>/Packages*` for, under the token rule, `all` skipped. | Bad token dropped and logged |
 | No architecture | A strict load, the `sync` source, that selects no architecture loads nothing, so a sync would delete every package the target lists. | → `RepoReadException` (Read) |
 | Upload token | Every `.changes` `Architecture` token and the `.deb` control `Architecture` follow the token rule, checked before the transfer. | → `ActionException` (Generic) |
 | Index slot | `Component.insert_pkg` refuses an arch that is neither empty nor a token, whatever its caller checked. | → `ComponentException` (Read) |
-| Insert target | A `.deb` goes to its control `Architecture` alone; an `all` or missing one goes to every root Release architecture but `source`. The `.changes` field and its file order play no part. | — |
-| No binary target | An `all` or arch-less `.deb` while the root Release lists no architecture but `source`, refused before its transfer. | → `ActionException` (Generic) |
+| Insert target | A `.deb` goes to its control `Architecture` alone; an `all` or missing one goes to every root Release architecture but `source` and `all`. The `.changes` field and its file order play no part. | — |
+| No binary target | An `all` or arch-less `.deb` while the root Release lists no architecture but `source` and `all`, refused before its transfer. | → `ActionException` (Generic) |
 | `source` | Selects the source pseudo-architecture: `<component>/source/Sources*` is parsed and every payload it lists joins the package set. The index is mirrored, never regenerated. | — |
 
 ## S3 canned ACLs

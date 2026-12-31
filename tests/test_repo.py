@@ -506,7 +506,7 @@ def test_load_strict_refuses_a_release_selecting_no_architecture(
     repo = _repo(RepoParams("bookworm", ["main"], None))
     monkeypatch.setattr(repo.release, "load", lambda: True)
 
-    with pytest.raises(RepoReadException, match="selects no architecture"):
+    with pytest.raises(RepoReadException, match="selects no architecture; name the architectures"):
         repo.load(IndexLoad.STRICT)
 
 
@@ -840,6 +840,80 @@ def test_load_resolves_the_selection_again_for_a_reloaded_release(
     repo.load()
 
     assert (list(repo.components), list(repo.get_archs())) == (["main", "contrib"], ["arm64"])
+
+
+@pytest.mark.parametrize(
+    ("params", "field", "expected"),
+    [
+        (
+            RepoParams("bookworm", None, ["amd64"]),
+            "amd64 all",
+            {"main": ["amd64", "all"], "contrib": ["amd64"]},
+        ),
+        (
+            RepoParams("bookworm", None, None),
+            "all amd64",
+            {"main": ["amd64", "all"], "contrib": ["amd64"]},
+        ),
+        (
+            RepoParams("bookworm", None, ["amd64"]),
+            "amd64",
+            {"main": ["amd64"], "contrib": ["amd64"]},
+        ),
+        (
+            RepoParams("bookworm", None, ["source"]),
+            "amd64 all",
+            {"main": ["source"], "contrib": ["source"]},
+        ),
+        (
+            RepoParams("bookworm", None, ["all", "amd64"]),
+            "amd64 all",
+            {"main": ["all", "amd64"], "contrib": ["all", "amd64"]},
+        ),
+        (make_params(flat=True), "amd64 all", {"main": ["amd64"]}),
+        (
+            RepoParams("bookworm", None, ["amd64"], indices_exclude=["*/binary-all/*"]),
+            "amd64 all",
+            {"main": ["amd64", "all"], "contrib": ["amd64"]},
+        ),
+    ],
+    ids=[
+        "selected",
+        "declared",
+        "all-not-declared",
+        "source-only",
+        "all-selected",
+        "flat",
+        "excluded",
+    ],
+)
+def test_load_adds_all_only_to_a_component_whose_listed_index_apt_reads(
+    monkeypatch: pytest.MonkeyPatch,
+    params: RepoParams,
+    field: str,
+    expected: dict[str, list[str]],
+) -> None:
+    """Loading adds `all` per component and leaves the selection unchanged (#98)."""
+    repo = _repo(params)
+    loaded: dict[str, list[str]] = {}
+
+    def load(component: Component, archs: list[str], _mode: IndexLoad) -> int:
+        loaded[component.name] = archs
+        return 0
+
+    monkeypatch.setattr(repo.release, "load", lambda: True)
+    monkeypatch.setattr(Component, "load", load)
+    repo.release.fields = {"Components": "main contrib", "Architectures": field}
+    repo.release.digests = {
+        key: dict(_DIGEST)
+        for key in ("Packages", "main/binary-all/Packages.gz", "contrib/binary-amd64/Packages")
+    }
+    selected = repo.get_archs()
+
+    repo.load()
+
+    assert loaded == expected
+    assert repo.get_archs() == selected
 
 
 # --- release precedence over a colliding package stanza -----------------------------------------
@@ -1257,7 +1331,27 @@ def test_log_selection_lines_name_their_caller(caplog: pytest.LogCaptureFixture)
     assert {r.funcName for r in caplog.records} == {"_log_selection"}
 
 
-@pytest.mark.parametrize("field", ["all", "", "Bad!"])
+@pytest.mark.parametrize("flat", [False, True], ids=["componented", "flat"])
+@pytest.mark.parametrize(
+    ("field", "expected"),
+    [
+        ("all", ["all"]),
+        ("all Bad!", ["all"]),
+        ("all amd64", ["amd64"]),
+        ("all source", ["source", "all"]),
+    ],
+)
+def test_architectures_field_selects_all_only_beside_no_binary_architecture(
+    field: str, expected: list[str], flat: bool
+) -> None:
+    """A repository of `all` packages alone read as empty → VALIDATION.md#architectures."""
+    repo = _repo(make_params(flat=flat))
+    repo.release.fields = {"Architectures": field}
+
+    assert repo.get_archs() == expected
+
+
+@pytest.mark.parametrize("field", ["", "Bad!"])
 def test_architectures_field_keeping_no_token_selects_none(
     field: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1271,6 +1365,34 @@ def test_architectures_field_keeping_no_token_selects_none(
         _log_selection(repo)
 
     assert "using its indices" not in caplog.text
+
+
+@pytest.mark.parametrize("others", [True, False], ids=["with-amd64", "alone"])
+@pytest.mark.parametrize(
+    ("fields", "selects"),
+    [({}, True), ({"Architectures": ""}, False), ({"Architecture": "all"}, True)],
+    ids=["no-field", "empty-field", "singular-all"],
+)
+def test_load_without_a_declared_architecture_reads_binary_all_only_beside_a_listed_one(
+    monkeypatch: pytest.MonkeyPatch, fields: dict[str, str], selects: bool, others: bool
+) -> None:
+    """`list` and `remove` name no architectures → VALIDATION.md#architectures."""
+    repo = _repo(RepoParams("bookworm", ["main"], None))
+    loaded: list[str] = []
+
+    def load(_component: Component, archs: list[str], _mode: IndexLoad) -> int:
+        loaded.extend(archs)
+        return 0
+
+    monkeypatch.setattr(repo.release, "load", lambda: True)
+    monkeypatch.setattr(Component, "load", load)
+    repo.release.fields = fields
+    keys = ["main/binary-all/Packages", *(["main/binary-amd64/Packages"] if others else [])]
+    repo.release.digests = {key: dict(_DIGEST) for key in keys}
+
+    repo.load()
+
+    assert loaded == (["amd64", "all"] if selects and others else [])
 
 
 def test_index_path_arch_warning_shortens_a_long_directory(

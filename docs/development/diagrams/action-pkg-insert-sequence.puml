@@ -29,7 +29,7 @@ opt ReleaseNotFoundException
 end
 ActionInsert -> Tgt: snapshot()
 Tgt --> ActionInsert: target_before
-ActionInsert -> Tgt: binary_archs()\n[get_archs() minus "source"]
+ActionInsert -> Tgt: binary_archs()\n[get_archs() minus "source" and "all"]
 Tgt --> ActionInsert: binary_archs
 
 loop for filename in filenames

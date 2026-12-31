@@ -24,7 +24,7 @@ from debkit.repo import Repo
 from debkit.repo.component import Component, IndexLoad, container_for
 from debkit.repo.package import PackageException
 from debkit.repo.packages import PackagesException
-from debkit.repo.params import FLAT_COMPONENT, SOURCE_ARCH
+from debkit.repo.params import ARCH_ANY, FLAT_COMPONENT, SOURCE_ARCH
 from debkit.repo.release import ROOT_RELEASE_KEYS, RootRelease
 from debkit.repo.shared_root import (
     SharedRoot,
@@ -117,6 +117,14 @@ class RepoRW(Repo):
             # -> [VALIDATION.md](VALIDATION.md#repository-index-paths)
             if not self.params.is_flat:
                 self.release.merge_components(self.components)
+            # `insert` may have started the index of an undeclared architecture, which a load that
+            # takes its architectures from the Release would miss
+            self.release.merge_architectures(
+                arch
+                for component in self.components.values()
+                for arch in component.packages
+                if arch not in ("", SOURCE_ARCH, ARCH_ANY)
+            )
             # the fields just changed, and so did the index digests the components recorded
             self.release.modified = True
             self.release.save()
@@ -131,7 +139,7 @@ class RepoRW(Repo):
     def remove_pkg(self, fields_patterns: dict[str, re.Pattern[str]]) -> bool:
         """Drop packages matching ``fields_patterns`` from the indices and delete their payloads.
 
-        Several arch indices list one `all` payload, so each payload is deleted once, and only
+        Several arch indices may list one `all` payload, so each payload is deleted once, and only
         when no index of the own dist still lists it, loaded or not; a flat layout consults only
         its loaded ones. A payload another dist sharing the root lists is kept, and so is every
         payload while another dist's claims are unknown. A path that is an index, a root Release
@@ -272,17 +280,18 @@ class RepoRW(Repo):
         """Get the repository architectures a binary package can be inserted into.
 
         A mirrored `Sources` index is read-only, so `source` never receives a `.deb`
-        -> [VALIDATION.md](VALIDATION.md#sources-stanzas). The empty arch names no
+        -> [VALIDATION.md](VALIDATION.md#sources-stanzas). An `all` package goes to the index
+        of each other architecture, never to `binary-all`. The empty arch names no
         `binary-<arch>/` directory, so only a flat repo inserts under it
         -> [VALIDATION.md](VALIDATION.md#architectures).
 
         Returns:
-            The repository architectures without the source one.
+            The repository architectures without `source` and `all`.
         """
         return [
             arch
             for arch in self.get_archs()
-            if arch != SOURCE_ARCH and (arch or self.params.is_flat)
+            if arch not in (SOURCE_ARCH, ARCH_ANY) and (arch or self.params.is_flat)
         ]
 
     def _component_for_insert(self, component_name: str) -> Component:

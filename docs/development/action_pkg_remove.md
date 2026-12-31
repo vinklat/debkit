@@ -8,7 +8,8 @@ inside one transaction. Rules are owned by [STYLE.md](../../STYLE.md#layers) (ac
 [VALIDATION.md](../../VALIDATION.md#package-pattern-matching) (pattern rules),
 [VALIDATION.md](../../VALIDATION.md#field-names) (field names compared),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which index files load),
-[VALIDATION.md](../../VALIDATION.md#repository-index-paths) (index forms a save writes),
+[VALIDATION.md](../../VALIDATION.md#architectures) (which architectures load, `binary-all`
+included), [VALIDATION.md](../../VALIDATION.md#repository-index-paths) (index forms a save writes),
 [VALIDATION.md](../../VALIDATION.md#index-selection) (which payloads are deleted),
 [VALIDATION.md](../../VALIDATION.md#filename-safety) (which file names are payloads),
 [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics) (no-match semantics),
@@ -41,13 +42,15 @@ is in [examples.md](../guides/examples.md#remove-packages).
 - The argument parser turns `--pkg-pattern` into compiled regexes, so a malformed pattern exits 2
   before the target is read → [VALIDATION.md](../../VALIDATION.md#package-pattern-matching).
 - `Packages.remove` only drops matching entries from its in-memory index and returns their
-  filenames; `RepoRW.remove_pkg` deletes each payload once, since an `Architecture: all` package is
-  listed by every binary arch index, and only when no index `remove` consults still lists it →
+  filenames; `RepoRW.remove_pkg` deletes each payload once, since several binary indices may list
+  one `Architecture: all` package, and only when no index `remove` consults still lists it →
   [VALIDATION.md](../../VALIDATION.md#index-selection). The rewritten indices reach storage only
   through `target.save()`, and only when the diff is non-empty.
 - `target.save()` leaves no root Release entry describing the old content of an index it changed: it
   may refresh or unlist the entry of a form it does not write, and an unlisted file stays in storage
   → [VALIDATION.md](../../VALIDATION.md#repository-index-paths).
+- `Repo.load()` also loads the `binary-all` index of a component where apt reads it, so a match is
+  dropped from it too → [VALIDATION.md](../../VALIDATION.md#architectures).
 - The target URL may name fewer components than the Release lists, and `Architectures` fewer
   architectures. When no loaded index of a componented layout still lists a dropped payload,
   `RepoRW._unloaded_payloads()` loads every index storage holds that the first load left out or
@@ -82,13 +85,13 @@ per-arch `Release` untouched, with and without digest verification, one that lea
 of the old index, and one discarded because an unselected component does not load;
 `tests/test_packages.py` covers `Packages.remove()`, a pattern key in any case, and its
 filename-safety check; `tests/test_repo_rw.py` removes an `all` payload from a real `StorageFS`,
-keeps a payload another loaded or unloaded index still lists, one another dist lists, an index a
-flat stanza names, and a file a stanza names that is no package, deletes a package a flat `Release`
-lists too, deletes nothing while a held index does not load, and lists no storage in a flat layout;
-`tests/test_action.py` covers that only a target opened with a `GnuPG` follows redirects, the note
-`recorded_write` leaves for each transaction outcome, and the `Transaction closed.` log;
-`tests/test_cli_main.py` covers the dispatch without `create_path`, how the CLI reports the notes
-and the Lock group a lock timeout exits through →
+drops a package from a `binary-all` index, keeps a payload another loaded or unloaded index still
+lists, one another dist lists, an index a flat stanza names, and a file a stanza names that is no
+package, deletes a package a flat `Release` lists too, deletes nothing while a held index does not
+load, and lists no storage in a flat layout; `tests/test_action.py` covers that only a target opened
+with a `GnuPG` follows redirects, the note `recorded_write` leaves for each transaction outcome, and
+the `Transaction closed.` log; `tests/test_cli_main.py` covers the dispatch without `create_path`,
+how the CLI reports the notes and the Lock group a lock timeout exits through →
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
 [TESTING.md](../../TESTING.md#required-coverage).
 
@@ -98,6 +101,7 @@ and the Lock group a lock timeout exits through →
   [VALIDATION.md](../../VALIDATION.md#package-pattern-matching),
   [VALIDATION.md](../../VALIDATION.md#field-names),
   [VALIDATION.md](../../VALIDATION.md#index-loading),
+  [VALIDATION.md](../../VALIDATION.md#architectures),
   [VALIDATION.md](../../VALIDATION.md#repository-index-paths),
   [VALIDATION.md](../../VALIDATION.md#index-selection),
   [VALIDATION.md](../../VALIDATION.md#filename-safety),

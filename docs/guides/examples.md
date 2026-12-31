@@ -171,13 +171,13 @@ debkit remove
 ```
 
 Every package matching all regex patterns is removed from each component the target URL names, in
-every binary architecture the target's `Release` names; in a flat repository, whose URL names no
-component, it is removed from the one package index. Other indices are not changed. In a repository
-with components, a file one of them still lists is kept, and one that cannot be read can stop the
-removal before anything is deleted → [VALIDATION.md](../../VALIDATION.md#index-selection). A
-mirrored `Sources` index is read-only, so a matching source package is kept and logged →
-[VALIDATION.md](../../VALIDATION.md#sources-stanzas). Pattern rules →
-[VALIDATION.md](../../VALIDATION.md#package-pattern-matching).
+every binary architecture the target's `Release` names, and in its `binary-all` index where apt
+reads it; in a flat repository, whose URL names no component, it is removed from the one package
+index. Other indices are not changed. In a repository with components, a file one of them still
+lists is kept, and one that cannot be read can stop the removal before anything is deleted →
+[VALIDATION.md](../../VALIDATION.md#index-selection). A mirrored `Sources` index is read-only, so a
+matching source package is kept and logged → [VALIDATION.md](../../VALIDATION.md#sources-stanzas).
+Pattern rules → [VALIDATION.md](../../VALIDATION.md#package-pattern-matching).
 
 ## Mirror a repository
 
@@ -260,9 +260,15 @@ Source packages are mirrored only when you select the `source` architecture, whi
 debkit sync --architectures amd64,arm64,source
 ```
 
-Without it the source indices are skipped, like any unselected architecture. Selecting `source`
-against a repository that publishes none fails the run, as an unavailable architecture does →
-[VALIDATION.md](../../VALIDATION.md#index-loading). A sync with `source` selected also fails when
+Select `all` only for a repository that declares no other binary architecture. Elsewhere, where apt
+reads a separate `binary-all` index, as in packages.microsoft.com, a sync copies the packages it
+lists too → [VALIDATION.md](../../VALIDATION.md#architectures). Do not exclude that index with
+`--indices-exclude`: apt looks for it in your mirror too, and without it there `check --fix` deletes
+the packages only it lists → [VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
+
+Without `source` the source indices are skipped, like any unselected architecture. Selecting
+`source` against a repository that publishes none fails the run, as an unavailable architecture does
+→ [VALIDATION.md](../../VALIDATION.md#index-loading). A sync with `source` selected also fails when
 the repository keeps its source packages under its own `dists/<dist>/` →
 [VALIDATION.md](../../VALIDATION.md#filename-safety). `insert` does not accept source packages →
 [ROADMAP.md](../../ROADMAP.md#features).

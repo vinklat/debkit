@@ -28,7 +28,14 @@ from debkit.repo.index_selection import (
     ends_in_index_dir,
     parse_listed_index,
 )
-from debkit.repo.params import ARCH_ANY, FLAT_COMPONENT, is_safe_name, is_valid_arch
+from debkit.repo.params import (
+    ARCH_ANY,
+    BINARY_INDEX_NAME,
+    FLAT_COMPONENT,
+    SOURCE_ARCH,
+    is_safe_name,
+    is_valid_arch,
+)
 from debkit.repo.stanza import FieldMap, fold_name, parse_stanza
 
 if TYPE_CHECKING:
@@ -832,6 +839,22 @@ class RootRelease(Release):
                 listed_archs.append(listed.arch)
         return ReleaseTokens(None, *_arch_tokens(listed_archs))
 
+    def reads_arch_all(self) -> bool:
+        """Report whether apt reads the `binary-all` indices of this Release.
+
+        `No-Support-for-Architecture-all: Packages` says every binary index lists the `all`
+        packages too, as Debian's do. apt takes a Release without an `Architectures` token to
+        support every architecture, and never reads the singular `Architecture`
+        -> [VALIDATION.md](VALIDATION.md#architectures).
+
+        Returns:
+            True when `Architectures` lists `all` or has no token, and that field does not name
+            `Packages`.
+        """
+        declared = self.fields.get("Architectures", "").split()
+        unsupported = self.fields.get("No-Support-for-Architecture-all", "").split()
+        return (not declared or ARCH_ANY in declared) and BINARY_INDEX_NAME not in unsupported
+
     def merge_components(self, names: Iterable[str]) -> None:
         """Append `names` to the raw `Components` field, keeping every token already listed.
 
@@ -849,6 +872,25 @@ class RootRelease(Release):
         """
         listed = self.fields.get("Components", "").split()
         self.fields["Components"] = " ".join(dict.fromkeys([*listed, *names]))
+
+    def merge_architectures(self, names: Iterable[str]) -> None:
+        """Append `names` to the field that declares the architectures, keeping every token.
+
+        That is `Architectures` with a token, else a singular `Architecture` that keeps one. A
+        Release without either is left so: apt then reads every listed index, and a first token
+        would hide the others -> [VALIDATION.md](VALIDATION.md#repository-index-paths).
+
+        Args:
+            names: The architecture names to list, under the token rule.
+        """
+        declared = self.arch_tokens()
+        if declared.field is None:
+            return
+        listed = self.fields[declared.field].split()
+        missing = [name for name in dict.fromkeys(names) if name not in listed]
+        # with nothing to add, a wrapped field keeps its lines
+        if missing and (declared.kept or (declared.field == "Architectures" and listed)):
+            self.fields[declared.field] = " ".join([*listed, *missing])
 
     @property
     def signature_mode(self) -> SignatureMode:
@@ -1210,8 +1252,9 @@ def select_from_release(release: RootRelease, params: RepoParams) -> ReleaseSele
 
     The source string's components win, else the Release `Components` field, else the flat slot.
     The `--architectures` selection wins; without one the Release tokens decide. A Release whose
-    `Architectures` field keeps no token selects none; one without it selects the empty arch of a
-    flat repo, or the binary architectures a componented one lists indices for
+    `Architectures` field keeps no token but `source` also selects `all` when it lists it, so a
+    repository of `all` packages alone does not read as empty; one without the field selects the
+    empty arch of a flat repo, or the binary architectures a componented one lists indices for
     -> [VALIDATION.md](VALIDATION.md#architectures).
 
     Args:
@@ -1229,6 +1272,9 @@ def select_from_release(release: RootRelease, params: RepoParams) -> ReleaseSele
         archs = list(params.archs)
     elif declared.kept or declared.field == "Architectures":
         archs = list(declared.kept)
+        declares_all = ARCH_ANY in release.fields.get("Architectures", "").split()
+        if declares_all and set(archs) <= {SOURCE_ARCH}:
+            archs.append(ARCH_ANY)
     elif params.is_flat:
         archs = [""]
     else:

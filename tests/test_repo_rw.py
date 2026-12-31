@@ -905,6 +905,56 @@ def test_load_unloaded_of_a_new_repository_reads_and_logs_nothing(
     assert caplog.messages == []
 
 
+def _write_binary_all(root: Path, index: bytes | None = None) -> tuple[Path, str]:
+    """Write a dist whose `binary-all` index, which apt reads, alone lists `data`.
+
+    `index` replaces the bytes of that index; the Release records whatever is written."""
+    payload = "pool/main/d/data/data_1_all.deb"
+    key = "main/binary-all/Packages.gz"
+    stanza = f"Package: data\nVersion: 1\nArchitecture: all\nFilename: {payload}\nSize: 4\n"
+    listing = gzip.compress(stanza.encode(), mtime=0)
+    write_dist(root, indices={key: listing if index is None else index})
+    release = root / "dists/bookworm/Release"
+    release.write_text(
+        release.read_text().replace("Architectures: amd64\n", "Architectures: amd64 all\n")
+    )
+    (root / payload).parent.mkdir(parents=True)
+    (root / payload).write_bytes(b"data")
+    return root / "dists/bookworm" / key, payload
+
+
+def _binary_all_repo(root: Path) -> RepoRW:
+    params = RepoParams("bookworm", ["main"], verify_gpg=False)
+    repo = RepoRW(StorageFS(str(root)), params)
+    repo.load()
+    return repo
+
+
+@pytest.mark.parametrize("mode", [IndexLoad.WRITABLE, IndexLoad.PURGE])
+def test_load_refuses_an_unreadable_binary_all_index_apt_reads(
+    tmp_path: Path, mode: IndexLoad
+) -> None:
+    """Skipped, its packages would read as orphans, which `check --fix` deletes."""
+    _write_binary_all(tmp_path, b"not gzip")
+    repo = RepoRW(
+        StorageFS(str(tmp_path)), RepoParams("bookworm", ["main"], ["amd64"], verify_gpg=False)
+    )
+
+    with pytest.raises(ComponentException, match="'all'.*Cannot decode indices"):
+        repo.load(mode)
+
+
+def test_remove_drops_a_package_from_the_binary_all_index_and_deletes_it(tmp_path: Path) -> None:
+    _, payload = _write_binary_all(tmp_path)
+    repo = _binary_all_repo(tmp_path)
+
+    assert repo.remove_pkg({"Package": re.compile("data")}) is True
+    repo.save()
+
+    assert not (tmp_path / payload).exists()
+    assert _binary_all_repo(tmp_path).components["main"].packages["all"].packages == {}
+
+
 def _flat_packages(root: Path) -> list[str]:
     return re.findall(r"^Package: (\S+)$", (root / "Packages").read_text(), re.MULTILINE)
 
@@ -1875,14 +1925,25 @@ def test_binary_archs_reads_the_release_setup_just_wrote() -> None:
         (["source"], False, []),
         ([""], False, []),
         ([""], True, [""]),
+        (["amd64", "all"], False, ["amd64"]),
+        (["all"], False, []),
+        (["all"], True, []),
     ],
-    ids=["source-dropped", "source-only", "empty-arch-componented", "empty-arch-flat"],
+    ids=[
+        "source-dropped",
+        "source-only",
+        "empty-arch-componented",
+        "empty-arch-flat",
+        "all-dropped",
+        "all-only",
+        "all-only-flat",
+    ],
 )
-def test_binary_archs_drops_the_source_arch_and_a_componented_empty_one(
+def test_binary_archs_drops_source_all_and_a_componented_empty_arch(
     archs: list[str], flat: bool, expected: list[str]
 ) -> None:
-    """A mirrored `Sources` index is read-only, and the empty arch names no `binary-<arch>/`
-    directory, so only a flat repo inserts under it."""
+    """A mirrored `Sources` index is read-only, an insert never writes `binary-all`, and the empty
+    arch names no `binary-<arch>/` directory, so only a flat repo inserts under it."""
     params = make_params(flat=flat)
     params.archs = archs
     repo = RepoRW(make_storage_mock(), params)

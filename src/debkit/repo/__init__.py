@@ -19,7 +19,7 @@ from debkit.repo.index_selection import ComponentNames, IndexSelection
 from debkit.repo.log_cap import CappedLines
 from debkit.repo.package import PackageException
 from debkit.repo.packages import diff_packages
-from debkit.repo.params import RepoParams, is_package_file
+from debkit.repo.params import ARCH_ANY, SOURCE_ARCH, RepoParams, is_package_file
 from debkit.repo.release import (
     ROOT_RELEASE_KEYS,
     DroppedToken,
@@ -245,6 +245,28 @@ class Repo:
                     ", ".join(quote_brief(arch) for arch in selection.archs),
                 )
 
+    def _component_archs(self, component: Component, archs: list[str]) -> list[str]:
+        """Add `all` to the architectures one component loads, where apt reads its index too.
+
+        Added per component, since the root Release may list the index for only some; `insert`
+        never targets it -> `RepoRW.binary_archs`, [VALIDATION.md](VALIDATION.md#architectures).
+
+        Args:
+            component: The component to load.
+            archs: The selected architectures.
+
+        Returns:
+            The architectures whose indices the component loads.
+        """
+        reads_all = (
+            not self.params.is_flat
+            and ARCH_ANY not in archs
+            and any(arch != SOURCE_ARCH for arch in archs)
+            and self.release.reads_arch_all()
+            and component.lists_index(ARCH_ANY)
+        )
+        return [*archs, ARCH_ANY] if reads_all else archs
+
     def load(self, mode: IndexLoad = IndexLoad.WRITABLE) -> None:
         """Load Debian repository.
 
@@ -280,7 +302,7 @@ class Repo:
         # every target index and payload away -> [VALIDATION.md](VALIDATION.md#architectures)
         if mode is IndexLoad.STRICT and not archs:
             raise RepoReadException(
-                "Release selects no architecture: it declares none and lists no index."
+                "Release selects no architecture; name the architectures to load."
             )
 
         # a reload replaces the components: one the new Release drops must not survive
@@ -289,7 +311,7 @@ class Repo:
         for component_name in selection.components:
             component = Component(self.storage, self.params, self.release, component_name)
 
-            pkgs_total += component.load(archs, mode)
+            pkgs_total += component.load(self._component_archs(component, archs), mode)
 
             self.components[component_name] = component
 
@@ -343,8 +365,8 @@ class Repo:
     def get_packages(self) -> Generator[Package]:
         """Get every package of the repository, each payload once.
 
-        A flat layout shares one index across its arch slots, and an `all` package sits in
-        every binary index of its component, so a payload is yielded for its first slot only.
+        A flat layout shares one index across its arch slots, and several binary indices of a
+        component may list one `all` package, so a payload is yielded for its first slot only.
 
         Yields:
             The package.

@@ -9,6 +9,7 @@ together. Rules are owned by [STYLE.md](../../STYLE.md#layers) (action layer),
 [VALIDATION.md](../../VALIDATION.md#filename-safety) (upload names),
 [VALIDATION.md](../../VALIDATION.md#field-names) (control and `.changes` field names),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which index files load),
+[VALIDATION.md](../../VALIDATION.md#architectures) (which architectures a package goes to),
 [VALIDATION.md](../../VALIDATION.md#repository-index-paths) (index forms a save writes),
 [CRYPTO.md](../../CRYPTO.md#verification-failures) (`.changes` and payload digests),
 [VALIDATION.md](../../VALIDATION.md#object-sizes) (payload size caps),
@@ -69,6 +70,9 @@ is in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
 - `target.save()` leaves no root Release entry describing the old content of an index it changed: it
   may refresh or unlist the entry of a form it does not write, and an unlisted file stays in storage
   → [VALIDATION.md](../../VALIDATION.md#repository-index-paths).
+- `target.save()` adds an architecture the package brought to the ones the root Release declares, so
+  the commands that take theirs from it, as `list` and `remove`, read its index; a Release that
+  declares none is left so → [VALIDATION.md](../../VALIDATION.md#repository-index-paths).
 - An index the package goes to that the root Release lists and the target's load left out is loaded
   before the transfer, and joins the diff's snapshot, so the packages it already lists are kept and
   not reported as inserted; a held one that does not load discards the transaction. One that is
@@ -108,7 +112,9 @@ one at that size, and leaves an unchecked `.changes` or a bare `.deb` uncapped;
 `tests/test_action_pkg.py` leaves an unlisted per-arch `Release` untouched and replaces one when the
 insert starts the arch's index, and leaves no Release entry of the old index;
 `tests/test_action_pkg.py` keeps the packages of an index the load left out, componented and flat,
-starts a missing one, and stops on one that does not load; `tests/test_repo_rw.py` covers
+starts a missing one, and stops on one that does not load; `tests/test_action_pkg.py` also declares
+a new architecture, leaves an empty `Architectures` alone, and leaves `binary-all` unchanged, and
+`tests/test_release.py` covers which field takes the architecture; `tests/test_repo_rw.py` covers
 `load_unloaded` alone, its refusals and a new repository included; `tests/test_debfile.py` covers
 the capped whole-file read of a backend that cannot seek; `tests/test_repo_rw.py` covers
 `transfer_from` forwarding the cap; `tests/test_action_pkg.py` covers that the target follows
@@ -125,6 +131,7 @@ exits through → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required
   [VALIDATION.md](../../VALIDATION.md#filename-safety),
   [VALIDATION.md](../../VALIDATION.md#field-names),
   [VALIDATION.md](../../VALIDATION.md#index-loading),
+  [VALIDATION.md](../../VALIDATION.md#architectures),
   [VALIDATION.md](../../VALIDATION.md#repository-index-paths),
   [CRYPTO.md](../../CRYPTO.md#verification-failures),
   [VALIDATION.md](../../VALIDATION.md#object-sizes),

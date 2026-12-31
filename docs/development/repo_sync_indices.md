@@ -5,7 +5,8 @@ and a `check` expects, and why that set is now read from the signed root `Releas
 rebuilt by name. Rules are owned by [CONFIG.md](../../CONFIG.md#sync) (flags),
 [VALIDATION.md](../../VALIDATION.md#repository-index-paths) (index paths),
 [VALIDATION.md](../../VALIDATION.md#index-selection) (selection and skip rules),
-[VALIDATION.md](../../VALIDATION.md#index-loading) (which listed files load),
+[VALIDATION.md](../../VALIDATION.md#architectures) (which architectures load, `binary-all`
+included), [VALIDATION.md](../../VALIDATION.md#index-loading) (which listed files load),
 [VALIDATION.md](../../VALIDATION.md#field-names) (index field names),
 [VALIDATION.md](../../VALIDATION.md#index-exclude-globs) (exclude globs),
 [VALIDATION.md](../../VALIDATION.md#filename-safety) (unsafe listed paths dropped, payload file
@@ -114,10 +115,15 @@ filtered by selection rules and by what the source actually publishes.
   set plus the kept root Release tokens (`ReleaseSelection.declared.kept`), from the one selection
   `Repo._get_indices()` takes through `Repo._select()`, which logs its dropped tokens once per
   repository → [STYLE.md](../../STYLE.md#logging). A name part that merely looks like one, such as
-  `dep11/icons-64x64.tar.gz`, is left alone, and `all` is always selected. Where several known
-  architectures end at one token the longest owns it, so selecting `kfreebsd-amd64` keeps its
-  indices even while plain `amd64` is unselected →
+  `dep11/icons-64x64.tar.gz`, is left alone, and an `all` token never counts as unselected. Where
+  several known architectures end at one token the longest owns it, so selecting `kfreebsd-amd64`
+  keeps its indices even while plain `amd64` is unselected →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
+- `all` passes the selection without being a selected architecture, unless `--architectures` names
+  it or, when that flag selects nothing, `Architectures` lists `all` and nothing else but `source`.
+  `Repo.load()` adds it to the architectures of a component whose `binary-all` index apt reads, so
+  its packages join the package set, while `insert`, whose targets `RepoRW.binary_archs()` names,
+  never writes that index → [VALIDATION.md](../../VALIDATION.md#architectures).
 - A Release token such as `x86_64` fails the token rule, so it is never a known architecture and the
   token match cannot see `binary-x86_64/`. Before, its indices were mirrored whatever
   `--architectures` selected, and one that did not match its Release failed the sync. The directory
@@ -248,8 +254,10 @@ that leave a file alone that is no package, and `tests/test_action_sync.py` the 
 a file, unrelated files, and neighbours, the one that deletes a parsed index with its payloads, the
 one that deletes a stale index, the ones that keep or delete a dropped payload an unselected index
 lists, `--indices-only`, and the orphans only `check --fix` purges; `tests/test_repo_rw.py` covers
-which payloads `kept_payloads` returns, past an index that does not load →
-[TESTING.md](../../TESTING.md#required-coverage).
+which payloads `kept_payloads` returns, past an index that does not load; `tests/test_release.py`
+covers when apt reads `binary-all`, `tests/test_repo.py` which components load it and when `all` is
+selected alone, and `tests/test_action_sync.py` the syncs that copy, delete, or leave out the
+packages only it lists → [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 
@@ -257,6 +265,7 @@ which payloads `kept_payloads` returns, past an index that does not load →
   [VALIDATION.md](../../VALIDATION.md#repository-index-paths),
   [VALIDATION.md](../../VALIDATION.md#filename-safety),
   [VALIDATION.md](../../VALIDATION.md#index-selection),
+  [VALIDATION.md](../../VALIDATION.md#architectures),
   [VALIDATION.md](../../VALIDATION.md#index-loading),
   [VALIDATION.md](../../VALIDATION.md#field-names),
   [VALIDATION.md](../../VALIDATION.md#index-exclude-globs),

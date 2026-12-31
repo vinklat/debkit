@@ -1555,11 +1555,71 @@ def test_listed_arch_tokens_reads_selected_components_and_drops_bad_dirs() -> No
     )
 
 
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({"Architectures": "amd64 all"}, True),
+        ({"Architectures": "amd64"}, False),
+        ({"Architectures": ""}, True),
+        ({"Architecture": "amd64"}, True),
+        ({}, True),
+        ({"No-Support-for-Architecture-all": "Packages"}, False),
+        ({"Architectures": "all amd64", "No-Support-for-Architecture-all": "Packages"}, False),
+        ({"Architectures": "all amd64", "no-support-for-architecture-all": "Packages"}, False),
+        ({"Architectures": "all", "No-Support-for-Architecture-all": "Contents Packages"}, False),
+        ({"Architectures": "all", "No-Support-for-Architecture-all": "Contents"}, True),
+    ],
+)
+def test_reads_arch_all_follows_the_condition_of_apt(
+    fields: dict[str, str], expected: bool
+) -> None:
+    """-> VALIDATION.md#architectures."""
+    assert _dated(fields).reads_arch_all() is expected
+
+
 def test_merge_components_keeps_every_raw_token_and_appends_new_names() -> None:
     """A dropped or unselected token survives the save → VALIDATION.md#repository-index-paths."""
     release = _dated({"Components": "main ../bad contrib"})
     release.merge_components(["contrib", "extra", "main"])
     assert release.fields["Components"] == "main ../bad contrib extra"
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({"Architectures": "amd64 Bad! all"}, {"Architectures": "amd64 Bad! all riscv64"}),
+        ({"Architectures": "all"}, {"Architectures": "all amd64 riscv64"}),
+        ({"Architectures": ""}, {"Architectures": ""}),
+        ({"Architectures": "Bad!"}, {"Architectures": "Bad! amd64 riscv64"}),
+        ({"Architecture": "amd64"}, {"Architecture": "amd64 riscv64"}),
+        (
+            {"Architectures": "amd64", "Architecture": "arm64"},
+            {"Architectures": "amd64 riscv64", "Architecture": "arm64"},
+        ),
+        ({"Architecture": "Bad!"}, {"Architecture": "Bad!"}),
+        ({}, {}),
+        ({"Architectures": "amd64\n riscv64"}, {"Architectures": "amd64\n riscv64"}),
+    ],
+    ids=[
+        "appended",
+        "all-only",
+        "empty",
+        "malformed",
+        "singular",
+        "both",
+        "singular-unused",
+        "no-field",
+        "wrapped-nothing-to-add",
+    ],
+)
+def test_merge_architectures_extends_only_the_field_that_selects(
+    fields: dict[str, str], expected: dict[str, str]
+) -> None:
+    """apt reads every index where none is declared, so a first token would hide the others."""
+    release = _dated(fields)
+    before = dict(release.fields)
+    release.merge_architectures(["amd64", "riscv64"])
+    assert dict(release.fields) == before | expected
 
 
 @pytest.mark.parametrize(
