@@ -1797,14 +1797,23 @@ def test_sync_with_indices_only_deletes_dropped_indices_and_no_payload(
     assert "Shared root" not in caplog.text
 
 
-@pytest.mark.parametrize("indices_only", [False, True], ids=["full", "indices-only"])
+@pytest.mark.parametrize(
+    ("indices_only", "old", "after_plain"),
+    [
+        (False, b"old one", b"rebuilt"),
+        (True, b"old one", b"old one"),
+        (True, b"old build", b"rebuilt"),
+    ],
+    ids=["full", "indices-only-same-size", "indices-only-other-size"],
+)
 def test_sync_leaves_a_payload_whose_replacement_an_indices_only_sync_skipped(
-    tmp_path: Path, indices_only: bool
+    tmp_path: Path, indices_only: bool, old: bytes, after_plain: bytes
 ) -> None:
-    """The indices then record the new digests, so only `--verify-existing` finds the old bytes."""
+    """The indices then record the new digests, so a plain sync finds the old bytes only by their
+    size, and `--verify-existing` alone finds those of the same size."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     path = f"{_PREFIX}/{_OWN_TREE_DEB}"
-    for base, date, data in ((tgt, _OLDER, b"old build"), (src, _NEWER, b"rebuilt")):
+    for base, date, data in ((tgt, _OLDER, old), (src, _NEWER, b"rebuilt")):
         index_key, stanza = _packages_naming(path, data)
         index = gzip.compress(stanza, mtime=0)
         write_dist(base, date=date, detached_signature=True, indices={index_key: index})
@@ -1814,8 +1823,10 @@ def test_sync_leaves_a_payload_whose_replacement_an_indices_only_sync_skipped(
     verifying.verify_existing = True
 
     first.sync()
+    assert (tgt / path).read_bytes() == (old if indices_only else b"rebuilt")
+
     plain.sync()
-    assert (tgt / path).read_bytes() == (b"old build" if indices_only else b"rebuilt")
+    assert (tgt / path).read_bytes() == after_plain
 
     verifying.sync()
     assert (tgt / path).read_bytes() == b"rebuilt"
@@ -1894,6 +1905,57 @@ def test_sync_refuses_to_overwrite_a_payload_another_dist_pins(
     assert pinned.read_bytes() == b"local rebuild 3"
     assert own_release.read_bytes() == release_before
     assert (tmp_path / "tgt" / "pool/main/f/foo/foo_2_amd64.deb").exists()
+
+
+def test_sync_replaces_a_held_payload_whose_size_contradicts_the_indices(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Regression (#52): current indices left the package diff empty, so every sync kept the old
+    payload under the same `Filename` and exited 0, while apt refused it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    for base in (src, tgt):
+        _write_tree(base, _NEWER, "3")
+    path = payload_path("foo", "3")
+    (tgt / path).write_bytes(b"an older build")
+    repairing, settled = (_RecordingFS(str(src)) for _ in range(2))
+
+    with caplog.at_level(logging.WARNING):
+        _fs_action(repairing, tgt).sync()
+
+    assert repairing.transferred == [path]
+    assert (tgt / path).read_bytes() == trees.payload_bytes("3")
+    assert f"'{path}' has another size in target repo. It will be copied again." in caplog.messages
+
+    _fs_action(settled, tgt).sync()
+    assert settled.transferred == []
+
+
+@pytest.mark.parametrize(
+    ("damage", "cause"),
+    [(lambda base: None, "records other bytes"), (_corrupt_index, "did not load")],
+    ids=["pins-other-bytes", "does-not-load"],
+)
+def test_sync_refuses_to_replace_a_payload_of_another_size_another_dist_pins(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    damage: Callable[[Path], None],
+    cause: str,
+) -> None:
+    """The own indices are current, so only the size (#52) puts the payload in the plan."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    for base in (src, tgt):
+        _write_tree(base, _NEWER, "3")
+    with monkeypatch.context() as m:
+        m.setattr(trees, "payload_bytes", lambda version: f"local rebuild {version}".encode())
+        _write_other_dist(tgt, "bullseye", {"foo": "3"})
+    damage(tgt)
+    source = _RecordingFS(str(src))
+
+    with pytest.raises(RepoSyncException, match=cause):
+        _fs_action(source, tgt).sync()
+
+    assert source.transferred == []
+    assert (tgt / payload_path("foo", "3")).read_bytes() == b"local rebuild 3"
 
 
 def test_sync_overwrites_a_held_payload_another_dist_records_alike(tmp_path: Path) -> None:

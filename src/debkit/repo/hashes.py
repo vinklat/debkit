@@ -19,6 +19,7 @@ __all__ = [
     "CHECKSUM_FIELDS",
     "ChecksumException",
     "HexDigests",
+    "contradicts_size",
     "has_sha",
     "largest_recorded_size",
     "parse_hash_block",
@@ -92,6 +93,21 @@ def largest_recorded_size(records: Iterable[Mapping[str, str]]) -> int | None:
             return None
         largest = size if largest is None else max(largest, size)
     return largest
+
+
+def contradicts_size(records: Iterable[Mapping[str, str]], size: int) -> bool:
+    """Report whether a size alone shows that no record verifies an object.
+
+    Args:
+        records: Each record listing the object, with its digests and `Size`.
+        size: The size of the object in bytes.
+
+    Returns:
+        True when every record names another size; False when no record lists the object, or one
+        lists no well-formed size and so may still verify it.
+    """
+    sizes = {parse_size(record.get("Size", "")) for record in records}
+    return bool(sizes) and None not in sizes and size not in sizes
 
 
 def parse_hash_block(text: str) -> list[tuple[str, str, str]]:

@@ -191,16 +191,20 @@ def make_storage_mock(
     *,
     list_result: list[str] | None = None,
     list_raises: BaseException | None = None,
+    sizes: dict[str, int] | None = None,
     storage_type: StorageType = StorageType.fs,
     transfer_digests: dict[str, str] | None = None,
 ) -> MagicMock:
     """Build a MagicMock spec'd to Storage with sensible defaults.
 
     Args:
-        list_result: Value returned by `.list()` when not raising.
-        list_raises: Exception raised from `.list()` (e.g. a
+        list_result: Value returned by `.list()` when not raising; `.list_sizes()` returns the
+            same paths.
+        list_raises: Exception raised from `.list()` and `.list_sizes()` (e.g. a
             `StorageNotSupportedException` to emulate `StorageHTTP`). Mutually
             exclusive with `list_result`.
+        sizes: Path -> the size `.list_sizes()` gives it, where it is not 1, the default `Size`
+            of `make_package`.
         storage_type: Returned by `.get_type()`. Must be a real
             `StorageType` member because production code uses `is` comparison.
         transfer_digests: Returned by `.transfer()`.
@@ -208,8 +212,10 @@ def make_storage_mock(
     mock = MagicMock(spec=Storage)
     if list_raises is not None:
         mock.list.side_effect = list_raises
+        mock.list_sizes.side_effect = list_raises
     else:
         mock.list.return_value = list_result if list_result is not None else []
+        mock.list_sizes.return_value = dict.fromkeys(mock.list.return_value, 1) | (sizes or {})
     mock.exists.return_value = True
     # `metrics` is set per instance, so the class spec lacks it
     mock.metrics = StorageMetrics()

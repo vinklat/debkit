@@ -657,6 +657,19 @@ class RepoRW(Repo):
         except StorageNotSupportedException:
             return None
 
+    def held_sizes(self) -> dict[str, int] | None:
+        """List the paths this repository's storage holds, each with its size.
+
+        Costs a `stat` per file on `fs://`, so a caller that needs no size uses `held_paths`.
+
+        Returns:
+            Every listed path -> its size in bytes, or None when the storage cannot list.
+        """
+        try:
+            return self.storage.list_sizes()
+        except StorageNotSupportedException:
+            return None
+
     def delete(self, file: str) -> None:
         """Delete `file` from this repository's storage, logging it.
 

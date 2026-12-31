@@ -430,9 +430,13 @@ repository's owner, since one of the files may have been changed after signing.
 Checks every existing target package before syncing and fixes corrupted files →
 [CRYPTO.md](../../CRYPTO.md#verification-failures). This reads every package, so it is far more data
 intensive than a plain sync. With `--indices-only` it reports corrupted files and leaves them in
-place. After a `sync --indices-only`, run it once in place of the next plain `sync`: that one does
-not replace a package whose content the source changed under the same file name, and apt refuses the
-old copy → [VALIDATION.md](../../VALIDATION.md#index-selection).
+place.
+
+A plain `sync` already replaces a package whose size differs from the one the source's index
+records, with a warning. It does not notice other content of the same size, which apt refuses too.
+So after a `sync --indices-only`, which leaves old copies of packages the source changed under the
+same file name, run it once in place of the next plain `sync` →
+[VALIDATION.md](../../VALIDATION.md#index-selection).
 
 ```bash
 debkit sync --verify-existing

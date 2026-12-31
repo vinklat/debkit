@@ -267,11 +267,26 @@ def test_held_paths_is_none_only_when_the_storage_cannot_list(
     assert RepoRW(storage, make_params()).held_paths() == expected
 
 
-def test_held_paths_propagates_a_programming_not_implemented_error() -> None:
+@pytest.mark.parametrize(
+    ("list_raises", "expected"),
+    [(None, {"pool/a.deb": 7}), (StorageNotSupportedException("list_sizes"), None)],
+    ids=["listed", "unlistable"],
+)
+def test_held_sizes_is_none_only_when_the_storage_cannot_list(
+    list_raises: BaseException | None, expected: dict[str, int] | None
+) -> None:
+    storage = make_storage_mock(sizes={"pool/a.deb": 7}, list_raises=list_raises)
+    assert RepoRW(storage, make_params()).held_sizes() == expected
+
+
+@pytest.mark.parametrize("listing", [RepoRW.held_paths, RepoRW.held_sizes])
+def test_held_listing_propagates_a_programming_not_implemented_error(
+    listing: Callable[[RepoRW], object],
+) -> None:
     """Only txstore's capability stub means "cannot list"; a bare one is a bug, not a listing."""
     storage = make_storage_mock(list_raises=NotImplementedError())
     with pytest.raises(NotImplementedError):
-        RepoRW(storage, make_params()).held_paths()
+        listing(RepoRW(storage, make_params()))
 
 
 def test_remove_pkg_propagates_a_delete_failure() -> None:

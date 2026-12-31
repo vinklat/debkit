@@ -95,7 +95,9 @@ not copied here.
 | Sync index turned payload | A path that turns from a listed index into a payload is kept → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync deletion of indices only | `--indices-only` deletes dropped indices, also beside a dist that does not load → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync skipped payload deletion | A payload whose deletion a sync skipped stays until `check --fix` → [VALIDATION.md](VALIDATION.md#index-selection). |
-| Sync skipped payload replacement | A payload the source changed under the same path keeps its old bytes after `--indices-only` and a plain sync, until `--verify-existing` → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync skipped payload replacement | A payload the source changed under the same path keeps its old bytes after `--indices-only`; a plain sync then replaces one of another size, and only `--verify-existing` one of the same size → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync held payload size | On a real root with current indices, a sync copies a held payload of another size alone, and the next copies nothing; one another dist pins, or beside a dist that does not load, fails the run before any transfer → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync held payload size exemptions | Each case of the held payload size not compared row → [VALIDATION.md](VALIDATION.md#index-selection) copies nothing for the size. |
 | Sync index filters | The component, architecture, invalid-architecture-directory, and exclude-glob filters each drop an entry; the exclude glob reaches a component-discovered index while the root Release files survive it. |
 | Sync source indices | Source indices follow the `source` selection, and an index directory nothing parses is dropped. |
 | Sync index safety | An unsafe Release-listed path is dropped and logged; the source is never listed or probed. |

@@ -96,7 +96,7 @@ Insert takes exactly one of `--changes-filename` and `--deb-filename`; neither o
 | `--architectures` | `DEBKIT_ARCHITECTURES` | `amd64,arm64` | Comma-separated list; `source` selects source packages → [VALIDATION.md](VALIDATION.md#architectures) |
 | `--indices-exclude` | `DEBKIT_INDICES_EXCLUDE` | empty string | Comma-separated globs of Release-listed index paths to skip → [VALIDATION.md](VALIDATION.md#index-exclude-globs) |
 | `--allow-release-rollback` | `DEBKIT_ALLOW_RELEASE_ROLLBACK` | off | Skips the Release freshness checks → [CRYPTO.md](CRYPTO.md#release-freshness) |
-| `--verify-existing` | none | off | Verify target packages before the first pass → [CRYPTO.md](CRYPTO.md#verification-failures) |
+| `--verify-existing` | none | off | Verify target packages before the first pass → [CRYPTO.md](CRYPTO.md#verification-failures); what a sync finds without it → [VALIDATION.md](VALIDATION.md#index-selection) |
 | `--indices-only` | none | off | Sync index objects only, copying no payload; what it deletes → [VALIDATION.md](VALIDATION.md#index-selection); `--verify-existing` then only reports → [CRYPTO.md](CRYPTO.md#verification-failures) |
 
 ## Check
