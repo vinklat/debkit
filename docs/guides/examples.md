@@ -218,9 +218,11 @@ like a Debian one, as `.ipk`, though the mirrored index still lists it →
 `https://` source refuses (HTTP 403 or 410). With `--skip-verify`, wrong content is not noticed and
 is copied.
 
-The sync still fails on any other error, as HTTP 503 or a refusal by an `s3://` source. It also
-fails when the broken file is a `Packages` or `Sources` index it loads, the `Release` beside it, or
-an index the mirror holds an older copy of → [VALIDATION.md](../../VALIDATION.md#index-selection).
+An index the source lists but does not have (HTTP 404) is skipped without a warning. The sync still
+fails on any other error, as HTTP 503 or a refusal by an `s3://` source. It also fails when the
+broken or missing file is an index the mirror holds an older copy of, when a `Packages` or `Sources`
+index it loads is broken, or is missing in every form, or when the `Release` beside it is broken →
+[VALIDATION.md](../../VALIDATION.md#index-selection).
 
 Run it again later first. If a `Contents` or `Translation` file still fails, exclude it by its full
 file name, as `--indices-exclude '*Contents-amd64'`, and keep that glob in later syncs and checks;
