@@ -106,9 +106,8 @@ its Release-listed path rather than a built one.
 Implemented by `IndexSelection.selects()` in `repo/index_selection.py`;
 `RootRelease.component_tokens()` applies the index directory and depth token rules to the
 `Components` field. The sync index set is the Release-listed paths, filtered by these rules, by the
-exclude globs below, and by the unsafe-key and flat index name rules →
-[Filename safety](#filename-safety). Publication is settled per entry by its transfer; the source is
-never probed.
+exclude globs below, and by the index key rules → [Filename safety](#filename-safety). Publication
+is settled per entry by its transfer; the source is never probed.
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |

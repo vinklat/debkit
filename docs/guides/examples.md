@@ -235,8 +235,10 @@ apt cannot use such a mirror, and `check --fix` deletes the packages that index 
 A later `sync` tries a skipped index again only when it has something else to sync →
 [VALIDATION.md](../../VALIDATION.md#index-selection). If the fault was temporary, run your usual
 `debkit sync` first, so the packages are up to date, then run it again with `--indices-only` added.
-Keep the same `--architectures` and `--indices-exclude` both times: without them the defaults apply,
-and the sync can copy or delete other files → [CONFIG.md](../../CONFIG.md#sync).
+If the source changed between the two runs, the mirror can keep old package files →
+[Verify existing packages while syncing](#verify-existing-packages-while-syncing). Keep the same
+`--architectures` and `--indices-exclude` both times: without them the defaults apply, and the sync
+can copy or delete other files → [CONFIG.md](../../CONFIG.md#sync).
 
 Every compression the source publishes is mirrored too, uncompressed forms included →
 [VALIDATION.md](../../VALIDATION.md#index-selection). A glob that names the bare file drops only

@@ -173,17 +173,17 @@ filtered by selection rules and by what the source actually publishes.
   `Components` names it. Heads are remote, so the selection rules limit what they can change →
   [VALIDATION.md](../../VALIDATION.md#index-selection); a head that is a selected component followed
   only by index directories is a known gap → [ROADMAP.md](../../ROADMAP.md#known-deviations).
-- A parsed stanza cannot put a dropped index back. A `Filename` at the storage path of a key the
-  root Release lists is an index whatever names it, unless the key ends like a binary package or, in
-  a flat layout, fails the index name rule below. An index leaves the package set and the rules
-  above settle it alone: otherwise a flat stanza naming an excluded `icons-64x64.tar.gz`, which the
-  file name rule below accepts, would copy that index as an ordinary payload, and `check --fix`
-  would spare it for being a package. A digest block need not list the root Release files, which a
-  flat repository's stanza can name; that file name rule drops those. Before, a sync could delete
-  the `Release` it had just copied. A componented Release reaches no pool object at the storage
-  root, own-tree payloads rest on an assumed suffix rule, and `release_key` returns a path outside
-  the layout as is, so `only_payloads()` also compares the key's storage path: no real payload is
-  dropped → [VALIDATION.md](../../VALIDATION.md#index-selection),
+- A parsed stanza cannot put a dropped index back. Which `Filename` names an index rather than a
+  payload → [VALIDATION.md](../../VALIDATION.md#index-selection). An index leaves the package set
+  and the rules above settle it alone: otherwise a flat stanza naming an excluded
+  `icons-64x64.tar.gz`, which the file name rule below accepts, would copy that index as an ordinary
+  payload, and `check --fix` would spare it for being a package. A digest block need not list the
+  root Release files, which a flat repository's stanza can name; that file name rule drops those.
+  Before, a sync could delete the `Release` it had just copied. A componented Release reaches no
+  pool object at the storage root, own-tree payloads rest on an assumed suffix rule, and
+  `release_key` returns a path outside the layout as is, so `only_payloads()` also compares the
+  key's storage path: no real payload is dropped →
+  [VALIDATION.md](../../VALIDATION.md#index-selection),
   [VALIDATION.md](../../VALIDATION.md#filename-safety).
 - `only_payloads()` reads the same digest block as the index set, the root one. Before, it read the
   per-arch ones too, so a package only such a `Release` listed was neither index nor payload: a sync
