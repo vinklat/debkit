@@ -8,7 +8,8 @@ inside one transaction. Rules are owned by [STYLE.md](../../STYLE.md#layers) (ac
 [VALIDATION.md](../../VALIDATION.md#package-pattern-matching) (pattern rules),
 [VALIDATION.md](../../VALIDATION.md#field-names) (field names compared),
 [VALIDATION.md](../../VALIDATION.md#index-loading) (which index files load),
-[VALIDATION.md](../../VALIDATION.md#repository-index-paths) (index forms a save writes),
+[VALIDATION.md](../../VALIDATION.md#architectures) (which architectures load, `binary-all`
+included), [VALIDATION.md](../../VALIDATION.md#repository-index-paths) (index forms a save writes),
 [VALIDATION.md](../../VALIDATION.md#index-selection) (which payloads are deleted),
 [VALIDATION.md](../../VALIDATION.md#filename-safety) (which file names are payloads),
 [EXCEPTIONS.md](../../EXCEPTIONS.md#orchestration-vs-repo-semantics) (no-match semantics),
@@ -48,6 +49,8 @@ is in [examples.md](../guides/examples.md#remove-packages).
 - `target.save()` leaves no root Release entry describing the old content of an index it changed: it
   may refresh or unlist the entry of a form it does not write, and an unlisted file stays in storage
   → [VALIDATION.md](../../VALIDATION.md#repository-index-paths).
+- `Repo.load()` also loads the `binary-all` index of a component where apt reads it, so a match is
+  dropped from it too → [VALIDATION.md](../../VALIDATION.md#architectures).
 - The target URL may name fewer components than the Release lists, and `Architectures` fewer
   architectures. When no loaded index of a componented layout still lists a dropped payload,
   `RepoRW._unloaded_payloads()` loads every index storage holds that the first load left out or
@@ -98,6 +101,7 @@ how the CLI reports the notes and the Lock group a lock timeout exits through �
   [VALIDATION.md](../../VALIDATION.md#package-pattern-matching),
   [VALIDATION.md](../../VALIDATION.md#field-names),
   [VALIDATION.md](../../VALIDATION.md#index-loading),
+  [VALIDATION.md](../../VALIDATION.md#architectures),
   [VALIDATION.md](../../VALIDATION.md#repository-index-paths),
   [VALIDATION.md](../../VALIDATION.md#index-selection),
   [VALIDATION.md](../../VALIDATION.md#filename-safety),
