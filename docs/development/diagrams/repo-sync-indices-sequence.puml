@@ -30,7 +30,7 @@ opt a held unselected index not dropped yet, which the source's Release lists wi
   Tgt -> TStor: exists(path), get_digests(path)
 end
 
-Src -> Src: _plan_payloads: copy the payloads the package diff or, with\ndigests checked, a flat Release changes, repair missing ones,\ndelete those the diff drops (skipped with --indices-only)
+Src -> Src: _plan_payloads: copy the payloads the package diff or, with\ndigests checked, a root Release changes, repair missing ones,\ndelete those the diff drops (skipped with --indices-only)
 Src -> Tgt: shared_root(listing): load every other dists/<dist>/ unverified
 note right: a payload removal keeps what another dist claims;\none that does not load limits deletion to the own dists/<dist>/;\na payload another dist pins is overwritten only with the bytes it holds
 

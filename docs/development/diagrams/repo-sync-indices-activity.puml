@@ -66,12 +66,13 @@ partition "release.listed_indices()" {
           a hostile Release cannot
           name a key outside the repo
         end note
-      elseif (flat layout and key not named like an index?) then (yes)
+      elseif (key names no index of the layout?) then (yes)
         :skip, log warning
         (capped the same way);
         note right
           a flat Release sits in a directory
-          that can hold other content
+          that can hold other content, and
+          a binary package is no index
         end note
       else (kept)
         :indices[path] = entry.digests, not known published;

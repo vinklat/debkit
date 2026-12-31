@@ -687,9 +687,7 @@ def test_sync_never_touches_a_file_a_flat_release_lists_that_is_no_index(
     write_flat(src, dist, date=_OLDER, indices={key: b"evil"})
     with caplog.at_level(logging.WARNING):
         sync()
-    assert f"'{key}' listed in Release is no index of a flat repository. Skipped." in (
-        caplog.messages
-    )
+    assert f"'{key}' listed in Release is no index. Skipped." in (caplog.messages)
 
     # the target's own Release lists the file now, the source's no longer does
     assert key in (tgt / dist.strip("/") / "Release").read_text()
@@ -1224,23 +1222,6 @@ def test_sync_keeps_an_excluded_index_a_dropped_flat_stanza_named(
     assert _sync_deletes(action, tgt) == set()
 
 
-def test_sync_copies_no_excluded_index_an_own_tree_stanza_names(tmp_path: Path) -> None:
-    """The stanza passed for a package, so the sync copied what the index set leaves out."""
-    src, tgt = tmp_path / "src", tmp_path / "tgt"
-    # the one kind of path in the own tree a `Packages` load keeps
-    key, data = "main/binary-amd64/foo_1_amd64.deb", payload_bytes("1")
-    index_key, stanza = _packages_naming(f"{_PREFIX}/{key}", data)
-    indices: dict[str, bytes | None] = {index_key: gzip.compress(stanza, mtime=0), key: data}
-    write_dist(src, date=_NEWER, detached_signature=True, indices=indices)
-    action = _fs_action(StorageFS(str(src)), tgt)
-    action.source_repo.params.indices_exclude = ["*.deb"]
-
-    copied = _sync_copies(action)
-
-    assert f"{_PREFIX}/{index_key}" in copied
-    assert f"{_PREFIX}/{key}" not in copied
-
-
 _OWN_TREE_DEB = "main/binary-amd64/foo_1_amd64.deb"
 
 
@@ -1322,6 +1303,168 @@ def test_remove_deletes_a_package_only_a_per_arch_release_lists(tmp_path: Path) 
     assert repo.remove_pkg({"Package": re.compile("^evil$")}) is True
 
     assert not (tmp_path / _PREFIX / _OWN_TREE_DEB).exists()
+
+
+_LISTED_POOLS = pytest.mark.parametrize("pool", ["pool/main", "main/pool"])
+
+
+def _write_release_listed_package(
+    base: Path,
+    pool: str,
+    version: str = "1",
+    *,
+    date: str = _NEWER,
+    listed: bytes | None = None,
+    served: bytes | None = None,
+) -> str:
+    """Write bookworm with one package below `pool` of its own tree, which its root Release lists
+    too, and return the storage path.
+
+    The stanza records the payload bytes of `version`; `listed` are the bytes the Release records
+    and `served` those the file holds, both the stanza's unless given.
+    """
+    data = payload_bytes(version)
+    key = f"{pool}/f/foo/foo_{version}_amd64.deb"
+    path = f"{_PREFIX}/{key}"
+    index_key, stanza = _packages_naming(path, data)
+    indices: dict[str, bytes | None] = {
+        index_key: gzip.compress(stanza, mtime=0),
+        key: data if listed is None else listed,
+    }
+    write_dist(base, date=date, detached_signature=True, indices=indices)
+    (base / path).write_bytes(data if served is None else served)
+    # the index above replaced the one naming it, so it would be an orphan
+    (base / payload_path("foo", "1")).unlink()
+    return path
+
+
+@_LISTED_POOLS
+@pytest.mark.parametrize("excludes", [None, ["*.deb"]], ids=["selected", "excluded"])
+def test_sync_mirrors_a_package_the_root_release_lists_too(
+    tmp_path: Path, pool: str, excludes: list[str] | None
+) -> None:
+    """Regression (#102): it passed for an index, so index selection or an exclude glob left it out
+    and the sync exited 0."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_release_listed_package(src, pool)
+    action = _fs_action(StorageFS(str(src)), tgt)
+    action.source_repo.params.indices_exclude = excludes
+
+    action.sync()
+
+    assert _objects(tgt) == _objects(src)
+    assert _check_action(StorageFS(str(tgt))).check() is True
+
+
+@_LISTED_POOLS
+@pytest.mark.parametrize(
+    ("served", "error"),
+    [(None, RepoSyncException), (b"bad 2", ChecksumException)],
+    ids=["missing", "corrupt"],
+)
+def test_sync_fails_on_a_broken_package_the_root_release_lists_too(
+    tmp_path: Path, pool: str, served: bytes | None, error: type[Exception]
+) -> None:
+    """Regression (#102): the sync skipped it as an index and deleted the held version."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_release_listed_package(tgt, pool, "1", date=_OLDER)
+    path = _write_release_listed_package(src, pool, "2", served=served)
+    if served is None:
+        (src / path).unlink()
+    held = _objects(tgt)
+
+    with pytest.raises(error):
+        _fs_action(StorageFS(str(src)), tgt).sync()
+
+    assert _objects(tgt) == held
+
+
+@_LISTED_POOLS
+def test_check_and_sync_find_a_missing_package_the_root_release_lists_too(
+    tmp_path: Path, pool: str
+) -> None:
+    """Regression (#102): `check` passed on a mirror without it, and no plain sync repaired it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    for base in (src, tgt):
+        path = _write_release_listed_package(base, pool)
+    (tgt / path).unlink()
+
+    assert _check_action(StorageFS(str(tgt))).check() is False
+    _fs_action(StorageFS(str(src)), tgt).sync()
+
+    assert (tgt / path).read_bytes() == payload_bytes("1")
+
+
+@_LISTED_POOLS
+def test_check_fix_keeps_a_package_the_root_release_lists_too(tmp_path: Path, pool: str) -> None:
+    """Regression (#102): the held package read as an orphan, so `check --fix` deleted it."""
+    _write_release_listed_package(tmp_path, pool)
+    held = _objects(tmp_path)
+
+    assert _check_action(StorageFS(str(tmp_path)), fix=True).check() is True
+    assert _objects(tmp_path) == held
+
+
+@_LISTED_POOLS
+def test_sync_deletes_a_dropped_package_the_root_release_listed_too(
+    tmp_path: Path, pool: str
+) -> None:
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    path = _write_release_listed_package(tgt, pool, "1", date=_OLDER)
+    _write_release_listed_package(src, pool, "2")
+
+    assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == {path}
+
+
+@_LISTED_POOLS
+def test_remove_deletes_a_package_the_root_release_lists_too(tmp_path: Path, pool: str) -> None:
+    """Regression (#102): `remove` dropped the stanza and left the file."""
+    path = _write_release_listed_package(tmp_path, pool)
+    repo = RepoRW(StorageFS(str(tmp_path)), RepoParams("bookworm", ["main"], ["amd64"]))
+    repo.load()
+
+    assert repo.remove_pkg({"Package": re.compile("^evil$")}) is True
+
+    assert not (tmp_path / path).exists()
+
+
+def test_sync_refuses_a_package_matching_its_stanza_but_not_the_root_release(
+    tmp_path: Path,
+) -> None:
+    """The signed Release owns the keys it lists -> CRYPTO.md#verification-order."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_release_listed_package(src, "main/pool", listed=b"other")
+
+    with pytest.raises(ChecksumException):
+        _fs_action(StorageFS(str(src)), tgt).sync()
+
+
+def test_sync_updates_a_held_package_whose_root_release_digest_changed(tmp_path: Path) -> None:
+    """The stanza stays the same, so only the Release tells that the held bytes are outdated."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_release_listed_package(src, "main/pool", date=_OLDER)
+    _fs_action(StorageFS(str(src)), tgt).sync()
+
+    path = _write_release_listed_package(src, "main/pool", listed=b"new", served=b"new")
+    _fs_action(StorageFS(str(src)), tgt).sync()
+
+    assert (tgt / path).read_bytes() == b"new"
+    assert _check_action(StorageFS(str(tgt))).check() is True
+
+
+def test_sync_skips_a_package_file_only_the_root_release_lists(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """It is no index, and no stanza makes it a payload."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    key = "main/pool/f/foo/foo_2_amd64.deb"
+    write_dist(src, detached_signature=True, indices={key: payload_bytes("2")})
+
+    with caplog.at_level(logging.WARNING):
+        _fs_action(StorageFS(str(src)), tgt).sync()
+
+    assert _objects(tgt).keys() == _objects(src).keys() - {f"{_PREFIX}/{key}"}
+    assert f"'{key}' listed in Release is no index. Skipped." in caplog.messages
 
 
 _ICONS = "main/dep11/icons-64x64.tar.gz"

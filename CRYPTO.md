@@ -114,7 +114,7 @@ it, as apt checks a package against its stanza alone.
 
 Steps 1 and 3 look the path up under its Release key, `RepoParams.release_key()`, whatever its
 suffix: a Release-listed `.tar.gz` such as a dep11 icon tarball is an index, not a package →
-[VALIDATION.md](VALIDATION.md#repository-index-paths). They answer also for a package a flat
+[VALIDATION.md](VALIDATION.md#repository-index-paths). They answer also for a package the root
 `Release` lists, which is no index → [VALIDATION.md](VALIDATION.md#filename-safety). Which path a
 listed key names, and which is a payload spelled like it →
 [VALIDATION.md](VALIDATION.md#index-selection); step 2 answers for that payload.

@@ -412,8 +412,8 @@ class RepoSync(Repo):
     def _listed_payloads(release: Release, payloads: set[str]) -> dict[str, dict[str, str]]:
         """Map each payload a root Release lists to the digests it records.
 
-        Only a flat Release lists one. Verification reads these digests and not the stanza's
-        -> [CRYPTO.md](CRYPTO.md#verification-order), so they decide the copy too.
+        Verification reads these digests and not the stanza's, so they decide the copy too
+        -> [CRYPTO.md](CRYPTO.md#verification-order).
 
         Args:
             release: The root Release of this repo or of the target.

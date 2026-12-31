@@ -338,10 +338,29 @@ def test_is_index_key_limits_a_flat_layout_to_index_names_in_its_directory(
     key: str, expected: bool
 ) -> None:
     params = RepoParams(dist="/")
-    # a componented Release reaches only its own dist
-    assert params.is_index_key(key)
     params.is_flat = True
     assert params.is_index_key(key) is expected
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        ("main/binary-amd64/Packages.gz", True),
+        ("main/binary-amd64/Release", True),
+        ("Contents-amd64.gz", True),
+        ("md5sum.txt", True),
+        # a source package file name can be an index, so only a binary package suffix tells
+        ("main/dep11/icons-64x64.tar.gz", True),
+        ("main/binary-amd64/foo_1_amd64.DEB", True),
+        ("main/binary-amd64/foo_1_amd64.deb", False),
+        ("pool/main/f/foo/foo_1_amd64.udeb", False),
+        ("foo_1_amd64.ddeb", False),
+    ],
+)
+def test_is_index_key_refuses_only_binary_packages_in_a_componented_layout(
+    key: str, expected: bool
+) -> None:
+    assert RepoParams(dist="bookworm").is_index_key(key) is expected
 
 
 def test_is_own_tree_payload_pins_the_deviation_reading_a_nested_dist_tree_as_the_parents() -> None:

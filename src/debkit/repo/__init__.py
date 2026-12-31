@@ -438,7 +438,7 @@ class Repo:
             fetched = self.release.root_digests.get(release_key)
             return [] if fetched is None else [fetched]
 
-        # a stanza is remote metadata, so a path the root Release lists, an index or a flat package,
+        # a stanza is remote metadata, so a path the root Release lists, an index or a package,
         # is never left to one -> [CRYPTO.md](CRYPTO.md#verification-order). A path outside the
         # layout can read like a key of another file, so the key's storage path is compared too
         listed = (
@@ -496,7 +496,7 @@ class Repo:
 
         The root `Release`, `Release.gpg`, and `InRelease` files carry no digests, even
         when the digest block names one, and are never filtered. A listed key that
-        would escape the storage root, or that names no index of a flat layout, is dropped
+        would escape the storage root, or that names no index of the layout, is dropped
         -> [VALIDATION.md](VALIDATION.md#filename-safety). Nothing is probed
         -> [VALIDATION.md](VALIDATION.md#index-selection).
 
@@ -534,7 +534,7 @@ class Repo:
         # a hostile Release can list many such keys within its size cap
         with (
             CappedLines(logger, "unsafe index paths in Release") as unsafe,
-            CappedLines(logger, "non-index paths in flat Release") as foreign,
+            CappedLines(logger, "non-index paths in Release") as foreign,
         ):
             for entry in self.release.listed_indices():
                 if entry.path in ret:
@@ -554,7 +554,7 @@ class Repo:
                 if not self.params.is_index_key(entry.key):
                     if self._first_report(("non-index", entry.key)):
                         foreign.add(
-                            "%s listed in Release is no index of a flat repository. Skipped.",
+                            "%s listed in Release is no index. Skipped.",
                             quote_brief(entry.key),
                         )
                     continue
@@ -608,11 +608,11 @@ class Repo:
     def only_payloads(self, paths: Iterable[str]) -> set[str]:
         """Drop the stanza paths that are no payload: Release-listed, or not a package file.
 
-        The storage path of a key the root Release lists is an index, not a payload: the index set
+        The storage path of an index key the root Release lists is no payload: the index set
         alone decides whether it is copied or deleted, so index selection and the payload copy and
         removal cannot disagree -> [VALIDATION.md](VALIDATION.md#index-selection). The index set
         reads no other Release, so a package only a per-arch one lists is a payload. A listed key
-        the index set refuses in a flat layout, as a package, is no index, so its stanza decides.
+        the index set refuses, as a package, is no index, so its stanza makes it a payload.
 
         A path that does not end like a package file may be anyone's, as a key or another
         repository's `Release`, so it is never copied, verified, or deleted as a payload. That

@@ -27,7 +27,7 @@ names, own-tree payloads kept), [STYLE.md](../../STYLE.md#logging) (capped warni
 | Path safety | txstore | `is_unsafe_path()` rejects an unsafe index key → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Source payloads | `repo/sources.py` | `Sources` expands each stanza into one package per payload file |
 | Payload paths | `repo/__init__.py`, `repo/params.py` | `Repo.only_payloads()` filters binary and source stanza paths → [VALIDATION.md](../../VALIDATION.md#index-selection), with `is_package_file()` for the name → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
-| Flat index names | `repo/params.py`, `repo/__init__.py`, `repo/repo_sync.py` | `RepoParams.is_index_key()` reports whether a listed key can be an index of the layout; `Repo._get_indices()`, `Repo.only_payloads()`, `RepoSync._unsourced_indices()`, and `RepoSync._stale_indices()` apply it → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
+| Index keys | `repo/params.py`, `repo/__init__.py`, `repo/repo_sync.py` | `RepoParams.is_index_key()` reports whether a listed key can be an index of the layout; `Repo._get_indices()`, `Repo.only_payloads()`, `RepoSync._unsourced_indices()`, and `RepoSync._stale_indices()` apply it → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Index tree payloads | `repo/params.py`, `repo/packages.py`, `repo/sources.py` | `RepoParams.is_index_tree_key()` reports a key under `dists/`: `Packages` drops and logs the stanza unless `RepoParams.is_own_tree_payload()` exempts it, `Sources` refuses its `Directory` → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Manifest | `repo/release.py` | `IndexEntry`, `Release.listed_indices()` over the digest block; `select_from_release()` → `ReleaseSelection`: the selected components and archs, the root Release `declared` tokens, and the `listed` index-path architectures → [VALIDATION.md](../../VALIDATION.md#architectures); it logs nothing → [STYLE.md](../../STYLE.md#logging) |
 | Selection | `repo/index_selection.py` | `IndexSelection.selects()` applies the selection rules to one key; `ComponentNames` splits it into its component and the rest, which the structural rules read → [VALIDATION.md](../../VALIDATION.md#index-selection) |
@@ -174,21 +174,26 @@ filtered by selection rules and by what the source actually publishes.
   [VALIDATION.md](../../VALIDATION.md#index-selection); a head that is a selected component followed
   only by index directories is a known gap → [ROADMAP.md](../../ROADMAP.md#known-deviations).
 - A parsed stanza cannot put a dropped index back. A `Filename` at the storage path of a key the
-  root Release lists is an index whatever names it, except in a flat layout, where the key must also
-  pass the index name rule below. An index leaves the package set and the rules above settle it
-  alone: otherwise a flat stanza naming an excluded `icons-64x64.tar.gz`, which the file name rule
-  below accepts, would copy that index as an ordinary payload, and `check --fix` would spare it for
-  being a package. A digest block need not list the root Release files, which a flat repository's
-  stanza can name; that file name rule drops those. Before, a sync could delete the `Release` it had
-  just copied. A componented Release lists no pool object, own-tree payloads rest on an assumed
-  suffix rule, and `release_key` returns a path outside the layout as is, so `only_payloads()` also
-  compares the key's storage path: no real payload is dropped →
-  [VALIDATION.md](../../VALIDATION.md#index-selection),
+  root Release lists is an index whatever names it, unless the key ends like a binary package or, in
+  a flat layout, fails the index name rule below. An index leaves the package set and the rules
+  above settle it alone: otherwise a flat stanza naming an excluded `icons-64x64.tar.gz`, which the
+  file name rule below accepts, would copy that index as an ordinary payload, and `check --fix`
+  would spare it for being a package. A digest block need not list the root Release files, which a
+  flat repository's stanza can name; that file name rule drops those. Before, a sync could delete
+  the `Release` it had just copied. A componented Release reaches no pool object at the storage
+  root, own-tree payloads rest on an assumed suffix rule, and `release_key` returns a path outside
+  the layout as is, so `only_payloads()` also compares the key's storage path: no real payload is
+  dropped → [VALIDATION.md](../../VALIDATION.md#index-selection),
   [VALIDATION.md](../../VALIDATION.md#filename-safety).
 - `only_payloads()` reads the same digest block as the index set, the root one. Before, it read the
   per-arch ones too, so a package only such a `Release` listed was neither index nor payload: a sync
   left it out, and `check --fix` deleted a held one →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
+- A binary package the root Release lists is no index either. Before, a componented one passed for
+  an index: index selection dropped `pool/...` below the dist, and a broken `main/pool/...` was
+  skipped as an unproven index, so a sync succeeded without the package and `check` did not miss it.
+  The rule tests only the binary package suffixes: the source package ones also match
+  `icons-64x64.tar.gz` → [VALIDATION.md](../../VALIDATION.md#filename-safety).
 - The file name rule for payloads guards the files of others in a shared root. Before, a source
   could name a file of the target root it has no part in, as a key or a flat repository's `Release`,
   so the sync overwrote it and a later one deleted it. The rule sits in this filter, not in the
@@ -231,7 +236,7 @@ filtered by selection rules and by what the source actually publishes.
 repeated in another case, does not repair a continuation across an empty line, and reads
 `Components`, `Architectures`, and a hash block named in any case and writes the block in the
 `Algorithms` spelling; `tests/test_params.py` covers the `indices_path` / `release_key` round trip
-and the flat index names; `is_unsafe_path` is txstore's and tested there →
+and the index keys of both layouts; `is_unsafe_path` is txstore's and tested there →
 [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.9/VALIDATION.md#filename-safety);
 `tests/test_sources.py` covers the `Sources` expansion, reads its field names in any case, and keeps
 the last of a field repeated in another case; `tests/test_index_selection.py` covers
@@ -265,17 +270,18 @@ the target holds, and the check that reads one as an orphan; `tests/test_params.
 `is_own_tree_payload` and pins the nested-dist deviation, `tests/test_packages.py` and
 `tests/test_sources.py` the own-tree exemption and its `Sources` refusal, and
 `tests/test_action_sync.py` mirroring, keeping, and deleting own-tree payloads, and for one only a
-per-arch `Release` lists also the check that reports it missing, the sync that then copies it, and
-its removal; `tests/test_repo.py` covers that its stanza, not that `Release`, verifies it;
-`tests/test_params.py` covers `is_package_file`, `tests/test_repo_rw.py` the remove and the check
-that leave a file alone that is no package, and `tests/test_action_sync.py` the sync that keeps such
-a file, unrelated files, and neighbours, the one that deletes a parsed index with its payloads, the
-one that deletes a stale index, the ones that keep or delete a dropped payload an unselected index
-lists, `--indices-only`, and the orphans only `check --fix` purges; `tests/test_repo_rw.py` covers
-which payloads `kept_payloads` returns, past an index that does not load; `tests/test_release.py`
-covers when apt reads `binary-all`, `tests/test_repo.py` which components load it and when `all` is
-selected alone, and `tests/test_action_sync.py` the syncs that copy, delete, or leave out the
-packages only it lists → [TESTING.md](../../TESTING.md#required-coverage).
+per-arch `Release` or the root one lists also the check that reports it missing, the sync that then
+copies it, and its removal; `tests/test_repo.py` covers that its stanza, not that `Release`,
+verifies it; `tests/test_params.py` covers `is_package_file`, `tests/test_repo_rw.py` the remove and
+the check that leave a file alone that is no package, and `tests/test_action_sync.py` the sync that
+keeps such a file, unrelated files, and neighbours, the one that deletes a parsed index with its
+payloads, the one that deletes a stale index, the ones that keep or delete a dropped payload an
+unselected index lists, `--indices-only`, and the orphans only `check --fix` purges;
+`tests/test_repo_rw.py` covers which payloads `kept_payloads` returns, past an index that does not
+load; `tests/test_release.py` covers when apt reads `binary-all`, `tests/test_repo.py` which
+components load it and when `all` is selected alone, and `tests/test_action_sync.py` the syncs that
+copy, delete, or leave out the packages only it lists →
+[TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 

@@ -356,18 +356,23 @@ class RepoParams:
     def is_index_key(self, key: str) -> bool:
         """Report whether a key a root Release lists can be an index of this layout.
 
-        A componented Release reaches only its own `dists/<dist>/`. A flat one sits in a directory
-        that can hold other content, at the storage root every other repository, so listing a file
-        does not make it an index -> [VALIDATION.md](VALIDATION.md#filename-safety).
+        A componented Release reaches only its own `dists/<dist>/`, which holds indices and
+        own-tree payloads. A flat one sits in a directory that can hold other content, at the
+        storage root every other repository, so listing a file does not make it an index
+        -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
         Args:
             key: Path as the Release lists it, relative to the layout prefix.
 
         Returns:
-            True in a componented layout; in a flat one, for a key with no `/` that is named like
-            an index, which a root Release file is not.
+            In a componented layout, True unless the key ends like a binary package; in a flat
+            one, True for a key with no `/` that is named like an index, which a root Release file
+            is not.
         """
-        return not self.is_flat or _FLAT_INDEX_KEY.fullmatch(key) is not None
+        if self.is_flat:
+            return _FLAT_INDEX_KEY.fullmatch(key) is not None
+        # not `is_package_file`: a source package suffix also ends an index, as `icons-*.tar.gz`
+        return not key.endswith(_BINARY_PACKAGE_SUFFIXES)
 
     def is_index_tree_key(self, path: str) -> bool:
         """Report whether a payload key lands in the `dists/` tree of a componented layout.
