@@ -144,7 +144,8 @@ class RepoRW(Repo):
         its loaded ones. A payload another dist sharing the root lists is kept, and so is every
         payload while another dist's claims are unknown. A path that is an index, a root Release
         file, or not named like a package file is no payload and is kept. The indices the load
-        left out are read only when no loaded one still lists a dropped payload
+        left out are read only when no loaded one still lists a dropped payload. The root Release
+        drops its entry for each deleted payload, which the caller's save writes
         -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
@@ -192,6 +193,7 @@ class RepoRW(Repo):
                 )
                 continue
             self.delete(filename)
+            self._unlist(filename, "removed")
         return True
 
     def _unloaded_payloads(self, held: set[str] | None) -> set[str]:
@@ -369,11 +371,20 @@ class RepoRW(Repo):
         """
         self._component_for_insert(component_name).insert_pkg(arch, package)
         path = str(package)
+        if not self.release.verify_digests(self.params.release_key(path), package.get_digests()):
+            self._unlist(path, "inserted anew")
+
+    def _unlist(self, path: str, reason: str) -> None:
+        """Drop the entry the root Release holds for a package file, if any.
+
+        Args:
+            path: The storage path of the package file.
+            reason: Why the entry is no longer true, for the log.
+        """
         key = self.params.release_key(path)
         # a path outside the layout can read like a key of another file
-        listed = key in self.release.digests and self.params.indices_path(key) == path
-        if listed and not self.release.verify_digests(key, package.get_digests()):
-            logger.info("Unlist %s: inserted anew.", quote_brief(key))
+        if key in self.release.digests and self.params.indices_path(key) == path:
+            logger.info("Unlist %s: %s.", quote_brief(key), reason)
             del self.release.digests[key]
             self.release.modified = True
 

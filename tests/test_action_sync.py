@@ -1424,12 +1424,35 @@ def test_sync_deletes_a_dropped_package_the_root_release_listed_too(
 def test_remove_deletes_a_package_the_root_release_lists_too(tmp_path: Path, pool: str) -> None:
     """Regression (#102): `remove` dropped the stanza and left the file."""
     path = _write_release_listed_package(tmp_path, pool)
-    repo = RepoRW(StorageFS(str(tmp_path)), RepoParams("bookworm", ["main"], ["amd64"]))
+    release = tmp_path / _PREFIX / "Release"
+    assert "foo_1_amd64.deb" in release.read_text()
+    params = RepoParams("bookworm", ["main"], ["amd64"], verify_gpg=False)
+    repo = RepoRW(StorageFS(str(tmp_path)), params)
     repo.load()
 
     assert repo.remove_pkg({"Package": re.compile("^evil$")}) is True
+    repo.save()
 
     assert not (tmp_path / path).exists()
+    assert "foo_1_amd64.deb" not in release.read_text()
+
+
+def test_remove_keeps_the_root_release_entry_of_a_package_it_keeps(tmp_path: Path) -> None:
+    """An index the load left out still lists the package, so its entry stays true."""
+    key = "main/pool/f/foo/foo_1_amd64.deb"
+    index_key, stanza = _packages_naming(f"{_PREFIX}/{key}", payload_bytes("1"))
+    index = gzip.compress(stanza, mtime=0)
+    unloaded = index_key.replace("amd64", "arm64")
+    write_dist(tmp_path, indices={index_key: index, unloaded: index, key: payload_bytes("1")})
+    params = RepoParams("bookworm", ["main"], ["amd64"], verify_gpg=False)
+    repo = RepoRW(StorageFS(str(tmp_path)), params)
+    repo.load()
+
+    assert repo.remove_pkg({"Package": re.compile("^evil$")}) is True
+    repo.save()
+
+    assert (tmp_path / _PREFIX / key).exists()
+    assert f" {key}" in (tmp_path / _PREFIX / "Release").read_text()
 
 
 def test_sync_refuses_a_package_matching_its_stanza_but_not_the_root_release(

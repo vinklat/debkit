@@ -1084,15 +1084,19 @@ def test_remove_pkg_keeps_an_index_a_flat_stanza_names(
 
 @pytest.mark.parametrize("dist", ["bookworm", "/"], ids=["in-a-directory", "at-the-root"])
 def test_remove_pkg_deletes_a_package_a_flat_release_lists_too(tmp_path: Path, dist: str) -> None:
-    """A flat `Release` listing a package makes it no index (#91)."""
+    """A flat `Release` listing a package makes it no index (#91), and drops its entry with it."""
     name = "foo_1_amd64.deb"
     write_flat(tmp_path, dist, indices={name: payload_bytes("1")})
+    release = tmp_path / dist.strip("/") / "Release"
+    assert name in release.read_text()
     repo = RepoRW(StorageFS(str(tmp_path)), _flat_params(tmp_path, ["amd64"], dist))
     repo.load()
 
     assert repo.remove_pkg({"Package": re.compile("^pkg0$")}) is True
+    repo.save()
 
     assert not (tmp_path / dist.strip("/") / name).exists()
+    assert name not in release.read_text()
 
 
 def test_remove_pkg_keeps_a_file_a_stanza_names_that_is_no_package(tmp_path: Path) -> None:
