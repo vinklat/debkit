@@ -19,6 +19,7 @@ release steps → [SETUP.md](SETUP.md#release).
 | Package file no package index lists | In such a repository, a `sync` no longer copies a `.deb` that only the root `Release` lists, and `check` reports one the mirror holds as an orphan, which `check --fix` deletes (#102) → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | `Release` entry of a removed package | `remove` now also drops the entry the root `Release` holds for a package file it deletes. Before, a flat repository kept listing the file (#102) → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Warning for a listed file that is no index | It now reads `'…' listed in Release is no index.`, without `of a flat repository. Skipped.`, since the file can still be mirrored as a package; update log filters matching the old text (#102). |
+| Package named like an index | A `.deb` the root `Release` lists whose name starts like an index beside it, as `Packages.foo_1_amd64.deb`, is no longer read as a form of that index. Before, a command could fail with `unsupported index form`, and a save dropped its `Release` entry → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
 | Server error from S3 | A 5xx answer never counts as a missing file. Before, one with a not-found code could make the next write replace the whole history → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#backend-specifics). |
 
 ## 0.1.8 - 2026-12-31

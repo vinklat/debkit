@@ -302,11 +302,13 @@ def test_packages_load_again_reads_the_same_files(tmp_path: Path, first: str) ->
         (False, "main/binary-amd64/Packages.xz", True),
         (False, "main/binary-amd64/Packages.zst", True),
         (False, "main/binary-amd64/Packages.diff/Index", False),
+        (False, "main/binary-amd64/Packages.foo_1_amd64.deb", False),
         (False, "main/binary-amd64/Release", False),
         (False, "main/binary-arm64/Packages.gz", False),
         (False, "contrib/binary-amd64/Packages.gz", False),
         (True, "Packages.gz", True),
         (True, "Packages.zst", True),
+        (True, "Packages.foo_1_amd64.deb", False),
         (True, "Sources.gz", False),
     ],
 )
@@ -338,9 +340,18 @@ def test_packages_is_listed_reads_only_the_release(flat: bool, key: str, listed:
         ([".zst"], [], PackagesNotFoundException),
         ([], [".zst"], PackagesNotFoundException),
         ([".diff/Index"], [".diff/Index"], PackagesNotFoundException),
+        ([".foo_1_amd64.deb"], [".foo_1_amd64.deb"], PackagesNotFoundException),
         ([".gz", ".zst"], [".gz", ".zst"], None),
     ],
-    ids=["held", "readable-not-held", "not-held", "unlisted", "pdiff", "beside-readable"],
+    ids=[
+        "held",
+        "readable-not-held",
+        "not-held",
+        "unlisted",
+        "pdiff",
+        "package",
+        "beside-readable",
+    ],
 )
 def test_packages_find_packages_file_tells_an_unsupported_form_from_a_missing_index(
     flat: bool,

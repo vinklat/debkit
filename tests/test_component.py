@@ -357,9 +357,10 @@ def test_component_save_strips_the_flat_dist_prefix_from_release_keys() -> None:
 
 
 def test_component_save_unlists_the_flat_index_forms_it_did_not_write() -> None:
-    """Only other forms of the saved index go; a listed `Sources` or pdiff index stays (#72)."""
+    """Only other forms of the saved index go; a listed `Sources` or pdiff index stays (#72), and
+    so does a package named like a form."""
     comp = _component(params=make_params(flat=True))
-    kept = ["Packages.gz", "Packages.diff/Index", "Sources.zst"]
+    kept = ["Packages.gz", "Packages.diff/Index", "Packages.foo_1_amd64.deb", "Sources.zst"]
     _root_release(comp).digests = {key: {"SHA256": "old"} for key in [*kept, "Packages.zst"]}
     p_mock = MagicMock()
     p_mock.plain_indices_path = "bookworm/Packages"

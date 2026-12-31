@@ -82,6 +82,7 @@ Built by `RepoParams.indices_path()` from the layout prefix, component, and inne
 | Index forms on save | A `Packages` save rewrites every form discovery found; one starting an index writes `Packages` and `Packages.gz`. |
 | Uncompressed form not held | A save of a loaded `Packages` index refreshes the Release entry of an uncompressed index the Release lists and storage does not hold, without writing the file. |
 | Form not rewritten | A `Packages` save unlists every other form of the index, as `Packages.zst`, and leaves its file in storage. |
+| Package named like a form | In every layout, a key that starts like a form of an index and ends like a binary package under the payload file name row, as `Packages.foo_1_amd64.deb`, is no form of it → [Filename safety](#filename-safety). |
 | Diff index | `Packages.diff/Index` is not a form of `Packages`, so a save keeps its Release entry. |
 | Release files | Root `Release`, `Release.gpg`, and `InRelease`, and the per-component `Release` under the architecture directory (`binary-<arch>/` or `source/`), come from `indices_path()`, read and write alike |
 | Component Release | Only a componented repo reads or writes a per-component `Release`; its component and architecture are non-empty; an empty one is a programming error, an uncaught `ValueError`. |
