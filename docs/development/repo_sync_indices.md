@@ -273,16 +273,17 @@ the target holds, and the check that reads one as an orphan; `tests/test_params.
 per-arch `Release` or the root one lists beside its stanza, also the check that reports it missing,
 the sync that then copies it, and its removal; `tests/test_repo.py` covers that the stanza verifies
 one only a per-arch `Release` lists, and `tests/test_action_sync.py` that the root `Release` digest
-decides for one it lists; `tests/test_params.py` covers `is_package_file`, `tests/test_repo_rw.py`
-the remove and the check that leave a file alone that is no package, and `tests/test_action_sync.py`
-the sync that keeps such a file, unrelated files, and neighbours, the one that deletes a parsed
-index with its payloads, the one that deletes a stale index, the ones that keep or delete a dropped
-payload an unselected index lists, `--indices-only`, and the orphans only `check --fix` purges;
-`tests/test_repo_rw.py` covers which payloads `kept_payloads` returns, past an index that does not
-load; `tests/test_release.py` covers when apt reads `binary-all`, `tests/test_repo.py` which
-components load it and when `all` is selected alone, and `tests/test_action_sync.py` the syncs that
-copy, delete, or leave out the packages only it lists →
-[TESTING.md](../../TESTING.md#required-coverage).
+decides for one it lists, that a broken one fails the sync, and that one no stanza names is not
+mirrored, stays when held, and is an orphan to `check`; `tests/test_params.py` covers
+`is_package_file`, `tests/test_repo_rw.py` the remove and the check that leave a file alone that is
+no package, and `tests/test_action_sync.py` the sync that keeps such a file, unrelated files, and
+neighbours, the one that deletes a parsed index with its payloads, the one that deletes a stale
+index, the ones that keep or delete a dropped payload an unselected index lists, `--indices-only`,
+and the orphans only `check --fix` purges; `tests/test_repo_rw.py` covers which payloads
+`kept_payloads` returns, past an index that does not load; `tests/test_release.py` covers when apt
+reads `binary-all`, `tests/test_repo.py` which components load it and when `all` is selected alone,
+and `tests/test_action_sync.py` the syncs that copy, delete, or leave out the packages only it lists
+→ [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 

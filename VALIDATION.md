@@ -355,7 +355,7 @@ checks below constrain both; unsafe names fail before any storage mutation.
 | `Packages.remove()` | Matched package filename passes the unsafe-key rule. | → `PackagesException` (Read) |
 | `RepoSync` index set | Release-listed index key and path pass the unsafe-key rule. | Entry dropped from the index set and logged |
 | Package key | In a componented layout, a key the root Release lists is an index unless it ends like a binary package under the payload file name row; `RepoParams.is_index_key()`. | Entry dropped from the index set and logged |
-| Package key effect | A file whose key that rule refuses is a payload when a stanza names it, else an orphan. | — |
+| Package key effect | A file whose key that rule refuses is a payload only under the own-tree payload row, else an orphan. | — |
 | Flat index name | In a flat layout, a key the root Release lists is an index only when it holds no `/` and is `Packages`, `Sources`, `Contents-*`, `Translation-*`, `Commands-*`, `Components-*.yml`, or `icons-*.tar`, where `*` holds no `.`, plain or compressed; `RepoParams.is_index_key()`. | Entry dropped from the index set and logged |
 | Flat index suffix | Compressed means one of `.gz`, `.bz2`, `.xz`, `.lzma`, `.lz4`, or `.zst` after that name, whether or not debkit reads the form; any other suffix, as in `Packages.gpg`, names no index. | As the flat index name row |
 | Flat index name effect | A key that rule refuses is never copied or deleted as an index, since the flat directory may hold other content, at the storage root every other repository; a package file a stanza names there is a payload. | — |
