@@ -5,6 +5,14 @@ release steps → [SETUP.md](SETUP.md#release).
 
 ## Unreleased
 
+| Change | Migration |
+| -- | -- |
+| txstore | Requires txstore 0.1.9 or later, for S3 folder markers that no longer count as files and safer history writes → [Dependency policy](SETUP.md#dependency-policy). |
+| Folder markers on `s3://` | A key ending in `/`, as an S3 console creates for a folder, is no longer a file: `check` does not report it as an orphan, and one under `dists/` no longer reads as a dist that does not load. Before, `check --fix` could not delete it → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#storage-abi). |
+| `revert` on `fs://` | It now removes a directory in place of a file when that holds nothing but directories. One that holds any file, a hidden one included, still makes it fail → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#lifecycle). |
+| History write whose response was lost | The command now succeeds with a warning when the history did land. Before, it failed, and running `revert` again undid one more change → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#failure-semantics). |
+| Server error from S3 | A 5xx answer never counts as a missing file. Before, one with a not-found code could make the next write replace the whole history → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#backend-specifics). |
+
 ## 0.1.8 - 2026-12-31
 
 `sync` that deletes only what the target's own indices named, packages read from a `binary-all`
@@ -47,11 +55,11 @@ read. Release → [v0.1.8](https://github.com/vinklat/debkit/releases/tag/v0.1.8
 | Packages a flat `Release` lists | Now handled as any other package: `remove` deletes the file, a `sync` fails when source and mirror both lack it, and `check` reports it. If `check` fails on an old copy, run `sync --verify-existing` once (#91) → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | Packages with another file name ending | One that does not end like a Debian package, as `.ipk` or `.tar.lz`, is no longer mirrored, with a warning. `check` reports a held copy as an orphan, `check --fix` deletes it, and `remove` keeps it (#90) → [VALIDATION.md](VALIDATION.md#filename-safety). |
 | txstore | Requires txstore 0.1.8 or later, for HTTP requests that S3-hosted repositories serve and safer `fs://` commits → [Dependency policy](SETUP.md#dependency-policy). |
-| `+` in names on an `http(s)` source | Such a file now loads from Amazon S3, which answered 404 before. Request URLs in log lines and errors show `+` as `%2B`; update filters and proxy rules → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#backend-specifics). |
-| Unreadable directory on `fs://` | Commands now fail with `Cannot list`. No repository file changes, so do not `revert`. Make the directory readable or use a root without `lost+found` → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#failure-semantics). |
-| Files left by a failed write | They stay hidden. After a failed commit or killed write, check the repository, as they can hold a file's only copy. Then run `prune --orphans` → [txstore guide](https://github.com/vinklat/txstore/blob/v0.1.8/docs/guides/transactions.md#save-what-exists-only-once). |
-| Directory in place of a file on `fs://` | Reverting the file or writing `d` and `d/child` now fails, changing nothing. Clear the directory by the guide, not `rm -r` → [txstore guide](https://github.com/vinklat/txstore/blob/v0.1.8/docs/guides/transactions.md#a-directory-left-by-a-refused-commit). |
-| Power loss on `fs://` | Written files and the history are now flushed to disk, so writes take longer. Deletes and new directories are not, so run `check` after a power loss → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#failure-semantics). |
+| `+` in names on an `http(s)` source | Such a file now loads from Amazon S3, which answered 404 before. Request URLs in log lines and errors show `+` as `%2B`; update filters and proxy rules → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#backend-specifics). |
+| Unreadable directory on `fs://` | Commands now fail with `Cannot list`. No repository file changes, so do not `revert`. Make the directory readable or use a root without `lost+found` → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#failure-semantics). |
+| Files left by a failed write | They stay hidden. After a failed commit or killed write, check the repository, as they can hold a file's only copy. Then run `prune --orphans` → [txstore guide](https://github.com/vinklat/txstore/blob/v0.1.9/docs/guides/transactions.md#save-what-exists-only-once). |
+| Directory in place of a file on `fs://` | Reverting the file or writing `d` and `d/child` now fails, changing nothing. Clear the directory by the guide, not `rm -r` → [txstore guide](https://github.com/vinklat/txstore/blob/v0.1.9/docs/guides/transactions.md#a-directory-left-by-a-refused-commit). |
+| Power loss on `fs://` | Written files and the history are now flushed to disk, so writes take longer. Deletes and new directories are not, so run `check` after a power loss → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#failure-semantics). |
 
 ## 0.1.7 - 2026-12-28
 
@@ -66,12 +74,12 @@ and `sync` and `remove` that keep files a repository still needs. Release →
 | Mirrors made before those fixes | Run `check` on each mirror: it now refuses a forged `Release` with `GPGVerifyException` (Read). Then `sync` it again, with `--allow-release-rollback` if the forged `Date` is newer than the source's → [CRYPTO.md](CRYPTO.md#release-freshness). |
 | Mirrors changed by `insert` or `remove` before those fixes | `check` cannot clear them: the change signed the `Release` again with your key, forged entries included. `sync` each again even if `check` passes, with `--allow-release-rollback` while the source's `Date` is older than the change, then repeat the change, which the sync undoes → [CRYPTO.md](CRYPTO.md#release-freshness). |
 | txstore | Requires txstore 0.1.7 or later, for S3 copies that keep digest metadata → [Dependency policy](SETUP.md#dependency-policy). |
-| Large payloads on S3 | A payload of 8 MiB or more keeps its digest metadata on S3 → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#s3-copies). |
+| Large payloads on S3 | A payload of 8 MiB or more keeps its digest metadata on S3 → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#s3-copies). |
 | Repeated copies of large payloads | With s3transfer before 0.18, as on Debian, 0.1.0 to 0.1.6 lost that metadata, so `sync` copied a held payload again when its index entry was new or changed; one stored before the upgrade may be copied once more in that case → [STORAGE.md](STORAGE.md#transactions). |
-| History lock on Ceph RGW | An expired S3 history lock is taken over on Ceph RGW, instead of every write timing out until the lock is deleted by hand → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#s3-conditional-writes). |
-| S3 permissions at 5 GiB or more | Grant `s3:GetObjectTagging`, and `s3:PutObjectTagging` for objects with tags; writing, replacing, or deleting an S3 object of 5 GiB or more, or reverting that, now fails without them → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#s3-copies). |
-| S3 permissions for tagged objects | If something else tags objects under the target, grant `s3:GetObjectTagging` and `s3:PutObjectTagging`: on AWS, replacing or deleting a tagged object of 8 MiB or more, or reverting that, now copies its tags and can fail without them → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#s3-copies). |
-| Lost S3 copy response at 5 GiB or more | Optionally grant `s3:ListMultipartUploadParts`, so a copy that landed while its response was lost succeeds instead of failing → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#s3-copies). |
+| History lock on Ceph RGW | An expired S3 history lock is taken over on Ceph RGW, instead of every write timing out until the lock is deleted by hand → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#s3-conditional-writes). |
+| S3 permissions at 5 GiB or more | Grant `s3:GetObjectTagging`, and `s3:PutObjectTagging` for objects with tags; writing, replacing, or deleting an S3 object of 5 GiB or more, or reverting that, now fails without them → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#s3-copies). |
+| S3 permissions for tagged objects | If something else tags objects under the target, grant `s3:GetObjectTagging` and `s3:PutObjectTagging`: on AWS, replacing or deleting a tagged object of 8 MiB or more, or reverting that, now copies its tags and can fail without them → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#s3-copies). |
+| Lost S3 copy response at 5 GiB or more | Optionally grant `s3:ListMultipartUploadParts`, so a copy that landed while its response was lost succeeds instead of failing → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#s3-copies). |
 | Invalid architecture directories | `sync` no longer mirrors or verifies an index under a `binary-<name>/` directory whose name is not an architecture, as `binary-x86_64/` in the Percona repositories, where a wrong digest failed every sync (#50) → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Invalid architecture directories in a mirror | An existing target purges those indices on its next sync; until then `check` reports them as orphans and fails, and `check --fix` deletes them (#50) → [VALIDATION.md](VALIDATION.md#index-selection). |
 | `InRelease` that apt accepts | An `InRelease` whose layout gpg refuses and apt accepts now verifies, as those of the Microsoft, Azul Zulu, and Adoptium repositories; before, every command that verifies it stopped with `GPGVerifyException` (Read) (#51, #57) → [CRYPTO.md](CRYPTO.md#gpg). |
@@ -133,7 +141,7 @@ safer logging of untrusted repository text. Release →
 | Refused redirect | A refused redirect names its target in the error and in a warning; on a storage in the Redirect scope, follow it with `--allow-redirects`, adding the target with `--redirect-targets` → [STORAGE.md](STORAGE.md#construction). |
 | Skipped architecture cause | An architecture skipped as unavailable logs its cause, such as a refused redirect → [VALIDATION.md](VALIDATION.md#index-loading). |
 | txstore | Requires txstore 0.1.5 or later, for `RedirectPolicy` → [Dependency policy](SETUP.md#dependency-policy). |
-| `%25` in names | A file, dist, or component name holding `%25`, as `100%25.dsc`, is no longer refused as an unsafe key; one still holding a `%XX` escape after one decode is → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.8/VALIDATION.md#filename-safety). |
+| `%25` in names | A file, dist, or component name holding `%25`, as `100%25.dsc`, is no longer refused as an unsafe key; one still holding a `%XX` escape after one decode is → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.9/VALIDATION.md#filename-safety). |
 | Failed-write messages | An `insert`, `remove`, `sync`, or `check --fix` write that raises after its transaction started ends with what it left on the target, as `The transaction was rolled back; the target is unchanged.` → [STORAGE.md](STORAGE.md#transaction-outcome). |
 | Removed warnings | `Some data may have been left unfinished.` and `Some data may have remained incomplete.` are no longer logged; update log filters matching them. |
 | Closed-write log | A successful write on a transactional target logs `Transaction closed.` at INFO → [STORAGE.md](STORAGE.md#transaction-outcome). |
@@ -185,12 +193,12 @@ only. Release → [v0.1.2](https://github.com/vinklat/debkit/releases/tag/v0.1.2
 | Change | Migration |
 | -- | -- |
 | txstore | Requires txstore 0.1.4 or later → [Dependency policy](SETUP.md#dependency-policy). |
-| S3 CA bundle | With TLS verification on, S3 now follows boto3's CA bundle lookup instead of always certifi → [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.8/CONFIG.md#tls-trust). |
-| S3 CA settings for other tools | With TLS verification on, check the CA bundle settings you set for other tools → [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.8/CONFIG.md#tls-trust). |
-| S3 CA bundle path | A path that does not resolve now fails the S3 connection, at construction for a target debkit creates → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#construction). |
-| S3 private CA | A private-CA endpoint no longer needs `--skip-verify-ssl` → [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.8/CONFIG.md#tls-trust). |
-| S3 AWS environment | An unknown AWS profile or, with verification on, an empty CA bundle setting now fails S3 construction → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#construction); which group each URL ends in → [STORAGE.md](STORAGE.md#construction). |
-| HTTP CA bundle | A CA bundle path that does not resolve is now a `StorageException` from the HTTPS request instead of a raw `OSError` → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#construction). |
+| S3 CA bundle | With TLS verification on, S3 now follows boto3's CA bundle lookup instead of always certifi → [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.9/CONFIG.md#tls-trust). |
+| S3 CA settings for other tools | With TLS verification on, check the CA bundle settings you set for other tools → [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.9/CONFIG.md#tls-trust). |
+| S3 CA bundle path | A path that does not resolve now fails the S3 connection, at construction for a target debkit creates → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#construction). |
+| S3 private CA | A private-CA endpoint no longer needs `--skip-verify-ssl` → [txstore CONFIG.md](https://github.com/vinklat/txstore/blob/v0.1.9/CONFIG.md#tls-trust). |
+| S3 AWS environment | An unknown AWS profile or, with verification on, an empty CA bundle setting now fails S3 construction → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#construction); which group each URL ends in → [STORAGE.md](STORAGE.md#construction). |
+| HTTP CA bundle | A CA bundle path that does not resolve is now a `StorageException` from the HTTPS request instead of a raw `OSError` → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#construction). |
 | HTTP CA bundle failures | An HTTP CA bundle path that does not resolve → `RepoReadException`, `ChangesException`, or `DebFileException` (Read) → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups). |
 | Unlisted per-arch Release | A per-arch `Release` the root Release does not list is now absent, never probed or read, even with `--skip-verify`, so a command that loads the repository, both ends of `sync` included, no longer stops on it → [VALIDATION.md](VALIDATION.md#index-loading). |
 | Unlisted per-arch Release failures | The load no longer fails on one with `ChecksumException` (Distrustful), or with `ReleaseReadException` (Read) past the size cap → [VALIDATION.md](VALIDATION.md#index-loading). |
@@ -214,9 +222,9 @@ Size-capped storage reads on txstore 0.1.3. Release →
 | txstore | Requires txstore 0.1.3 or later → [Dependency policy](SETUP.md#dependency-policy). |
 | Unsupported operation | An operation the backend lacks is now a `StorageNotSupportedException` instead of a bare `NotImplementedError`, handled like any storage failure → [EXCEPTIONS.md](EXCEPTIONS.md#domain-exceptions). |
 | Oversized objects | A checked copy longer than its recorded `Size` stops → `ChecksumException` (Distrustful); when a cap applies → [VALIDATION.md](VALIDATION.md#object-sizes). |
-| Stream read failures | A backend error while an S3 or HTTP body is read is now a `StorageException` instead of escaping unwrapped → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#storage-abi). |
+| Stream read failures | A backend error while an S3 or HTTP body is read is now a `StorageException` instead of escaping unwrapped → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#storage-abi). |
 | Stream read failures in a sync copy | A failed copy is retried, then → `RepoSyncException` (Sync) → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups). |
-| Read metrics | A read refused at its cap counts one read error and no read bytes in the `-o json` metrics → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#storage-abi). |
+| Read metrics | A read refused at its cap counts one read error and no read bytes in the `-o json` metrics → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#storage-abi). |
 
 ## 0.1.0 - 2026-11-12
 

@@ -41,7 +41,7 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
   root `Release` paths before it opens a storage, so a refused run creates no target.
 - `maybe_transaction` holds `history_lock` for the whole body, bulk transfers included, so a
   concurrent writer on the same root waits and — on S3 — fails after txstore's lock acquire timeout
-  → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#locking), exiting
+  → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#locking), exiting
   through the Lock group → [STORAGE.md](../../STORAGE.md#storage-errors). A malformed
   `.transactions.json` aborts the run before `transaction_begin` →
   [STORAGE.md](../../STORAGE.md#transactions).
@@ -125,4 +125,4 @@ lock timeout exits through → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-grou
   [STORAGE.md](../../STORAGE.md#transaction-outcome), [STORAGE.md](../../STORAGE.md#storage-errors).
 - Sibling pages: [repo_sync_indices.md](repo_sync_indices.md),
   [action_pkg_insert.md](action_pkg_insert.md), [action_pkg_remove.md](action_pkg_remove.md),
-  [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.8/docs/development/class.md).
+  [txstore class map](https://github.com/vinklat/txstore/blob/v0.1.9/docs/development/class.md).
