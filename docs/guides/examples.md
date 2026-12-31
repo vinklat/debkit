@@ -226,9 +226,10 @@ index it loads is broken, or is missing in every form, or when the `Release` bes
 
 Run it again later first. If a `Contents` or `Translation` file still fails, exclude it by its full
 file name, as `--indices-exclude '*Contents-amd64'`, and keep that glob in later syncs and checks;
-the mirror then goes without the file. An error status on a `Packages` or `Sources` index usually
-stops the sync even when the file is excluded. Never exclude every form of a `Packages` index: apt
-cannot use such a mirror, and `check --fix` deletes the packages that index lists →
+the mirror then goes without the file. For a `Packages` or `Sources` index, HTTP 403 or 410 stops
+the sync only when the source serves no other form of it that debkit reads; any other error status
+stops it, even when the file is excluded. Never exclude every form of a `Packages` index: apt cannot
+use such a mirror, and `check --fix` deletes the packages that index lists →
 [VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
 
 A later `sync` tries a skipped index again only when it has something else to sync →
@@ -363,8 +364,14 @@ you turn GPG verification off, debkit checks every one it finds, and each must b
 | -- | -- | -- |
 | all good | same as `Release`, or only one of `Release` and `InRelease` exists | read |
 | all good | differs from `Release` | stops: `Distrustful object.` |
-| one refused, or an `InRelease` malformed, as with text after the signature | any | stops: `Can't read repository.` |
+| one that does not verify, or an `InRelease` malformed, as with text after the signature | any | stops: `Can't read repository.` |
 | none | — | stops: `Can't read repository.` |
+
+A signature file that an `http://` or `https://` source answers with HTTP 403 or 410 counts as
+missing, with a warning, since some servers answer that way for a file they do not have. If no
+signature is left, debkit stops with `Can't read repository.` and shows the status. With
+`--skip-verify-gpg` it reads the repository as unsigned instead, and a `sync` then deletes the
+signature files the mirror holds → [CRYPTO.md](../../CRYPTO.md#gpg).
 
 Every command that reads a repository follows these rules, except for the target of a `sync`, which
 is read unverified. A `sync` that stops leaves the target unchanged.

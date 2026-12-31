@@ -70,14 +70,17 @@ filtered by selection rules and by what the source actually publishes.
   uncompressed name. Either one used to fail the whole sync, so such a repository could be mirrored
   only with an `--indices-exclude` glob for each broken index. `RepoSync.sync` now skips an unproven
   entry on both, with a warning, since unlike a 404 either can also mean a fault at the source;
-  `UNPUBLISHED_STATUSES` holds the statuses. Which failures are still retried and fail the run, a
-  refusal by an `s3://` source among them → [VALIDATION.md](../../VALIDATION.md#index-selection).
-- A source that answers 403 for every missing key logs one warning for each unproven entry it never
-  ships. It can still stop the sync at the load, which probes the root Release files and each listed
-  `Packages`, `Sources`, and per-arch `Release` →
-  [VALIDATION.md](../../VALIDATION.md#index-loading). A load also proves every form it finds, not
-  only the one it reads, so a damaged bare `Packages` beside a good `Packages.gz` fails the run →
+  `UNPUBLISHED_STATUSES` in `repo/probe.py` holds the statuses. Which failures are still retried and
+  fail the run, a refusal by an `s3://` source among them →
   [VALIDATION.md](../../VALIDATION.md#index-selection).
+- A source that answers 403 for every missing key logs one warning for each unproven entry it never
+  ships. The load probes the root Release files and each listed `Packages`, `Sources`, and per-arch
+  `Release` through `Probe`, which reads a refused one as missing. Since a refusal can also mean
+  that access is denied, a load that needs the file raises the refusal instead →
+  [VALIDATION.md](../../VALIDATION.md#index-loading), [CRYPTO.md](../../CRYPTO.md#gpg). A refused
+  form is not among those the load found, so it stays unproven and its transfer is skipped. A load
+  also proves every form it finds, not only the one it reads, so a damaged bare `Packages` beside a
+  good `Packages.gz` fails the run → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - Agreeing Release blocks settle only an entry the target holds, and save it the metadata round
   trip. They do not settle an absent one: the last sync copies the Release whether or not it copied
   the object, so an entry skipped once has its digest recorded anyway →

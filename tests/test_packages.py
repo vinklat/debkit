@@ -17,7 +17,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from helpers.factories import make_package, make_packages_block, make_params, make_storage_mock
 from helpers.logs import not_logged
-from txstore import StorageFS, calc_digests
+from helpers.storage import http_error
+from txstore import StorageFS, StorageHTTPStatusException, calc_digests
 
 from debkit._escape import BRIEF_MAX
 from debkit.repo import packages as packages_module
@@ -364,6 +365,53 @@ def test_packages_find_packages_file_tells_an_unsupported_form_from_a_missing_in
     with pytest.raises(PackagesException) as excinfo:
         pkgs._find_packages_file(root, "main", arch)
     assert type(excinfo.value) is expected
+
+
+@pytest.mark.parametrize("status", [403, 410])
+@pytest.mark.parametrize("refused", ["", ".xz"], ids=["after-the-held", "before-the-held"])
+def test_packages_load_passes_over_a_refused_form_beside_a_held_one(
+    refused: str, status: int
+) -> None:
+    """Regression (#103): a bare `Packages` the source refuses stopped the load of its `.gz`."""
+    pkgs = _new_packages()
+    stem = "dists/bookworm/main/binary-amd64/Packages"
+    root = MagicMock(spec=Release)
+    root.digests = {f"main/binary-amd64/Packages{suffix}": {} for suffix in (refused, ".gz")}
+
+    def exists(path: str) -> bool:
+        if path == f"{stem}{refused}":
+            raise http_error(status)
+        return True
+
+    storage = _storage(pkgs)
+    storage.exists.side_effect = exists
+    storage.get.side_effect = None
+    storage.get.return_value = gzip.compress(make_packages_block().encode())
+    pkgs.params.verify_digests = False
+
+    pkgs.load(root, "main", "amd64")
+
+    assert len(pkgs) == 1
+    # the refused form is not proved published, so a sync may skip its copy
+    assert pkgs.found_indices_paths == [f"{stem}.gz"]
+
+
+@pytest.mark.parametrize("missing", [".gz", ".zst"], ids=["other-missing", "other-unsupported"])
+def test_packages_find_packages_file_raises_a_refusal_when_no_form_is_found(missing: str) -> None:
+    """A refused form may be the index itself, so it reads neither as missing nor unsupported."""
+    pkgs = _new_packages()
+    root = MagicMock(spec=Release)
+    root.digests = {f"main/binary-amd64/Packages{suffix}": {} for suffix in ("", missing)}
+
+    def exists(path: str) -> bool:
+        if path.endswith("/Packages"):
+            raise http_error(403)
+        return path.endswith(".zst")
+
+    _storage(pkgs).exists.side_effect = exists
+
+    with pytest.raises(StorageHTTPStatusException, match="status 403"):
+        pkgs._find_packages_file(root, "main", "amd64")
 
 
 def test_packages_find_packages_file_raises_when_release_empty() -> None:

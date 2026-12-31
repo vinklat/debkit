@@ -20,6 +20,7 @@ from debkit.repo.hashes import ChecksumException, largest_recorded_size
 from debkit.repo.log_cap import CappedLines
 from debkit.repo.package import Package
 from debkit.repo.params import is_safe_name
+from debkit.repo.probe import Probe
 from debkit.repo.release import Release, RootRelease
 
 if TYPE_CHECKING:
@@ -319,7 +320,8 @@ class Packages:
 
         Every listed form present is found, the uncompressed one included, so a save
         rewrites each; the first in `CODECS` order is read. Nothing is assigned, so a
-        repeated `load` finds the same files.
+        repeated `load` finds the same files. A form the storage refuses is passed over while
+        another one is found -> [VALIDATION.md](VALIDATION.md#index-loading).
 
         Args:
             root_release: The root release object.
@@ -329,12 +331,14 @@ class Packages:
         Raises:
             PackagesNotFoundException: No Packages* file the Release lists is in storage.
             PackagesException: The only ones in storage are in a form no codec reads.
+            StorageException: A probe fails, or the storage refuses a form and none is found.
 
         Returns:
             Every found index path, the path to read, and its decompression function.
         """
         found: list[str] = []
         chosen: tuple[str, Callable[[bytes, int], bytes]] | None = None
+        probe = Probe(self.storage)
 
         for codec in CODECS:
             indices_path = self.params.indices_path(self._index_inner(arch, codec.suffix), comp)
@@ -344,7 +348,7 @@ class Packages:
             if self.params.release_key(indices_path) not in root_release.digests:
                 logger.debug("%s not in Release...", quote_brief(indices_path))
                 continue
-            if not self.storage.exists(indices_path):
+            if not probe.exists(indices_path):
                 logger.debug("%s not exist...", quote_brief(indices_path))
                 continue
 
@@ -358,7 +362,9 @@ class Packages:
         if chosen is not None:
             return found, *chosen
 
+        # a refused form may be the index itself, so it is not reported missing
         # -> [VALIDATION.md](VALIDATION.md#index-loading)
+        probe.raise_refused()
         self._refuse_unsupported_form(root_release, comp, arch)
 
         #  there is no any Packages indices file found / 404 everywhere

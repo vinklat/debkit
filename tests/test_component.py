@@ -7,13 +7,20 @@ Storage and Packages are mocked; no real backend.
 
 from __future__ import annotations
 
+import gzip
 import logging
 import re
 from typing import cast
 from unittest.mock import MagicMock, patch
 
 import pytest
-from helpers.factories import make_package, make_params, make_storage_mock
+from helpers.factories import (
+    make_package,
+    make_packages_block,
+    make_params,
+    make_storage_mock,
+)
+from helpers.storage import http_error
 from txstore import StorageException
 
 from debkit.repo.component import Component, ComponentException, IndexLoad, container_for
@@ -207,6 +214,43 @@ def test_component_load_index_storage_failure_propagates_in_every_mode(mode: Ind
         with pytest.raises(StorageException, match="timeout"):
             comp.load(["amd64"], mode)
     assert comp.packages == {}
+
+
+def _component_refused(refused: str) -> Component:
+    """A component whose storage serves its one index and refuses paths ending in `refused`."""
+    comp = _component()
+    comp.params.verify_digests = False
+    _root_release(comp).digests = {
+        f"main/binary-amd64/{name}": {} for name in ("Release", "Packages.gz")
+    }
+
+    def exists(path: str) -> bool:
+        if path.endswith(refused):
+            raise http_error(403)
+        return path.endswith("/Packages.gz")
+
+    storage = cast(MagicMock, comp.storage)
+    storage.exists.side_effect = exists
+    storage.get.side_effect = None
+    storage.get.return_value = gzip.compress(make_packages_block().encode())
+    return comp
+
+
+@pytest.mark.parametrize("mode", list(IndexLoad))
+def test_component_load_refused_index_stops_every_mode(mode: IndexLoad) -> None:
+    """A refusal of the only form does not say that the index is missing."""
+    comp = _component_refused("/Packages.gz")
+    with pytest.raises(StorageException, match="status 403"):
+        comp.load(["amd64"], mode)
+    assert comp.packages == {}
+
+
+@pytest.mark.parametrize("mode", list(IndexLoad))
+def test_component_load_reads_an_index_beside_a_refused_release(mode: IndexLoad) -> None:
+    """Regression (#103): the root Release vouches for the index, as when the file is missing."""
+    comp = _component_refused("/Release")
+    assert comp.load(["amd64"], mode) == 1
+    assert comp.packages["amd64"].release.is_empty()
 
 
 def test_component_load_skips_an_unreadable_sources_index() -> None:

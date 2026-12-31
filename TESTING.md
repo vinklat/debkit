@@ -100,6 +100,8 @@ not copied here.
 | Sync index safety | An unsafe Release-listed path is dropped and logged; the source is never listed or probed. |
 | Sync index publication | An unproven index the source lacks is skipped at transfer, logged at debug, while a proven one fails the run → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync index not served intact | The refused, not-served-intact, and other-failures rules for an absent entry → [VALIDATION.md](VALIDATION.md#index-selection) are each asserted, damaged bytes also on a real tree; a proven index under the same faults fails the run. |
+| Load of refused files | On real trees, a source that refuses every missing file gives the same mirror as one that lacks them, for each root file, index form, and per-arch `Release` a load can go on without → [VALIDATION.md](VALIDATION.md#index-loading), [CRYPTO.md](CRYPTO.md#gpg). |
+| Load of refused files, failure | A refused file the load needs fails the run with the refusal and leaves the target unchanged; any other status still fails it → [VALIDATION.md](VALIDATION.md#index-loading), [CRYPTO.md](CRYPTO.md#gpg). |
 | Sync flat layouts | The flat layouts round-trip their prefix through `release_key`. |
 | Sync index copying | An index whose target digests match is skipped, and a stale one is recopied. |
 | Sync root Release copy | The root Release files are written as the bytes their load fetched, whatever a later fetch would return, with digests verified or not, and only when both signed forms agree → [CRYPTO.md](CRYPTO.md#verification-order). |

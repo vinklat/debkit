@@ -21,9 +21,9 @@ from helpers.factories import (
     make_storage_mock,
 )
 from helpers.logs import not_logged
+from helpers.storage import http_error
 from txstore import (
     StorageException,
-    StorageHTTPStatusException,
     StorageNotFoundException,
     StorageNotSupportedException,
     StorageTooLargeException,
@@ -1362,11 +1362,6 @@ def _serve_all_but(src: RepoSync, missing: str, error: StorageException | None =
     return src_storage
 
 
-def _http_error(status: int) -> StorageHTTPStatusException:
-    """The error txstore's HTTP backend raises for `status`."""
-    return StorageHTTPStatusException(f"HTTP GET http://src/x: status {status}", status=status)
-
-
 def _repos_with_an_unproven_index() -> tuple[RepoSync, RepoRW, SyncPlan, str]:
     """A forced pass over a listed index no parse proved and the target lacks, and its path."""
     pkg = make_package("p1.deb")
@@ -1405,8 +1400,8 @@ def test_sync_skips_an_unproven_index_the_source_does_not_publish(
 @pytest.mark.parametrize(
     ("error", "cause"),
     [
-        (_http_error(403), "status 403"),
-        (_http_error(410), "status 410"),
+        (http_error(403), "status 403"),
+        (http_error(410), "status 410"),
         (StorageTooLargeException("too large"), "larger than the 1 bytes recorded"),
         (None, "content verify mismatch"),
     ],
@@ -1445,7 +1440,7 @@ def test_sync_skips_an_unproven_index_the_source_does_not_serve_intact(
 
 @pytest.mark.parametrize(
     "error",
-    [_http_error(401), _http_error(429), _http_error(503), StorageException("connection reset")],
+    [http_error(401), http_error(429), http_error(503), StorageException("connection reset")],
     ids=["401", "429", "503", "transport"],
 )
 def test_sync_retries_an_unproven_index_on_any_other_storage_error(error: StorageException) -> None:
@@ -1478,7 +1473,7 @@ def _repos_with_a_proven_index(held: bool) -> tuple[RepoSync, RepoRW, SyncPlan, 
     return src, tgt, plan, index.path
 
 
-@pytest.mark.parametrize("error", [None, _http_error(403)], ids=["404", "403"])
+@pytest.mark.parametrize("error", [None, http_error(403)], ids=["404", "403"])
 @pytest.mark.parametrize("held", [True, False], ids=["held", "parse-proven"])
 def test_sync_fails_on_a_proven_index_the_source_stops_serving(
     held: bool, error: StorageException | None
