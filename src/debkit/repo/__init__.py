@@ -606,7 +606,7 @@ class Repo:
         return self.only_payloads(str(pkg) for pkg in self.get_packages())
 
     def only_payloads(self, paths: Iterable[str]) -> set[str]:
-        """Drop the stanza paths that are no payload: Release-listed, or not a package file.
+        """Drop the stanza paths that are no payload: a listed index, or not a package file.
 
         The storage path of an index key the root Release lists is no payload: the index set
         alone decides whether it is copied or deleted, so index selection and the payload copy and
