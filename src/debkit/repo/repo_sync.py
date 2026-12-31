@@ -11,7 +11,12 @@ from collections.abc import Collection
 from copy import copy
 from typing import TYPE_CHECKING, NamedTuple
 
-from txstore import StorageException, StorageNotFoundException, compare_digests
+from txstore import (
+    StorageException,
+    StorageHTTPStatusException,
+    StorageNotFoundException,
+    compare_digests,
+)
 
 from debkit._escape import brief_error, quote_brief
 from debkit.repo import IndexTarget, Repo
@@ -32,6 +37,10 @@ logger.addHandler(logging.NullHandler())
 
 TRANSFER_MAX_ERR_RETRIES = 3
 
+# HTTP statuses that skip an unproven index without a retry, as a 404 does, but with a warning:
+# Amazon S3 gives a 403 for a missing key to a client that may not list the bucket
+UNPUBLISHED_STATUSES = frozenset({403, 410})
+
 
 class SyncPlan(NamedTuple):
     """One pass of a sync, as `RepoSync.build_sync_lists` plans it.
@@ -40,7 +49,7 @@ class SyncPlan(NamedTuple):
         copy: Paths to copy from the source, payloads before indices.
         delete: Paths to delete from the target.
         unproven: Paths in `copy` no load or parse proved the source publishes, which `sync` skips
-            when the source lacks them.
+            when the source lacks them or does not serve them intact.
     """
 
     copy: list[str]
@@ -109,6 +118,18 @@ def _settle_overwrites(
             f"{named_first(conflicting)}"
         )
     return unchanged
+
+
+def _warn_not_intact(file: str, cause: str) -> None:
+    """Warn that an unproven index is left out of the target.
+
+    Args:
+        file: The index path.
+        cause: What the source served instead, already cut and quoted.
+    """
+    logger.warning(
+        "%s listed in Release but not served intact: %s. Skipped.", quote_brief(file), cause
+    )
 
 
 class RepoSync(Repo):
@@ -555,7 +576,7 @@ class RepoSync(Repo):
         target_repo: RepoRW,
         progress: tuple[int, int],
         *,
-        missing_ok: bool = False,
+        unproven: bool = False,
     ) -> bool:
         """Transfer a file from this repo to another repo.
 
@@ -566,16 +587,17 @@ class RepoSync(Repo):
             file: The file to transfer.
             target_repo: The target repo to transfer to.
             progress: Progress of transfer - current of total objects.
-            missing_ok: Skip the file when the source lacks it, as for an index nothing proved
-                published -> [VALIDATION.md](VALIDATION.md#index-selection).
+            unproven: Skip the file when the source lacks it, refuses it, or serves other bytes,
+                as for an index nothing proved published
+                -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Raises:
             ChecksumException: If the checksum verification fails, or the file is larger than
-                the largest `Size` recorded for it.
+                the largest `Size` recorded for it, unless `unproven` is set.
 
         Returns:
-            True when the file needs no retry: it was transferred, or `missing_ok` is set and the
-            source lacks it. False otherwise.
+            True when the file needs no retry: it was transferred, or skipped as `unproven`.
+            False otherwise.
         """
         logger.info("Copy (%d/%d): %s", progress[0], progress[1], quote_brief(file))
 
@@ -594,7 +616,7 @@ class RepoSync(Repo):
                         self.storage, file, path_dst=file, max_size=max_size
                     )
         except StorageNotFoundException as exc:
-            if missing_ok:
+            if unproven:
                 logger.debug(
                     "%s listed in Release but missing in source. Skipped.", quote_brief(file)
                 )
@@ -602,11 +624,27 @@ class RepoSync(Repo):
             logger.error("Error transfer file %s: %s", quote_brief(file), brief_error(exc))
             return False
         except StorageException as exc:
+            if (
+                unproven
+                and isinstance(exc, StorageHTTPStatusException)
+                and exc.status in UNPUBLISHED_STATUSES
+            ):
+                _warn_not_intact(file, brief_error(exc))
+                return True
             logger.error("Error transfer file %s: %s", quote_brief(file), brief_error(exc))
             return False
+        except ChecksumException:
+            # past its recorded size; the capped copy left no object
+            if not unproven:
+                raise
+            _warn_not_intact(file, f"larger than the {max_size} bytes recorded for it")
+            return True
 
         if self.params.verify_digests and not self.verify_checksum(file, digests):
             target_repo.delete(file)
+            if unproven:
+                _warn_not_intact(file, "content verify mismatch")
+                return True
             raise ChecksumException(f"Content verify mismatch in {quote_brief(file)}")
 
         target_repo.record_digests(file, digests)
@@ -621,9 +659,9 @@ class RepoSync(Repo):
         it cannot serve. The caller wraps the run in a transaction, so raising leaves
         the target at its previous consistent state
         -> [STORAGE.md](STORAGE.md#transactions). An `unproven` path the source lacks
-        is the one exception: the source serves it no more than the target will
-        -> [VALIDATION.md](VALIDATION.md#index-selection). The plan leaves out a stanza path
-        that is no package file, though the copied index still lists it
+        or does not serve intact is the one exception: apt can use it at the source no more
+        than at the target -> [VALIDATION.md](VALIDATION.md#index-selection). The plan leaves
+        out a stanza path that is no package file, though the copied index still lists it
         -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
         Args:
@@ -632,8 +670,9 @@ class RepoSync(Repo):
 
         Raises:
             RepoSyncException: If any object still fails after the retries.
-            ChecksumException: If a transferred object does not match its expected
-                digests; it is never retried → [CRYPTO.md](CRYPTO.md#verification-failures).
+            ChecksumException: If a transferred object that is not `unproven` does not match
+                its expected digests; it is never retried
+                → [CRYPTO.md](CRYPTO.md#verification-failures).
         """
         # each pass retries only what the previous one failed; a transient error should not
         # fail the whole run
@@ -644,7 +683,7 @@ class RepoSync(Repo):
                 name
                 for cnt, name in enumerate(pending, start=1)
                 if not self._transfer_file(
-                    name, target_repo, progress=(cnt, total), missing_ok=name in plan.unproven
+                    name, target_repo, progress=(cnt, total), unproven=name in plan.unproven
                 )
             ]
             if not pending:

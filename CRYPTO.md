@@ -147,6 +147,8 @@ can delete newer packages → [VALIDATION.md](VALIDATION.md#index-selection).
 | Path | Failure |
 | -- | -- |
 | `sync` transfer digest mismatch | Target object deleted, then `ChecksumException` (Distrustful); the surrounding transaction discards every staged footmark → [STORAGE.md](STORAGE.md#transactions). |
+| `sync` transfer digest mismatch, absent entry | Target object deleted, then skipped with a warning → [VALIDATION.md](VALIDATION.md#index-selection). |
+| `sync` transfer past its recorded `Size`, absent entry | No target object left; skipped with a warning → [VALIDATION.md](VALIDATION.md#index-selection). |
 | `check` payload digest mismatch | Logged and counted as an error; `--fix` deletes the object and counts it fixed unless another dist sharing the root may record its bytes → [VALIDATION.md](VALIDATION.md#index-selection). An unfixed error fails the check → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups). |
 | `sync --verify-existing` payload digest mismatch | Without `--indices-only`, logged and, under the same shared-root rule, deleted, so the sync copies it again; transaction → [STORAGE.md](STORAGE.md#transactions). |
 | `sync --verify-existing` kept payload | A corrupt payload the shared-root rule keeps is logged as not deleted; overwriting it follows the shared-root replace rule → [VALIDATION.md](VALIDATION.md#index-selection). |

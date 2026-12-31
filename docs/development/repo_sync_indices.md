@@ -35,7 +35,7 @@ names, own-tree payloads kept), [STYLE.md](../../STYLE.md#logging) (capped warni
 | Shared root | `repo/shared_root.py` | `shared_root_claims()` loads every other `dists/<dist>/`; `SharedRoot.deletable()` keeps what it claims, `SharedRoot.replaceable()` what it pins |
 | Unselected index payloads | `repo/repo_sync.py`, `repo/repo_rw.py` | `RepoSync._kept_payloads()` picks the held indices the sync keeps; `RepoRW.kept_payloads()` reads what they list → [VALIDATION.md](../../VALIDATION.md#index-selection) |
 | Copy reduction | `repo/repo_sync.py` | `RepoSync._reduce_indices()` drops indices the target already holds unchanged |
-| Transfer skip | `repo/repo_sync.py` | `RepoSync.sync()` skips an unproven index whose transfer finds it missing at the source |
+| Transfer skip | `repo/repo_sync.py` | `RepoSync.sync()` skips an unproven index whose transfer finds it missing, refused, or damaged at the source |
 | Transfer cap | `repo/__init__.py`, `repo/hashes.py`, `repo/repo_sync.py` | `Repo.max_recorded_size()` takes the largest `Size` its checked records list (`largest_recorded_size()`); `RepoSync._transfer_file` refuses past it via `refuse_past_recorded_size()` → [VALIDATION.md](../../VALIDATION.md#object-sizes) |
 | Flag wiring | `action/action_sync.py` | `--architectures` and `--indices-exclude` reach both repo params |
 
@@ -65,9 +65,22 @@ filtered by selection rules and by what the source actually publishes.
   retries → `RepoSyncException` (Sync) → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups). A
   held entry is never skippable: an earlier transfer proved the source publishes it, so a changed
   digest is a republish. Indices discovered while parsing are already known to exist.
+- A source can fail to publish an entry without a 404. Amazon S3 answers 403 for a missing key to a
+  client that may not list the bucket, and packages.icinga.com serves the `.gz` bytes under the
+  uncompressed name. Either one used to fail the whole sync, so such a repository could be mirrored
+  only with an `--indices-exclude` glob for each broken index. `RepoSync.sync` now skips an unproven
+  entry on both, with a warning, since unlike a 404 either can also mean a fault at the source;
+  `UNPUBLISHED_STATUSES` holds the statuses. Which failures are still retried and fail the run, a
+  refusal by an `s3://` source among them → [VALIDATION.md](../../VALIDATION.md#index-selection).
+- A source that answers 403 for every missing key logs one warning for each unproven entry it never
+  ships. It can still stop the sync at the load, which probes the root Release files and each listed
+  `Packages`, `Sources`, and per-arch `Release` →
+  [VALIDATION.md](../../VALIDATION.md#index-loading). A load also proves every form it finds, not
+  only the one it reads, so a damaged bare `Packages` beside a good `Packages.gz` fails the run →
+  [VALIDATION.md](../../VALIDATION.md#index-selection).
 - Agreeing Release blocks settle only an entry the target holds, and save it the metadata round
   trip. They do not settle an absent one: the last sync copies the Release whether or not it copied
-  the object, so a source that 404s once records the digest anyway →
+  the object, so an entry skipped once has its digest recorded anyway →
   [VALIDATION.md](../../VALIDATION.md#index-selection). A forced pass therefore attempts every
   absent entry, and the uncompressed variants an archive lists and never ships cost one failed read
   each, dozens per Release, only on a pass that copies something anyway. A later pass of the same
@@ -235,15 +248,16 @@ listed digest changes or its entry is dropped, and read none whose records agree
 keep or delete a root file a flat repository's stanza names; `tests/test_repo_rw.py` covers the
 check that does not report such a root file as missing; `tests/test_repo_sync.py` covers the index
 set, skip, deletion, and flat-layout behavior in `build_sync_lists`, its capped,
-once-per-repository, and quoted unsafe-path warnings, and the transfer skip in `sync`;
-`tests/test_argparser.py` and `tests/test_action_sync.py` cover the flag and its hand-off to both
-repo params; `tests/test_repo.py` covers `max_recorded_size` across Release blocks;
-`tests/test_repo_sync.py` covers the transfer cap and its refusal without retry, the root file
-written from its loaded bytes, and the payload sharing its Release key; `tests/test_action_sync.py`
-refuses a loaded index past its recorded `Size` at the source load, before any copy;
-`tests/test_release.py` covers the `load_component` skip of an unlisted per-arch `Release`, and
-`tests/test_action_sync.py` covers the sync that neither mirrors one nor deletes one the target
-holds, and the check that reads one as an orphan; `tests/test_params.py` covers
+once-per-repository, and quoted unsafe-path warnings, and the transfer skip in `sync` with the
+statuses and proven indices that still fail; `tests/test_action_sync.py` covers the skip of a
+damaged index on a real tree; `tests/test_argparser.py` and `tests/test_action_sync.py` cover the
+flag and its hand-off to both repo params; `tests/test_repo.py` covers `max_recorded_size` across
+Release blocks; `tests/test_repo_sync.py` covers the transfer cap and its refusal without retry, the
+root file written from its loaded bytes, and the payload sharing its Release key;
+`tests/test_action_sync.py` refuses a loaded index past its recorded `Size` at the source load,
+before any copy; `tests/test_release.py` covers the `load_component` skip of an unlisted per-arch
+`Release`, and `tests/test_action_sync.py` covers the sync that neither mirrors one nor deletes one
+the target holds, and the check that reads one as an orphan; `tests/test_params.py` covers
 `is_own_tree_payload` and pins the nested-dist deviation, `tests/test_packages.py` and
 `tests/test_sources.py` the own-tree exemption and its `Sources` refusal, and
 `tests/test_action_sync.py` mirroring, keeping, and deleting own-tree payloads, and for one only a

@@ -49,7 +49,7 @@ partition "with maybe_transaction(target.storage)" {
       retries raises RepoSyncException,
       so no partial target is committed;
       an unproven index the source lacks
-      is skipped instead
+      or does not serve intact is skipped instead
     end note
     if (MAX_UPDATED_REPO_RETRIES passes run?) then (yes)
       :log warning "Source repo still changing";

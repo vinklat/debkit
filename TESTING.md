@@ -98,7 +98,8 @@ not copied here.
 | Sync index filters | The component, architecture, invalid-architecture-directory, and exclude-glob filters each drop an entry; the exclude glob reaches a component-discovered index while the root Release files survive it. |
 | Sync source indices | Source indices follow the `source` selection, and an index directory nothing parses is dropped. |
 | Sync index safety | An unsafe Release-listed path is dropped and logged; the source is never listed or probed. |
-| Sync index publication | An unproven index the source lacks is skipped at transfer while a proven one fails the run → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync index publication | An unproven index the source lacks is skipped at transfer, logged at debug, while a proven one fails the run → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync index not served intact | The refused, not-served-intact, and other-failures rules for an absent entry → [VALIDATION.md](VALIDATION.md#index-selection) are each asserted, damaged bytes also on a real tree; a proven index under the same faults fails the run. |
 | Sync flat layouts | The flat layouts round-trip their prefix through `release_key`. |
 | Sync index copying | An index whose target digests match is skipped, and a stale one is recopied. |
 | Sync root Release copy | The root Release files are written as the bytes their load fetched, whatever a later fetch would return, with digests verified or not, and only when both signed forms agree → [CRYPTO.md](CRYPTO.md#verification-order). |
