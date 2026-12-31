@@ -660,6 +660,8 @@ def test_parse_listed_index_reads_the_head_and_arch_before_the_index_tail(
         "main/i18n/Translation-en.xz",
         "main/i18n/foo/x",
         "main/binary-amd64/Release",
+        "main/binary-amd64/Packages.foo_1_amd64.deb",
+        "main/source/Sources.foo_1_amd64.deb",
         "main/source/Sources/x",
         "main/binary-/Packages",
         "binary-amd64/Packages",

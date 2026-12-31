@@ -64,6 +64,9 @@ is in [examples.md](../guides/examples.md#remove-packages).
 - `Repo.only_payloads()` filters the paths of the dropped stanzas before the deletes; which paths
   are no payload → [VALIDATION.md](../../VALIDATION.md#index-selection) (listed indices),
   [VALIDATION.md](../../VALIDATION.md#filename-safety) (file names).
+- `remove_pkg` also drops the root Release entry of each payload it deletes, through the
+  `RepoRW._unlist()` an insert uses for an entry that records other bytes →
+  [VALIDATION.md](../../VALIDATION.md#index-selection).
 - An unlisted per-arch `Release` is never read, so it cannot stop a removal →
   [VALIDATION.md](../../VALIDATION.md#index-loading).
 - Which of its storages follow redirects → [STORAGE.md](../../STORAGE.md#construction) (Redirect
@@ -87,11 +90,13 @@ of the old index, and one discarded because an unselected component does not loa
 filename-safety check; `tests/test_repo_rw.py` removes an `all` payload from a real `StorageFS`,
 drops a package from a `binary-all` index, keeps a payload another loaded or unloaded index still
 lists, one another dist lists, an index a flat stanza names, and a file a stanza names that is no
-package, deletes a package a flat `Release` lists too, deletes nothing while a held index does not
-load, and lists no storage in a flat layout; `tests/test_action.py` covers that only a target opened
-with a `GnuPG` follows redirects, the note `recorded_write` leaves for each transaction outcome, and
-the `Transaction closed.` log; `tests/test_cli_main.py` covers the dispatch without `create_path`,
-how the CLI reports the notes and the Lock group a lock timeout exits through →
+package, deletes a package a flat `Release` lists too, entry included, deletes nothing while a held
+index does not load, and lists no storage in a flat layout; `tests/test_action_sync.py` deletes a
+package a componented root `Release` lists too, entry included, and keeps the entry of one an
+unloaded index still lists; `tests/test_action.py` covers that only a target opened with a `GnuPG`
+follows redirects, the note `recorded_write` leaves for each transaction outcome, and the
+`Transaction closed.` log; `tests/test_cli_main.py` covers the dispatch without `create_path`, how
+the CLI reports the notes and the Lock group a lock timeout exits through →
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
 [TESTING.md](../../TESTING.md#required-coverage).
 

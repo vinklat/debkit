@@ -82,6 +82,7 @@ Built by `RepoParams.indices_path()` from the layout prefix, component, and inne
 | Index forms on save | A `Packages` save rewrites every form discovery found; one starting an index writes `Packages` and `Packages.gz`. |
 | Uncompressed form not held | A save of a loaded `Packages` index refreshes the Release entry of an uncompressed index the Release lists and storage does not hold, without writing the file. |
 | Form not rewritten | A `Packages` save unlists every other form of the index, as `Packages.zst`, and leaves its file in storage. |
+| Package named like a form | In every layout, a key that starts like a form of an index and ends like a binary package under the payload file name row, as `Packages.foo_1_amd64.deb`, is no form of it → [Filename safety](#filename-safety). |
 | Diff index | `Packages.diff/Index` is not a form of `Packages`, so a save keeps its Release entry. |
 | Release files | Root `Release`, `Release.gpg`, and `InRelease`, and the per-component `Release` under the architecture directory (`binary-<arch>/` or `source/`), come from `indices_path()`, read and write alike |
 | Component Release | Only a componented repo reads or writes a per-component `Release`; its component and architecture are non-empty; an empty one is a programming error, an uncaught `ValueError`. |
@@ -106,9 +107,8 @@ its Release-listed path rather than a built one.
 Implemented by `IndexSelection.selects()` in `repo/index_selection.py`;
 `RootRelease.component_tokens()` applies the index directory and depth token rules to the
 `Components` field. The sync index set is the Release-listed paths, filtered by these rules, by the
-exclude globs below, and by the unsafe-key and flat index name rules →
-[Filename safety](#filename-safety). Publication is settled per entry by its transfer; the source is
-never probed.
+exclude globs below, and by the index key rules → [Filename safety](#filename-safety). Publication
+is settled per entry by its transfer; the source is never probed.
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
@@ -140,7 +140,7 @@ never probed.
 | Sync deletion | Except under the parsed and stale index rows, a sync deletes only a held path the target's own indices named and the source's do not: a payload of a loaded index, an index the target's root Release lists under the run's selection, or a root Release file | — |
 | Sync deletion in a shared root | The shared root rows below limit the deletion of a payload, never of an index, which lies in the own `dists/<dist>/` or directly in the flat directory | — |
 | Sync deletion of indices only | `--indices-only` deletes the same indices and root Release files as a full sync, and no payload | — |
-| Sync deletion of an index a stanza named | A held path the source's root Release lists as an index is deleted only as one, so also with `--indices-only`, even when the target's `Packages` named it: the payload naming an index row decides. A package a flat Release lists is a payload | — |
+| Sync deletion of an index a stanza named | A held path the source's root Release lists as an index is deleted only as one, so also with `--indices-only`, even when the target's `Packages` named it: the payload naming an index row decides which listed path is one | — |
 | Sync deletion of a listed index | An index the source's root Release lists is never deleted, even when a head or architecture new in that Release takes it out of the selection, except under the parsed and stale index rows | — |
 | Sync deletion of a parsed index | An index the target load parsed, the source load did not, and the run does not select, as one of a component only the target URL names, is deleted even when the source's root Release lists it, since a full sync deletes the payloads only that index names | — |
 | Sync deletion of parsed index forms | Such a parsed index is deleted in every form either root Release lists, excluded or not: the sync copies the source's Release, and a load ignores the globs → [Index exclude globs](#index-exclude-globs) | — |
@@ -152,12 +152,14 @@ never probed.
 | Parsed or stale index with an unsafe key | A key the `RepoSync` index set row refuses names no parsed index form and no stale index, so a held file at its path is kept → [Filename safety](#filename-safety) | — |
 | Sync orphans | A sync keeps every other held path: one no index names, or one named only by an index that is outside the selection, was skipped as unreadable, or belongs to a target that did not load; `check --fix` alone purges orphans → [CONFIG.md](CONFIG.md#check) | — |
 | Skipped payload deletion | A dropped payload a sync does not delete, under `--indices-only` or the shared root unknown row, becomes an orphan: the new indices no longer name it, so no later sync deletes it | — |
+| Skipped payload replacement | A held payload the source changed under the same path keeps its old bytes under `--indices-only`, and the copied indices already record the new digests: later syncs keep it too until those change again, unless run with `--verify-existing` → [CRYPTO.md](CRYPTO.md#verification-failures) | — |
 | Payload shared by indices | Under the sync deletion row, a payload dropped from one source index stays while another selected one lists it, as an `all` payload removed from one architecture | — |
 | Payload an unselected index lists | In a componented layout, a dropped payload also stays while it is listed by a held binary or source index that the run does not select, the source's root Release lists, and the sync does not delete | — |
 | Payload an unselected index kept | A payload kept under the payload an unselected index lists row falls under the sync orphans row in every later sync whose target load parses no index that lists it | — |
 | Deletion of a kept payload | Once a target load parses an index that lists it, it is a payload like any other: dropped when no index the source load parsed lists it, as after the source removed it there or when only the target URL names that index's component | — |
 | Unselected index read | A sync reads such an index, unless its loads already parsed it, only when it would otherwise delete a held payload, by the source's root Release and without digest checks, since the index only keeps payloads | One that does not load keeps none, logged as a warning → [Index loading](#index-loading) |
 | Remove payload deletion | In a componented layout, `remove` deletes the payload of a dropped stanza only when no binary or source index of the own dist that the Release lists and storage holds still lists it, whether or not the source string or `Architectures` selects that index | — |
+| Remove payload entry | `remove` drops the entry the root `Release` holds for a payload it deletes; that of a payload it keeps stays | — |
 | Remove unselected index | In a componented layout, `remove` reads an index its load left out or skipped only when no loaded index still lists a dropped payload, even one another dist then keeps | One that does not load stops `remove` before any delete → [Index loading](#index-loading) |
 | Remove without a listing | In a componented layout on a storage that cannot list, `remove` treats every listed index its load left out or skipped as held, so an absent one stops it too | As a strict load → [Index loading](#index-loading) |
 | Remove unselected index write | `remove` never writes an index its load left out or skipped | — |
@@ -193,12 +195,12 @@ never probed.
 | Signature replaced mid-sync | The re-read after a pass compares the Release content alone, so a signature replaced after the load by one that still verifies is left to the next sync | — |
 | Later pass | A pass after the source changed mid-sync reloads the target through the transaction first, so agreement compares against the Release the previous pass staged | — |
 | Unsettled source | A source whose Release hash still differs after `MAX_UPDATED_REPO_RETRIES` (4) passes is not read again: the run commits the last pass, which matches the Release it loaded | Logged as a warning |
-| Payload naming an index | A stanza `Filename` that is the storage path of a key the root Release lists is an index, not a payload; in a flat layout, only a key the flat index name row accepts → [Filename safety](#filename-safety) | Dropped from the package set and logged |
+| Payload naming an index | A stanza `Filename` that is the storage path of a key the root Release lists is an index, not a payload, unless the package key row or, in a flat layout, the flat index name row refuses the key → [Filename safety](#filename-safety) | Dropped from the package set and logged |
 | Payload a per-arch Release lists | A `Packages` own-tree payload → [Filename safety](#filename-safety) that only a per-arch `Release` lists is a payload, since the index set reads the root Release alone; verification → [CRYPTO.md](CRYPTO.md#verification-order) | — |
 | Payload naming an index effect | The rules above alone decide whether that path is copied or deleted, so selection cannot disagree with the payload copy → [CRYPTO.md](CRYPTO.md#verification-order) | — |
-| Payload a flat Release lists | In a flat layout, the digest the source's root Release lists for a payload, not its stanza's, decides whether a sync replaces a held copy, as it decides verification → [CRYPTO.md](CRYPTO.md#verification-order) | — |
-| Payload both flat Releases list alike | One the target's root Release records alike is not checked, unless its stanza is new or changed | — |
-| Payload only the target's flat Release lists | The source's stanza decides, as it decides verification once the entry is gone; one that agrees with the target's entry is not checked, unless it is new or changed → [CRYPTO.md](CRYPTO.md#verification-order) | — |
+| Payload the root Release lists | The digest the source's root Release lists for a payload, not its stanza's, decides whether a sync replaces a held copy, as it decides verification → [CRYPTO.md](CRYPTO.md#verification-order) | — |
+| Payload both root Releases list alike | One the target's root Release records alike is not checked, unless its stanza is new or changed | — |
+| Payload only the target's root Release lists | The source's stanza decides, as it decides verification once the entry is gone; one that agrees with the target's entry is not checked, unless it is new or changed → [CRYPTO.md](CRYPTO.md#verification-order) | — |
 | Held payload under `--skip-verify` | A sync replaces no held payload, whatever its stanza or the Release records; `--verify-existing` on a later run without the flag finds an outdated one | — |
 | Payload spelled like an index key | A stanza `Filename` outside the layout that only reads like a listed key, as `main/dep11/icons-64x64.tar.gz` at the storage root, is a payload | — |
 | Payload naming a root Release file | A stanza `Filename` naming the root `Release`, `InRelease`, or `Release.gpg`, as a flat repository's can, names no package file → [Filename safety](#filename-safety); the root Release file rows above decide its copy and deletion | — |
@@ -353,6 +355,8 @@ checks below constrain both; unsafe names fail before any storage mutation.
 | Unsafe key | txstore's `is_unsafe_path()`, shared by every caller below → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.9/VALIDATION.md#filename-safety). | — |
 | `Packages.remove()` | Matched package filename passes the unsafe-key rule. | → `PackagesException` (Read) |
 | `RepoSync` index set | Release-listed index key and path pass the unsafe-key rule. | Entry dropped from the index set and logged |
+| Package key | In a componented layout, a key the root Release lists is an index unless it ends like a binary package under the payload file name row; `RepoParams.is_index_key()`. | Entry dropped from the index set and logged |
+| Package key effect | A file whose key that rule refuses is a payload only under the own-tree payload row, else an orphan. | — |
 | Flat index name | In a flat layout, a key the root Release lists is an index only when it holds no `/` and is `Packages`, `Sources`, `Contents-*`, `Translation-*`, `Commands-*`, `Components-*.yml`, or `icons-*.tar`, where `*` holds no `.`, plain or compressed; `RepoParams.is_index_key()`. | Entry dropped from the index set and logged |
 | Flat index suffix | Compressed means one of `.gz`, `.bz2`, `.xz`, `.lzma`, `.lz4`, or `.zst` after that name, whether or not debkit reads the form; any other suffix, as in `Packages.gpg`, names no index. | As the flat index name row |
 | Flat index name effect | A key that rule refuses is never copied or deleted as an index, since the flat directory may hold other content, at the storage root every other repository; a package file a stanza names there is a payload. | — |
@@ -362,7 +366,7 @@ checks below constrain both; unsafe names fail before any storage mutation.
 | Payload file name | A stanza path is a payload only when it ends, in exact case, like a binary package (`.deb`, `.udeb`, `.ddeb`) or a source package file (`.dsc`, `.diff.gz`, `.tar` with a suffix of the flat index suffix row, `.asc` after that suffix, `.git`, `.gitshallow`); `is_package_file()`. | Dropped from the package set and logged |
 | Payload file name effect | A path that rule refuses is never copied, verified, counted missing, or deleted as a payload; its stanza stays in the index, and `check --fix` still reads a held file no index claims as an orphan. It may be anyone's file in a shared root. | — |
 | Own-tree payload | A `Packages` stanza `Filename` under the exact own `dists/<dist>/`, compared in exact case, that ends like a binary package under the payload file name row is a payload, as Docker, MongoDB, pgAdmin, and Proxmox place them; `RepoParams.is_own_tree_payload()`. | — |
-| Own-tree payload suffix | Assumed, not checked: Debian names no index, Release, signature, or `by-hash` key with an own-tree payload suffix; a `Filename` the root Release lists follows the payload naming an index row → [Index selection](#index-selection). | — |
+| Own-tree payload suffix | Assumed, not checked: Debian names no index, Release, signature, or `by-hash` key with an own-tree payload suffix; a `Filename` the root Release lists follows the package key row. | — |
 | `Sources` payload | Stanza `Directory`, each listed file name, and the joined payload key → [Sources stanzas](#sources-stanzas). | → `PackagesException` (Read) |
 | Insert `Package` name | The `.deb` control `Package` field is present and a Debian Policy name, `^[a-z0-9][a-z0-9+.-]+$`, checked before the transfer. | → `DebFileException` (Read) |
 | Insert source name | The control `Source` field, a trailing ` (<version>)` stripped, else the `Package` field, is a Debian Policy name as above, checked before the transfer. | → `DebFileException` (Read) |

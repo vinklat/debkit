@@ -692,6 +692,24 @@ def test_remove_pkg_keeps_every_payload_while_another_dist_does_not_load(
     assert "Dist 'bullseye' shares the target root but did not load" in caplog.text
 
 
+@pytest.mark.parametrize("dist", ["bookworm", "bullseye"], ids=["own", "shared"])
+def test_remove_pkg_does_not_read_a_listed_package_named_like_an_index(
+    tmp_path: Path, dist: str
+) -> None:
+    """It read as an arm64 index that does not load: in the own dist it stopped the removal, in
+    another one it kept every payload."""
+    package = "main/binary-arm64/Packages.foo_1_amd64.deb"
+    write_dist(tmp_path, "bookworm", {"foo": "2"})
+    write_dist(
+        tmp_path, dist, {"foo" if dist == "bookworm" else "bar": "2"}, indices={package: b"deb"}
+    )
+
+    _removed_foo(tmp_path)
+
+    assert not (tmp_path / payload_path("foo", "2")).exists()
+    assert (tmp_path / "dists" / dist / package).exists()
+
+
 def test_shared_root_of_a_flat_layout_lists_nothing() -> None:
     storage = make_storage_mock()
     shared = RepoRW(storage, make_params(flat=True)).shared_root()
@@ -1084,15 +1102,19 @@ def test_remove_pkg_keeps_an_index_a_flat_stanza_names(
 
 @pytest.mark.parametrize("dist", ["bookworm", "/"], ids=["in-a-directory", "at-the-root"])
 def test_remove_pkg_deletes_a_package_a_flat_release_lists_too(tmp_path: Path, dist: str) -> None:
-    """A flat `Release` listing a package makes it no index (#91)."""
+    """A flat `Release` listing a package makes it no index (#91), and drops its entry with it."""
     name = "foo_1_amd64.deb"
     write_flat(tmp_path, dist, indices={name: payload_bytes("1")})
+    release = tmp_path / dist.strip("/") / "Release"
+    assert name in release.read_text()
     repo = RepoRW(StorageFS(str(tmp_path)), _flat_params(tmp_path, ["amd64"], dist))
     repo.load()
 
     assert repo.remove_pkg({"Package": re.compile("^pkg0$")}) is True
+    repo.save()
 
     assert not (tmp_path / dist.strip("/") / name).exists()
+    assert name not in release.read_text()
 
 
 def test_remove_pkg_keeps_a_file_a_stanza_names_that_is_no_package(tmp_path: Path) -> None:

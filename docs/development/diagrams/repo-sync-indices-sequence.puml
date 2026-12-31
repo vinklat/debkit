@@ -19,7 +19,7 @@ Rel --> Src: the Release, Release.gpg, InRelease found\n(an unpaired Release.gpg
 note right: known_published=True, digests None
 Src -> Src: component.get_indices_paths()
 note right: index and per-arch Release a load proved\n(only Release-listed), kept if selected,\nknown_published=True
-Src -> Rel: listed_indices()
+Src -> Rel: listed_files()
 Rel --> Src: IndexEntry(key, path, digests) per record
 
 note over Src: every other entry that IndexSelection.selects,\n_index_path_is_safe and RepoParams.is_index_key\naccept is kept, not known published
@@ -30,7 +30,7 @@ opt a held unselected index not dropped yet, which the source's Release lists wi
   Tgt -> TStor: exists(path), get_digests(path)
 end
 
-Src -> Src: _plan_payloads: copy the payloads the package diff or, with\ndigests checked, a flat Release changes, repair missing ones,\ndelete those the diff drops (skipped with --indices-only)
+Src -> Src: _plan_payloads: copy the payloads the package diff or, with\ndigests checked, a root Release changes, repair missing ones,\ndelete those the diff drops (skipped with --indices-only)
 Src -> Tgt: shared_root(listing): load every other dists/<dist>/ unverified
 note right: a payload removal keeps what another dist claims;\none that does not load limits deletion to the own dists/<dist>/;\na payload another dist pins is overwritten only with the bytes it holds
 

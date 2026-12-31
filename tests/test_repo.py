@@ -108,6 +108,19 @@ def test_verify_checksum_accepts_an_index_the_component_release_verifies() -> No
     assert repo.verify_checksum("dists/bookworm/main/binary-amd64/Packages", _DIGEST) is True
 
 
+def test_verify_checksum_holds_a_package_the_root_release_lists_to_its_digest_alone() -> None:
+    """Unlike an index, no component Release that records other bytes may verify it."""
+    key = "main/pool/h/hello/hello_1.0_amd64.deb"
+    path = f"dists/bookworm/{key}"
+    repo = _repo()
+    _with_component_package(repo, path, _OTHER_DIGEST)
+    repo.release.digests = {key: _DIGEST}
+    repo.components["main"].packages["amd64"].release.digests = {key: _OTHER_DIGEST}
+
+    assert repo.verify_checksum(path, _DIGEST) is True
+    assert repo.verify_checksum(path, _OTHER_DIGEST) is False
+
+
 def test_verify_checksum_accepts_an_index_listed_in_the_root_release() -> None:
     repo = _repo()
     repo.release.digests = {"main/binary-amd64/Packages": _DIGEST}

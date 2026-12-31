@@ -100,8 +100,9 @@ hash-block layer over them is `repo/hashes.py`.
 2. A matching entry in any component package index, whatever the path's suffix, but only for a path
    the root `Release` does not list: each container keys by the `Filename` field it parsed, so a
    path no index names misses and falls through.
-3. For a path the root `Release` lists, any `Release` digest block that lists it, root or
-   per-component: a disjunction over one iterator, so which block answers is not observable.
+3. For an index the root `Release` lists, any `Release` digest block that lists it, root or
+   per-component: a disjunction over one iterator, so which block answers is not observable. For a
+   package it lists, which is no index, the root block alone.
 
 A `sync` writes a root Release file from the bytes its signature and freshness checks read, never
 from a second fetch, so other bytes the source serves after the load do not reach the target.
@@ -114,7 +115,7 @@ it, as apt checks a package against its stanza alone.
 
 Steps 1 and 3 look the path up under its Release key, `RepoParams.release_key()`, whatever its
 suffix: a Release-listed `.tar.gz` such as a dep11 icon tarball is an index, not a package →
-[VALIDATION.md](VALIDATION.md#repository-index-paths). They answer also for a package a flat
+[VALIDATION.md](VALIDATION.md#repository-index-paths). They answer also for a package the root
 `Release` lists, which is no index → [VALIDATION.md](VALIDATION.md#filename-safety). Which path a
 listed key names, and which is a payload spelled like it →
 [VALIDATION.md](VALIDATION.md#index-selection); step 2 answers for that payload.

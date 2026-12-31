@@ -17,6 +17,7 @@ from debkit.repo.params import (
     ARCH_ANY,
     BINARY_DIR_PREFIX,
     BINARY_INDEX_NAME,
+    BINARY_PACKAGE_SUFFIXES,
     SOURCE_ARCH,
     SOURCE_INDEX_NAME,
     RepoParams,
@@ -97,7 +98,8 @@ def parse_listed_index(key: str) -> ListedIndex | None:
     """Read a Release key as a binary or source index below a head.
 
     The index tail holds exactly one `/`, so `updates/main/binary-amd64/Packages` reads as
-    head `updates/main` and arch `amd64`.
+    head `updates/main` and arch `amd64`. A package named like a form, as
+    `Packages.foo_1_amd64.deb`, is none -> [VALIDATION.md](VALIDATION.md#repository-index-paths).
 
     Args:
         key: A Release key, relative to the dist.
@@ -105,6 +107,8 @@ def parse_listed_index(key: str) -> ListedIndex | None:
     Returns:
         Its head and arch, or None for a key that is no binary or source index.
     """
+    if key.endswith(BINARY_PACKAGE_SUFFIXES):
+        return None
     listed = _LISTED_INDEX.fullmatch(key)
     return None if listed is None else ListedIndex(listed["head"], listed["arch"])
 

@@ -37,7 +37,7 @@ SOURCE_INDEX_NAME = "Sources"
 
 # The only payloads a componented dist keeps in its own `dists/<dist>/` tree: binary packages,
 # whose suffix names no metadata -> [VALIDATION.md](VALIDATION.md#filename-safety).
-_BINARY_PACKAGE_SUFFIXES = (".deb", ".udeb", ".ddeb")
+BINARY_PACKAGE_SUFFIXES = (".deb", ".udeb", ".ddeb")
 
 # The compression suffixes a source tarball or a flat index can carry, whether or not debkit reads
 # the form -> [VALIDATION.md](VALIDATION.md#filename-safety).
@@ -135,7 +135,7 @@ def is_package_file(path: str) -> bool:
     Returns:
         True for a binary package suffix or a source package one, compared in exact case.
     """
-    return path.endswith(_BINARY_PACKAGE_SUFFIXES) or _SOURCE_PACKAGE_FILE.search(path) is not None
+    return path.endswith(BINARY_PACKAGE_SUFFIXES) or _SOURCE_PACKAGE_FILE.search(path) is not None
 
 
 def pool_path(comp: str | None, source: str, filename: str) -> str:
@@ -356,18 +356,23 @@ class RepoParams:
     def is_index_key(self, key: str) -> bool:
         """Report whether a key a root Release lists can be an index of this layout.
 
-        A componented Release reaches only its own `dists/<dist>/`. A flat one sits in a directory
-        that can hold other content, at the storage root every other repository, so listing a file
-        does not make it an index -> [VALIDATION.md](VALIDATION.md#filename-safety).
+        A componented Release reaches only its own `dists/<dist>/`, which holds indices and
+        own-tree payloads. A flat one sits in a directory that can hold other content, at the
+        storage root every other repository, so listing a file does not make it an index
+        -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
         Args:
             key: Path as the Release lists it, relative to the layout prefix.
 
         Returns:
-            True in a componented layout; in a flat one, for a key with no `/` that is named like
-            an index, which a root Release file is not.
+            In a componented layout, True unless the key ends like a binary package; in a flat
+            one, True for a key with no `/` that is named like an index, which a root Release file
+            is not.
         """
-        return not self.is_flat or _FLAT_INDEX_KEY.fullmatch(key) is not None
+        if self.is_flat:
+            return _FLAT_INDEX_KEY.fullmatch(key) is not None
+        # not `is_package_file`: a source package suffix also ends an index, as `icons-*.tar.gz`
+        return not key.endswith(BINARY_PACKAGE_SUFFIXES)
 
     def is_index_tree_key(self, path: str) -> bool:
         """Report whether a payload key lands in the `dists/` tree of a componented layout.
@@ -398,14 +403,14 @@ class RepoParams:
             path: A POSIX-normalized payload key.
 
         Returns:
-            True for a key under `dists/<dist>/` whose suffix is in `_BINARY_PACKAGE_SUFFIXES`,
+            True for a key under `dists/<dist>/` whose suffix is in `BINARY_PACKAGE_SUFFIXES`,
             both compared in exact case; False for a flat layout or a missing dist.
         """
         prefix = self.indices_prefix
         return (
             bool(prefix)
             and path.startswith(f"{prefix}/")
-            and path.endswith(_BINARY_PACKAGE_SUFFIXES)
+            and path.endswith(BINARY_PACKAGE_SUFFIXES)
         )
 
     @property

@@ -19,7 +19,7 @@ from debkit.repo.compress import CODECS, CorruptStreamError, SizeLimitError, cod
 from debkit.repo.hashes import ChecksumException, largest_recorded_size
 from debkit.repo.log_cap import CappedLines
 from debkit.repo.package import Package
-from debkit.repo.params import is_safe_name
+from debkit.repo.params import BINARY_PACKAGE_SUFFIXES, is_safe_name
 from debkit.repo.probe import Probe
 from debkit.repo.release import Release, RootRelease
 
@@ -77,6 +77,9 @@ class PackagesNotFoundException(PackagesException):
 def compressed_forms(keys: Iterable[str], plain_key: str) -> list[str]:
     """Pick the keys of the compressed forms of one index, whether debkit reads them or not.
 
+    A package named like a form, as `Packages.foo_1_amd64.deb`, is none
+    -> [VALIDATION.md](VALIDATION.md#repository-index-paths).
+
     Args:
         keys: Keys a root Release lists.
         plain_key: The key of the uncompressed index.
@@ -90,12 +93,14 @@ def compressed_forms(keys: Iterable[str], plain_key: str) -> list[str]:
         key
         for key in keys
         # `Packages.diff/Index` is an index of its own, not a form of this one
-        if key.startswith(prefix) and "/" not in key.removeprefix(prefix)
+        if key.startswith(prefix)
+        and "/" not in key.removeprefix(prefix)
+        and not key.endswith(BINARY_PACKAGE_SUFFIXES)
     ]
 
 
 def plain_form(key: str) -> str:
-    """Name the index a key is a form of, as `compressed_forms` matches it.
+    """Name the index a key is a form of, as `compressed_forms` matches it, a package aside.
 
     Args:
         key: A Release key or storage path, of any file.

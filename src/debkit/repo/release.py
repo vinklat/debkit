@@ -120,7 +120,7 @@ class SignatureMode(Enum):
 
 
 class IndexEntry(NamedTuple):
-    """One index file listed in the digest block of a Release file.
+    """One file listed in the digest block of a Release file.
 
     Attributes:
         key: Path as the Release lists it, relative to the layout prefix.
@@ -659,10 +659,10 @@ class Release(HexDigests):
         """
         return self.found_indices_files
 
-    def listed_indices(self) -> list[IndexEntry]:
-        """Get every index file the digest block of this Release lists.
+    def listed_files(self) -> list[IndexEntry]:
+        """Get every file the digest block of this Release lists, an index or not.
 
-        The Release lists index paths relative to the layout prefix; this maps each
+        The Release lists paths relative to the layout prefix; this maps each
         one to its full storage path. Entries are not checked against storage, so a
         path listed but not published by the repository is still returned. A root Release
         file is left out: only the load tells whether the repository has it
@@ -676,6 +676,17 @@ class Release(HexDigests):
             for key, digests in sorted(self.digests.items())
             if key not in ROOT_RELEASE_KEYS
         ]
+
+    def listed_indices(self) -> list[IndexEntry]:
+        """Get the files `listed_files` returns whose key can be an index of the layout.
+
+        A Release can also list a package or another file
+        -> [VALIDATION.md](VALIDATION.md#filename-safety).
+
+        Returns:
+            One entry per listed index, sorted by key.
+        """
+        return [entry for entry in self.listed_files() if self.params.is_index_key(entry.key)]
 
     def date(self, field: str) -> datetime | None:
         """Get a date field of the Release.

@@ -255,7 +255,10 @@ def _attach_state(
     repo.release.root_files = {}
     repo.release.recorded_size.return_value = None
     listed = list(listed_indices or [])
-    repo.release.listed_indices.side_effect = lambda: list(listed)
+    repo.release.listed_files.side_effect = lambda: list(listed)
+    # the real filter, so a stub cannot pass a package for an index
+    repo.release.params = repo.params
+    repo.release.listed_indices.side_effect = partial(RootRelease.listed_indices, release)
     repo.release.digests = {entry.key: entry.digests for entry in listed}
     repo.release.fields = dict(release_fields or {})
     # the real token readers over the stubbed fields and digests, so a stub cannot disagree with

@@ -32,6 +32,7 @@ opt a removed payload no loaded index lists
   end
   Tgt -> TStor: delete each matched payload once (staged),\nunless a loaded index, one read above, or another dist lists it
   note right: a stanza path that is an index, a root Release file,\nor no package file is no payload: the file stays
+  Tgt -> Tgt: drop the root Release entry of each deleted payload, if listed\n[in memory; written by save() below]
 end
 Tgt --> ActionRemove: True / False
 ActionRemove -> Tgt: diff(target_before)

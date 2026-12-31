@@ -260,9 +260,7 @@ class RepoSync(Repo):
             # one only the source lists names the deleted payloads once its Release is copied
             for release in (target_repo.release, self.release)
             for entry in release.listed_indices()
-            if plain_form(entry.path) in unsourced
-            and self._index_path_is_safe(entry)
-            and self.params.is_index_key(entry.key)
+            if plain_form(entry.path) in unsourced and self._index_path_is_safe(entry)
         }
 
     def _stale_indices(self, target_repo: RepoRW, unselected: set[str]) -> set[str]:
@@ -287,7 +285,6 @@ class RepoSync(Repo):
             for entry in self.release.listed_indices()
             if entry.path in unselected
             and self._index_path_is_safe(entry)
-            and self.params.is_index_key(entry.key)
             and not target_repo.release_agrees(entry.path, entry.digests)
             # without a SHA digest no held bytes match, so they are not read
             and not (
@@ -412,8 +409,8 @@ class RepoSync(Repo):
     def _listed_payloads(release: Release, payloads: set[str]) -> dict[str, dict[str, str]]:
         """Map each payload a root Release lists to the digests it records.
 
-        Only a flat Release lists one. Verification reads these digests and not the stanza's
-        -> [CRYPTO.md](CRYPTO.md#verification-order), so they decide the copy too.
+        Verification reads these digests and not the stanza's, so they decide the copy too
+        -> [CRYPTO.md](CRYPTO.md#verification-order).
 
         Args:
             release: The root Release of this repo or of the target.
@@ -423,9 +420,7 @@ class RepoSync(Repo):
             Payload path -> the digests the Release records.
         """
         return {
-            entry.path: entry.digests
-            for entry in release.listed_indices()
-            if entry.path in payloads
+            entry.path: entry.digests for entry in release.listed_files() if entry.path in payloads
         }
 
     @staticmethod

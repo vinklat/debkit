@@ -209,10 +209,10 @@ mirror does not need all of it:
 debkit sync --indices-exclude '*/i18n/*,*/dep11/icons-*'
 ```
 
-Three kinds of file are skipped with a warning. From a flat repository, whose URL names no
-component, a sync mirrors only the listed files named like an index and not in a subdirectory, so
-not `md5sum.txt` or `dep11/`. From any repository, it skips a package whose file name does not end
-like a Debian one, as `.ipk`, though the mirrored index still lists it →
+Some files are skipped with a warning. From a flat repository, whose URL names no component, a sync
+mirrors only the listed files named like an index and not in a subdirectory, so not `md5sum.txt` or
+`dep11/`. From any repository, it skips a package whose file name does not end like a Debian one, as
+`.ipk`, though the mirrored index still lists it →
 [VALIDATION.md](../../VALIDATION.md#filename-safety). It also skips an index, as a `Contents` or
 `Translation` file, that the source lists but serves with the wrong content, or that an `http://` or
 `https://` source refuses (HTTP 403 or 410). With `--skip-verify`, wrong content is not noticed and
@@ -235,8 +235,10 @@ apt cannot use such a mirror, and `check --fix` deletes the packages that index 
 A later `sync` tries a skipped index again only when it has something else to sync →
 [VALIDATION.md](../../VALIDATION.md#index-selection). If the fault was temporary, run your usual
 `debkit sync` first, so the packages are up to date, then run it again with `--indices-only` added.
-Keep the same `--architectures` and `--indices-exclude` both times: without them the defaults apply,
-and the sync can copy or delete other files → [CONFIG.md](../../CONFIG.md#sync).
+If the source changed between the two runs, the mirror can keep old package files →
+[Verify existing packages while syncing](#verify-existing-packages-while-syncing). Keep the same
+`--architectures` and `--indices-exclude` both times: without them the defaults apply, and the sync
+can copy or delete other files → [CONFIG.md](../../CONFIG.md#sync).
 
 Every compression the source publishes is mirrored too, uncompressed forms included →
 [VALIDATION.md](../../VALIDATION.md#index-selection). A glob that names the bare file drops only
@@ -265,7 +267,10 @@ delete a package file they share → [ROADMAP.md](../../ROADMAP.md#known-deviati
 repository its own target root.
 
 Some repositories keep their binary packages under their own `dists/<dist>/` instead of `pool/`; a
-sync mirrors them there → [VALIDATION.md](../../VALIDATION.md#filename-safety).
+sync mirrors them there, but skips a `.deb` that the `Release` lists and no package index does. For
+a `.deb` the `Release` lists, debkit can warn that it `is no index`, whether the sync mirrors it or
+skips it, so that warning alone does not mean a package is missing →
+[VALIDATION.md](../../VALIDATION.md#filename-safety).
 
 A dist nested in another's tree, as `dists/bookworm/mongodb-org/8.0/` in `dists/bookworm/`, is not
 protected like a dist beside it. A sync of the outer dist writes the packages its index places under
@@ -425,7 +430,9 @@ repository's owner, since one of the files may have been changed after signing.
 Checks every existing target package before syncing and fixes corrupted files →
 [CRYPTO.md](../../CRYPTO.md#verification-failures). This reads every package, so it is far more data
 intensive than a plain sync. With `--indices-only` it reports corrupted files and leaves them in
-place.
+place. After a `sync --indices-only`, run it once in place of the next plain `sync`: that one does
+not replace a package whose content the source changed under the same file name, and apt refuses the
+old copy → [VALIDATION.md](../../VALIDATION.md#index-selection).
 
 ```bash
 debkit sync --verify-existing
@@ -447,12 +454,12 @@ debkit check
 
 Do not run this on a storage root that also holds a flat repository, a dist nested in another's
 tree, as `dists/bookworm/updates/` in `dists/bookworm/`, or files that belong to no repository:
-everything the checked repository does not list is deleted, and in a flat repository also a file its
-`Release` lists that is neither an index nor a package, as an `archive.key` →
-[VALIDATION.md](../../VALIDATION.md#filename-safety). Only other dists directly under `dists/`, and
-the packages they list, are kept, and not even those when the checked repository is flat →
-[VALIDATION.md](../../VALIDATION.md#index-selection). Checking the outer dist deletes the nested
-one, and checking any other dist can delete packages that only the nested one lists →
+everything the checked repository does not list is deleted. So is a `.deb` that its `Release` lists
+but no package index does, and in a flat repository also any other such file that is no index, as an
+`archive.key` → [VALIDATION.md](../../VALIDATION.md#filename-safety). Only other dists directly
+under `dists/`, and the packages they list, are kept, and not even those when the checked repository
+is flat → [VALIDATION.md](../../VALIDATION.md#index-selection). Checking the outer dist deletes the
+nested one, and checking any other dist can delete packages that only the nested one lists →
 [ROADMAP.md](../../ROADMAP.md#known-deviations).
 
 Deletes orphan files not referenced by any index and files with invalid checksums. After you stop
@@ -462,10 +469,10 @@ by an index you still mirror and by one you stopped mirroring. When the source d
 first, a `sync` keeps it only if the old index is still in place, can be read, and is listed
 unchanged in the source's `Release`; otherwise that `sync` deletes the package →
 [VALIDATION.md](../../VALIDATION.md#index-selection). Run it also after a `sync --indices-only`,
-once a full `sync` has followed: no later `sync` deletes the packages the source dropped in between
-→ [VALIDATION.md](../../VALIDATION.md#index-selection). Run it too after a `sync` that repaired a
-damaged mirror, one whose `Release` was missing or whose package index was missing, unreadable, or
-failed its checksum: that `sync` can leave files the source dropped →
+once a full `sync --verify-existing` has followed: no later `sync` deletes the packages the source
+dropped in between → [VALIDATION.md](../../VALIDATION.md#index-selection). Run it too after a `sync`
+that repaired a damaged mirror, one whose `Release` was missing or whose package index was missing,
+unreadable, or failed its checksum: that `sync` can leave files the source dropped →
 [VALIDATION.md](../../VALIDATION.md#index-selection). Beside another dist that lacks an index its
 `Release` lists, as a mirror of fewer architectures, neither a sync nor a check deletes leftover
 `pool/` packages, and a check does not report them; a warning names that dist →
