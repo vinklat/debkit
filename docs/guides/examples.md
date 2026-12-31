@@ -426,7 +426,9 @@ repository's owner, since one of the files may have been changed after signing.
 Checks every existing target package before syncing and fixes corrupted files →
 [CRYPTO.md](../../CRYPTO.md#verification-failures). This reads every package, so it is far more data
 intensive than a plain sync. With `--indices-only` it reports corrupted files and leaves them in
-place.
+place. After a `sync --indices-only`, run it once in place of the next plain `sync`: that one does
+not replace a package whose content the source changed under the same file name, and apt refuses the
+old copy → [VALIDATION.md](../../VALIDATION.md#index-selection).
 
 ```bash
 debkit sync --verify-existing
@@ -463,10 +465,10 @@ by an index you still mirror and by one you stopped mirroring. When the source d
 first, a `sync` keeps it only if the old index is still in place, can be read, and is listed
 unchanged in the source's `Release`; otherwise that `sync` deletes the package →
 [VALIDATION.md](../../VALIDATION.md#index-selection). Run it also after a `sync --indices-only`,
-once a full `sync` has followed: no later `sync` deletes the packages the source dropped in between
-→ [VALIDATION.md](../../VALIDATION.md#index-selection). Run it too after a `sync` that repaired a
-damaged mirror, one whose `Release` was missing or whose package index was missing, unreadable, or
-failed its checksum: that `sync` can leave files the source dropped →
+once a full `sync --verify-existing` has followed: no later `sync` deletes the packages the source
+dropped in between → [VALIDATION.md](../../VALIDATION.md#index-selection). Run it too after a `sync`
+that repaired a damaged mirror, one whose `Release` was missing or whose package index was missing,
+unreadable, or failed its checksum: that `sync` can leave files the source dropped →
 [VALIDATION.md](../../VALIDATION.md#index-selection). Beside another dist that lacks an index its
 `Release` lists, as a mirror of fewer architectures, neither a sync nor a check deletes leftover
 `pool/` packages, and a check does not report them; a warning names that dist →

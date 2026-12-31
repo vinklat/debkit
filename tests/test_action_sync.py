@@ -1776,6 +1776,30 @@ def test_sync_with_indices_only_deletes_dropped_indices_and_no_payload(
     assert "Shared root" not in caplog.text
 
 
+@pytest.mark.parametrize("indices_only", [False, True], ids=["full", "indices-only"])
+def test_sync_leaves_a_payload_whose_replacement_an_indices_only_sync_skipped(
+    tmp_path: Path, indices_only: bool
+) -> None:
+    """The indices then record the new digests, so only `--verify-existing` finds the old bytes."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    path = f"{_PREFIX}/{_OWN_TREE_DEB}"
+    for base, date, data in ((tgt, _OLDER, b"old build"), (src, _NEWER, b"rebuilt")):
+        index_key, stanza = _packages_naming(path, data)
+        index = gzip.compress(stanza, mtime=0)
+        write_dist(base, date=date, detached_signature=True, indices={index_key: index})
+        (base / path).write_bytes(data)
+    first, plain, verifying = (_fs_action(StorageFS(str(src)), tgt) for _ in range(3))
+    first.indices_only = indices_only
+    verifying.verify_existing = True
+
+    first.sync()
+    plain.sync()
+    assert (tgt / path).read_bytes() == (b"old build" if indices_only else b"rebuilt")
+
+    verifying.sync()
+    assert (tgt / path).read_bytes() == b"rebuilt"
+
+
 @pytest.mark.parametrize("skipped_by", ["indices-only", "unloadable-neighbour"])
 def test_sync_leaves_a_payload_whose_deletion_an_earlier_sync_skipped(
     tmp_path: Path, skipped_by: str
