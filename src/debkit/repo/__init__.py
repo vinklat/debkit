@@ -554,7 +554,7 @@ class Repo:
                 if not self.params.is_index_key(entry.key):
                     if self._first_report(("non-index", entry.key)):
                         foreign.add(
-                            "%s listed in Release is no index. Skipped.",
+                            "%s listed in Release is no index.",
                             quote_brief(entry.key),
                         )
                     continue

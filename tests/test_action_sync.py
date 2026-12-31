@@ -687,7 +687,7 @@ def test_sync_never_touches_a_file_a_flat_release_lists_that_is_no_index(
     write_flat(src, dist, date=_OLDER, indices={key: b"evil"})
     with caplog.at_level(logging.WARNING):
         sync()
-    assert f"'{key}' listed in Release is no index. Skipped." in (caplog.messages)
+    assert f"'{key}' listed in Release is no index." in caplog.messages
 
     # the target's own Release lists the file now, the source's no longer does
     assert key in (tgt / dist.strip("/") / "Release").read_text()
@@ -1341,7 +1341,7 @@ def _write_release_listed_package(
 @_LISTED_POOLS
 @pytest.mark.parametrize("excludes", [None, ["*.deb"]], ids=["selected", "excluded"])
 def test_sync_mirrors_a_package_the_root_release_lists_too(
-    tmp_path: Path, pool: str, excludes: list[str] | None
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, pool: str, excludes: list[str] | None
 ) -> None:
     """Regression (#102): it passed for an index, so index selection or an exclude glob left it out
     and the sync exited 0."""
@@ -1350,10 +1350,13 @@ def test_sync_mirrors_a_package_the_root_release_lists_too(
     action = _fs_action(StorageFS(str(src)), tgt)
     action.source_repo.params.indices_exclude = excludes
 
-    action.sync()
+    with caplog.at_level(logging.WARNING):
+        action.sync()
 
-    assert _objects(tgt) == _objects(src)
-    assert _check_action(StorageFS(str(tgt))).check() is True
+        assert _objects(tgt) == _objects(src)
+        assert _check_action(StorageFS(str(tgt))).check() is True
+    # a warning may say that it is no index, not that it was left out
+    assert "Skipped." not in caplog.text
 
 
 @_LISTED_POOLS
@@ -1397,7 +1400,8 @@ def test_check_and_sync_find_a_missing_package_the_root_release_lists_too(
 
 @_LISTED_POOLS
 def test_check_fix_keeps_a_package_the_root_release_lists_too(tmp_path: Path, pool: str) -> None:
-    """Regression (#102): the held package read as an orphan, so `check --fix` deleted it."""
+    """Regression (#102): outside a component the held package read as an orphan, so `check --fix`
+    deleted it; one inside was kept as an index and must stay as a payload."""
     _write_release_listed_package(tmp_path, pool)
     held = _objects(tmp_path)
 
@@ -1464,7 +1468,7 @@ def test_sync_skips_a_package_file_only_the_root_release_lists(
         _fs_action(StorageFS(str(src)), tgt).sync()
 
     assert _objects(tgt).keys() == _objects(src).keys() - {f"{_PREFIX}/{key}"}
-    assert f"'{key}' listed in Release is no index. Skipped." in caplog.messages
+    assert f"'{key}' listed in Release is no index." in caplog.messages
 
 
 @_LISTED_POOLS
