@@ -1360,6 +1360,27 @@ def test_sync_mirrors_a_package_the_root_release_lists_too(
 
 
 @_LISTED_POOLS
+@pytest.mark.parametrize("held", [False, True], ids=["absent", "held"])
+def test_sync_with_indices_only_leaves_a_package_the_root_release_lists_too(
+    tmp_path: Path, pool: str, held: bool
+) -> None:
+    """Regression (#102): as an index, it was copied, or a held one deleted as stale."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    path = _write_release_listed_package(src, pool)
+    expected = _objects(src)
+    del expected[path]
+    if held:
+        _write_release_listed_package(tgt, pool, date=_OLDER, listed=b"old", served=b"old")
+        expected[path] = b"old"
+    action = _fs_action(StorageFS(str(src)), tgt)
+    action.indices_only = True
+
+    action.sync()
+
+    assert _objects(tgt) == expected
+
+
+@_LISTED_POOLS
 @pytest.mark.parametrize(
     ("served", "error"),
     [(None, RepoSyncException), (b"bad 2", ChecksumException)],
