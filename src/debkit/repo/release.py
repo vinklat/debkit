@@ -887,8 +887,10 @@ class RootRelease(Release):
         if declared.field is None:
             return
         listed = self.fields[declared.field].split()
-        if declared.kept or (declared.field == "Architectures" and listed):
-            self.fields[declared.field] = " ".join(dict.fromkeys([*listed, *names]))
+        missing = [name for name in dict.fromkeys(names) if name not in listed]
+        # with nothing to add, a wrapped field keeps its lines
+        if missing and (declared.kept or (declared.field == "Architectures" and listed)):
+            self.fields[declared.field] = " ".join([*listed, *missing])
 
     @property
     def signature_mode(self) -> SignatureMode:

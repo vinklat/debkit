@@ -1598,6 +1598,7 @@ def test_merge_components_keeps_every_raw_token_and_appends_new_names() -> None:
         ),
         ({"Architecture": "Bad!"}, {"Architecture": "Bad!"}),
         ({}, {}),
+        ({"Architectures": "amd64\n riscv64"}, {"Architectures": "amd64\n riscv64"}),
     ],
     ids=[
         "appended",
@@ -1608,6 +1609,7 @@ def test_merge_components_keeps_every_raw_token_and_appends_new_names() -> None:
         "both",
         "singular-unused",
         "no-field",
+        "wrapped-nothing-to-add",
     ],
 )
 def test_merge_architectures_extends_only_the_field_that_selects(
