@@ -213,13 +213,24 @@ Three kinds of file are skipped with a warning. From a flat repository, whose UR
 component, a sync mirrors only the listed files named like an index and not in a subdirectory, so
 not `md5sum.txt` or `dep11/`. From any repository, it skips a package whose file name does not end
 like a Debian one, as `.ipk`, though the mirrored index still lists it →
-[VALIDATION.md](../../VALIDATION.md#filename-safety). It also skips an index the source lists but
-refuses (HTTP 403 or 410) or serves with the wrong content, unless the sync reads its packages from
-that file or the mirror already holds it → [VALIDATION.md](../../VALIDATION.md#index-selection).
+[VALIDATION.md](../../VALIDATION.md#filename-safety). It also skips an index, as a `Contents` or
+`Translation` file, that the source lists but serves with the wrong content, or that an `http://` or
+`https://` source refuses (HTTP 403 or 410). With `--skip-verify`, wrong content is not noticed and
+is copied.
 
-A later `sync` tries such an index again only when it has something else to sync. If the fault was
-temporary, run a plain `debkit sync` first, so the packages are up to date, then
-`debkit sync --indices-only`.
+The sync still fails when an `s3://` source refuses the file, when it is a `Packages` or `Sources`
+index in a form debkit reads (not `Packages.zst`) or the `Release` beside it, or when the mirror
+already holds an older copy → [VALIDATION.md](../../VALIDATION.md#index-selection). To sync anyway,
+exclude the file the error names, as `--indices-exclude '*/binary-amd64/Packages'`, and keep that
+glob in later syncs and checks; the mirror then goes without the file. This does not help when
+debkit has to read that file itself, as when it is the only form of a `Packages` index →
+[VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
+
+A later `sync` tries a skipped index again only when it has something else to sync. If the fault was
+temporary, run your usual `debkit sync` first, so the packages are up to date, then run it again
+with `--indices-only` added. Keep the same `--architectures` and `--indices-exclude` both times:
+without them the defaults apply, and the sync can copy or delete other files →
+[CONFIG.md](../../CONFIG.md#sync).
 
 Every compression the source publishes is mirrored too, uncompressed forms included →
 [VALIDATION.md](../../VALIDATION.md#index-selection). A glob that names the bare file drops only
