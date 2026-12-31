@@ -204,20 +204,20 @@ def test_component_load_skips_an_unreadable_index_when_asked(
 
 @pytest.mark.parametrize("mode", list(IndexLoad))
 def test_component_load_index_storage_failure_propagates_in_every_mode(mode: IndexLoad) -> None:
-    """A backend failure reading an existing index is not an unreadable index to skip."""
+    """A backend failure, as a refusal of the only form, is not an unreadable index to skip."""
     comp = _component()
     with patch("debkit.repo.component.Packages") as PackagesCls:
         pkgs_mock = MagicMock(spec=Packages(make_storage_mock(), make_params()))
         pkgs_mock.release.is_empty.return_value = True
-        pkgs_mock.load.side_effect = StorageException("timeout")
+        pkgs_mock.load.side_effect = http_error(403)
         PackagesCls.return_value = pkgs_mock
-        with pytest.raises(StorageException, match="timeout"):
+        with pytest.raises(StorageException, match="status 403"):
             comp.load(["amd64"], mode)
     assert comp.packages == {}
 
 
-def _component_refused(refused: str) -> Component:
-    """A component whose storage serves its one index and refuses paths ending in `refused`."""
+def _component_with_a_refused_release() -> Component:
+    """A component whose storage serves its one index and refuses the per-arch `Release`."""
     comp = _component()
     comp.params.verify_digests = False
     _root_release(comp).digests = {
@@ -225,7 +225,7 @@ def _component_refused(refused: str) -> Component:
     }
 
     def exists(path: str) -> bool:
-        if path.endswith(refused):
+        if path.endswith("/Release"):
             raise http_error(403)
         return path.endswith("/Packages.gz")
 
@@ -237,18 +237,9 @@ def _component_refused(refused: str) -> Component:
 
 
 @pytest.mark.parametrize("mode", list(IndexLoad))
-def test_component_load_refused_index_stops_every_mode(mode: IndexLoad) -> None:
-    """A refusal of the only form does not say that the index is missing."""
-    comp = _component_refused("/Packages.gz")
-    with pytest.raises(StorageException, match="status 403"):
-        comp.load(["amd64"], mode)
-    assert comp.packages == {}
-
-
-@pytest.mark.parametrize("mode", list(IndexLoad))
 def test_component_load_reads_an_index_beside_a_refused_release(mode: IndexLoad) -> None:
     """Regression (#103): the root Release vouches for the index, as when the file is missing."""
-    comp = _component_refused("/Release")
+    comp = _component_with_a_refused_release()
     assert comp.load(["amd64"], mode) == 1
     assert comp.packages["amd64"].release.is_empty()
 

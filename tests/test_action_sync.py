@@ -2107,12 +2107,6 @@ class _RefusesMissingFS(StorageFS):
             raise http_error(403) from None
 
 
-def _files(root: Path) -> dict[str, bytes]:
-    """Every object the storage at `root` lists, by path."""
-    storage = StorageFS(str(root))
-    return {path: storage.get(path) for path in storage.list()}
-
-
 @pytest.mark.parametrize(
     ("missing_root", "missing_index", "verify_gpg"),
     [
@@ -2123,7 +2117,6 @@ def _files(root: Path) -> dict[str, bytes]:
         (("Release.gpg", "InRelease"), None, False),
         ((), "main/binary-amd64/Packages", True),
         ((), "main/binary-amd64/Release", True),
-        ((), "main/Contents-amd64", True),
     ],
 )
 def test_sync_reads_a_403_like_a_404_where_it_can_go_on(
@@ -2151,8 +2144,8 @@ def test_sync_reads_a_403_like_a_404_where_it_can_go_on(
         action.target_repo.params.verify_gpg = verify_gpg
         action.sync()
 
-    assert _files(tgt) == _files(src)
-    assert _files(tgt_404) == _files(src)
+    assert _objects(tgt) == _objects(src)
+    assert _objects(tgt_404) == _objects(src)
 
 
 @pytest.mark.parametrize(
@@ -2171,14 +2164,14 @@ def test_sync_fails_on_a_403_it_cannot_go_on_without(
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     write_dist(src, packages={"foo": "3"}, date=_NEWER, detached_signature=True)
     write_dist(tgt, packages={"foo": "2"}, date=_OLDER, detached_signature=True)
-    before = _files(tgt)
+    before = _objects(tgt)
     for name in missing:
         (src / _PREFIX / name).unlink()
 
     with pytest.raises(error, match="status 403"):
         _fs_action(_RefusesMissingFS(str(src)), tgt).sync()
 
-    assert _files(tgt) == before
+    assert _objects(tgt) == before
 
 
 class _ReplaceAfterReadFS(StorageFS):

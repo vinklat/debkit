@@ -36,7 +36,7 @@ class Probe:
     """The existence checks of one load step, which read a refused file as missing.
 
     A refusal can also mean that access is denied, so a step that cannot go on without the files
-    it found missing calls `raise_refused` before it reports them missing
+    it found missing calls `raise_if_refused` before it reports them missing
     -> [VALIDATION.md](VALIDATION.md#index-loading).
 
     Attributes:
@@ -74,11 +74,11 @@ class Probe:
             self.refused[path] = exc
             return False
 
-    def raise_refused(self) -> None:
+    def raise_if_refused(self) -> None:
         """Raise the first refusal recorded, if any.
 
         Raises:
             StorageHTTPStatusException: A probed file was refused.
         """
-        for exc in self.refused.values():
-            raise exc
+        if self.refused:
+            raise next(iter(self.refused.values()))

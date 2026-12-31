@@ -938,7 +938,7 @@ class RootRelease(Release):
         # Release or InRelease not found
         if not (release_path_exists or inrelease_path_exists):
             # callers take a missing Release for an empty repository, which a refusal does not show
-            probe.raise_refused()
+            probe.raise_if_refused()
             raise ReleaseNotFoundException(f"File not found: {release_path} or {inrelease_path}")
 
         # a detached signature signs `Release` alone, so without one it is never verified and
@@ -953,7 +953,7 @@ class RootRelease(Release):
         if mode is SignatureMode.VERIFY_AND_SIGN and not (
             release_gpg_path_exists or inrelease_path_exists
         ):
-            probe.raise_refused()
+            probe.raise_if_refused()
             raise ReleaseReadException(
                 f"GPG signature file missing: {release_gpg_path} or {inrelease_path}"
             )

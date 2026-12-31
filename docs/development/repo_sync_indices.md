@@ -78,9 +78,10 @@ filtered by selection rules and by what the source actually publishes.
   `Release` through `Probe`, which reads a refused one as missing. Since a refusal can also mean
   that access is denied, a load that needs the file raises the refusal instead →
   [VALIDATION.md](../../VALIDATION.md#index-loading), [CRYPTO.md](../../CRYPTO.md#gpg). A refused
-  form is not among those the load found, so it stays unproven and its transfer is skipped. A load
-  also proves every form it finds, not only the one it reads, so a damaged bare `Packages` beside a
-  good `Packages.gz` fails the run → [VALIDATION.md](../../VALIDATION.md#index-selection).
+  form is not among those the load found, so one the target lacks stays unproven and its transfer is
+  skipped, while a held one follows the held entry rule above. A load also proves every form it
+  finds, not only the one it reads, so a damaged bare `Packages` beside a good `Packages.gz` fails
+  the run → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - Agreeing Release blocks settle only an entry the target holds, and save it the metadata round
   trip. They do not settle an absent one: the last sync copies the Release whether or not it copied
   the object, so an entry skipped once has its digest recorded anyway →

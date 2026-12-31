@@ -26,7 +26,7 @@ def test_probe_reads_a_refused_file_as_missing(status: int) -> None:
     ]
     assert probe.refused == refusals
     with pytest.raises(StorageHTTPStatusException) as excinfo:
-        probe.raise_refused()
+        probe.raise_if_refused()
     assert excinfo.value is refusals["a"]
 
 
@@ -54,7 +54,7 @@ def test_probe_without_a_refusal_raises_nothing() -> None:
     probe = Probe(storage)
 
     assert not probe.exists("a")
-    probe.raise_refused()
+    probe.raise_if_refused()
 
 
 def test_is_refusal_leaves_a_missing_file_to_its_own_rule() -> None:

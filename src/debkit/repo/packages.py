@@ -364,7 +364,7 @@ class Packages:
 
         # a refused form may be the index itself, so it is not reported missing
         # -> [VALIDATION.md](VALIDATION.md#index-loading)
-        probe.raise_refused()
+        probe.raise_if_refused()
         self._refuse_unsupported_form(root_release, comp, arch)
 
         #  there is no any Packages indices file found / 404 everywhere

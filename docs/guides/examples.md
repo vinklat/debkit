@@ -226,10 +226,10 @@ index it loads is broken, or is missing in every form, or when the `Release` bes
 
 Run it again later first. If a `Contents` or `Translation` file still fails, exclude it by its full
 file name, as `--indices-exclude '*Contents-amd64'`, and keep that glob in later syncs and checks;
-the mirror then goes without the file. For a `Packages` or `Sources` index, HTTP 403 or 410 stops
-the sync only when the source serves no other form of it that debkit reads; any other error status
-stops it, even when the file is excluded. Never exclude every form of a `Packages` index: apt cannot
-use such a mirror, and `check --fix` deletes the packages that index lists →
+the mirror then goes without the file. For a `Packages` or `Sources` index, a glob does not always
+help, since debkit reads the index from the source even when it is excluded →
+[VALIDATION.md](../../VALIDATION.md#index-loading). Never exclude every form of a `Packages` index:
+apt cannot use such a mirror, and `check --fix` deletes the packages that index lists →
 [VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
 
 A later `sync` tries a skipped index again only when it has something else to sync →
