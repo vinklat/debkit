@@ -37,8 +37,8 @@ logger.addHandler(logging.NullHandler())
 
 TRANSFER_MAX_ERR_RETRIES = 3
 
-# HTTP answers that read as "not published" for an unproven index, as a 404 does: Amazon S3 gives
-# a 403 for a missing key to a client that may not list the bucket
+# HTTP statuses that skip an unproven index without a retry, as a 404 does, but with a warning:
+# Amazon S3 gives a 403 for a missing key to a client that may not list the bucket
 UNPUBLISHED_STATUSES = frozenset({403, 410})
 
 
@@ -633,11 +633,11 @@ class RepoSync(Repo):
                 return True
             logger.error("Error transfer file %s: %s", quote_brief(file), brief_error(exc))
             return False
-        except ChecksumException as exc:
+        except ChecksumException:
             # past its recorded size; the capped copy left no object
             if not unproven:
                 raise
-            _warn_not_intact(file, brief_error(exc))
+            _warn_not_intact(file, f"larger than the {max_size} bytes recorded for it")
             return True
 
         if self.params.verify_digests and not self.verify_checksum(file, digests):

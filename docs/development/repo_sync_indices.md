@@ -69,9 +69,10 @@ filtered by selection rules and by what the source actually publishes.
   client that may not list the bucket, and packages.icinga.com serves the `.gz` bytes under the
   uncompressed name. Either one used to fail the whole sync, so such a repository could not be
   mirrored. `RepoSync.sync` now skips an unproven entry on both, with a warning, since unlike a 404
-  they are rare and point to a broken source; `UNPUBLISHED_STATUSES` holds the statuses →
-  [VALIDATION.md](../../VALIDATION.md#index-selection). An `s3://` source raises no HTTP status, so
-  a refusal there is still retried and fails the run.
+  either can also mean a fault at the source; `UNPUBLISHED_STATUSES` holds the statuses →
+  [VALIDATION.md](../../VALIDATION.md#index-selection). A source that answers 403 for every missing
+  key logs one warning for each entry it never ships. An `s3://` source raises no HTTP status, so a
+  refusal there is still retried and fails the run.
 - Agreeing Release blocks settle only an entry the target holds, and save it the metadata round
   trip. They do not settle an absent one: the last sync copies the Release whether or not it copied
   the object, so an entry skipped once has its digest recorded anyway →

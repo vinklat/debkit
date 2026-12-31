@@ -217,6 +217,10 @@ like a Debian one, as `.ipk`, though the mirrored index still lists it →
 refuses (HTTP 403 or 410) or serves with the wrong content, unless the sync reads its packages from
 that file or the mirror already holds it → [VALIDATION.md](../../VALIDATION.md#index-selection).
 
+A later `sync` tries such an index again only when it has something else to sync. If the fault was
+temporary, run a plain `debkit sync` first, so the packages are up to date, then
+`debkit sync --indices-only`.
+
 Every compression the source publishes is mirrored too, uncompressed forms included →
 [VALIDATION.md](../../VALIDATION.md#index-selection). A glob that names the bare file drops only
 that form, since matching runs on the whole path:

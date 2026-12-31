@@ -1367,28 +1367,6 @@ def _http_error(status: int) -> StorageHTTPStatusException:
     return StorageHTTPStatusException(f"HTTP GET http://src/x: status {status}", status=status)
 
 
-def test_sync_skips_an_unproven_index_the_source_does_not_publish() -> None:
-    """A forced pass meets a listed index the source never publishes at transfer, and moves on."""
-    pkg = make_package("p1.deb")
-    absent = _entry("main/i18n/Translation-en")
-    src, tgt = _two_repos(
-        src_components={"main": {"amd64": [pkg]}},
-        tgt_components={"main": {"amd64": [pkg]}},
-        tgt_list=["p1.deb", *INDICES],
-        listed=[absent],
-    )
-    copy_list, delete_list, unproven = src.build_sync_lists(tgt)
-    src_storage = _serve_all_but(src, absent.path)
-
-    src.sync(tgt, SyncPlan(copy_list, delete_list, unproven))
-
-    transferred = [call.args[0] for call in src_storage.transfer.call_args_list]
-    assert transferred.count(absent.path) == 1
-    written = {call.args[0] for call in _mock_storage(tgt).add_metadata.call_args_list}
-    assert absent.path not in written
-    assert set(INDICES) <= written
-
-
 def _repos_with_an_unproven_index() -> tuple[RepoSync, RepoRW, SyncPlan, str]:
     """A forced pass over a listed index no parse proved and the target lacks, and its path."""
     pkg = make_package("p1.deb")
@@ -1402,6 +1380,26 @@ def _repos_with_an_unproven_index() -> tuple[RepoSync, RepoRW, SyncPlan, str]:
     plan = src.build_sync_lists(tgt)
     assert plan.unproven == {index.path}
     return src, tgt, plan, index.path
+
+
+def test_sync_skips_an_unproven_index_the_source_does_not_publish(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A forced pass meets a listed index the source never publishes at transfer, and moves on."""
+    src, tgt, plan, path = _repos_with_an_unproven_index()
+    src_storage = _serve_all_but(src, path)
+
+    with caplog.at_level(logging.DEBUG):
+        src.sync(tgt, plan)
+
+    transferred = [call.args[0] for call in src_storage.transfer.call_args_list]
+    assert transferred.count(path) == 1
+    written = {call.args[0] for call in _mock_storage(tgt).add_metadata.call_args_list}
+    assert path not in written
+    assert set(INDICES) <= written
+    # large archives list dozens of forms they never ship, so the skip stays below a warning
+    [level] = [rec.levelno for rec in caplog.records if "missing in source" in rec.getMessage()]
+    assert level == logging.DEBUG
 
 
 @pytest.mark.parametrize(
@@ -1441,13 +1439,19 @@ def test_sync_skips_an_unproven_index_the_source_does_not_serve_intact(
     [line] = caplog.messages
     assert line.startswith(f"{quote_brief(path)} listed in Release but not served intact: ")
     assert cause in line
+    # an HTTP cause names the URL, any other cause leaves the path to the lead
+    assert line.count(quote_brief(path)) == 1
 
 
-@pytest.mark.parametrize("status", [401, 429, 503])
-def test_sync_retries_an_unproven_index_on_any_other_http_status(status: int) -> None:
+@pytest.mark.parametrize(
+    "error",
+    [_http_error(401), _http_error(429), _http_error(503), StorageException("connection reset")],
+    ids=["401", "429", "503", "transport"],
+)
+def test_sync_retries_an_unproven_index_on_any_other_storage_error(error: StorageException) -> None:
     """Only a 403 or 410 reads as not published; the rest may pass, so they fail the run."""
     src, tgt, plan, path = _repos_with_an_unproven_index()
-    src_storage = _serve_all_but(src, path, _http_error(status))
+    src_storage = _serve_all_but(src, path, error)
 
     with pytest.raises(RepoSyncException, match="^Repo sync: Max retries reached"):
         src.sync(tgt, plan)
