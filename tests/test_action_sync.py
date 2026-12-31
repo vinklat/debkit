@@ -1467,6 +1467,36 @@ def test_sync_skips_a_package_file_only_the_root_release_lists(
     assert f"'{key}' listed in Release is no index. Skipped." in caplog.messages
 
 
+@_LISTED_POOLS
+def test_sync_keeps_a_held_package_file_only_the_root_release_lists(
+    tmp_path: Path, pool: str
+) -> None:
+    """The held bytes match the new Release no more, but only an index can be stale."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    key = f"{pool}/f/foo/foo_2_amd64.deb"
+    write_dist(tgt, date=_OLDER, detached_signature=True, indices={key: b"old"})
+    write_dist(src, date=_NEWER, detached_signature=True, indices={key: b"new"})
+
+    _fs_action(StorageFS(str(src)), tgt).sync()
+
+    assert (tgt / _PREFIX / key).read_bytes() == b"old"
+
+
+@pytest.mark.parametrize("fix", [False, True])
+def test_check_treats_a_package_file_only_the_root_release_lists_as_an_orphan(
+    tmp_path: Path, fix: bool
+) -> None:
+    """Regression (#102): inside a component it passed for an index, so `check` did not report
+    it."""
+    key = "main/pool/f/foo/foo_2_amd64.deb"
+    write_dist(tmp_path, detached_signature=True, indices={key: payload_bytes("2")})
+    held = _objects(tmp_path)
+
+    assert _check_action(StorageFS(str(tmp_path)), fix=fix).check() is fix
+
+    assert held.keys() - _objects(tmp_path).keys() == ({f"{_PREFIX}/{key}"} if fix else set())
+
+
 _ICONS = "main/dep11/icons-64x64.tar.gz"
 
 
