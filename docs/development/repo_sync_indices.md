@@ -5,7 +5,8 @@ and a `check` expects, and why that set is now read from the signed root `Releas
 rebuilt by name. Rules are owned by [CONFIG.md](../../CONFIG.md#sync) (flags),
 [VALIDATION.md](../../VALIDATION.md#repository-index-paths) (index paths),
 [VALIDATION.md](../../VALIDATION.md#index-selection) (selection and skip rules),
-[VALIDATION.md](../../VALIDATION.md#index-loading) (which listed files load),
+[VALIDATION.md](../../VALIDATION.md#architectures) (which architectures load, `binary-all`
+included), [VALIDATION.md](../../VALIDATION.md#index-loading) (which listed files load),
 [VALIDATION.md](../../VALIDATION.md#field-names) (index field names),
 [VALIDATION.md](../../VALIDATION.md#index-exclude-globs) (exclude globs),
 [VALIDATION.md](../../VALIDATION.md#filename-safety) (unsafe listed paths dropped, payload file
@@ -253,8 +254,10 @@ that leave a file alone that is no package, and `tests/test_action_sync.py` the 
 a file, unrelated files, and neighbours, the one that deletes a parsed index with its payloads, the
 one that deletes a stale index, the ones that keep or delete a dropped payload an unselected index
 lists, `--indices-only`, and the orphans only `check --fix` purges; `tests/test_repo_rw.py` covers
-which payloads `kept_payloads` returns, past an index that does not load →
-[TESTING.md](../../TESTING.md#required-coverage).
+which payloads `kept_payloads` returns, past an index that does not load; `tests/test_release.py`
+covers when apt reads `binary-all`, `tests/test_repo.py` which components load it and when `all` is
+selected alone, and `tests/test_action_sync.py` the syncs that copy, delete, or leave out the
+packages only it lists → [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 
@@ -262,6 +265,7 @@ which payloads `kept_payloads` returns, past an index that does not load →
   [VALIDATION.md](../../VALIDATION.md#repository-index-paths),
   [VALIDATION.md](../../VALIDATION.md#filename-safety),
   [VALIDATION.md](../../VALIDATION.md#index-selection),
+  [VALIDATION.md](../../VALIDATION.md#architectures),
   [VALIDATION.md](../../VALIDATION.md#index-loading),
   [VALIDATION.md](../../VALIDATION.md#field-names),
   [VALIDATION.md](../../VALIDATION.md#index-exclude-globs),

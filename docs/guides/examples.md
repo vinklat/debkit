@@ -262,7 +262,9 @@ debkit sync --architectures amd64,arm64,source
 
 Select `all` only for a repository that declares no other binary architecture. Elsewhere, where apt
 reads a separate `binary-all` index, as in packages.microsoft.com, a sync copies the packages it
-lists too → [VALIDATION.md](../../VALIDATION.md#architectures).
+lists too → [VALIDATION.md](../../VALIDATION.md#architectures). Do not exclude that index with
+`--indices-exclude`: apt looks for it in your mirror too, and without it there `check --fix` deletes
+the packages only it lists → [VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
 
 Without `source` the source indices are skipped, like any unselected architecture. Selecting
 `source` against a repository that publishes none fails the run, as an unavailable architecture does

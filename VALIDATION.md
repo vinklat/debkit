@@ -90,7 +90,7 @@ Built by `RepoParams.indices_path()` from the layout prefix, component, and inne
 | Flat Components field | A new flat repository is set up without `Components`; a save never rewrites the field, so a loaded one is kept. |
 | Componented Components field | A save keeps every token the loaded field lists, in order, even one the load did not select or dropped, and appends each component the source string names or `insert` adds to that the field does not list, even one with no index. |
 | Architectures field | A save keeps every token of `Architectures`, or without that field of an `Architecture` that keeps a token, and appends each loaded architecture it lacks, as one `insert` adds; never `source` or `all`. |
-| No declared architecture | A save leaves a missing or empty `Architectures` so, unless the `Architecture` above stands in for a missing one: apt then reads every listed index, and a first token would hide the others. |
+| Missing or empty Architectures field | A save adds no missing `Architectures` and leaves an empty one empty: apt then reads every listed index, and a first token would hide the others. |
 | Flat pool key | `--component` still names the pool key of a flat insert → [Filename safety](#filename-safety). |
 | Flat index | Every arch slot of a flat component shares one `Packages` container, and one `Sources` container, since the layout names one file whatever the arch; it is saved once. |
 | Flat index report | `stats` and `dump` report a flat arch slot as its arch and `all` packages, as a componented `binary-<arch>/` index lists them. |
@@ -484,7 +484,7 @@ path.
 | `all` index | In a componented layout, a load of a selected binary architecture also loads each selected component's `binary-all` index, as apt does, when `Architectures` lists `all` or has no token, and `No-Support-for-Architecture-all` does not name `Packages`. | As for a selected architecture → [Index loading](#index-loading) |
 | `all` index not listed | Unless `all` is itself selected, a component whose `binary-all/Packages*` the root Release does not list loads without it. | `all` selected → [Index loading](#index-loading) |
 | `all` index apt ignores | Where apt does not read it, `binary-all` is mirrored but loaded only when `all` is selected. | — |
-| `all` index and `insert` | `insert` never writes `binary-all`, even with `all` selected; `remove` drops a package from it as from any loaded index. | — |
+| `all` index and `remove` | `remove` drops a package from a loaded `binary-all` index as from any other. | — |
 | No Release token | A root Release with neither `Architectures` nor a valid `Architecture` token selects the empty arch in a flat repo; a componented one selects each arch its digest block lists `<component>/binary-<arch>/Packages*` for, under the token rule, `all` skipped. | Bad token dropped and logged |
 | No architecture | A strict load, the `sync` source, that selects no architecture loads nothing, so a sync would delete every package the target lists. | → `RepoReadException` (Read) |
 | Upload token | Every `.changes` `Architecture` token and the `.deb` control `Architecture` follow the token rule, checked before the transfer. | → `ActionException` (Generic) |
