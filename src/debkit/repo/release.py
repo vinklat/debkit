@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from debian.deb822 import Deb822
 from txstore import SUPPORT_HASH_LIST, StorageNotFoundException, calc_digests
 
-from debkit._escape import quote_brief
+from debkit._escape import brief_error, quote_brief
 from debkit.repo.compress import SizeLimitError, read_capped
 from debkit.repo.gnupg import PartlyVerifiedTextError, canonical_text, cleartext_body
 from debkit.repo.hashes import (
@@ -36,6 +36,7 @@ from debkit.repo.params import (
     is_safe_name,
     is_valid_arch,
 )
+from debkit.repo.probe import Probe
 from debkit.repo.stanza import FieldMap, fold_name, parse_stanza
 
 if TYPE_CHECKING:
@@ -527,8 +528,8 @@ class Release(HexDigests):
 
         Returns:
             True if the Release file was loaded, False when the root Release does not list it
-            or storage lacks it. A load starts from empty, so a False result keeps nothing of
-            an earlier load.
+            or storage lacks or refuses it. A load starts from empty, so a False result keeps
+            nothing of an earlier load.
         """
         self._require_coordinates(comp, arch)
         self.reset()
@@ -539,7 +540,9 @@ class Release(HexDigests):
         if key not in root_release.digests:
             logger.debug("%s not in Release...", quote_brief(filename))
             return False
-        if not self.storage.exists(filename):
+        # a refused one reads as missing: the root Release still vouches for the index beside it
+        # -> [VALIDATION.md](VALIDATION.md#index-loading)
+        if not Probe(self.storage).exists(filename):
             logger.debug("%s not exist...", quote_brief(filename))
             return False
         self.filename = filename
@@ -910,10 +913,14 @@ class RootRelease(Release):
     def _find_root_files(self) -> tuple[bool, str]:
         """Find the root Release files in storage and pick the one to parse.
 
+        A refused file reads as missing, with a warning, while the load can go on without it
+        -> [CRYPTO.md](CRYPTO.md#gpg).
+
         Raises:
             ReleaseNotFoundException: Neither `Release` nor `InRelease` exists.
             ReleaseReadException: Signatures are checked and neither `Release.gpg` nor
                 `InRelease` exists.
+            StorageException: A probe fails, or the load needs a file the storage refuses.
 
         Returns:
             Whether to parse `InRelease`, and the file to parse.
@@ -923,12 +930,15 @@ class RootRelease(Release):
         release_gpg_path = self.params.indices_path("Release.gpg")
         inrelease_path = self.params.indices_path("InRelease")
 
-        release_path_exists = self.storage.exists(release_path)
-        release_gpg_path_exists = self.storage.exists(release_gpg_path)
-        inrelease_path_exists = self.storage.exists(inrelease_path)
+        probe = Probe(self.storage)
+        release_path_exists = probe.exists(release_path)
+        release_gpg_path_exists = probe.exists(release_gpg_path)
+        inrelease_path_exists = probe.exists(inrelease_path)
 
         # Release or InRelease not found
         if not (release_path_exists or inrelease_path_exists):
+            # callers take a missing Release for an empty repository, which a refusal does not show
+            probe.raise_if_refused()
             raise ReleaseNotFoundException(f"File not found: {release_path} or {inrelease_path}")
 
         # a detached signature signs `Release` alone, so without one it is never verified and
@@ -943,9 +953,13 @@ class RootRelease(Release):
         if mode is SignatureMode.VERIFY_AND_SIGN and not (
             release_gpg_path_exists or inrelease_path_exists
         ):
+            probe.raise_if_refused()
             raise ReleaseReadException(
                 f"GPG signature file missing: {release_gpg_path} or {inrelease_path}"
             )
+
+        for path, refusal in probe.refused.items():
+            logger.warning("%s refused, read as missing: %s", path, brief_error(refusal))
 
         self.found_indices_files = [
             path
@@ -1048,7 +1062,8 @@ class RootRelease(Release):
             GPGVerifyException: A signature present does not verify, `InRelease` is malformed, or
                 gpg may not verify a signed file whole.
             ChecksumException: `Release` and `InRelease` carry different content.
-            StorageException: A root Release file exists but its storage fails to read.
+            StorageException: The storage fails to probe or read a root Release file, or refuses
+                one the load needs.
         """
         use_inrelease, self.filename = self._find_root_files()
         self._parse_loaded(self._load_root_files(use_inrelease))

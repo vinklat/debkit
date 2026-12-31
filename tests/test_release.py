@@ -11,7 +11,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from debian.deb822 import Deb822
 from helpers.factories import capped_get, make_clearsigned, make_storage_mock
-from txstore import StorageFS, calc_digests
+from helpers.storage import http_error
+from txstore import StorageException, StorageFS, StorageHTTPStatusException, calc_digests
 
 from debkit._escape import quote_brief
 from debkit.repo import release as release_module
@@ -859,6 +860,27 @@ def test_load_component_absent_drops_the_previous_load(listed: bool) -> None:
     assert r.get_indices_paths() == []
 
 
+@pytest.mark.parametrize("status", [403, 410])
+def test_load_component_reads_a_refused_release_as_missing(status: int) -> None:
+    storage = MagicMock()
+    storage.exists.side_effect = http_error(status)
+    r = Release(storage, _params())
+
+    assert r.load_component("main", "amd64", _listing("main/binary-amd64/Release")) is False
+    assert not r.is_loaded
+    storage.get.assert_not_called()
+
+
+def test_load_component_raises_any_other_probe_failure() -> None:
+    storage = MagicMock()
+    storage.exists.side_effect = http_error(503)
+
+    with pytest.raises(StorageException, match="status 503"):
+        Release(storage, _params()).load_component(
+            "main", "amd64", _listing("main/binary-amd64/Release")
+        )
+
+
 # ---------- Root Release files
 
 _RELEASE_BODY = b"Origin: detached\nDate: Sat, 07 Sep 2024 10:00:00 UTC\n"
@@ -1134,6 +1156,85 @@ def test_load_root_reads_an_unsigned_release_when_signatures_are_not_checked(
     assert r.fields["Origin"] == "detached"
     if gpg is not None:
         gpg.verify.assert_not_called()
+
+
+def _refusing_storage(held: set[str], status: int = 403) -> MagicMock:
+    """A storage serving the `held` root files and refusing every other one."""
+    files = {path: data for path, data in _ROOT_FILES.items() if path.rpartition("/")[2] in held}
+    storage = _root_storage(files)
+
+    def exists(path: str) -> bool:
+        if path not in files:
+            raise http_error(status)
+        return True
+
+    storage.exists.side_effect = exists
+    return storage
+
+
+@pytest.mark.parametrize("status", [403, 410])
+@pytest.mark.parametrize(
+    ("held", "verify_gpg"),
+    [
+        ({"Release", "Release.gpg"}, True),
+        ({"Release", "InRelease"}, True),
+        ({"InRelease"}, True),
+        ({"Release", "Release.gpg"}, False),
+        ({"InRelease"}, False),
+        ({"Release"}, False),
+    ],
+)
+def test_load_root_reads_a_refused_root_file_as_missing(
+    held: set[str], verify_gpg: bool, status: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Regression (#103): Amazon S3 can answer 403 for a file that does not exist."""
+    gpg = _accepting_gpg()
+    r = RootRelease(_refusing_storage(held, status), _params(verify_gpg=verify_gpg), gpg=gpg)
+
+    with caplog.at_level(logging.WARNING):
+        r.load()
+
+    assert r.fields["Origin"] == "detached"
+    assert set(r.root_digests) == held
+    # every signature found is still checked
+    assert gpg.verify.call_count == (len(held - {"Release"}) if verify_gpg else 0)
+    refused = [key for key in ("Release", "Release.gpg", "InRelease") if key not in held]
+    assert [line.partition(":")[0] for line in caplog.messages] == [
+        f"dists/bookworm/{key} refused, read as missing" for key in refused
+    ]
+
+
+@pytest.mark.parametrize(
+    ("held", "verify_gpg"),
+    [(set(), True), (set(), False), ({"Release.gpg"}, True), ({"Release"}, True)],
+    ids=["none", "none-skip-verify-gpg", "signature-alone", "no-signature"],
+)
+def test_load_root_raises_a_refusal_it_cannot_go_on_without(
+    held: set[str], verify_gpg: bool
+) -> None:
+    """A refused Release must not read as an empty repository, nor a refused signature as an
+    unsigned one while signatures are checked."""
+    r = RootRelease(_refusing_storage(held), _params(verify_gpg=verify_gpg), gpg=_accepting_gpg())
+
+    with pytest.raises(StorageHTTPStatusException, match="status 403"):
+        r.load()
+
+
+def test_load_root_still_refuses_a_bad_signature_beside_a_refused_one() -> None:
+    r = RootRelease(
+        _refusing_storage({"Release", "Release.gpg"}),
+        _params(verify_gpg=True),
+        gpg=_refusing_gpg(detached=True),
+    )
+
+    with pytest.raises(GPGVerifyException, match="not valid signature"):
+        r.load()
+
+
+def test_load_root_raises_any_other_probe_failure() -> None:
+    """A 503 beside a good signature may pass, so it does not read as missing."""
+    with pytest.raises(StorageHTTPStatusException, match="status 503"):
+        RootRelease(_refusing_storage({"Release", "Release.gpg"}, 503), _params()).load()
 
 
 def test_load_root_reads_an_inrelease_body_unverified_with_verification_disabled() -> None:

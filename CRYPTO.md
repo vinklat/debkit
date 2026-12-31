@@ -12,7 +12,7 @@ Verification is on by default; skipping is explicit through the switches below.
 | -- | -- |
 | `--skip-verify` | Disables TLS, GPG, and index and payload digest verification; GPG as under `--skip-verify-gpg`. An explicit `--changes-sha256` is still checked → [Verification failures](#verification-failures). |
 | `--skip-verify`, `sync` | A stale index is still deleted → [VALIDATION.md](VALIDATION.md#index-selection). |
-| `--skip-verify-gpg` | No `GnuPG` instance is created by action setup; Release signatures are not checked, and a root Release without `Release.gpg` or `InRelease` reads as-is. |
+| `--skip-verify-gpg` | No `GnuPG` instance is created by action setup; Release signatures are not checked, and a root Release without `Release.gpg` or `InRelease` reads as-is, also when the storage refuses them → [GPG](#gpg). |
 | `--skip-verify-gpg`, writing | Release signing is off too: `insert` and `remove` save the root `Release` unsigned and delete its old `InRelease` and `Release.gpg`, logging each, since both sign the previous content. |
 | `--skip-verify` or `--skip-verify-gpg` | Every command that reads a repository logs a warning once per run; `log`, `revert`, and `prune` verify nothing and do not. |
 | `--skip-verify-ssl` | `verify=False` on HTTP and S3 clients → [STORAGE.md](STORAGE.md#construction). |
@@ -43,6 +43,8 @@ Implemented by `GnuPG`, `cleartext_body`, and `canonical_text` in `repo/gnupg.py
 | Root Release load, GPG verification on | Each of the inline and the detached form present must verify, and neither stands in for the other, since `sync` mirrors both and apt prefers `InRelease`. |
 | Root Release load, `Release.gpg` without `Release` | Signs nothing: skipped with a warning, so it is neither fetched nor mirrored. |
 | Root Release load, GPG verification on, neither `Release.gpg` nor `InRelease` present | → `ReleaseReadException` (Read). |
+| Root Release load, a root file refused | One an `http://` or `https://` storage answers with 403 or 410 when probed is read as missing, with a warning, while the rows above and `--skip-verify-gpg` let the load go on without it; every signature found must still verify. |
+| Root Release load, a needed root file refused | With neither `Release` nor `InRelease` found, or GPG verification on and no signature found, the refusal is raised, never reported as an empty or unsigned repository → `RepoReadException` (Read). |
 | Root Release load, `InRelease` and `Release` both present | With GPG verification on, the `InRelease` body differs from `canonical_text` of the `Release` → `ChecksumException` (Distrustful): freshness reads one form, `sync` mirrors both, and apt prefers `InRelease`. |
 | Signature mode | `RootRelease.signature_mode` is the one place the GPG switch and the `GnuPG` combine: `VERIFY_AND_SIGN` (switch on, `GnuPG` set), `READ_SIGNED_UNVERIFIED` (switch on, no `GnuPG`: the `sync` target), `OFF` (`--skip-verify-gpg`). |
 | Root Release load in `READ_SIGNED_UNVERIFIED` or `OFF` | No signature file is required, and an `InRelease` it parses is read through `cleartext_body`, unverified; `READ_SIGNED_UNVERIFIED` parses `InRelease` over a `Release` without `Release.gpg`, as the verified source does. |

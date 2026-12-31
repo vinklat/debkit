@@ -16,6 +16,7 @@ from unittest.mock import MagicMock
 from txstore import (
     FootmarkMixin,
     RedirectPolicy,
+    StorageHTTPStatusException,
     StorageNotFoundException,
     TransactionHistory,
     TransactionModel,
@@ -43,6 +44,11 @@ class TransactionalStorage(Protocol):
 
 CDN_POLICY = RedirectPolicy(allow=("https://cdn.example/debian",))
 """A `--redirect-targets` policy allowing one CDN prefix."""
+
+
+def http_error(status: int) -> StorageHTTPStatusException:
+    """The error txstore's HTTP backend raises for `status`."""
+    return StorageHTTPStatusException(f"HTTP GET http://src/x: status {status}", status=status)
 
 
 def record_redirects(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:

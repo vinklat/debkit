@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from txstore import (
     StorageException,
-    StorageHTTPStatusException,
     StorageNotFoundException,
     compare_digests,
 )
@@ -23,6 +22,7 @@ from debkit.repo import IndexTarget, Repo
 from debkit.repo.hashes import ChecksumException, has_sha, refuse_past_recorded_size
 from debkit.repo.log_cap import CappedLines, named_first
 from debkit.repo.packages import plain_form
+from debkit.repo.probe import is_refusal
 from debkit.repo.shared_root import SharedRoot, listed_slots
 
 if TYPE_CHECKING:
@@ -36,10 +36,6 @@ logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
 
 TRANSFER_MAX_ERR_RETRIES = 3
-
-# HTTP statuses that skip an unproven index without a retry, as a 404 does, but with a warning:
-# Amazon S3 gives a 403 for a missing key to a client that may not list the bucket
-UNPUBLISHED_STATUSES = frozenset({403, 410})
 
 
 class SyncPlan(NamedTuple):
@@ -624,11 +620,8 @@ class RepoSync(Repo):
             logger.error("Error transfer file %s: %s", quote_brief(file), brief_error(exc))
             return False
         except StorageException as exc:
-            if (
-                unproven
-                and isinstance(exc, StorageHTTPStatusException)
-                and exc.status in UNPUBLISHED_STATUSES
-            ):
+            # skipped without a retry, as a 404 is, but with a warning
+            if unproven and is_refusal(exc):
                 _warn_not_intact(file, brief_error(exc))
                 return True
             logger.error("Error transfer file %s: %s", quote_brief(file), brief_error(exc))

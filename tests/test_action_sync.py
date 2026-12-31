@@ -22,6 +22,7 @@ from helpers.factories import counted_metrics, make_clearsigned, make_params
 from helpers.storage import (
     CDN_POLICY,
     TxnStorageStub,
+    http_error,
     iso_timestamp,
     record_redirects,
     seed_history,
@@ -33,6 +34,8 @@ from txstore import (
     Storage,
     StorageException,
     StorageFS,
+    StorageHTTPStatusException,
+    StorageNotFoundException,
     StorageNull,
     TransactionHistory,
     maybe_transaction,
@@ -40,6 +43,7 @@ from txstore import (
 
 from debkit.action import ROLLED_BACK_NOTE, ActionException, OutputType, recorded_write
 from debkit.action.action_sync import MAX_UPDATED_REPO_RETRIES, ActionCheck, ActionSync
+from debkit.repo import RepoReadException
 from debkit.repo.component import ComponentException, IndexLoad
 from debkit.repo.gnupg import cleartext_body
 from debkit.repo.hashes import ChecksumException
@@ -809,8 +813,6 @@ def test_sync_keeps_the_target_when_a_blank_line_hid_the_source_architectures(
     """A blank line hid the Architectures field and every hash block, so a sync letting the
     Release choose the architectures loaded nothing and purged the whole target; apt reads
     the first paragraph alone, so the sync refuses a source selecting nothing."""
-    from debkit.repo import RepoReadException
-
     _write_tree(tmp_path / "src", "Thu, 01 Oct 2026 00:00:00 UTC", "3")
     _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     release = tmp_path / "src" / _PREFIX / "Release"
@@ -830,8 +832,6 @@ def test_sync_keeps_the_target_when_a_blank_line_hid_the_source_architectures(
 
 def test_sync_refuses_a_source_release_selecting_no_architecture(tmp_path: Path) -> None:
     """A signed Release that declares no architecture and lists no index loads nothing."""
-    from debkit.repo import RepoReadException
-
     _write_tree(tmp_path / "src", "Thu, 01 Oct 2026 00:00:00 UTC", "3")
     _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     release = tmp_path / "src" / _PREFIX / "Release"
@@ -2092,6 +2092,88 @@ def test_sync_deletes_only_a_root_file_the_source_drops(
     assert _sync_copies(_fs_action(StorageFS(str(src)), tgt)) == []
 
 
+class _RefusesMissingFS(StorageFS):
+    """`StorageFS` answering 403 for a missing file, as Amazon S3 can over HTTP."""
+
+    def exists(self, path: str) -> bool:
+        if not super().exists(path):
+            raise http_error(403)
+        return True
+
+    def get_stream(self, path: str) -> IO[bytes]:
+        try:
+            return super().get_stream(path)
+        except StorageNotFoundException:
+            raise http_error(403) from None
+
+
+@pytest.mark.parametrize(
+    ("missing_root", "missing_index", "verify_gpg"),
+    [
+        (("Release.gpg",), None, True),
+        (("InRelease",), None, True),
+        # a signature without its `Release` is not mirrored
+        (("Release", "Release.gpg"), None, True),
+        (("Release.gpg", "InRelease"), None, False),
+        ((), "main/binary-amd64/Packages", True),
+        ((), "main/binary-amd64/Release", True),
+    ],
+)
+def test_sync_reads_a_403_like_a_404_where_it_can_go_on(
+    tmp_path: Path, missing_root: tuple[str, ...], missing_index: str | None, verify_gpg: bool
+) -> None:
+    """Regression (#103): a source answering 403 for every missing file stopped at the load. The
+    target holds every root file, so one the source refuses is also deleted as one it lacks."""
+    src, tgt, tgt_404 = tmp_path / "src", tmp_path / "tgt", tmp_path / "tgt-404"
+    for base, version, date in ((src, "3", _NEWER), (tgt, "2", _OLDER), (tgt_404, "2", _OLDER)):
+        write_dist(
+            base,
+            packages={"foo": version},
+            date=date,
+            detached_signature=True,
+            indices={missing_index: None} if missing_index and base == src else None,
+        )
+        release = (base / _PREFIX / "Release").read_bytes()
+        (base / _PREFIX / "InRelease").write_bytes(make_clearsigned(release))
+    for name in missing_root:
+        (src / _PREFIX / name).unlink()
+
+    for storage, target in ((_RefusesMissingFS(str(src)), tgt), (StorageFS(str(src)), tgt_404)):
+        action = _fs_action(storage, target)
+        action.source_repo.params.verify_gpg = verify_gpg
+        action.target_repo.params.verify_gpg = verify_gpg
+        action.sync()
+
+    assert _objects(tgt) == _objects(src)
+    assert _objects(tgt_404) == _objects(src)
+
+
+@pytest.mark.parametrize(
+    ("missing", "error"),
+    [
+        (("Release.gpg",), RepoReadException),
+        (("Release.gpg", "Release"), RepoReadException),
+        (("main/binary-amd64/Packages.gz",), StorageHTTPStatusException),
+    ],
+    ids=["no-signature", "no-release", "no-index"],
+)
+def test_sync_fails_on_a_403_it_cannot_go_on_without(
+    tmp_path: Path, missing: tuple[str, ...], error: type[Exception]
+) -> None:
+    """The refusal is the report: access may be denied to a file the source does have."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    write_dist(src, packages={"foo": "3"}, date=_NEWER, detached_signature=True)
+    write_dist(tgt, packages={"foo": "2"}, date=_OLDER, detached_signature=True)
+    before = _objects(tgt)
+    for name in missing:
+        (src / _PREFIX / name).unlink()
+
+    with pytest.raises(error, match="status 403"):
+        _fs_action(_RefusesMissingFS(str(src)), tgt).sync()
+
+    assert _objects(tgt) == before
+
+
 class _ReplaceAfterReadFS(StorageFS):
     """`StorageFS` that replaces one of its objects right after it is first read.
 
@@ -2467,8 +2549,6 @@ class _UnreadableIndicesFS(StorageFS):
 
 def test_sync_verify_existing_propagates_the_target_read_failure(tmp_path: Path) -> None:
     """No check runs on a target that did not load, so its read failure is what surfaces."""
-    from debkit.repo import RepoReadException
-
     _write_tree(tmp_path / "src", "Thu, 01 Oct 2026 00:00:00 UTC", "3")
     _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     action = _fs_action(
