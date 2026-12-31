@@ -61,9 +61,9 @@ is in [examples.md](../guides/examples.md#add-packages-from-a-changes-upload).
   indices may list it; a pool key already holding different bytes is refused after the transfer and
   the `.changes` digest check, read through once before it, and an identical upload passes →
   [VALIDATION.md](../../VALIDATION.md#filename-safety).
-- A flat root `Release` can still list the pool key of a file that `remove` or `check --fix`
-  deleted; `RepoRW.insert_pkg()` drops one that records other bytes, or `check` would refuse the new
-  bytes → [VALIDATION.md](../../VALIDATION.md#filename-safety).
+- A flat root `Release` can still list the pool key of a file that `check --fix`, or a `remove` by
+  an older debkit, deleted; `RepoRW.insert_pkg()` drops one that records other bytes, or `check`
+  would refuse the new bytes → [VALIDATION.md](../../VALIDATION.md#filename-safety).
 - `transfer_from` is the only path that writes package content; index files (`Packages`, `Release`,
   and its signatures) are emitted by `target.save()` only when the diff is non-empty or a flat
   `Release` entry was dropped → [CRYPTO.md](../../CRYPTO.md#gpg).

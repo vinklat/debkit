@@ -209,10 +209,10 @@ mirror does not need all of it:
 debkit sync --indices-exclude '*/i18n/*,*/dep11/icons-*'
 ```
 
-Three kinds of file are skipped with a warning. From a flat repository, whose URL names no
-component, a sync mirrors only the listed files named like an index and not in a subdirectory, so
-not `md5sum.txt` or `dep11/`. From any repository, it skips a package whose file name does not end
-like a Debian one, as `.ipk`, though the mirrored index still lists it →
+Some files are skipped with a warning. From a flat repository, whose URL names no component, a sync
+mirrors only the listed files named like an index and not in a subdirectory, so not `md5sum.txt` or
+`dep11/`. From any repository, it skips a package whose file name does not end like a Debian one, as
+`.ipk`, though the mirrored index still lists it →
 [VALIDATION.md](../../VALIDATION.md#filename-safety). It also skips an index, as a `Contents` or
 `Translation` file, that the source lists but serves with the wrong content, or that an `http://` or
 `https://` source refuses (HTTP 403 or 410). With `--skip-verify`, wrong content is not noticed and
@@ -265,7 +265,9 @@ delete a package file they share → [ROADMAP.md](../../ROADMAP.md#known-deviati
 repository its own target root.
 
 Some repositories keep their binary packages under their own `dists/<dist>/` instead of `pool/`; a
-sync mirrors them there, but skips a `.deb` that the `Release` lists and no package index does →
+sync mirrors them there, but skips a `.deb` that the `Release` lists and no package index does. For
+a `.deb` the `Release` lists, debkit can warn that it `is no index`, whether the sync mirrors it or
+skips it, so that warning alone does not mean a package is missing →
 [VALIDATION.md](../../VALIDATION.md#filename-safety).
 
 A dist nested in another's tree, as `dists/bookworm/mongodb-org/8.0/` in `dists/bookworm/`, is not

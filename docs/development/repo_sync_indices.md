@@ -204,9 +204,9 @@ filtered by selection rules and by what the source actually publishes.
   storage root, `dists/bullseye/Release` made the sync overwrite that file and a later one delete
   it. `_get_indices()` applies the rule to source and target alike, so neither side can name such a
   file. `_unsourced_indices()` reads both digest blocks itself, and `_stale_indices()` the source's,
-  so each applies the rule again. `only_payloads()` applies it too: a package the `Release` lists
-  beside its stanza would otherwise be neither index nor payload, and leave the mirror →
-  [VALIDATION.md](../../VALIDATION.md#filename-safety).
+  both through `Release.listed_indices()`, which applies the rule for them. `only_payloads()`
+  applies it too: a package the `Release` lists beside its stanza would otherwise be neither index
+  nor payload, and leave the mirror → [VALIDATION.md](../../VALIDATION.md#filename-safety).
 - A binary package under the own `dists/<dist>/` is a payload, so a source that keeps its packages
   there is not read as empty, which would delete every mirrored package →
   [VALIDATION.md](../../VALIDATION.md#filename-safety). The prefix test cannot tell a dist nested in
@@ -269,14 +269,15 @@ before any copy; `tests/test_release.py` covers the `load_component` skip of an 
 the target holds, and the check that reads one as an orphan; `tests/test_params.py` covers
 `is_own_tree_payload` and pins the nested-dist deviation, `tests/test_packages.py` and
 `tests/test_sources.py` the own-tree exemption and its `Sources` refusal, and
-`tests/test_action_sync.py` mirroring, keeping, and deleting own-tree payloads, and for one only a
-per-arch `Release` or the root one lists also the check that reports it missing, the sync that then
-copies it, and its removal; `tests/test_repo.py` covers that its stanza, not that `Release`,
-verifies it; `tests/test_params.py` covers `is_package_file`, `tests/test_repo_rw.py` the remove and
-the check that leave a file alone that is no package, and `tests/test_action_sync.py` the sync that
-keeps such a file, unrelated files, and neighbours, the one that deletes a parsed index with its
-payloads, the one that deletes a stale index, the ones that keep or delete a dropped payload an
-unselected index lists, `--indices-only`, and the orphans only `check --fix` purges;
+`tests/test_action_sync.py` mirroring, keeping, and deleting own-tree payloads, and, for one a
+per-arch `Release` or the root one lists beside its stanza, also the check that reports it missing,
+the sync that then copies it, and its removal; `tests/test_repo.py` covers that the stanza verifies
+one only a per-arch `Release` lists, and `tests/test_action_sync.py` that the root `Release` digest
+decides for one it lists; `tests/test_params.py` covers `is_package_file`, `tests/test_repo_rw.py`
+the remove and the check that leave a file alone that is no package, and `tests/test_action_sync.py`
+the sync that keeps such a file, unrelated files, and neighbours, the one that deletes a parsed
+index with its payloads, the one that deletes a stale index, the ones that keep or delete a dropped
+payload an unselected index lists, `--indices-only`, and the orphans only `check --fix` purges;
 `tests/test_repo_rw.py` covers which payloads `kept_payloads` returns, past an index that does not
 load; `tests/test_release.py` covers when apt reads `binary-all`, `tests/test_repo.py` which
 components load it and when `all` is selected alone, and `tests/test_action_sync.py` the syncs that
