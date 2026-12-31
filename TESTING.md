@@ -146,6 +146,7 @@ not copied here.
 | Write index forms | On a real root, componented and flat, no Release entry describes the old content of an index a save changed, and other indices keep their entries → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
 | Write uncompressed form | A loaded index's listed uncompressed form not held is refreshed and not written; a started index writes it → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
 | Package named like an index form | In both layouts, a listed package named like a form of an index does not count as that index; a save keeps its Release entry → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
+| Package named like an index form, remove | On a real root, such a package listed in the own dist does not stop a `remove`, and one listed in another dist holds back no deletion → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
 | Write other forms, loaded index | A save of a loaded index unlists a held `.zst` and an `.xz` not held → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
 | Write other forms, started index | A save starting an index unlists a listed `.zst` and `.xz`, neither held → [VALIDATION.md](VALIDATION.md#repository-index-paths). |
 | Remove shared root | On a real root holding another dist, `remove` keeps a payload it lists, deletes one only the own dist lists, and keeps every payload while its index is missing → [VALIDATION.md](VALIDATION.md#index-selection). |
