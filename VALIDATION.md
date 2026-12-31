@@ -18,7 +18,7 @@ skips, or recopies, and which held paths it deletes. Routing →
 
 Implemented by `storage_url()` in `action/__init__.py` for `--target-url`, `--source-url`, and
 `--incoming-url`; txstore validates what it receives →
-[txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.8/VALIDATION.md#storage-urls),
+[txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.9/VALIDATION.md#storage-urls),
 including HTTP joins and the S3 path split.
 
 | Rule | Constraint | Failure |
@@ -35,7 +35,7 @@ Implemented by `redirect_targets_type()` in `argtypes.py` for `--redirect-target
 | Rule | Constraint | Failure |
 | -- | -- | -- |
 | List | Comma-separated, whitespace around an entry dropped; a comma in a prefix is written `%2C`. | Empty entry → `ArgumentTypeError` (Usage) |
-| Entry | Validated and matched by txstore → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.8/VALIDATION.md#redirect-allow-list-entries) | Entry txstore refuses → `ArgumentTypeError` (Usage) with txstore's message |
+| Entry | Validated and matched by txstore → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.9/VALIDATION.md#redirect-allow-list-entries) | Entry txstore refuses → `ArgumentTypeError` (Usage) with txstore's message |
 
 ## Debian source strings
 
@@ -216,7 +216,7 @@ never probed.
 
 Release files, stored indices, and `.changes` files are read by `read_capped()` in
 `repo/compress.py` through txstore's capped `get` →
-[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.8/STORAGE.md#storage-abi), so each
+[txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#storage-abi), so each
 is refused before it is verified or buffered in full. Sync and insert transfers stop the same way
 and leave no target object. Upload control data is capped by `_control_of()` in `repo/debfile.py`,
 which decodes the `control.tar` member under a limit and walks it as a stream. "Checked" means
@@ -344,7 +344,7 @@ checks below constrain both; unsafe names fail before any storage mutation.
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
-| Unsafe key | txstore's `is_unsafe_path()`, shared by every caller below → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.8/VALIDATION.md#filename-safety). | — |
+| Unsafe key | txstore's `is_unsafe_path()`, shared by every caller below → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.9/VALIDATION.md#filename-safety). | — |
 | `Packages.remove()` | Matched package filename passes the unsafe-key rule. | → `PackagesException` (Read) |
 | `RepoSync` index set | Release-listed index key and path pass the unsafe-key rule. | Entry dropped from the index set and logged |
 | Flat index name | In a flat layout, a key the root Release lists is an index only when it holds no `/` and is `Packages`, `Sources`, `Contents-*`, `Translation-*`, `Commands-*`, `Components-*.yml`, or `icons-*.tar`, where `*` holds no `.`, plain or compressed; `RepoParams.is_index_key()`. | Entry dropped from the index set and logged |
@@ -366,7 +366,7 @@ checks below constrain both; unsafe names fail before any storage mutation.
 | Insert pool object record | An insert drops the entry a flat root `Release` holds for its pool key when it records other bytes or no SHA digest, since it would outrank the stanza → [CRYPTO.md](CRYPTO.md#verification-order). The drop is saved even when no stanza changes. | — |
 | Insert pool prefix | `lib` and the next letter for a source name longer than 3 starting with `lib`, else its first letter. | — |
 | `.changes` file list | Every `Checksums-Sha256` entry is a bare file name: no `/` segment, and it passes `is_safe_name()`. | → `ChangesException` (Read) |
-| Storage paths | Confinement, reserved names, and footmark reclaim → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.8/VALIDATION.md#filename-safety). | → `StorageException` (Generic) |
+| Storage paths | Confinement, reserved names, and footmark reclaim → [txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.9/VALIDATION.md#filename-safety). | → `StorageException` (Generic) |
 
 ## Control file encoding
 
@@ -497,7 +497,7 @@ path.
 
 Implemented by `object_acl_type()` and `bucket_acl_type()` in `argtypes.py` over txstore's
 `parse_object_acl()` and `parse_bucket_acl()`; values →
-[txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.8/VALIDATION.md#s3-canned-acls).
+[txstore VALIDATION.md](https://github.com/vinklat/txstore/blob/v0.1.9/VALIDATION.md#s3-canned-acls).
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
