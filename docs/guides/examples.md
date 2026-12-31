@@ -218,20 +218,22 @@ like a Debian one, as `.ipk`, though the mirrored index still lists it →
 `https://` source refuses (HTTP 403 or 410). With `--skip-verify`, wrong content is not noticed and
 is copied.
 
-The sync still fails on any other error, as HTTP 503 or a refusal by an `s3://` source, once a few
-retries do not help. It also fails when the broken file is a `Packages` or `Sources` index it loads,
-the `Release` beside it, or an index the mirror already holds →
-[VALIDATION.md](../../VALIDATION.md#index-selection). If running it again later does not help,
-exclude the file the error names, as `--indices-exclude '*/Contents-amd64'`, and keep that glob in
-later syncs and checks; the mirror then goes without the file. This does not help with a file debkit
-needs before it copies anything: a `Packages` or `Sources` index the source refuses, the form of it
-debkit reads, or the `Release` beside it → [VALIDATION.md](../../VALIDATION.md#index-loading).
+The sync still fails on any other error, as HTTP 503 or a refusal by an `s3://` source. It also
+fails when the broken file is a `Packages` or `Sources` index it loads, the `Release` beside it, or
+an index the mirror holds an older copy of → [VALIDATION.md](../../VALIDATION.md#index-selection).
 
-A later `sync` tries a skipped index again only when it has something else to sync. If the fault was
-temporary, run your usual `debkit sync` first, so the packages are up to date, then run it again
-with `--indices-only` added. Keep the same `--architectures` and `--indices-exclude` both times:
-without them the defaults apply, and the sync can copy or delete other files →
-[CONFIG.md](../../CONFIG.md#sync).
+Run it again later first. If a `Contents` or `Translation` file still fails, exclude it by its full
+file name, as `--indices-exclude '*Contents-amd64'`, and keep that glob in later syncs and checks;
+the mirror then goes without the file. An error status on a `Packages` or `Sources` index usually
+stops the sync even when the file is excluded. Never exclude every form of a `Packages` index: apt
+cannot use such a mirror, and `check --fix` deletes the packages that index lists →
+[VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
+
+A later `sync` tries a skipped index again only when it has something else to sync →
+[VALIDATION.md](../../VALIDATION.md#index-selection). If the fault was temporary, run your usual
+`debkit sync` first, so the packages are up to date, then run it again with `--indices-only` added.
+Keep the same `--architectures` and `--indices-exclude` both times: without them the defaults apply,
+and the sync can copy or delete other files → [CONFIG.md](../../CONFIG.md#sync).
 
 Every compression the source publishes is mirrored too, uncompressed forms included →
 [VALIDATION.md](../../VALIDATION.md#index-selection). A glob that names the bare file drops only
