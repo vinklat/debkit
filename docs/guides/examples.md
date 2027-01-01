@@ -455,7 +455,7 @@ Loads the indices, detects missing packages, downloads every package and validat
 Exit status is 0 when the repository is consistent, otherwise 1 →
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); `-o json` gives a machine-readable report.
 Name the components and architectures as for [Check and fix](#check-and-fix): whatever they leave
-out in a directory that check cleans is reported as an orphan, and the check exits 1.
+out in the places listed there is reported as an orphan, and the check exits 1.
 
 ```bash
 debkit check
@@ -463,16 +463,19 @@ debkit check
 
 ### Check and fix
 
-Deletes two kinds of files. A package the repository lists is deleted wherever it is, unless another
-dist may need it, when its checksum is wrong. An orphan, a file the repository does not list, is
-deleted only in the places below, a file you put there yourself included; anywhere else in the
-storage root it is neither reported nor deleted → [VALIDATION.md](../../VALIDATION.md#purge-scope):
+Deletes two kinds of files. A package the repository lists is deleted wherever it is when its
+checksum is wrong, even if another repository in the storage root needs it; only a check of a
+repository with components keeps one that another dist directly under `dists/` may need →
+[VALIDATION.md](../../VALIDATION.md#index-selection). An orphan, a file the repository does not
+list, is deleted only in the places below, a file you put there yourself included; anywhere else in
+the storage root it is neither reported nor deleted →
+[VALIDATION.md](../../VALIDATION.md#purge-scope):
 
 | Target URL | Cleaned of orphans |
 | -- | -- |
 | With components, as `… bookworm main` | `dists/bookworm/` and `pool/` |
 | Flat in a directory, as `… stable` | `stable/` |
-| Flat at the storage root, as `… /` | No directory; directly in the storage root, package files, which include any `.tar.gz`, as `backup.tar.gz`, and files named like an index, as `Packages.gz`, `Contents-amd64.gz`, or `icons-64x64.tar.gz` |
+| Flat at the storage root, as `… /`, or any name that is not only letters and digits, as `… stable/` or `… jammy-updates` → [VALIDATION.md](../../VALIDATION.md#distribution-names) | No directory; directly in the storage root, binary packages, source package files with `_` in the name, which include any such compressed tarball, as `db_backup.tar.gz` or `db_backup.tar.xz` → [VALIDATION.md](../../VALIDATION.md#filename-safety), and files named like an index, as `Packages.gz`, `Contents-amd64.gz`, or `icons-64x64.tar.gz` |
 
 Do not run it when one of these places also holds something else:
 
@@ -513,8 +516,8 @@ index, so a per-arch `Release` it does not list is an orphan too →
 [VALIDATION.md](../../VALIDATION.md#repository-index-paths). A check selects indices and packages
 the way a sync does, so name every component of the repository in the target URL and every
 architecture in `--architectures`, those only an `insert` used included, and pass the same
-`--indices-exclude` the mirror was synced with: anything outside them in a cleaned directory counts
-as an orphan and is deleted → [CONFIG.md](../../CONFIG.md#check). The deletions are recorded, so
+`--indices-exclude` the mirror was synced with: anything outside them in the places above counts as
+an orphan and is deleted → [CONFIG.md](../../CONFIG.md#check). The deletions are recorded, so
 `revert` can undo them → [Transaction history](#transaction-history). A fix that leaves errors
 behind still commits its deletions and exits 1 → [STORAGE.md](../../STORAGE.md#transaction-outcome).
 A mirror synced with `source` needs:

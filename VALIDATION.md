@@ -170,7 +170,7 @@ is settled per entry by its transfer; the source is never probed.
 | Shared root payload replace | A sync overwrites a held payload whose stored digests or size differ from the source only when every index of every other dist that lists it agrees by a SHA digest with every source record that may verify it and carries one → [CRYPTO.md](CRYPTO.md#verification-order) | Another dist records other bytes, shares no SHA digest, as when no source record carries one, or did not load → `RepoSyncException` (Sync), before any transfer; skipping the copy would leave the own Release naming bytes the target lacks |
 | Shared root held bytes | A held payload the replace rule refuses is read back first: bytes that match any source record that may verify it have their digests recorded and are kept without a copy, so a neighbour that does not load blocks only a real change | — |
 | Shared root corrupt payload | `check --fix` deletes a payload whose bytes fail the own indices unless a record of it in any index of another dist matches those bytes or carries no SHA digest, which cannot tell; bytes no index records serve no dist, so a later sync or insert places the payload again | — |
-| Shared root claims | Each other dist loads exactly the binary and source indices its root Release lists, without signature or digest checks, since its claims and the digests each of its indices records only keep paths; a flat layout has no `dists/` tree, so the shared root rules do not apply | — |
+| Shared root claims | Each other dist loads exactly the binary and source indices its root Release lists, without signature or digest checks, since its claims and the digests each of its indices records only keep paths; a flat layout has no `dists/` tree, so it neither follows the shared root rules nor claims a payload | — |
 | Shared root invalid directory | An index another dist lists under an invalid architecture directory claims nothing while the target holds no file directly in that directory, since a sync leaves it out; a held one must load like any other | — |
 | Shared root components | An index key claims with its head before `binary-<arch>/` or `source/` as the component, so a component may hold `/`, as `updates/main`; the `Components` field is not read | — |
 | Shared root unselected heads | Every listed head of another dist claims, selected or not | — |
@@ -215,15 +215,15 @@ is settled per entry by its transfer; the source is never probed.
 
 An orphan is a held path inside the scope of the checked layout that no loaded index and no selected
 index entry names, and that the shared root rules let a check delete →
-[Index selection](#index-selection). `check` reports orphans and `check --fix` deletes them;
-`RepoParams.in_purge_scope()`.
+[Index selection](#index-selection). `check` reports orphans and `check --fix` deletes them. The
+scope is implemented by `RepoParams.in_purge_scope()` in `repo/params.py`.
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
 | Outside the scope | Never an orphan: not reported, not counted as an error, not deleted, since the storage root may hold other repositories and files | — |
 | Componented scope | The own `dists/<dist>/` and `pool/` | — |
 | Flat scope | The own `<dist>/` | — |
-| Rootless flat scope | Only a key with no `/` that is a package file or a flat index name → [Filename safety](#filename-safety) | — |
+| Rootless flat scope | Only a key with no `/` that is a binary package, a source package file with `_` in its name, as `foo_1.orig.tar.gz`, or a flat index name → [Filename safety](#filename-safety) | — |
 | Payload outside the scope | A listed payload may lie outside, as `debs/x.deb`, or `pool/x.deb` in a flat layout: it is verified like any other, and no check reports or purges it once no index lists it | — |
 
 ## Index exclude globs

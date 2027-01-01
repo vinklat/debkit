@@ -979,7 +979,7 @@ def test_sync_deletes_a_payload_the_source_drops_from_its_own_dists_tree(tmp_pat
 
 
 def _write_unrelated_files(tgt: Path) -> None:
-    for path in ("archive-key.gpg", "index.html", "other-project/data.bin"):
+    for path in ("archive-key.gpg", "backup.tar.gz", "index.html", "other-project/data.bin"):
         (tgt / path).parent.mkdir(parents=True, exist_ok=True)
         (tgt / path).write_bytes(b"unrelated")
 
@@ -1054,6 +1054,7 @@ def test_check_of_a_flat_dist_ignores_what_shares_its_root(
 @pytest.mark.parametrize(
     "write_neighbour",
     [
+        # without a package in `pool/`, which a componented check owns -> VALIDATION.md#purge-scope
         lambda tgt: write_flat(tgt, "testing"),
         lambda tgt: write_dist(tgt, "trixie", {"bar": "1"}, detached_signature=True),
         _write_unrelated_files,
@@ -1079,9 +1080,10 @@ def test_check_of_a_componented_dist_ignores_what_shares_its_root(
         ("stable", "stable/old_1_amd64.deb"),
         ("stable", "stable/notes.txt"),
         ("/", "old_1_amd64.deb"),
+        ("/", "old_1.orig.tar.gz"),
         ("/", "Packages.zst"),
     ],
-    ids=["directory", "directory-any-file", "root-package", "root-index"],
+    ids=["directory", "directory-any-file", "root-package", "root-source", "root-index"],
 )
 def test_check_purges_an_orphan_in_the_scope_of_a_flat_dist(
     tmp_path: Path, dist: str, orphan: str, fix: bool
