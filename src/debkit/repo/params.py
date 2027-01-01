@@ -5,12 +5,8 @@ from __future__ import annotations
 import logging
 import posixpath
 import re
-from typing import TYPE_CHECKING
 
 from txstore import is_unsafe_path, redact_url
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -417,34 +413,25 @@ class RepoParams:
             and path.endswith(BINARY_PACKAGE_SUFFIXES)
         )
 
-    def purgeable(self, unclaimed: Iterable[str], payloads: Iterable[str]) -> set[str]:
-        """Filter held paths no index claims down to those in the layout's purge scope.
+    def in_purge_scope(self, path: str) -> bool:
+        """Report whether a held path no index claims can be an orphan of this layout.
 
-        The storage root may hold other repositories and files, so only a path in the scope is
-        an orphan -> [VALIDATION.md](VALIDATION.md#purge-scope).
+        The storage root may hold other repositories and files, so a path outside the layout's
+        own directories may be anyone's -> [VALIDATION.md](VALIDATION.md#purge-scope).
 
         Args:
-            unclaimed: Held paths that neither the package set nor the index set holds.
-            payloads: The payload paths the loaded indices list.
+            path: Storage path.
 
         Returns:
-            The paths of `unclaimed` in the scope.
+            In a componented layout, True under `dists/<dist>/` or `pool/`; in a flat one, True
+            under its directory, or, for one at the storage root, True for a package file or an
+            index name with no `/`.
         """
-        if self.is_flat and not self._flat_dir:
-            return {
-                path
-                for path in unclaimed
-                if "/" not in path and (is_package_file(path) or self.is_index_key(path))
-            }
-
-        own = (f"{self._flat_dir}/",) if self.is_flat else (f"{self.indices_prefix}/", "pool/")
-        payload_dirs = {
-            path.partition("/")[0] for path in payloads if "/" in path and not path.startswith(own)
-        }
-        # a flat layout reads no other dist's claims, so one stanza would expose all of them
-        payload_dirs.discard("dists")
-        scope = (*own, *(f"{name}/" for name in payload_dirs))
-        return {path for path in unclaimed if path.startswith(scope)}
+        if not self.is_flat:
+            return path.startswith((f"{self.indices_prefix}/", "pool/"))
+        if self._flat_dir:
+            return path.startswith(f"{self._flat_dir}/")
+        return "/" not in path and (is_package_file(path) or self.is_index_key(path))
 
     @property
     def _flat_dir(self) -> str | None:

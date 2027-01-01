@@ -455,7 +455,7 @@ Loads the indices, detects missing packages, downloads every package and validat
 Exit status is 0 when the repository is consistent, otherwise 1 →
 [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); `-o json` gives a machine-readable report.
 Name the components and architectures as for [Check and fix](#check-and-fix): whatever they leave
-out is reported as an orphan, and the check exits 1.
+out in a directory that check cleans is reported as an orphan, and the check exits 1.
 
 ```bash
 debkit check
@@ -463,37 +463,41 @@ debkit check
 
 ### Check and fix
 
-Only the directories of the checked repository are cleaned. Everything in them that it does not list
-is deleted, a file you put there yourself included; anything else in the storage root is neither
-reported nor deleted → [VALIDATION.md](../../VALIDATION.md#purge-scope):
+Deletes two kinds of files. A package the repository lists is deleted wherever it is, unless another
+dist may need it, when its checksum is wrong. An orphan, a file the repository does not list, is
+deleted only in the places below, a file you put there yourself included; anywhere else in the
+storage root it is neither reported nor deleted → [VALIDATION.md](../../VALIDATION.md#purge-scope):
 
-| Target URL | Cleaned |
+| Target URL | Cleaned of orphans |
 | -- | -- |
-| With components, as `… bookworm main` | `dists/bookworm/`, `pool/`, and other top-level directories its packages are in |
-| Flat in a directory, as `… stable` | `stable/`, and other top-level directories its packages are in |
-| Flat at the storage root, as `… /` | Package files and package indices directly in the storage root, no directory |
+| With components, as `… bookworm main` | `dists/bookworm/` and `pool/` |
+| Flat in a directory, as `… stable` | `stable/` |
+| Flat at the storage root, as `… /` | No directory; directly in the storage root, package files, which include any `.tar.gz`, as `backup.tar.gz`, and files named like an index, as `Packages.gz`, `Contents-amd64.gz`, or `icons-64x64.tar.gz` |
 
-Do not run it when such a directory also holds something else:
+Do not run it when one of these places also holds something else:
 
 - A flat repository with packages in `pool/`, where `insert` puts them, beside one with components.
-  Checking either deletes the other's packages there; only a flat one at the storage root leaves
-  `pool/` alone.
-- Another repository or other files in a directory the checked repository keeps a package in.
+  Checking the one with components deletes the flat one's packages there.
+- Another repository or other files in `pool/` or in the directory of a flat repository.
 - A dist nested in another's tree, as `dists/bookworm/updates/` in `dists/bookworm/`. Checking the
   outer dist deletes the nested one, and checking any other dist can delete packages that only the
   nested one lists → [ROADMAP.md](../../ROADMAP.md#known-deviations).
 
 Other dists directly under `dists/`, and the packages they list, are kept when the checked
-repository has components → [VALIDATION.md](../../VALIDATION.md#index-selection). A `.deb` in a
-cleaned directory that the `Release` lists but no package index does is deleted →
+repository has components → [VALIDATION.md](../../VALIDATION.md#index-selection). Being listed in
+the `Release` does not protect every file in a cleaned directory: a `.deb` that no package index
+lists is deleted, and in the directory of a flat repository so is any other file that is neither an
+index nor a listed package, as an `archive.key` →
 [VALIDATION.md](../../VALIDATION.md#filename-safety).
 
-Deletes orphan files not referenced by any index and files with invalid checksums. After you stop
-mirroring a component, an architecture, or an index, a `sync` leaves its packages in place, and its
-index files until the source changes them, so run this then. An `all` package is often listed both
-by an index you still mirror and by one you stopped mirroring. When the source drops it from the
-first, a `sync` keeps it only if the old index is still in place, can be read, and is listed
-unchanged in the source's `Release`; otherwise that `sync` deletes the package →
+Delete by hand an old package anywhere else, as one in the `pool/` of a flat repository or in
+`debs/`: no check reports it → [VALIDATION.md](../../VALIDATION.md#purge-scope).
+
+After you stop mirroring a component, an architecture, or an index, a `sync` leaves its packages in
+place, and its index files until the source changes them, so run this then. An `all` package is
+often listed both by an index you still mirror and by one you stopped mirroring. When the source
+drops it from the first, a `sync` keeps it only if the old index is still in place, can be read, and
+is listed unchanged in the source's `Release`; otherwise that `sync` deletes the package →
 [VALIDATION.md](../../VALIDATION.md#index-selection). Run it also after a `sync --indices-only`,
 once a full `sync --verify-existing` has followed: no later `sync` deletes the packages the source
 dropped in between → [VALIDATION.md](../../VALIDATION.md#index-selection). Run it too after a `sync`
@@ -509,11 +513,11 @@ index, so a per-arch `Release` it does not list is an orphan too →
 [VALIDATION.md](../../VALIDATION.md#repository-index-paths). A check selects indices and packages
 the way a sync does, so name every component of the repository in the target URL and every
 architecture in `--architectures`, those only an `insert` used included, and pass the same
-`--indices-exclude` the mirror was synced with: anything outside them counts as an orphan and is
-deleted → [CONFIG.md](../../CONFIG.md#check). The deletions are recorded, so `revert` can undo them
-→ [Transaction history](#transaction-history). A fix that leaves errors behind still commits its
-deletions and exits 1 → [STORAGE.md](../../STORAGE.md#transaction-outcome). A mirror synced with
-`source` needs:
+`--indices-exclude` the mirror was synced with: anything outside them in a cleaned directory counts
+as an orphan and is deleted → [CONFIG.md](../../CONFIG.md#check). The deletions are recorded, so
+`revert` can undo them → [Transaction history](#transaction-history). A fix that leaves errors
+behind still commits its deletions and exits 1 → [STORAGE.md](../../STORAGE.md#transaction-outcome).
+A mirror synced with `source` needs:
 
 ```bash
 debkit check --fix --architectures amd64,arm64,source

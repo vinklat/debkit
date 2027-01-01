@@ -994,10 +994,18 @@ def test_sync_keeps_files_no_index_names_beside_a_componented_dist(tmp_path: Pat
     assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == {payload_path("foo", "2")}
 
 
+def _write_flat_with_pool(base: Path, dist: str, name: str) -> None:
+    """Write a flat repository that also lists a package in `pool/`, where `insert` puts one."""
+    path = payload_path(name, "1")
+    write_flat(base, dist, stanza_path=path)
+    (base / path).parent.mkdir(parents=True)
+    (base / path).write_bytes(payload_bytes("1"))
+
+
 _FLAT_NEIGHBOURS = pytest.mark.parametrize(
     "write_neighbour",
     [
-        lambda tgt: write_flat(tgt, "testing"),
+        lambda tgt: _write_flat_with_pool(tgt, "testing", "baz"),
         lambda tgt: write_dist(tgt, packages={"bar": "1"}, detached_signature=True),
         _write_unrelated_files,
     ],
@@ -1034,7 +1042,7 @@ def test_check_of_a_flat_dist_ignores_what_shares_its_root(
     tmp_path: Path, write_neighbour: Callable[[Path], None], dist: str, fix: bool
 ) -> None:
     """Regression (#40): `check --fix` deleted every other repository and file of the root."""
-    write_flat(tmp_path, dist)
+    _write_flat_with_pool(tmp_path, dist, "own")
     write_neighbour(tmp_path)
     held = _objects(tmp_path)
 
@@ -1045,8 +1053,12 @@ def test_check_of_a_flat_dist_ignores_what_shares_its_root(
 @pytest.mark.parametrize("fix", [False, True], ids=["check", "check-fix"])
 @pytest.mark.parametrize(
     "write_neighbour",
-    [lambda tgt: write_flat(tgt, "testing"), _write_unrelated_files],
-    ids=["flat", "unrelated-files"],
+    [
+        lambda tgt: write_flat(tgt, "testing"),
+        lambda tgt: write_dist(tgt, "trixie", {"bar": "1"}, detached_signature=True),
+        _write_unrelated_files,
+    ],
+    ids=["flat", "componented", "unrelated-files"],
 )
 def test_check_of_a_componented_dist_ignores_what_shares_its_root(
     tmp_path: Path, write_neighbour: Callable[[Path], None], fix: bool
@@ -1066,19 +1078,15 @@ def test_check_of_a_componented_dist_ignores_what_shares_its_root(
     [
         ("stable", "stable/old_1_amd64.deb"),
         ("stable", "stable/notes.txt"),
-        ("stable", "debs/old_1_amd64.deb"),
         ("/", "old_1_amd64.deb"),
         ("/", "Packages.zst"),
     ],
-    ids=["directory", "directory-any-file", "payload-directory", "root-package", "root-index"],
+    ids=["directory", "directory-any-file", "root-package", "root-index"],
 )
 def test_check_purges_an_orphan_in_the_scope_of_a_flat_dist(
     tmp_path: Path, dist: str, orphan: str, fix: bool
 ) -> None:
-    payload = "debs/bar_1_amd64.deb"
-    write_flat(tmp_path, dist, stanza_path=payload)
-    (tmp_path / "debs").mkdir()
-    (tmp_path / payload).write_bytes(payload_bytes("1"))
+    write_flat(tmp_path, dist)
     (tmp_path / orphan).write_bytes(b"orphan")
     held = _objects(tmp_path)
 

@@ -552,9 +552,11 @@ class RepoRW(Repo):
 
         indices = self._get_indices()
         missing = payloads - existing_files
-        orphans = self.params.purgeable(existing_files - payloads - indices.keys(), payloads)
+        orphans = existing_files - payloads - indices.keys()
         shared = self.shared_root(existing_files, with_digests=with_digests)
-        orphans = {file for file in orphans if shared.deletable(file)}
+        orphans = {
+            file for file in orphans if self.params.in_purge_scope(file) and shared.deletable(file)
+        }
         parsed = {
             path for component in self.components.values() for path in component.get_indices_paths()
         }
@@ -567,8 +569,8 @@ class RepoRW(Repo):
 
         With `fix`, every orphan is deleted after the payload verify, which deletes the corrupt
         payloads -> [CONFIG.md](CONFIG.md#check). An index the load skipped claims nothing, so its
-        payloads are orphans too: with `fix`, a caller loads with `IndexLoad.PURGE` first
-        -> [VALIDATION.md](VALIDATION.md#index-loading).
+        payloads in the purge scope are orphans too: with `fix`, a caller loads with
+        `IndexLoad.PURGE` first -> [VALIDATION.md](VALIDATION.md#index-loading).
 
         Args:
             fix: Delete corrupt payloads and orphans, and record each valid payload's
@@ -639,7 +641,7 @@ class RepoRW(Repo):
         """Delete each orphan, logging the ones the backend refuses.
 
         Args:
-            orphans: Listed paths no index claims and no other dist sharing the root claims.
+            orphans: The orphans `consistency_lists` found.
 
         Returns:
             How many orphans were deleted.

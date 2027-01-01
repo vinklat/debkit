@@ -1,8 +1,8 @@
 # Validation contract
 
 Owns: input constraints at the CLI, environment, storage-URL, and `RepoParams` boundaries,
-path-safety rules, and the sync index selection, including which selected entries a sync copies,
-skips, or recopies, and which held paths it deletes. Routing →
+path-safety rules, the sync index selection, including which selected entries a sync copies, skips,
+or recopies, and which held paths it deletes, and the purge scope of a check. Routing →
 [AGENTS.md](AGENTS.md#canonical-sources).
 
 ## Principles
@@ -150,8 +150,8 @@ is settled per entry by its transfer; the source is never probed.
 | Stale index check under `--skip-verify` | The check runs there too, since a later load without the flag, and apt, still verify the digest | — |
 | Stale index without a SHA digest | An index the source lists without a SHA digest matches no held bytes, so a held copy the run does not select is deleted unread, even when current → [CRYPTO.md](CRYPTO.md#checksums) | — |
 | Parsed or stale index with an unsafe key | A key the `RepoSync` index set row refuses names no parsed index form and no stale index, so a held file at its path is kept → [Filename safety](#filename-safety) | — |
-| Sync orphans | A sync keeps every other held path: one no index names, or one named only by an index that is outside the selection, was skipped as unreadable, or belongs to a target that did not load; `check --fix` alone purges orphans → [Purge scope](#purge-scope) | — |
-| Skipped payload deletion | A dropped payload a sync does not delete, under `--indices-only` or the shared root unknown row, becomes an orphan: the new indices no longer name it, so no later sync deletes it | — |
+| Sync orphans | A sync keeps every other held path: one no index names, or one named only by an index that is outside the selection, was skipped as unreadable, or belongs to a target that did not load; which of them `check --fix` purges → [Purge scope](#purge-scope) | — |
+| Skipped payload deletion | A dropped payload a sync does not delete, under `--indices-only` or the shared root unknown row, stays: the new indices no longer name it, so no later sync deletes it; whether a check does → [Purge scope](#purge-scope) | — |
 | Skipped payload replacement | A held payload the source changed under the same path keeps its old bytes under `--indices-only`, and the copied indices already record the new digests, so later syncs follow the held payload of another size and held payload of the same size rows | — |
 | Payload shared by indices | Under the sync deletion row, a payload dropped from one source index stays while another selected one lists it, as an `all` payload removed from one architecture | — |
 | Payload an unselected index lists | In a componented layout, a dropped payload also stays while it is listed by a held binary or source index that the run does not select, the source's root Release lists, and the sync does not delete | — |
@@ -216,17 +216,15 @@ is settled per entry by its transfer; the source is never probed.
 An orphan is a held path inside the scope of the checked layout that no loaded index and no selected
 index entry names, and that the shared root rules let a check delete →
 [Index selection](#index-selection). `check` reports orphans and `check --fix` deletes them;
-`RepoParams.purgeable()`.
+`RepoParams.in_purge_scope()`.
 
 | Rule | Constraint | Failure |
 | -- | -- | -- |
 | Outside the scope | Never an orphan: not reported, not counted as an error, not deleted, since the storage root may hold other repositories and files | — |
-| Componented scope | The own `dists/<dist>/`, `pool/`, and the payload directories | — |
-| Flat scope | The own `<dist>/` and the payload directories | — |
-| Rootless flat scope | Only a key with no `/` that is a package file or a flat index name → [Filename safety](#filename-safety); never a payload directory, so an orphan below any directory stays | — |
-| Payload directories | The top-level directory of each payload a loaded index lists elsewhere, as `debs/` for `debs/x.deb`; a payload directly at the storage root adds none | — |
-| Payload directory `dists/` | Never added, since a flat layout reads no claims of the dists there | — |
-| Payload directory effect | The whole directory is in scope, whoever's files it holds; only the shared root rules of a componented layout keep what another dist claims there | — |
+| Componented scope | The own `dists/<dist>/` and `pool/` | — |
+| Flat scope | The own `<dist>/` | — |
+| Rootless flat scope | Only a key with no `/` that is a package file or a flat index name → [Filename safety](#filename-safety) | — |
+| Payload outside the scope | A listed payload may lie outside, as `debs/x.deb`, or `pool/x.deb` in a flat layout: it is verified like any other, and no check reports or purges it once no index lists it | — |
 
 ## Index exclude globs
 

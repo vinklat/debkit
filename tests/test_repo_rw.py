@@ -1162,10 +1162,10 @@ def test_check_neither_verifies_nor_misses_a_file_a_stanza_names_that_is_no_pack
 @pytest.mark.parametrize(
     ("dist", "deleted"), [("bookworm", True), ("/", False)], ids=["in-a-directory", "at-the-root"]
 )
-def test_check_fix_deletes_a_file_the_own_flat_release_lists_that_is_no_index(
+def test_check_fix_deletes_a_listed_file_that_is_no_index_only_in_a_flat_directory(
     tmp_path: Path, dist: str, deleted: bool
 ) -> None:
-    """Only in a directory of its own: the storage root may hold anyone's file."""
+    """The storage root may hold anyone's file."""
     write_flat(tmp_path, dist, indices={"archive.key": b"key", "Contents-amd64.gz": b"contents"})
     base = tmp_path / dist.strip("/")
     held = set(base.iterdir())
