@@ -526,8 +526,8 @@ def test_remove_prefix_from_path_strips_only_the_prefix_directory(path: str, exp
     [
         ("bookworm", False, {"dists/bookworm/main/x", "pool/old.deb"}),
         ("stable", True, {"stable/notes.txt", "stable/sub/old.deb"}),
-        ("/", True, {"old.deb", "old_1.dsc", "old_1.tar.gz", "Packages.zst"}),
-        ("foo-bar", True, {"old.deb", "old_1.dsc", "old_1.tar.gz", "Packages.zst"}),
+        ("/", True, {"old.deb", "Packages.zst"}),
+        ("foo-bar", True, {"old.deb", "Packages.zst"}),
     ],
     ids=["componented", "flat", "rootless", "flat-dist-naming-no-directory"],
 )
@@ -549,6 +549,10 @@ def test_in_purge_scope_keeps_to_the_directories_of_the_layout(
         "backup.tar.gz",
         "Packages.zst",
         "archive.key",
+        "InRelease",
+        "Release.gpg",
+        "foo_1_amd64.changes",
+        "foo_1_amd64.buildinfo",
     }
     params = RepoParams(dist=dist)
     params.is_flat = is_flat

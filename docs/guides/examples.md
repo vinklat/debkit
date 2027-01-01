@@ -229,7 +229,8 @@ file name, as `--indices-exclude '*Contents-amd64'`, and keep that glob in later
 the mirror then goes without the file. For a `Packages` or `Sources` index, a glob does not always
 help, since debkit reads the index from the source even when it is excluded →
 [VALIDATION.md](../../VALIDATION.md#index-loading). Never exclude every form of a `Packages` index:
-apt cannot use such a mirror, and `check --fix` deletes the packages that index lists →
+apt cannot use such a mirror, and `check --fix` deletes the packages only that index lists, in the
+places named in [Check and fix](#check-and-fix) →
 [VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
 
 A later `sync` tries a skipped index again only when it has something else to sync →
@@ -292,7 +293,8 @@ Select `all` only for a repository that declares no other binary architecture. E
 reads a separate `binary-all` index, as in packages.microsoft.com, a sync copies the packages it
 lists too → [VALIDATION.md](../../VALIDATION.md#architectures). Do not exclude that index with
 `--indices-exclude`: apt looks for it in your mirror too, and without it there `check --fix` deletes
-the packages only it lists → [VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
+the packages only it lists, in the places named in [Check and fix](#check-and-fix) →
+[VALIDATION.md](../../VALIDATION.md#index-exclude-globs).
 
 Without `source` the source indices are skipped, like any unselected architecture. Selecting
 `source` against a repository that publishes none fails the run, as an unavailable architecture does
@@ -475,7 +477,7 @@ the storage root it is neither reported nor deleted →
 | -- | -- |
 | With components, as `… bookworm main` | `dists/bookworm/` and `pool/` |
 | Flat in a directory, as `… stable` | `stable/` |
-| Flat at the storage root, as `… /`, or any name that is not only letters and digits, as `… stable/` or `… jammy-updates` → [VALIDATION.md](../../VALIDATION.md#distribution-names) | No directory; directly in the storage root, binary packages, source package files with `_` in the name, which include any such compressed tarball, as `db_backup.tar.gz` or `db_backup.tar.xz` → [VALIDATION.md](../../VALIDATION.md#filename-safety), and files named like an index, as `Packages.gz`, `Contents-amd64.gz`, or `icons-64x64.tar.gz` |
+| Flat at the storage root, as `… /`, or any name that is not only letters and digits, as `… stable/` or `… jammy-updates` → [VALIDATION.md](../../VALIDATION.md#distribution-names) | No directory; directly in the storage root, binary packages and files named like an index, as `Packages.gz`, `Contents-amd64.gz`, or `icons-64x64.tar.gz` → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 
 Do not run it when one of these places also holds something else:
 
@@ -494,7 +496,8 @@ index nor a listed package, as an `archive.key` →
 [VALIDATION.md](../../VALIDATION.md#filename-safety).
 
 Delete by hand an old package anywhere else, as one in the `pool/` of a flat repository or in
-`debs/`: no check reports it → [VALIDATION.md](../../VALIDATION.md#purge-scope).
+`debs/`, and an old source package file directly in the storage root: no check reports them →
+[VALIDATION.md](../../VALIDATION.md#purge-scope).
 
 After you stop mirroring a component, an architecture, or an index, a `sync` leaves its packages in
 place, and its index files until the source changes them, so run this then. An `all` package is

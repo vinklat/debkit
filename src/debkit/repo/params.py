@@ -129,8 +129,6 @@ def is_package_file(path: str) -> bool:
     another repository's `Release`, could overwrite it in a shared root
     -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
-    `RepoParams.in_purge_scope()` applies it too: a wider rule lets `check --fix` delete more.
-
     Args:
         path: A POSIX-normalized payload key.
 
@@ -428,8 +426,8 @@ class RepoParams:
 
         Returns:
             In a componented layout, True under `dists/<dist>/` or `pool/`; in a flat one, True
-            under its directory, or, for one at the storage root, True for a binary package, a
-            source package file with `_` in its name, or an index name, with no `/`.
+            under its directory, or, for one at the storage root, True for a binary package or an
+            index name, with no `/`.
         """
         if not self.is_flat:
             return path.startswith((f"{self.indices_prefix}/", "pool/"))
@@ -437,10 +435,8 @@ class RepoParams:
             return path.startswith(f"{self._flat_dir}/")
         if "/" in path:
             return False
-        if path.endswith(BINARY_PACKAGE_SUFFIXES) or self.is_index_key(path):
-            return True
-        # a source package file is named `name_version`; a tarball without `_` may be anyone's
-        return "_" in path and is_package_file(path)
+        # no source package file: no `Sources` index debkit reads can list one at the root
+        return path.endswith(BINARY_PACKAGE_SUFFIXES) or self.is_index_key(path)
 
     @property
     def _flat_dir(self) -> str | None:

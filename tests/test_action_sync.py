@@ -979,7 +979,7 @@ def test_sync_deletes_a_payload_the_source_drops_from_its_own_dists_tree(tmp_pat
 
 
 def _write_unrelated_files(tgt: Path) -> None:
-    for path in ("archive-key.gpg", "backup.tar.gz", "index.html", "other-project/data.bin"):
+    for path in ("archive-key.gpg", "db_1.tar.gz", "index.html", "other-project/data.bin"):
         (tgt / path).parent.mkdir(parents=True, exist_ok=True)
         (tgt / path).write_bytes(b"unrelated")
 
@@ -1080,19 +1080,22 @@ def test_check_of_a_componented_dist_ignores_what_shares_its_root(
         ("stable", "stable/old_1_amd64.deb"),
         ("stable", "stable/notes.txt"),
         ("/", "old_1_amd64.deb"),
-        ("/", "old_1.orig.tar.gz"),
         ("/", "Packages.zst"),
     ],
-    ids=["directory", "directory-any-file", "root-package", "root-source", "root-index"],
+    ids=["directory", "directory-any-file", "root-package", "root-index"],
 )
 def test_check_purges_an_orphan_in_the_scope_of_a_flat_dist(
-    tmp_path: Path, dist: str, orphan: str, fix: bool
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, dist: str, orphan: str, fix: bool
 ) -> None:
     write_flat(tmp_path, dist)
     (tmp_path / orphan).write_bytes(b"orphan")
     held = _objects(tmp_path)
 
-    assert _flat_check_action(tmp_path, dist, fix=fix).check() is fix
+    with caplog.at_level(logging.INFO):
+        assert _flat_check_action(tmp_path, dist, fix=fix).check() is fix
+
+    reported = [message for message in caplog.messages if message.startswith("Orphan file")]
+    assert reported == [f"Orphan file: '{orphan}'"]
     assert held.keys() - _objects(tmp_path).keys() == ({orphan} if fix else set())
 
 
