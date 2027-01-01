@@ -1742,6 +1742,27 @@ def test_metadata_agrees_reads_only_the_stored_metadata(
     storage.get_stream.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [
+        ({"SHA256": "aa", "Size": "5"}, True),
+        ({"sha256": "aa", "size": "5"}, True),
+        ({"SHA256": "aa", "Size": "4"}, False),
+        ({"SHA256": "aa"}, False),
+        ({"SHA256": "bb", "Size": "5"}, False),
+    ],
+    ids=["match", "s3-lowercase", "other-size", "no-size", "other-digest"],
+)
+def test_metadata_agrees_requires_the_recorded_size_when_given_one(
+    stored: dict[str, str], expected: bool
+) -> None:
+    storage = make_storage_mock()
+    storage.get_metadata.return_value = stored
+    repo = RepoRW(storage, make_params())
+
+    assert repo.metadata_agrees(_FOO, {"SHA256": "aa"}, size=5) is expected
+
+
 def test_record_digests_writes_them_as_object_metadata() -> None:
     storage = make_storage_mock()
     repo = RepoRW(storage, make_params())

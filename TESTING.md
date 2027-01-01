@@ -99,11 +99,12 @@ not copied here.
 | Sync held payload size | On a real root with current indices, a sync copies a held payload of another size alone, and the next copies nothing → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync held payload size in a shared root | A held payload of another size that another dist pins, or beside a dist that does not load, fails the run before any transfer → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync held payload size record | The root `Release` entry of a package, not its stanza, gives the size compared, on a flat root → [VALIDATION.md](VALIDATION.md#index-selection). |
-| Sync overstated source size | On a real root, a payload of an overstated `Size` is copied on every run → [VALIDATION.md](VALIDATION.md#index-selection). |
-| Sync understated source size | On a real root, a payload of an understated `Size` fails the run → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync source size turned wrong | On a real root, a mirrored payload whose source `Size` turns too large or too small is neither copied nor fails the run → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync payload rewritten in place | On a real root, a mirrored payload of another size is copied though its digest metadata still matches → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync overstated source size | On a real root, a held payload of an overstated `Size` without digest metadata is copied once → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync understated source size | On a real root, a held payload of an understated `Size` without digest metadata fails the run until `--verify-existing` → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync wrong source size in a shared root | Beside a dist that does not load, a held payload of a wrong source `Size` with the source's bytes is kept without a copy → [VALIDATION.md](VALIDATION.md#index-selection). |
-| Sync payload linked out of the root | The sync fails and leaves the link and the file outside untouched → [VALIDATION.md](VALIDATION.md#index-selection). |
-| Sync payload linked out of a shared root | Beside a dist that does not load, reading the payload back → `StorageException` (Generic), before any transfer → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync payload linked out of the root | The sync fails before any transfer and leaves the link and the file outside untouched → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync held payload size exemptions | Each case of the held payload size not compared row → [VALIDATION.md](VALIDATION.md#index-selection) copies nothing for the size. |
 | Sync index filters | The component, architecture, invalid-architecture-directory, and exclude-glob filters each drop an entry; the exclude glob reaches a component-discovered index while the root Release files survive it. |
 | Sync source indices | Source indices follow the `source` selection, and an index directory nothing parses is dropped. |

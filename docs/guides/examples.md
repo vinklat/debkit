@@ -433,17 +433,15 @@ intensive than a plain sync. With `--indices-only` it reports corrupted files an
 place.
 
 A plain `sync` already replaces a package whose size differs from the one the source records, with a
-warning, unless you pass `--skip-verify`. It fails instead, and changes nothing, when another dist
-in the same target root lists other content for that package or cannot be read, or when the package
-file is a symbolic link to a file outside the mirror. If the same package is copied again on every
-`sync`, the source records a larger size than its file has. apt refuses that package from the source
-too, so tell the repository's owner. Each such `sync` also adds an entry to the
-[transaction history](#transaction-history).
+warning, unless you pass `--skip-verify`; when it keeps the package or fails instead →
+[VALIDATION.md](../../VALIDATION.md#index-selection). If it fails because a package the mirror holds
+is larger than its recorded size, the source records a wrong size: run `sync --verify-existing`
+once, and later syncs pass. apt refuses that package all the same, so tell the repository's owner.
 
-A plain `sync` does not notice other content of the same size unless the source has since changed
-its record of that package, and apt refuses that too. So after a `sync --indices-only`, which leaves
-old copies of packages the source changed under the same file name, run `sync --verify-existing`
-once in place of the next plain `sync` → [VALIDATION.md](../../VALIDATION.md#index-selection).
+A plain `sync` can miss other content of the same size. So after a `sync --indices-only`, which
+leaves old copies of packages the source changed under the same file name, run
+`sync --verify-existing` once in place of the next plain `sync`: apt refuses the old copies →
+[VALIDATION.md](../../VALIDATION.md#index-selection).
 
 ```bash
 debkit sync --verify-existing

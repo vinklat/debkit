@@ -362,7 +362,7 @@ class RepoSync(Repo):
         delisted = self._listed_payloads(target_repo.release, all_pkg_files).keys() - listed.keys()
         resized = self._resized_payloads(all_pkg_files, held_sizes)
         # payloads the diff need not name, whose source digests the plan reads too
-        undiffed = delisted | resized
+        undiffed = delisted | resized.keys()
         undiffed_pkgs = (
             [pkg for pkg in self.get_packages() if str(pkg) in undiffed] if undiffed else []
         )
@@ -374,7 +374,7 @@ class RepoSync(Repo):
             for path in listed.keys() | delisted
             if not target_repo.release_agrees(path, source_digests[path])
         }
-        copy_pkg_files |= resized
+        copy_pkg_files |= resized.keys()
         # a vanished stanza naming an index must not delete what the index set keeps, and a
         # payload dropped from one arch index stays while another source index lists it
         # -> [VALIDATION.md](VALIDATION.md#index-selection)
@@ -411,8 +411,8 @@ class RepoSync(Repo):
 
         return sorted(copy_pkg_files | repair_files), sorted(remove_pkg_files)
 
-    def _resized_payloads(self, payloads: set[str], held_sizes: dict[str, int]) -> set[str]:
-        """Collect the held payloads whose size alone shows they are not the source's.
+    def _resized_payloads(self, payloads: set[str], held_sizes: dict[str, int]) -> dict[str, int]:
+        """Collect the held payloads of a size the source does not record.
 
         No package diff names one when the target's indices are current already, as when another
         tool wrote the payload -> [VALIDATION.md](VALIDATION.md#index-selection).
@@ -422,13 +422,13 @@ class RepoSync(Repo):
             held_sizes: Paths the target listing returned -> their sizes.
 
         Returns:
-            The held payloads every record of this repo gives another size; none with digest
-            verification off.
+            The held payloads every record of this repo gives another size -> their held sizes;
+            none with digest verification off.
         """
         if not self.params.verify_digests:
-            return set()
+            return {}
         return {
-            path
+            path: held_sizes[path]
             for path in payloads & held_sizes.keys()
             if self.size_contradicted(path, held_sizes[path])
         }
@@ -486,7 +486,7 @@ class RepoSync(Repo):
         copy_files: set[str],
         target_repo: RepoRW,
         existing_files: set[str],
-        resized: set[str],
+        resized: dict[str, int],
     ) -> set[str]:
         """Drop the payloads the target already holds unchanged, as a terminated sync leaves them.
 
@@ -495,7 +495,8 @@ class RepoSync(Repo):
             copy_files: Payload paths to copy.
             target_repo: The target repo to sync with.
             existing_files: Paths the target listing returned.
-            resized: Held payloads to copy whatever digests the target stores for them.
+            resized: Held payloads of a size the source does not record -> that size, which their
+                stored metadata must record too: bytes rewritten in place keep the old metadata.
 
         Returns:
             `copy_files` without the payloads the target already holds.
@@ -505,14 +506,14 @@ class RepoSync(Repo):
             return copy_files - held
         ret = set(copy_files)
         for path in sorted(held):
-            # stored digests that agree do not excuse the size, so they are not read
-            if path in resized:
+            if target_repo.metadata_agrees(path, source_digests[path], size=resized.get(path)):
+                # of another size too, when the source records a wrong one for these bytes
+                ret.discard(path)
+            elif path in resized:
                 logger.warning(
                     "%s has another size in target repo. It will be copied again.",
                     quote_brief(path),
                 )
-            elif target_repo.metadata_agrees(path, source_digests[path]):
-                ret.discard(path)
             else:
                 logger.warning(
                     "%s have not valid checksums in target repo. It will be copied again.",

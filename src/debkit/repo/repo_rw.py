@@ -433,7 +433,9 @@ class RepoRW(Repo):
         self.storage.put(path, data)
         return calc_digests(data)
 
-    def metadata_agrees(self, path: str, digests: dict[str, str]) -> bool:
+    def metadata_agrees(
+        self, path: str, digests: dict[str, str], *, size: int | None = None
+    ) -> bool:
         """Report whether the stored metadata of `path` records `digests`.
 
         The digest-skip decision shared by payloads and indices: one metadata round trip,
@@ -444,11 +446,17 @@ class RepoRW(Repo):
         Args:
             path: The object path.
             digests: The digests another repository records for the object.
+            size: The listed size the metadata must record too, for a caller that has reason to
+                doubt that it still describes the held bytes. Defaults to None, not compared.
 
         Returns:
             True when the held copy matches and need not be transferred.
         """
-        return compare_digests(digests, normalize_digests(self.storage.get_metadata(path)))
+        stored = self.storage.get_metadata(path)
+        # S3 returns its keys in lowercase, which `FieldMap` ignores
+        if size is not None and FieldMap(stored).get("Size") != str(size):
+            return False
+        return compare_digests(digests, normalize_digests(stored))
 
     def release_agrees(self, path: str, digests: dict[str, str]) -> bool:
         """Report whether this repository's loaded root Release records `digests` for an index.

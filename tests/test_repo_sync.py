@@ -415,7 +415,8 @@ def test_build_sync_lists_existing_target_pkg_dropped_without_metadata_when_veri
 def test_build_sync_lists_copies_a_held_payload_of_another_size(
     size: str, verify_digests: bool, indices_only: bool, copied: bool
 ) -> None:
-    """Digest metadata that agrees does not excuse the size, and no index is copied for it (#52)."""
+    """Digest metadata that does not record the held size excuses nothing, and no index is copied
+    for it (#52)."""
     pkg = make_package("p1.deb", size=size, SHA256="same")
     src, tgt = _two_repos(
         src_components={"main": {"amd64": [pkg]}},
@@ -468,7 +469,6 @@ def test_build_sync_lists_warns_once_about_a_changed_payload_of_another_size(
     assert [line for line in caplog.messages if "copied again" in line] == [
         "'p1.deb' has another size in target repo. It will be copied again."
     ]
-    _mock_storage(tgt).get_metadata.assert_not_called()
 
 
 def test_build_sync_lists_warns_about_every_payload_of_another_size(

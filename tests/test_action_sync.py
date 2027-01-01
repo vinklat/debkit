@@ -1991,22 +1991,49 @@ def _write_tree_of_wrong_size(base: Path, size: int) -> str:
     return path
 
 
-def test_sync_copies_a_payload_of_an_overstated_size_on_every_run(tmp_path: Path) -> None:
-    """The copy verifies by digest, yet its size never matches -> VALIDATION.md#index-selection."""
+@pytest.mark.parametrize("off_by", [1, -1], ids=["overstated", "understated"])
+def test_sync_keeps_a_mirrored_payload_whose_source_size_turns_wrong(
+    tmp_path: Path, off_by: int
+) -> None:
+    """The digests recorded with the held size prove the bytes, so a wrong `Size` at the source
+    neither fails the run nor copies them again -> VALIDATION.md#index-selection."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
-    path = _write_tree_of_wrong_size(src, len(payload_bytes("3")) + 1)
+    _write_tree(src, _OLDER, "3")
     _fs_action(StorageFS(str(src)), tgt).sync()
+    path = _write_tree_of_wrong_size(src, len(payload_bytes("3")) + off_by)
 
-    for _ in range(2):
-        source = _RecordingFS(str(src))
-        _fs_action(source, tgt).sync()
-        assert source.transferred == [path]
-        assert (tgt / path).read_bytes() == payload_bytes("3")
+    assert path not in _sync_copies(_fs_action(StorageFS(str(src)), tgt))
+
+    assert _sync_copies(_fs_action(StorageFS(str(src)), tgt)) == []
+    assert (tgt / path).read_bytes() == payload_bytes("3")
+
+
+def test_sync_copies_a_held_payload_of_an_overstated_size_once(tmp_path: Path) -> None:
+    """Nothing proves the held bytes until the copy records its digests and size."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    for base in (src, tgt):
+        path = _write_tree_of_wrong_size(base, len(payload_bytes("3")) + 1)
+
+    assert _sync_copies(_fs_action(StorageFS(str(src)), tgt)) == [path]
+    assert _sync_copies(_fs_action(StorageFS(str(src)), tgt)) == []
+
+
+def test_sync_replaces_a_mirrored_payload_rewritten_in_place(tmp_path: Path) -> None:
+    """The rewrite keeps the metadata, whose digests are still the source's; its size tells."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_tree(src, _NEWER, "3")
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    path = payload_path("foo", "3")
+    (tgt / path).write_bytes(b"truncated or grown")
+
+    assert _sync_copies(_fs_action(StorageFS(str(src)), tgt)) == [path]
+    assert (tgt / path).read_bytes() == payload_bytes("3")
 
 
 def test_sync_refuses_a_held_payload_of_an_understated_size(tmp_path: Path) -> None:
     """Current indices beside the source's own file no longer hide the wrong `Size` (#52); the
-    refused copy leaves the held file -> VALIDATION.md#object-sizes."""
+    refused copy leaves the held file -> VALIDATION.md#object-sizes. Reading the file back once
+    records the digests that prove it."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     size = len(payload_bytes("3")) - 1
     for base in (src, tgt):
@@ -2017,34 +2044,18 @@ def test_sync_refuses_a_held_payload_of_an_understated_size(tmp_path: Path) -> N
 
     assert (tgt / path).read_bytes() == payload_bytes("3")
 
+    verifying = _fs_action(StorageFS(str(src)), tgt)
+    verifying.verify_existing = True
+    verifying.sync()
+    assert _sync_copies(_fs_action(StorageFS(str(src)), tgt)) == []
 
-def test_sync_refuses_to_replace_a_payload_linked_out_of_the_root(tmp_path: Path) -> None:
-    """Such a link is listed with size 0, and nothing is written through it
+
+def test_sync_refuses_a_payload_linked_out_of_the_root(tmp_path: Path) -> None:
+    """Such a link is listed with size 0, and storage refuses to read its metadata
     -> VALIDATION.md#index-selection."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     for base in (src, tgt):
         _write_tree(base, _NEWER, "3")
-    held, outside = tgt / payload_path("foo", "3"), tmp_path / "outside.deb"
-    held.rename(outside)
-    held.symlink_to(outside)
-
-    with pytest.raises(RepoSyncException):
-        _fs_action(StorageFS(str(src)), tgt).sync()
-
-    assert held.is_symlink()
-    assert outside.read_bytes() == payload_bytes("3")
-
-
-def test_sync_fails_reading_back_a_payload_linked_out_of_a_blocked_shared_root(
-    tmp_path: Path,
-) -> None:
-    """A dist that does not load refuses the copy, so the held bytes are read back, which storage
-    refuses through such a link -> VALIDATION.md#index-selection."""
-    src, tgt = tmp_path / "src", tmp_path / "tgt"
-    for base in (src, tgt):
-        _write_tree(base, _NEWER, "3")
-    _write_other_dist(tgt, "bullseye", {"bar": "1"})
-    _corrupt_index(tgt)
     held, outside = tgt / payload_path("foo", "3"), tmp_path / "outside.deb"
     held.rename(outside)
     held.symlink_to(outside)
