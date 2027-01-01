@@ -23,6 +23,7 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
 | Retry loop | `action/action_sync.py` | `ActionSync.sync` runs `_sync_until_settled` inside `recorded_write` (wraps `maybe_transaction`), at most `MAX_UPDATED_REPO_RETRIES` passes |
 | Plan and copy | `repo/repo_sync.py` | `RepoSync.build_sync_lists()` plans; `RepoSync.sync()` copies each object through `_transfer_file()` |
 | Transfer cap | `repo/__init__.py`, `repo/hashes.py`, `repo/repo_sync.py` | `Repo.max_recorded_size()` sets `max_size`; `RepoSync._transfer_file` refuses past it via `refuse_past_recorded_size()` → [VALIDATION.md](../../VALIDATION.md#object-sizes) |
+| Held payload size | `repo/repo_rw.py`, `repo/repo_sync.py`, `repo/__init__.py`, `repo/hashes.py` | `RepoRW.held_sizes()` lists the target; `RepoSync._resized_payloads()` picks the payloads `Repo.size_contradicted()` rules out via `contradicts_size()` → [VALIDATION.md](../../VALIDATION.md#index-selection) |
 | Target writes | `repo/repo_rw.py` | `RepoRW.transfer_from()` passes `max_size` to the copy; `RepoRW.write_loaded()` writes a root Release file from the bytes its load kept; `RepoRW.delete()` drops an object whose digests mismatch |
 
 ## Activity diagram
@@ -69,6 +70,9 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
   transfer past its recorded `Size` stops without leaving one, and is not retried; when a cap
   applies → [VALIDATION.md](../../VALIDATION.md#object-sizes). An unproven index raises on neither
   and is skipped → [VALIDATION.md](../../VALIDATION.md#index-selection).
+- Current target indices leave the package diff empty, so the diff alone never finds an outdated
+  package beside them. Planning therefore also compares the sizes the target listing returns, which
+  needs no read of a payload → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - A payload that several source indices list with different digests is planned against the digests
   of the first package the diff copies for it (added before updated), or of its first source index
   when the diff names none; when the root `Release` digest decides instead →
@@ -101,17 +105,18 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
 created, the retry loop, the re-read that fails the run when the source lost its only signature,
 checksum abort, the per-pass freshness check and its skips, a target `Date` floor read in any case,
 transaction wiring, `--verify-existing`, the refusal of a payload and a loaded index past their
-recorded `Size`, and the skip of a damaged unproven index, each on a real tree;
-`tests/test_release.py` covers each freshness rule, with `Date` and `Valid-Until` read in any case;
-`tests/test_repo_sync.py` covers list building and transfer, including the recorded-`Size` cap and
-its refusal without retry, and the capped warnings for payloads whose source digests disagree;
-`tests/test_repo.py` covers `max_recorded_size`; `tests/test_repo_rw.py` covers `write_loaded`, its
-storage failure included; `tests/test_action_sync.py` also covers that the source follows redirects
-and the sync target never does; `tests/test_action.py` covers the note `recorded_write` leaves for
-each transaction outcome and the `Transaction closed.` log; `tests/test_action_sync.py` covers a
-`check --fix` that commits and still fails; `tests/test_cli_main.py` covers how the CLI reports the
-notes and the Lock group a lock timeout exits through →
-[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
+recorded `Size`, a held payload of another size, and the skip of a damaged unproven index, each on a
+real tree; `tests/test_release.py` covers each freshness rule, with `Date` and `Valid-Until` read in
+any case; `tests/test_repo_sync.py` covers list building and transfer, including the recorded-`Size`
+cap and its refusal without retry, a held payload of another size, and the capped warnings for
+payloads whose source digests disagree; `tests/test_repo.py` covers `max_recorded_size` and
+`size_contradicted`; `tests/test_hashes.py` covers `contradicts_size`; `tests/test_repo_rw.py`
+covers `held_sizes` and `write_loaded`, its storage failure included; `tests/test_action_sync.py`
+also covers that the source follows redirects and the sync target never does; `tests/test_action.py`
+covers the note `recorded_write` leaves for each transaction outcome and the `Transaction closed.`
+log; `tests/test_action_sync.py` covers a `check --fix` that commits and still fails;
+`tests/test_cli_main.py` covers how the CLI reports the notes and the Lock group a lock timeout
+exits through → [EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); required coverage →
 [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts

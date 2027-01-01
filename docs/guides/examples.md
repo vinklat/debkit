@@ -432,10 +432,17 @@ Checks every existing target package before syncing and fixes corrupted files �
 intensive than a plain sync. With `--indices-only` it reports corrupted files and leaves them in
 place.
 
-A plain `sync` already replaces a package whose size differs from the one the source's index
-records, with a warning. It does not notice other content of the same size, which apt refuses too.
-So after a `sync --indices-only`, which leaves old copies of packages the source changed under the
-same file name, run it once in place of the next plain `sync` →
+A plain `sync` already replaces a package whose size differs from the one the source records, with a
+warning, unless you pass `--skip-verify`. It fails instead, and changes nothing, when another dist
+in the same target root lists other content for that package or cannot be read, or when the package
+file is a symbolic link to a file outside the mirror. If the same package is copied again on every
+`sync`, the source records a larger size than its file has. apt refuses that package from the source
+too, so tell the repository's owner. Each such `sync` also adds an entry to the
+[transaction history](#transaction-history).
+
+A plain `sync` does not notice other content of the same size when the source has not changed since,
+and apt refuses that too. So after a `sync --indices-only`, which leaves old copies of packages the
+source changed under the same file name, run it once in place of the next plain `sync` →
 [VALIDATION.md](../../VALIDATION.md#index-selection).
 
 ```bash

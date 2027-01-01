@@ -153,7 +153,6 @@ can delete newer packages → [VALIDATION.md](VALIDATION.md#index-selection).
 | `sync` transfer digest mismatch, absent entry | Target object deleted, then skipped with a warning → [VALIDATION.md](VALIDATION.md#index-selection). |
 | `sync` transfer past its recorded `Size`, absent entry | No target object left; skipped with a warning → [VALIDATION.md](VALIDATION.md#index-selection). |
 | `check` payload digest mismatch | Logged and counted as an error; `--fix` deletes the object and counts it fixed unless another dist sharing the root may record its bytes → [VALIDATION.md](VALIDATION.md#index-selection). An unfixed error fails the check → [EXCEPTIONS.md](EXCEPTIONS.md#cli-exit-groups). |
-| `sync` held payload of another size | Logged and copied again without `--verify-existing` → [VALIDATION.md](VALIDATION.md#index-selection). |
 | `sync --verify-existing` payload digest mismatch | Without `--indices-only`, logged and, under the same shared-root rule, deleted, so the sync copies it again; transaction → [STORAGE.md](STORAGE.md#transactions). |
 | `sync --verify-existing` kept payload | A corrupt payload the shared-root rule keeps is logged as not deleted; overwriting it follows the shared-root replace rule → [VALIDATION.md](VALIDATION.md#index-selection). |
 | `sync --verify-existing --indices-only` payload digest mismatch | Each is logged, and a final warning counts the failures not deleted: the run copies no payload, so it deletes none. |
