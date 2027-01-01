@@ -7,6 +7,7 @@ release steps → [SETUP.md](SETUP.md#release).
 
 | Change | Migration |
 | -- | -- |
+| `check` in a shared root | Files outside the layout's orphan scope no longer count as orphans or get purged by `--fix`. Before, checking one flat dist could delete another. Review leftover files outside the scope separately (#40) → [VALIDATION.md](VALIDATION.md#index-selection). |
 | txstore | Requires txstore 0.1.9 or later, for S3 folder markers that no longer count as files and safer history writes → [Dependency policy](SETUP.md#dependency-policy). |
 | Folder markers on `s3://` | A key ending in `/`, as an S3 console creates for a folder, is no longer a file: `check` does not report it as an orphan, and one under `dists/` no longer reads as a dist that does not load. Before, `check --fix` could not delete it → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#storage-abi). |
 | `revert` on `fs://` | It now removes a directory in place of a file when that holds nothing but directories. One that holds any file, a hidden one included, still makes it fail → [txstore STORAGE.md](https://github.com/vinklat/txstore/blob/v0.1.9/STORAGE.md#lifecycle). |

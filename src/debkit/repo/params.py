@@ -353,6 +353,29 @@ class RepoParams:
         """
         return "" if self.is_flat or not self.dist else f"dists/{self.dist}"
 
+    def is_in_orphan_scope(self, path: str) -> bool:
+        """Report whether this layout can claim an unlisted file as an orphan.
+
+        The scope comes from the layout alone. A package index can name a payload elsewhere
+        without making its neighbours candidates for deletion
+        -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Args:
+            path: Storage key from the listing.
+
+        Returns:
+            True for the own index tree and pool of a componented dist, the directory of a
+            real flat dist, or a package file directly at the root of a rootless flat layout.
+        """
+        if self.is_flat:
+            directory = self._flat_dir
+            if directory:
+                return path.startswith(f"{directory}/")
+            return "/" not in path and is_package_file(path)
+
+        prefix = self.indices_prefix
+        return bool(prefix) and path.startswith((f"{prefix}/", "pool/"))
+
     def is_index_key(self, key: str) -> bool:
         """Report whether a key a root Release lists can be an index of this layout.
 

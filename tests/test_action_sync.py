@@ -4101,17 +4101,28 @@ def test_check_records_a_transaction_only_with_fix(tmp_path: Path, fix: bool) ->
     assert wiring.call_count == int(fix)
 
 
-def test_check_prints_json_status(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("fix", [False, True])
+def test_check_prints_json_status(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], fix: bool
+) -> None:
+    """Only the own tree and pool count towards errors, even with other files at the root."""
     _write_tree(tmp_path, "Tue, 01 Sep 2026 00:00:00 UTC", "2")
-    (tmp_path / "junk").write_bytes(b"x")
+    _write_unrelated_files(tmp_path)
+    held = _objects(tmp_path)
+    orphans = [tmp_path / _PREFIX / "junk", tmp_path / "pool/old.deb"]
+    for orphan in orphans:
+        orphan.write_bytes(b"x")
+    before = _objects(tmp_path)
 
-    assert _check_action(StorageFS(str(tmp_path)), output=OutputType.json).check() is False
+    action = _check_action(StorageFS(str(tmp_path)), output=OutputType.json, fix=fix)
+    assert action.check() is fix
     out = capsys.readouterr().out
     assert out.startswith('{\n  "status"'), "JSON output uses dump_json's shared indent"
     assert json.loads(out)["status"] == {
-        "errors_total": 1,
-        "errors_fixed_total": 0,
+        "errors_total": 2,
+        "errors_fixed_total": 2 if fix else 0,
     }
+    assert _objects(tmp_path) == (held if fix else before)
 
 
 def test_check_reports_an_empty_target_inconsistent(tmp_path: Path) -> None:

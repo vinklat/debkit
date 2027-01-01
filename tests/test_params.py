@@ -250,6 +250,30 @@ def test_is_own_tree_payload_names_only_binary_packages_in_the_own_tree(
 
 
 @pytest.mark.parametrize(
+    ("dist", "flat", "inside", "outside"),
+    [
+        ("stable", False, "dists/stable/old", "dists/stable2/old"),
+        ("stable", False, "pool/old", "pool2/old"),
+        ("stable/updates", False, "dists/stable/updates/old", "dists/stable/old"),
+        ("stable", True, "stable/old", "stable2/old"),
+        ("stable", True, "stable/sub/old", "pool/old.deb"),
+        ("/", True, "old.deb", "testing/old.deb"),
+        ("./", True, "old_1.dsc", "archive-key.gpg"),
+    ],
+)
+def test_orphan_scope_follows_the_layout(dist: str, flat: bool, inside: str, outside: str) -> None:
+    params = RepoParams(dist=dist)
+    params.is_flat = flat
+
+    assert params.is_in_orphan_scope(inside)
+    assert not params.is_in_orphan_scope(outside)
+
+
+def test_orphan_scope_without_a_componented_dist_claims_no_pool() -> None:
+    assert not RepoParams().is_in_orphan_scope("pool/old.deb")
+
+
+@pytest.mark.parametrize(
     "name",
     [
         "foo_1_amd64.deb",

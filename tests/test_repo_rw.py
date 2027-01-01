@@ -1156,13 +1156,13 @@ def test_check_neither_verifies_nor_misses_a_file_a_stanza_names_that_is_no_pack
     repo = RepoRW(StorageFS(str(tmp_path)), _flat_params(tmp_path, ["amd64"]))
     repo.load()
 
-    # no index claims a held one, so it is an orphan
-    assert repo.check() == CheckReport([], ["archive-key.gpg"] if held else [], 0, 0)
+    # A rootless flat layout has no claim on a key file at the root.
+    assert repo.check() == CheckReport([], [], 0, 0)
 
 
-@pytest.mark.parametrize("dist", ["bookworm", "/"], ids=["in-a-directory", "at-the-root"])
-def test_check_fix_deletes_a_file_the_own_flat_release_lists_that_is_no_index(
-    tmp_path: Path, dist: str
+@pytest.mark.parametrize(("dist", "purge"), [("bookworm", True), ("/", False)])
+def test_check_fix_purges_a_non_index_the_flat_release_lists_only_in_scope(
+    tmp_path: Path, dist: str, purge: bool
 ) -> None:
     write_flat(tmp_path, dist, indices={"archive.key": b"key", "Contents-amd64.gz": b"contents"})
     base = tmp_path / dist.strip("/")
@@ -1172,8 +1172,47 @@ def test_check_fix_deletes_a_file_the_own_flat_release_lists_that_is_no_index(
 
     report = repo.check(fix=True)
 
-    assert report.orphans == [str((base / "archive.key").relative_to(tmp_path))]
-    assert set(base.iterdir()) == held - {base / "archive.key"}
+    key = base / "archive.key"
+    assert report.orphans == ([key.relative_to(tmp_path).as_posix()] if purge else [])
+    assert set(base.iterdir()) == (held - {key} if purge else held)
+
+
+@pytest.mark.parametrize("dist", ["stable", "/"], ids=["in-a-directory", "at-the-root"])
+def test_check_fix_keeps_a_neighbouring_flat_repo_and_unrelated_files(
+    tmp_path: Path, dist: str
+) -> None:
+    """Regression (#40): a check of one flat dist purged the whole storage root."""
+    write_flat(tmp_path, dist)
+    write_flat(tmp_path, "testing")
+    (tmp_path / "archive-key.gpg").write_bytes(b"key")
+    neighbour = tmp_path / "testing"
+    held = {file: file.read_bytes() for file in neighbour.iterdir()}
+    orphan = tmp_path / dist.strip("/") / "old_1_amd64.deb"
+    orphan.write_bytes(b"old")
+    path = orphan.relative_to(tmp_path).as_posix()
+    repo = RepoRW(StorageFS(str(tmp_path)), _flat_params(tmp_path, ["amd64"], dist))
+    repo.load(IndexLoad.PURGE)
+
+    assert repo.check() == CheckReport([], [path], 0, 0)
+    assert repo.check(fix=True) == CheckReport([], [path], 0, 1)
+    assert not orphan.exists()
+    assert {file: file.read_bytes() for file in neighbour.iterdir()} == held
+    assert (tmp_path / "archive-key.gpg").read_bytes() == b"key"
+    assert repo.check() == CheckReport([], [], 0, 0)
+
+
+def test_check_still_verifies_a_listed_payload_outside_the_flat_directory(tmp_path: Path) -> None:
+    path = "pool/other_1_amd64.deb"
+    write_flat(tmp_path, "stable", stanza_path=path)
+    repo = RepoRW(StorageFS(str(tmp_path)), _flat_params(tmp_path, ["amd64"], "stable"))
+    repo.load()
+
+    assert repo.check() == CheckReport([path], [], 0, 0)
+    (tmp_path / "pool").mkdir()
+    (tmp_path / path).write_bytes(b"corrupt")
+    assert repo.check() == CheckReport([], [], 1, 0)
+    (tmp_path / path).write_bytes(payload_bytes("1"))
+    assert repo.check() == CheckReport([], [], 0, 0)
 
 
 def test_own_index_paths_names_every_root_file_and_the_selected_indices(tmp_path: Path) -> None:

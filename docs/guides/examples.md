@@ -453,9 +453,9 @@ debkit sync --verify-existing
 
 Loads the indices, detects missing packages, downloads every package and validates its checksums.
 Exit status is 0 when the repository is consistent, otherwise 1 →
-[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); `-o json` gives a machine-readable report.
-Name the components and architectures as for [Check and fix](#check-and-fix): whatever they leave
-out is reported as an orphan, and the check exits 1.
+[EXCEPTIONS.md](../../EXCEPTIONS.md#cli-exit-groups); `-o json` gives a machine-readable report. Use
+the same components and architectures as for [Check and fix](#check-and-fix). Leaving one out can
+make its files count as orphans and the check exit 1.
 
 ```bash
 debkit check
@@ -463,22 +463,22 @@ debkit check
 
 ### Check and fix
 
-Do not run this on a storage root that also holds a flat repository, a dist nested in another's
-tree, as `dists/bookworm/updates/` in `dists/bookworm/`, or files that belong to no repository:
-everything the checked repository does not list is deleted. So is a `.deb` that its `Release` lists
-but no package index does, and in a flat repository also any other such file that is no index, as an
-`archive.key` → [VALIDATION.md](../../VALIDATION.md#filename-safety). Only other dists directly
-under `dists/`, and the packages they list, are kept, and not even those when the checked repository
-is flat → [VALIDATION.md](../../VALIDATION.md#index-selection). Checking the outer dist deletes the
-nested one, and checking any other dist can delete packages that only the nested one lists →
-[ROADMAP.md](../../ROADMAP.md#known-deviations).
+Run `check` first and review the orphans. Checking a flat `stable` leaves a neighbouring `testing/`
+alone, but can delete an unrelated `stable/archive.key`. A componented `bookworm` leaves an
+`archive-key.gpg` at the root alone, but can delete an unclaimed file under `pool/`. At a rootless
+flat repository, even an unrelated archive can have a source package suffix. See the orphan scope
+and shared root rules in [VALIDATION.md](../../VALIDATION.md#index-selection).
 
-Deletes orphan files not referenced by any index and files with invalid checksums. After you stop
-mirroring a component, an architecture, or an index, a `sync` leaves its packages in place, and its
-index files until the source changes them, so run this then. An `all` package is often listed both
-by an index you still mirror and by one you stopped mirroring. When the source drops it from the
-first, a `sync` keeps it only if the old index is still in place, can be read, and is listed
-unchanged in the source's `Release`; otherwise that `sync` deletes the package →
+Avoid `--fix` with a dist nested in another's tree, as `dists/bookworm/updates/` in
+`dists/bookworm/`. Checking the outer dist can delete the nested one, and checking another dist can
+delete packages that only the nested one lists → [ROADMAP.md](../../ROADMAP.md#known-deviations).
+
+The fix deletes in-scope orphans and corrupt payloads. After you stop mirroring a component, an
+architecture, or an index, a `sync` leaves its packages in place, and its index files until the
+source changes them, so run this then. An `all` package is often listed both by an index you still
+mirror and by one you stopped mirroring. When the source drops it from the first, a `sync` keeps it
+only if the old index is still in place, can be read, and is listed unchanged in the source's
+`Release`; otherwise that `sync` deletes the package →
 [VALIDATION.md](../../VALIDATION.md#index-selection). Run it also after a `sync --indices-only`,
 once a full `sync --verify-existing` has followed: no later `sync` deletes the packages the source
 dropped in between → [VALIDATION.md](../../VALIDATION.md#index-selection). Run it too after a `sync`
@@ -494,9 +494,9 @@ index, so a per-arch `Release` it does not list is an orphan too →
 [VALIDATION.md](../../VALIDATION.md#repository-index-paths). A check selects indices and packages
 the way a sync does, so name every component of the repository in the target URL and every
 architecture in `--architectures`, those only an `insert` used included, and pass the same
-`--indices-exclude` the mirror was synced with: anything outside them counts as an orphan and is
-deleted → [CONFIG.md](../../CONFIG.md#check). The deletions are recorded, so `revert` can undo them
-→ [Transaction history](#transaction-history). A fix that leaves errors behind still commits its
+`--indices-exclude` the mirror was synced with. Files left out of the selection can be purged →
+[CONFIG.md](../../CONFIG.md#check). The deletions are recorded, so `revert` can undo them →
+[Transaction history](#transaction-history). A fix that leaves errors behind still commits its
 deletions and exits 1 → [STORAGE.md](../../STORAGE.md#transaction-outcome). A mirror synced with
 `source` needs:
 

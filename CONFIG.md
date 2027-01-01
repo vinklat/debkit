@@ -103,15 +103,17 @@ Insert takes exactly one of `--changes-filename` and `--deb-filename`; neither o
 
 | Flag | Variable | Default | Interpretation |
 | -- | -- | -- | -- |
-| `--fix` | none | off | Delete corrupted and orphan files; what another dist sharing the root may need is kept → [VALIDATION.md](VALIDATION.md#index-selection); record each valid payload's digests → [STORAGE.md](STORAGE.md#transactions) |
+| `--fix` | none | off | Delete corrupt payloads and in-scope orphans under the shared root rules → [VALIDATION.md](VALIDATION.md#index-selection). Record each valid payload's digests → [STORAGE.md](STORAGE.md#transactions) |
 
 Also accepts `--architectures` and `--indices-exclude` with the same variables and defaults as
-[Sync](#sync): a check builds its index and package sets the same way a sync does, so other values
-report the difference as missing or orphan objects. With `--fix`, a check narrower than the sync
-that built the mirror purges what it leaves out. Which held paths are orphans, and that a sync keeps
-them → [VALIDATION.md](VALIDATION.md#index-selection). Missing are only the payloads and the parsed
-component indices the target listing lacks: the root Release files were just read, and nothing is
-probed.
+[Sync](#sync). A check builds its index and package sets the same way a sync does. With `--fix`, a
+narrower selection can purge files the sync placed inside the layout's orphan scope. Unclaimed files
+outside it do not count towards `errors_total`. Scope and shared root rules →
+[VALIDATION.md](VALIDATION.md#index-selection).
+
+A check verifies every selected payload, wherever its index places it. Missing are only the payloads
+and parsed component indices the target listing lacks. The root Release files were just read and
+nothing is probed.
 
 ## Log
 
