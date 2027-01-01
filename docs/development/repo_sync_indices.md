@@ -279,11 +279,11 @@ mirrored, stays when held, and is an orphan to `check`; `tests/test_params.py` c
 no package, and `tests/test_action_sync.py` the sync that keeps such a file, unrelated files, and
 neighbours, the one that deletes a parsed index with its payloads, the one that deletes a stale
 index, the ones that keep or delete a dropped payload an unselected index lists, `--indices-only`,
-and the orphans only `check --fix` purges; `tests/test_repo_rw.py` covers which payloads
-`kept_payloads` returns, past an index that does not load; `tests/test_release.py` covers when apt
-reads `binary-all`, `tests/test_repo.py` which components load it and when `all` is selected alone,
-and `tests/test_action_sync.py` the syncs that copy, delete, or leave out the packages only it lists
-→ [TESTING.md](../../TESTING.md#required-coverage).
+and the orphans only `check --fix` purges, inside the purge scope; `tests/test_repo_rw.py` covers
+which payloads `kept_payloads` returns, past an index that does not load; `tests/test_release.py`
+covers when apt reads `binary-all`, `tests/test_repo.py` which components load it and when `all` is
+selected alone, and `tests/test_action_sync.py` the syncs that copy, delete, or leave out the
+packages only it lists → [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 

@@ -518,3 +518,55 @@ def test_pool_path_follows_the_debian_source_pool_layout(
 )
 def test_remove_prefix_from_path_strips_only_the_prefix_directory(path: str, expected: str) -> None:
     assert remove_prefix_from_path(path, "dists/bookworm") == expected
+
+
+_UNCLAIMED = {
+    "dists/bookworm/main/x",
+    "dists/bookworm2/Release",
+    "pool/old.deb",
+    "pool2/old.deb",
+    "stable/notes.txt",
+    "stable2/Release",
+    "debs/old.deb",
+    "old.deb",
+    "old.dsc",
+    "Packages.zst",
+    "archive.key",
+}
+
+
+@pytest.mark.parametrize(
+    ("dist", "is_flat", "payloads", "expected"),
+    [
+        ("bookworm", False, [], {"dists/bookworm/main/x", "pool/old.deb"}),
+        (
+            "bookworm",
+            False,
+            ["debs/x.deb", "dists/bookworm/x.deb"],
+            {"dists/bookworm/main/x", "pool/old.deb", "debs/old.deb"},
+        ),
+        ("bookworm", False, ["x.deb"], {"dists/bookworm/main/x", "pool/old.deb"}),
+        ("stable", True, ["stable/x.deb"], {"stable/notes.txt"}),
+        ("stable", True, ["pool/main/x.deb"], {"stable/notes.txt", "pool/old.deb"}),
+        ("stable", True, ["dists/bookworm/x.deb"], {"stable/notes.txt"}),
+        ("/", True, ["debs/x.deb", "x.deb"], {"old.deb", "old.dsc", "Packages.zst"}),
+        ("foo-bar", True, [], {"old.deb", "old.dsc", "Packages.zst"}),
+    ],
+    ids=[
+        "componented",
+        "componented-payload-directory",
+        "componented-root-payload",
+        "flat",
+        "flat-payload-directory",
+        "flat-payload-under-dists",
+        "rootless",
+        "flat-dist-naming-no-directory",
+    ],
+)
+def test_purgeable_keeps_to_the_scope_of_the_layout(
+    dist: str, is_flat: bool, payloads: list[str], expected: set[str]
+) -> None:
+    params = RepoParams(dist=dist)
+    params.is_flat = is_flat
+
+    assert params.purgeable(_UNCLAIMED, payloads) == expected

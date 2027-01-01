@@ -1011,10 +1011,10 @@ def _self_check_repo(listing: list[str]) -> RepoRW:
 
 def test_consistency_lists_reports_only_what_a_parse_or_package_proves_missing() -> None:
     """The root Release files and a listed-only index are never missing, and nothing is probed."""
-    src = _self_check_repo(["junk.deb"])
+    src = _self_check_repo(["pool/junk.deb"])
 
     lists = src.consistency_lists(src._payload_files())
-    assert (lists.missing, lists.orphans) == ([_PARSED_INDEX, "p1.deb"], ["junk.deb"])
+    assert (lists.missing, lists.orphans) == ([_PARSED_INDEX, "p1.deb"], ["pool/junk.deb"])
     _mock_storage(src).exists.assert_not_called()
 
 

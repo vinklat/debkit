@@ -23,7 +23,7 @@ second definition.
 | `STYLE.md` | Coding conventions, logging rules, layer responsibilities, performance rules; prevails on style |
 | `STRUCTURE.md` | Layout, module ownership, internal import directions, the txstore boundary |
 | `STORAGE.md` | How debkit constructs storage, records transactions, and uses history |
-| `VALIDATION.md` | Input constraints at the CLI, environment, URL, and `RepoParams` boundaries; path safety; sync index selection |
+| `VALIDATION.md` | Input constraints at the CLI, environment, URL, and `RepoParams` boundaries; path safety; sync index selection; purge scope |
 | `EXCEPTIONS.md` | Domain exception classes, owning modules, CLI exit groups and messages |
 | `CONFIG.md` | CLI flags, `DEBKIT_*` variables, resolution order, defaults, secrets |
 | `CRYPTO.md` | GPG verify and sign, Debian hash blocks, verification order, Release freshness |

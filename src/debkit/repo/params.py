@@ -5,8 +5,12 @@ from __future__ import annotations
 import logging
 import posixpath
 import re
+from typing import TYPE_CHECKING
 
 from txstore import is_unsafe_path, redact_url
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -412,6 +416,35 @@ class RepoParams:
             and path.startswith(f"{prefix}/")
             and path.endswith(BINARY_PACKAGE_SUFFIXES)
         )
+
+    def purgeable(self, unclaimed: Iterable[str], payloads: Iterable[str]) -> set[str]:
+        """Filter held paths no index claims down to those in the layout's purge scope.
+
+        The storage root may hold other repositories and files, so only a path in the scope is
+        an orphan -> [VALIDATION.md](VALIDATION.md#purge-scope).
+
+        Args:
+            unclaimed: Held paths that neither the package set nor the index set holds.
+            payloads: The payload paths the loaded indices list.
+
+        Returns:
+            The paths of `unclaimed` in the scope.
+        """
+        if self.is_flat and not self._flat_dir:
+            return {
+                path
+                for path in unclaimed
+                if "/" not in path and (is_package_file(path) or self.is_index_key(path))
+            }
+
+        own = (f"{self._flat_dir}/",) if self.is_flat else (f"{self.indices_prefix}/", "pool/")
+        payload_dirs = {
+            path.partition("/")[0] for path in payloads if "/" in path and not path.startswith(own)
+        }
+        # a flat layout reads no other dist's claims, so one stanza would expose all of them
+        payload_dirs.discard("dists")
+        scope = (*own, *(f"{name}/" for name in payload_dirs))
+        return {path for path in unclaimed if path.startswith(scope)}
 
     @property
     def _flat_dir(self) -> str | None:

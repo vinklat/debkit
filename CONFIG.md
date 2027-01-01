@@ -108,8 +108,9 @@ Insert takes exactly one of `--changes-filename` and `--deb-filename`; neither o
 Also accepts `--architectures` and `--indices-exclude` with the same variables and defaults as
 [Sync](#sync): a check builds its index and package sets the same way a sync does, so other values
 report the difference as missing or orphan objects. With `--fix`, a check narrower than the sync
-that built the mirror purges what it leaves out. Which held paths are orphans, and that a sync keeps
-them → [VALIDATION.md](VALIDATION.md#index-selection). Missing are only the payloads and the parsed
+that built the mirror purges what it leaves out. Which held paths are orphans, and that any other
+file is ignored → [VALIDATION.md](VALIDATION.md#purge-scope); that a sync keeps orphans →
+[VALIDATION.md](VALIDATION.md#index-selection). Missing are only the payloads and the parsed
 component indices the target listing lacks: the root Release files were just read, and nothing is
 probed.
 

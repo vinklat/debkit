@@ -1156,14 +1156,16 @@ def test_check_neither_verifies_nor_misses_a_file_a_stanza_names_that_is_no_pack
     repo = RepoRW(StorageFS(str(tmp_path)), _flat_params(tmp_path, ["amd64"]))
     repo.load()
 
-    # no index claims a held one, so it is an orphan
-    assert repo.check() == CheckReport([], ["archive-key.gpg"] if held else [], 0, 0)
+    assert repo.check() == CheckReport([], [], 0, 0)
 
 
-@pytest.mark.parametrize("dist", ["bookworm", "/"], ids=["in-a-directory", "at-the-root"])
+@pytest.mark.parametrize(
+    ("dist", "deleted"), [("bookworm", True), ("/", False)], ids=["in-a-directory", "at-the-root"]
+)
 def test_check_fix_deletes_a_file_the_own_flat_release_lists_that_is_no_index(
-    tmp_path: Path, dist: str
+    tmp_path: Path, dist: str, deleted: bool
 ) -> None:
+    """Only in a directory of its own: the storage root may hold anyone's file."""
     write_flat(tmp_path, dist, indices={"archive.key": b"key", "Contents-amd64.gz": b"contents"})
     base = tmp_path / dist.strip("/")
     held = set(base.iterdir())
@@ -1172,8 +1174,9 @@ def test_check_fix_deletes_a_file_the_own_flat_release_lists_that_is_no_index(
 
     report = repo.check(fix=True)
 
-    assert report.orphans == [str((base / "archive.key").relative_to(tmp_path))]
-    assert set(base.iterdir()) == held - {base / "archive.key"}
+    purged = {base / "archive.key"} if deleted else set()
+    assert report.orphans == [str(path.relative_to(tmp_path)) for path in purged]
+    assert set(base.iterdir()) == held - purged
 
 
 def test_own_index_paths_names_every_root_file_and_the_selected_indices(tmp_path: Path) -> None:

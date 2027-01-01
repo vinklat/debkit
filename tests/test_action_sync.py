@@ -994,7 +994,7 @@ def test_sync_keeps_files_no_index_names_beside_a_componented_dist(tmp_path: Pat
     assert _sync_deletes(_fs_action(StorageFS(str(src)), tgt), tgt) == {payload_path("foo", "2")}
 
 
-@pytest.mark.parametrize(
+_FLAT_NEIGHBOURS = pytest.mark.parametrize(
     "write_neighbour",
     [
         lambda tgt: write_flat(tgt, "testing"),
@@ -1003,6 +1003,9 @@ def test_sync_keeps_files_no_index_names_beside_a_componented_dist(tmp_path: Pat
     ],
     ids=["flat", "componented", "unrelated-files"],
 )
+
+
+@_FLAT_NEIGHBOURS
 def test_sync_of_a_flat_dist_keeps_what_shares_its_root(
     tmp_path: Path, write_neighbour: Callable[[Path], None]
 ) -> None:
@@ -1014,6 +1017,73 @@ def test_sync_of_a_flat_dist_keeps_what_shares_its_root(
 
     assert _sync_deletes(_flat_fs_action(src, tgt, "stable"), tgt) == set()
     assert (tgt / "stable/Release").read_bytes() == (src / "stable/Release").read_bytes()
+
+
+def _flat_check_action(root: Path, dist: str, *, fix: bool) -> ActionCheck:
+    """A real `check` of a flat repository."""
+    action = _check_action(StorageFS(str(root)), fix=fix, components=None)
+    action.target_repo.params.dist = dist
+    action.target_repo.params.is_flat = True
+    return action
+
+
+@pytest.mark.parametrize("fix", [False, True], ids=["check", "check-fix"])
+@pytest.mark.parametrize("dist", ["stable", "/"], ids=["in-a-directory", "at-the-root"])
+@_FLAT_NEIGHBOURS
+def test_check_of_a_flat_dist_ignores_what_shares_its_root(
+    tmp_path: Path, write_neighbour: Callable[[Path], None], dist: str, fix: bool
+) -> None:
+    """Regression (#40): `check --fix` deleted every other repository and file of the root."""
+    write_flat(tmp_path, dist)
+    write_neighbour(tmp_path)
+    held = _objects(tmp_path)
+
+    assert _flat_check_action(tmp_path, dist, fix=fix).check() is True
+    assert _objects(tmp_path) == held
+
+
+@pytest.mark.parametrize("fix", [False, True], ids=["check", "check-fix"])
+@pytest.mark.parametrize(
+    "write_neighbour",
+    [lambda tgt: write_flat(tgt, "testing"), _write_unrelated_files],
+    ids=["flat", "unrelated-files"],
+)
+def test_check_of_a_componented_dist_ignores_what_shares_its_root(
+    tmp_path: Path, write_neighbour: Callable[[Path], None], fix: bool
+) -> None:
+    """Regression (#40): `check --fix` deleted a flat repository and every unnamed file."""
+    write_dist(tmp_path, detached_signature=True)
+    write_neighbour(tmp_path)
+    held = _objects(tmp_path)
+
+    assert _check_action(StorageFS(str(tmp_path)), fix=fix).check() is True
+    assert _objects(tmp_path) == held
+
+
+@pytest.mark.parametrize("fix", [False, True], ids=["check", "check-fix"])
+@pytest.mark.parametrize(
+    ("dist", "orphan"),
+    [
+        ("stable", "stable/old_1_amd64.deb"),
+        ("stable", "stable/notes.txt"),
+        ("stable", "debs/old_1_amd64.deb"),
+        ("/", "old_1_amd64.deb"),
+        ("/", "Packages.zst"),
+    ],
+    ids=["directory", "directory-any-file", "payload-directory", "root-package", "root-index"],
+)
+def test_check_purges_an_orphan_in_the_scope_of_a_flat_dist(
+    tmp_path: Path, dist: str, orphan: str, fix: bool
+) -> None:
+    payload = "debs/bar_1_amd64.deb"
+    write_flat(tmp_path, dist, stanza_path=payload)
+    (tmp_path / "debs").mkdir()
+    (tmp_path / payload).write_bytes(payload_bytes("1"))
+    (tmp_path / orphan).write_bytes(b"orphan")
+    held = _objects(tmp_path)
+
+    assert _flat_check_action(tmp_path, dist, fix=fix).check() is fix
+    assert held.keys() - _objects(tmp_path).keys() == ({orphan} if fix else set())
 
 
 def test_sync_keeps_a_dist_nested_in_its_own_tree(tmp_path: Path) -> None:
@@ -4103,7 +4173,7 @@ def test_check_records_a_transaction_only_with_fix(tmp_path: Path, fix: bool) ->
 
 def test_check_prints_json_status(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     _write_tree(tmp_path, "Tue, 01 Sep 2026 00:00:00 UTC", "2")
-    (tmp_path / "junk").write_bytes(b"x")
+    (tmp_path / "pool/junk").write_bytes(b"x")
 
     assert _check_action(StorageFS(str(tmp_path)), output=OutputType.json).check() is False
     out = capsys.readouterr().out

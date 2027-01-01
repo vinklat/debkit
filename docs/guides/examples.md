@@ -463,15 +463,30 @@ debkit check
 
 ### Check and fix
 
-Do not run this on a storage root that also holds a flat repository, a dist nested in another's
-tree, as `dists/bookworm/updates/` in `dists/bookworm/`, or files that belong to no repository:
-everything the checked repository does not list is deleted. So is a `.deb` that its `Release` lists
-but no package index does, and in a flat repository also any other such file that is no index, as an
-`archive.key` → [VALIDATION.md](../../VALIDATION.md#filename-safety). Only other dists directly
-under `dists/`, and the packages they list, are kept, and not even those when the checked repository
-is flat → [VALIDATION.md](../../VALIDATION.md#index-selection). Checking the outer dist deletes the
-nested one, and checking any other dist can delete packages that only the nested one lists →
-[ROADMAP.md](../../ROADMAP.md#known-deviations).
+Only the directories of the checked repository are cleaned. Everything in them that it does not list
+is deleted, a file you put there yourself included; anything else in the storage root is neither
+reported nor deleted → [VALIDATION.md](../../VALIDATION.md#purge-scope):
+
+| Target URL | Cleaned |
+| -- | -- |
+| With components, as `… bookworm main` | `dists/bookworm/`, `pool/`, and other top-level directories its packages are in |
+| Flat in a directory, as `… stable` | `stable/`, and other top-level directories its packages are in |
+| Flat at the storage root, as `… /` | Package files and package indices directly in the storage root, no directory |
+
+Do not run it when such a directory also holds something else:
+
+- A flat repository with packages in `pool/`, where `insert` puts them, beside one with components.
+  Checking either deletes the other's packages there; only a flat one at the storage root leaves
+  `pool/` alone.
+- Another repository or other files in a directory the checked repository keeps a package in.
+- A dist nested in another's tree, as `dists/bookworm/updates/` in `dists/bookworm/`. Checking the
+  outer dist deletes the nested one, and checking any other dist can delete packages that only the
+  nested one lists → [ROADMAP.md](../../ROADMAP.md#known-deviations).
+
+Other dists directly under `dists/`, and the packages they list, are kept when the checked
+repository has components → [VALIDATION.md](../../VALIDATION.md#index-selection). A `.deb` in a
+cleaned directory that the `Release` lists but no package index does is deleted →
+[VALIDATION.md](../../VALIDATION.md#filename-safety).
 
 Deletes orphan files not referenced by any index and files with invalid checksums. After you stop
 mirroring a component, an architecture, or an index, a `sync` leaves its packages in place, and its
