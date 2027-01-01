@@ -2241,7 +2241,9 @@ def test_sync_refuses_to_overwrite_a_pinned_payload_when_source_records_differ(
     )
     source = _RecordingFS(str(src))
 
-    with pytest.raises(RepoSyncException, match="records other bytes"):
+    with pytest.raises(
+        RepoSyncException, match="records other bytes for them than a source record"
+    ):
         _fs_action(source, tgt, archs=("amd64", "arm64")).sync()
 
     assert source.transferred == []
@@ -2312,7 +2314,9 @@ def test_sync_checks_a_source_record_the_package_diff_does_not_name(tmp_path: Pa
     )
     source = _RecordingFS(str(src))
 
-    with pytest.raises(RepoSyncException, match="records other bytes"):
+    with pytest.raises(
+        RepoSyncException, match="records other bytes for them than a source record"
+    ):
         _fs_action(source, tgt, archs=("amd64", "arm64")).sync()
 
     assert source.transferred == []

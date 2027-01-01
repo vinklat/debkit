@@ -109,7 +109,8 @@ def _settle_overwrites(
             conflicting.append(path)
     if conflicting:
         cause = (
-            "another dist of the shared root records other bytes, or no SHA digest, for them"
+            "another dist of the shared root records other bytes for them than a source record, "
+            "or shares no SHA digest with it"
             if shared.complete
             else "another dist of the shared root did not load, so the bytes it records are unknown"
         )
