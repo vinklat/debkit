@@ -523,10 +523,8 @@ class RepoSync(Repo):
                 # of another size too, when the source records a wrong one for these bytes
                 ret.discard(path)
             elif path in resized:
-                logger.warning(
-                    "%s has another size in target repo. It will be copied again.",
-                    quote_brief(path),
-                )
+                # another dist may still refuse the copy, so the line promises none
+                logger.warning("%s has another size in target repo.", quote_brief(path))
             else:
                 logger.warning(
                     "%s have not valid checksums in target repo. It will be copied again.",

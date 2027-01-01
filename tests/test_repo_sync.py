@@ -490,8 +490,8 @@ def test_build_sync_lists_warns_once_about_a_changed_payload_of_another_size(
     with caplog.at_level(logging.WARNING):
         assert "p1.deb" in src.build_sync_lists(tgt).copy
 
-    assert [line for line in caplog.messages if "copied again" in line] == [
-        "'p1.deb' has another size in target repo. It will be copied again."
+    assert [line for line in caplog.messages if "in target repo" in line] == [
+        "'p1.deb' has another size in target repo."
     ]
 
 

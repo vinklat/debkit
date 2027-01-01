@@ -1948,7 +1948,7 @@ def test_sync_replaces_a_held_payload_whose_size_contradicts_the_indices(
 
     assert repairing.transferred == [path]
     assert (tgt / path).read_bytes() == trees.payload_bytes("3")
-    assert f"'{path}' has another size in target repo. It will be copied again." in caplog.messages
+    assert f"'{path}' has another size in target repo." in caplog.messages
 
     _fs_action(settled, tgt).sync()
     assert settled.transferred == []
