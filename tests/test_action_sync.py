@@ -1514,10 +1514,12 @@ def test_sync_updates_a_held_package_whose_root_release_digest_changed(tmp_path:
     _write_release_listed_package(src, "main/pool", date=_OLDER)
     _fs_action(StorageFS(str(src)), tgt).sync()
 
-    path = _write_release_listed_package(src, "main/pool", listed=b"new", served=b"new")
+    # as long as the held bytes, whose size would tell too
+    new = payload_bytes("2")
+    path = _write_release_listed_package(src, "main/pool", listed=new, served=new)
     _fs_action(StorageFS(str(src)), tgt).sync()
 
-    assert (tgt / path).read_bytes() == b"new"
+    assert (tgt / path).read_bytes() == new
     assert _check_action(StorageFS(str(tgt))).check() is True
 
 
@@ -1911,7 +1913,8 @@ def test_sync_refuses_to_overwrite_a_payload_another_dist_pins(
     _write_tree(tmp_path / "src", "Thu, 01 Oct 2026 00:00:00 UTC", "3")
     _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     with monkeypatch.context() as m:
-        m.setattr(trees, "payload_bytes", lambda version: f"local rebuild {version}".encode())
+        # as long as the source's bytes, so the size does not tell them apart
+        m.setattr(trees, "payload_bytes", lambda version: f"own {version}".encode())
         _write_other_dist(tmp_path / "tgt", "bullseye", {"foo": "3"})
     damage(tmp_path / "tgt")
     pinned = tmp_path / "tgt" / "pool/main/f/foo/foo_3_amd64.deb"
@@ -1923,7 +1926,7 @@ def test_sync_refuses_to_overwrite_a_payload_another_dist_pins(
         _fs_action(source, tmp_path / "tgt").sync()
 
     assert source.transferred == []
-    assert pinned.read_bytes() == b"local rebuild 3"
+    assert pinned.read_bytes() == b"own 3"
     assert own_release.read_bytes() == release_before
     assert (tmp_path / "tgt" / "pool/main/f/foo/foo_2_amd64.deb").exists()
 
@@ -3020,7 +3023,8 @@ def test_sync_verify_existing_replaces_a_corrupt_payload_in_one_transaction(
     _write_tree(tmp_path / "src", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     deb = tmp_path / "tgt" / "pool/main/f/foo/foo_2_amd64.deb"
-    deb.write_bytes(b"corrupt")
+    # as long as the package, so a plain sync would not replace it by size
+    deb.write_bytes(b"wrong")
     action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt")
     action.verify_existing = True
 

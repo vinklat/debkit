@@ -2145,10 +2145,11 @@ def test_build_sync_lists_keeps_source_payloads_already_on_the_target() -> None:
         src_archs=["amd64", "source"],
         same_hash=True,
     )
+    _mock_storage(tgt).list_sizes.return_value |= {
+        str(pkg): int(pkg.fields["Size"]) for pkg in sources
+    }
 
-    _, delete_list, _ = src.build_sync_lists(tgt)
-
-    assert delete_list == []
+    assert src.build_sync_lists(tgt).is_empty()
 
 
 def test_build_sync_lists_drops_contents_source_when_the_release_omits_source() -> None:
