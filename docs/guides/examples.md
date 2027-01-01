@@ -440,10 +440,10 @@ file is a symbolic link to a file outside the mirror. If the same package is cop
 too, so tell the repository's owner. Each such `sync` also adds an entry to the
 [transaction history](#transaction-history).
 
-A plain `sync` does not notice other content of the same size when the source has not changed since,
-and apt refuses that too. So after a `sync --indices-only`, which leaves old copies of packages the
-source changed under the same file name, run it once in place of the next plain `sync` →
-[VALIDATION.md](../../VALIDATION.md#index-selection).
+A plain `sync` does not notice other content of the same size unless the source has since changed
+its record of that package, and apt refuses that too. So after a `sync --indices-only`, which leaves
+old copies of packages the source changed under the same file name, run `sync --verify-existing`
+once in place of the next plain `sync` → [VALIDATION.md](../../VALIDATION.md#index-selection).
 
 ```bash
 debkit sync --verify-existing
