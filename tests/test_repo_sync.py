@@ -2414,3 +2414,34 @@ def test_settle_overwrites_names_the_first_paths_and_counts_the_rest() -> None:
     assert all(quote_brief(name) in message for name in names[:LINES_MAX])
     assert message.endswith("and 2 more")
     assert all(name not in message for name in names[LINES_MAX:])
+
+
+_PINNED, _SERVED, _MD5_ONLY = {"SHA256": "11" * 32}, {"SHA256": "22" * 32}, {"MD5Sum": "x"}
+
+
+@pytest.mark.parametrize(
+    ("records", "held", "kept"),
+    [
+        ([_PINNED, _SERVED], _PINNED, True),
+        ([_SERVED, _PINNED], _PINNED, True),
+        ([_MD5_ONLY, _PINNED], _SERVED, False),
+        ([_MD5_ONLY], _PINNED, None),
+    ],
+    ids=["held-first", "held-last", "md5-only-beside-sha", "md5-only-alone"],
+)
+def test_settle_overwrites_checks_every_source_record_with_a_sha_digest(
+    records: list[dict[str, str]], held: dict[str, str], kept: bool | None
+) -> None:
+    """Another dist pins the payload: its held bytes are kept, overwritten, or, for None, refused
+    → VALIDATION.md#index-selection."""
+    path = "pool/main/f/foo.deb"
+    shared = SharedRoot("dists/bookworm/", frozenset({path}), True, {path: (_PINNED,)})
+    target = MagicMock(spec=RepoRW)
+    target.held_digests.return_value = held
+
+    if kept is None:
+        with pytest.raises(RepoSyncException):
+            _settle_overwrites(shared, {path: records}, target)
+    else:
+        assert _settle_overwrites(shared, {path: records}, target) == ({path} if kept else set())
+    assert target.record_digests.call_args_list == ([call(path, held)] if kept else [])
