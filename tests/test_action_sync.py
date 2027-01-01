@@ -2035,6 +2035,29 @@ def test_sync_refuses_to_replace_a_payload_linked_out_of_the_root(tmp_path: Path
     assert outside.read_bytes() == payload_bytes("3")
 
 
+def test_sync_fails_reading_back_a_payload_linked_out_of_a_blocked_shared_root(
+    tmp_path: Path,
+) -> None:
+    """A dist that does not load refuses the copy, so the held bytes are read back, which storage
+    refuses through such a link -> VALIDATION.md#index-selection."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    for base in (src, tgt):
+        _write_tree(base, _NEWER, "3")
+    _write_other_dist(tgt, "bullseye", {"bar": "1"})
+    _corrupt_index(tgt)
+    held, outside = tgt / payload_path("foo", "3"), tmp_path / "outside.deb"
+    held.rename(outside)
+    held.symlink_to(outside)
+    source = _RecordingFS(str(src))
+
+    with pytest.raises(StorageException):
+        _fs_action(source, tgt).sync()
+
+    assert source.transferred == []
+    assert held.is_symlink()
+    assert outside.read_bytes() == payload_bytes("3")
+
+
 def test_sync_overwrites_a_held_payload_another_dist_records_alike(tmp_path: Path) -> None:
     """Another dist recording the source's own bytes loses nothing to the copy."""
     _write_tree(tmp_path / "src", "Thu, 01 Oct 2026 00:00:00 UTC", "3")
