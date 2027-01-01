@@ -435,8 +435,10 @@ place.
 A plain `sync` already replaces a package whose size differs from the one the source records, with a
 warning, unless you pass `--skip-verify`; when it keeps the package or fails instead →
 [VALIDATION.md](../../VALIDATION.md#index-selection). If it fails because a package the mirror holds
-is larger than its recorded size, the source records a wrong size: run `sync --verify-existing`
-once, and later syncs pass. apt refuses that package all the same, so tell the repository's owner.
+is larger than its recorded size, the source records a wrong size. apt refuses that package from the
+source too, so tell the repository's owner. Until the record is corrected, one
+`sync --verify-existing` lets later syncs pass only if the mirror already holds the source's file
+and its indices list it; with an older file or older indices, it keeps failing.
 
 A plain `sync` can miss other content of the same size. So after a `sync --indices-only`, which
 leaves old copies of packages the source changed under the same file name, run

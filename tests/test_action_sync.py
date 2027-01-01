@@ -2053,6 +2053,23 @@ def test_sync_refuses_a_held_payload_of_an_understated_size(tmp_path: Path) -> N
     assert _sync_copies(_fs_action(StorageFS(str(src)), tgt)) == []
 
 
+def test_sync_verify_existing_cannot_settle_an_older_payload_of_an_understated_size(
+    tmp_path: Path,
+) -> None:
+    """The older bytes fail verification, and the source's own exceed the recorded `Size`."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    for base in (src, tgt):
+        path = _write_tree_of_wrong_size(base, len(payload_bytes("3")) - 1)
+    (tgt / path).write_bytes(b"an older build")
+    action = _fs_action(StorageFS(str(src)), tgt)
+    action.verify_existing = True
+
+    with pytest.raises(ChecksumException, match="bytes recorded"):
+        action.sync()
+
+    assert (tgt / path).read_bytes() == b"an older build"
+
+
 @pytest.mark.parametrize("mode", ["indices-only", "skip-verify"])
 def test_sync_reads_no_size_it_does_not_compare(tmp_path: Path, mode: str) -> None:
     """A link whose target is too long for the filesystem lists, but has no readable size."""

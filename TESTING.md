@@ -102,7 +102,7 @@ not copied here.
 | Sync source size turned wrong | On a real root, a mirrored payload whose source `Size` turns too large or too small is neither copied nor fails the run → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync payload rewritten in place | On a real root, a mirrored payload of another size is copied though its digest metadata still matches → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync overstated source size | On a real root, a held payload of an overstated `Size` without digest metadata is copied once → [VALIDATION.md](VALIDATION.md#index-selection). |
-| Sync understated source size | On a real root, a held payload of an understated `Size` without digest metadata fails the run until `--verify-existing` → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync understated source size | On a real root, a held payload of an understated `Size` without digest metadata fails the run; `--verify-existing` settles one with the source's bytes, and fails on older ones → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync wrong source size in a shared root | Beside a dist that does not load, a held payload of a wrong source `Size` with the source's bytes is kept without a copy → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync payload linked out of the root | The sync fails before any transfer and leaves the link and the file outside untouched → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync held payload size exemptions | Each case of the held payload size not compared row → [VALIDATION.md](VALIDATION.md#index-selection) copies nothing for the size. |
