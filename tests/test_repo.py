@@ -290,19 +290,21 @@ def _indexed_payload(repo: Repo) -> str:
     [_root_release_file, _release_listed_index, _indexed_payload],
     ids=["root-release", "release-listed-index", "indexed-payload"],
 )
-def test_max_recorded_size_follows_the_record_verify_checksum_accepts(
+def test_recorded_sizes_follow_the_record_verify_checksum_accepts(
     setup: Callable[[Repo], str],
 ) -> None:
-    """Both walk the same branches; a cap from another branch would refuse a verified object.
+    """All walk the same branches; a size from another branch would refuse a verified object.
 
     The root Release and index cases also carry a stanza listing another size, so a routing
-    that drifts between the two methods returns that size or None.
+    that drifts between the methods reads that size or none.
     """
     repo = _repo()
     filename = setup(repo)
 
     assert repo.verify_checksum(filename, _DIGEST) is True
     assert repo.max_recorded_size(filename) == 12
+    assert repo.size_contradicted(filename, 12) is False
+    assert repo.size_contradicted(filename, 1) is True
 
 
 def test_max_recorded_size_is_none_when_a_record_lists_no_usable_size() -> None:

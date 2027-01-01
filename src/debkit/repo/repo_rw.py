@@ -660,7 +660,7 @@ class RepoRW(Repo):
     def held_sizes(self) -> dict[str, int] | None:
         """List the paths this repository's storage holds, each with its size.
 
-        Costs a `stat` per file on `fs://`, so a caller that needs no size uses `held_paths`.
+        Costs a `stat` per file on `fs://`, which `held_paths` does not.
 
         Returns:
             Every listed path -> its size in bytes, or None when the storage cannot list.

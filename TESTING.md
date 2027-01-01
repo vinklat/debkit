@@ -97,6 +97,9 @@ not copied here.
 | Sync skipped payload deletion | A payload whose deletion a sync skipped stays until `check --fix` → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync skipped payload replacement | A payload the source changed under the same path keeps its old bytes after `--indices-only`; a plain sync then replaces one of another size, and only `--verify-existing` one of the same size → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync held payload size | On a real root with current indices, a sync copies a held payload of another size alone, and the next copies nothing; one another dist pins, or beside a dist that does not load, fails the run before any transfer → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync held payload size record | The root `Release` entry of a package, not its stanza, gives the size compared, on a flat root → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync wrong source size | On a real root, a payload of an overstated `Size` is copied on every run and one of an understated `Size` fails the run; beside a dist that does not load, a held one with the source's bytes is kept without a copy → [VALIDATION.md](VALIDATION.md#index-selection). |
+| Sync payload linked out of the root | The sync fails and leaves the link and the file outside untouched → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Sync held payload size exemptions | Each case of the held payload size not compared row → [VALIDATION.md](VALIDATION.md#index-selection) copies nothing for the size. |
 | Sync index filters | The component, architecture, invalid-architecture-directory, and exclude-glob filters each drop an entry; the exclude glob reaches a component-discovered index while the root Release files survive it. |
 | Sync source indices | Source indices follow the `source` selection, and an index directory nothing parses is dropped. |

@@ -69,11 +69,12 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
   transfer past its recorded `Size` stops without leaving one, and is not retried; when a cap
   applies → [VALIDATION.md](../../VALIDATION.md#object-sizes). An unproven index raises on neither
   and is skipped → [VALIDATION.md](../../VALIDATION.md#index-selection).
-- A payload that several source indices list with different digests is copied against the digests of
-  the first package the diff copies for it (added before updated); when the root `Release` digest
-  decides instead → [VALIDATION.md](../../VALIDATION.md#index-selection). Planning warns once per
-  payload in each pass, capped at `LINES_MAX` lines and then counted →
-  [STYLE.md](../../STYLE.md#logging).
+- A payload that several source indices list with different digests is planned against the digests
+  of the first package the diff copies for it (added before updated), or of its first source index
+  when the diff names none; when the root `Release` digest decides instead →
+  [VALIDATION.md](../../VALIDATION.md#index-selection). Planning warns once per payload in each pass
+  when the packages it reads disagree, which a payload the diff does not name never shows, capped at
+  `LINES_MAX` lines and then counted → [STYLE.md](../../STYLE.md#logging).
 - Corrupted target indices reset the target, and the sync proceeds →
   [CRYPTO.md](../../CRYPTO.md#verification-failures).
 - A target with neither `Release` nor `InRelease` is synced as empty; any other read failure stops

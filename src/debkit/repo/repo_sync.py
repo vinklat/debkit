@@ -374,6 +374,7 @@ class RepoSync(Repo):
             for path in listed.keys() | delisted
             if not target_repo.release_agrees(path, source_digests[path])
         }
+        copy_pkg_files |= resized
         # a vanished stanza naming an index must not delete what the index set keeps, and a
         # payload dropped from one arch index stays while another source index lists it
         # -> [VALIDATION.md](VALIDATION.md#index-selection)
@@ -384,11 +385,8 @@ class RepoSync(Repo):
         # missing packages a previous failed sync left; an unlisted target proves none
         repair_files = all_pkg_files - copy_pkg_files - existing_files if can_list else set()
         copy_pkg_files = self._reduce_copies(
-            source_digests, copy_pkg_files, target_repo, existing_files
+            source_digests, copy_pkg_files, target_repo, existing_files, resized
         )
-        # after the reduction, since stored digests that agree do not excuse the size
-        self._warn_resized(resized - copy_pkg_files)
-        copy_pkg_files |= resized
         # what a copy overwrites: a held payload whose stored digests or size disagree
         replaced = {path: source_digests[path] for path in copy_pkg_files & existing_files}
         # another dist sharing the root keeps its tree and the payloads it lists, and the bytes
@@ -436,21 +434,6 @@ class RepoSync(Repo):
         }
 
     @staticmethod
-    def _warn_resized(paths: set[str]) -> None:
-        """Warn about each held payload copied again for its size.
-
-        Args:
-            paths: The payload paths not logged yet.
-        """
-        # a stale mirror can hold many
-        with CappedLines(logger, "payloads of another size in target repo") as lines:
-            for path in sorted(paths):
-                lines.add(
-                    "%s has another size in target repo. It will be copied again.",
-                    quote_brief(path),
-                )
-
-    @staticmethod
     def _listed_payloads(release: Release, payloads: set[str]) -> dict[str, dict[str, str]]:
         """Map each payload a root Release lists to the digests it records.
 
@@ -473,8 +456,8 @@ class RepoSync(Repo):
         """Map each payload a sync may copy to the digests its source stanzas record.
 
         Args:
-            packages: Packages the diff copies, one per index naming them, then those only the
-                target's Release lists.
+            packages: Packages the diff copies, one per index naming them, then one for each
+                payload only the target's Release lists or whose held size the source contradicts.
 
         Returns:
             Payload path -> the digests of its first-seen package; differing digests from
@@ -503,6 +486,7 @@ class RepoSync(Repo):
         copy_files: set[str],
         target_repo: RepoRW,
         existing_files: set[str],
+        resized: set[str],
     ) -> set[str]:
         """Drop the payloads the target already holds unchanged, as a terminated sync leaves them.
 
@@ -511,6 +495,7 @@ class RepoSync(Repo):
             copy_files: Payload paths to copy.
             target_repo: The target repo to sync with.
             existing_files: Paths the target listing returned.
+            resized: Held payloads to copy whatever digests the target stores for them.
 
         Returns:
             `copy_files` without the payloads the target already holds.
@@ -520,7 +505,13 @@ class RepoSync(Repo):
             return copy_files - held
         ret = set(copy_files)
         for path in sorted(held):
-            if target_repo.metadata_agrees(path, source_digests[path]):
+            # stored digests that agree do not excuse the size, so they are not read
+            if path in resized:
+                logger.warning(
+                    "%s has another size in target repo. It will be copied again.",
+                    quote_brief(path),
+                )
+            elif target_repo.metadata_agrees(path, source_digests[path]):
                 ret.discard(path)
             else:
                 logger.warning(

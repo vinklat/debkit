@@ -365,8 +365,8 @@ def test_build_sync_lists_existing_target_pkg_with_matching_digest_is_skipped() 
 def test_build_sync_lists_existing_target_pkg_with_bad_digest_is_kept_and_warns(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    src_pkg = make_package("p1.deb", size=2, SHA256="hash-new")
-    tgt_pkg = make_package("p1.deb", size=1, SHA256="hash-old")
+    src_pkg = make_package("p1.deb", SHA256="hash-new")
+    tgt_pkg = make_package("p1.deb", SHA256="hash-old")
     src, tgt = _two_repos(
         src_components={"main": {"amd64": [src_pkg]}},
         tgt_components={"main": {"amd64": [tgt_pkg]}},
@@ -466,11 +466,12 @@ def test_build_sync_lists_warns_once_about_a_changed_payload_of_another_size(
         assert "p1.deb" in src.build_sync_lists(tgt).copy
 
     assert [line for line in caplog.messages if "copied again" in line] == [
-        "'p1.deb' have not valid checksums in target repo. It will be copied again."
+        "'p1.deb' has another size in target repo. It will be copied again."
     ]
+    _mock_storage(tgt).get_metadata.assert_not_called()
 
 
-def test_build_sync_lists_caps_the_warnings_about_payloads_of_another_size(
+def test_build_sync_lists_warns_about_every_payload_of_another_size(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     pkgs = [make_package(f"p{n:02}.deb", size=2, SHA256="same") for n in range(LINES_MAX + 3)]
@@ -484,8 +485,8 @@ def test_build_sync_lists_caps_the_warnings_about_payloads_of_another_size(
     with caplog.at_level(logging.WARNING):
         assert src.build_sync_lists(tgt).copy == [str(pkg) for pkg in pkgs]
 
-    assert sum("has another size" in line for line in caplog.messages) == LINES_MAX
-    assert any("3 more" in line for line in caplog.messages)
+    # never capped: each line is the only record of why its payload is copied again
+    assert sum("has another size" in line for line in caplog.messages) == len(pkgs)
 
 
 def test_build_sync_lists_non_listable_target_skips_repair_and_index_deletion() -> None:

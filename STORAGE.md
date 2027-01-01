@@ -60,7 +60,7 @@ storage → [STYLE.md](STYLE.md#layers).
 | Retention | `Action.__init__` builds `HistoryRetention.from_env(keep=..., max_age_days=...)` from `--history-keep` and `--history-max-age` and passes it through `recorded_write()` to `maybe_transaction`, so a recorded write prunes expired history → [CONFIG.md](CONFIG.md#global-flags). |
 | Non-transactional target | An HTTP target runs the body without a transaction or history. |
 | Digest metadata | `RepoRW.record_digests` stores a payload's digests as its object metadata on every sync transfer, for a held payload read back as the source's bytes, and for each valid payload under `check --fix` and under `sync --verify-existing` without `--indices-only`. |
-| Digest metadata, use | A later sync skips a held payload whose recorded digest metadata matches. |
+| Digest metadata, use | A later sync skips a held payload whose recorded digest metadata matches, unless its size rules it out → [VALIDATION.md](VALIDATION.md#index-selection). |
 | Failure | The body's exception propagates after txstore discards the staged footmarks; a partial commit on an unreachable backend is repaired by re-running `sync --verify-existing`. What the CLI reports → [Transaction outcome](#transaction-outcome). |
 
 ## Transaction outcome
