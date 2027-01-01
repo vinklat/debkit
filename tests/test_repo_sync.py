@@ -2391,7 +2391,7 @@ def test_settle_overwrites_quotes_each_held_payload_cut_and_escaped() -> None:
     target.held_digests.return_value = None
 
     with pytest.raises(RepoSyncException) as caught:
-        _settle_overwrites(shared, {name: {"SHA256": "0" * 64} for name in names}, target)
+        _settle_overwrites(shared, {name: [{"SHA256": "0" * 64}] for name in names}, target)
 
     message = str(caught.value)
     assert all(quote_brief(name) in message for name in names)
@@ -2407,7 +2407,7 @@ def test_settle_overwrites_names_the_first_paths_and_counts_the_rest() -> None:
     target.held_digests.return_value = None
 
     with pytest.raises(RepoSyncException) as caught:
-        _settle_overwrites(shared, {name: {"SHA256": "0" * 64} for name in names}, target)
+        _settle_overwrites(shared, {name: [{"SHA256": "0" * 64}] for name in names}, target)
 
     message = str(caught.value)
     assert f"{LINES_MAX + 2} held payload(s)" in message

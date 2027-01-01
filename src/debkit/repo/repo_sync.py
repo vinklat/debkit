@@ -70,17 +70,20 @@ class RepoSyncException(Exception):
 
 
 def _settle_overwrites(
-    shared: SharedRoot, replaced: dict[str, dict[str, str]], target_repo: RepoRW
+    shared: SharedRoot, replaced: dict[str, list[dict[str, str]]], target_repo: RepoRW
 ) -> set[str]:
     """Refuse a plan that overwrites a payload another dist of the shared root pins.
 
     A refused payload whose held bytes are already the source's changes nothing, so its digests
     are recorded and it needs no copy; skipping any other copy would leave the own Release
     naming bytes the target does not hold -> [VALIDATION.md](VALIDATION.md#index-selection).
+    The transfer accepts bytes any source record verifies, so an overwrite has to be safe for
+    every one of them, while held bytes need to match only one.
 
     Args:
         shared: The claims of the other dists, with the digests their indices record.
-        replaced: Each held payload the plan overwrites -> the digests the source records.
+        replaced: Each held payload the plan overwrites -> every source record that may verify
+            it.
         target_repo: The target repo, read back for a refused payload.
 
     Raises:
@@ -94,10 +97,11 @@ def _settle_overwrites(
     unchanged: set[str] = set()
     conflicting: list[str] = []
     for path in sorted(replaced):
-        if shared.replaceable(path, replaced[path]):
+        records = replaced[path]
+        if all(shared.replaceable(path, record) for record in records):
             continue
         held = target_repo.held_digests(path)
-        if held is not None and compare_digests(held, replaced[path]):
+        if held is not None and any(compare_digests(record, held) for record in records):
             target_repo.record_digests(path, held)
             unchanged.add(path)
         else:
@@ -397,7 +401,7 @@ class RepoSync(Repo):
             source_digests, copy_pkg_files, target_repo, existing_files, resized
         )
         # what a copy overwrites: a held payload whose stored digests or size disagree
-        replaced = {path: source_digests[path] for path in copy_pkg_files & existing_files}
+        replaced = {path: self._records(path) for path in copy_pkg_files & existing_files}
         # another dist sharing the root keeps its tree and the payloads it lists, and the bytes
         # its indices pin; reading those claims loads every other dist, so only a pass that
         # deletes or overwrites a held payload reads them

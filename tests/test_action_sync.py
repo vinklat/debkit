@@ -2164,6 +2164,94 @@ def test_sync_keeps_a_held_payload_of_a_wrong_size_already_holding_the_source_by
     assert metadata["SHA256"] == hashlib.sha256(payload_bytes("3")).hexdigest()
 
 
+_PINNED, _SERVED, _UNRECORDED = b"pinned bytes", b"served bytes", b"strays bytes"
+
+
+def _write_dist_recording(
+    base: Path, dist: str, date: str, *, amd64: bytes, arm64: bytes, held: bytes
+) -> str:
+    """Write a dist whose two indices record one payload by the given bytes, and hold `held`.
+
+    Returns:
+        The payload path.
+    """
+    path = payload_path("foo", "3")
+    key, stanza = _packages_naming(path, amd64)
+    indices: dict[str, bytes | None] = {
+        key: gzip.compress(stanza, mtime=0),
+        key.replace("amd64", "arm64"): gzip.compress(_packages_naming(path, arm64)[1], mtime=0),
+    }
+    write_dist(base, dist, {"foo": "3"}, date=date, detached_signature=True, indices=indices)
+    release = base / f"dists/{dist}/Release"
+    release.write_bytes(release.read_bytes().replace(b"s: amd64\n", b"s: amd64 arm64\n", 1))
+    (base / path).write_bytes(held)
+    return path
+
+
+_RECORD_ORDERS = pytest.mark.parametrize(
+    ("amd64", "arm64"),
+    [(_PINNED, _SERVED), (_SERVED, _PINNED)],
+    ids=["pinned-first", "served-first"],
+)
+
+
+@_RECORD_ORDERS
+def test_sync_keeps_a_pinned_payload_one_of_differing_source_records_matches(
+    tmp_path: Path, amd64: bytes, arm64: bytes
+) -> None:
+    """Regression (#108): only the first source record was checked against the other dist, so the
+    copy could bring the bytes of a later one and break that dist's clients."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_dist_recording(src, "bookworm", _NEWER, amd64=amd64, arm64=arm64, held=_SERVED)
+    path = _write_dist_recording(
+        tgt, "bullseye", _OLDER, amd64=_PINNED, arm64=_PINNED, held=_PINNED
+    )
+    source = _RecordingFS(str(src))
+
+    _fs_action(source, tgt, archs=("amd64", "arm64")).sync()
+
+    assert path not in source.transferred
+    assert (tgt / path).read_bytes() == _PINNED
+    assert (tgt / _PREFIX / "Release").exists()
+
+
+@_RECORD_ORDERS
+def test_sync_refuses_to_overwrite_a_pinned_payload_when_source_records_differ(
+    tmp_path: Path, amd64: bytes, arm64: bytes
+) -> None:
+    """The held bytes match no source record, and the source may serve those of either (#108)."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_dist_recording(src, "bookworm", _NEWER, amd64=amd64, arm64=arm64, held=_SERVED)
+    path = _write_dist_recording(
+        tgt, "bullseye", _OLDER, amd64=_PINNED, arm64=_PINNED, held=_UNRECORDED
+    )
+    source = _RecordingFS(str(src))
+
+    with pytest.raises(RepoSyncException, match="records other bytes"):
+        _fs_action(source, tgt, archs=("amd64", "arm64")).sync()
+
+    assert source.transferred == []
+    assert (tgt / path).read_bytes() == _UNRECORDED
+
+
+def test_sync_checks_a_source_record_the_package_diff_does_not_name(tmp_path: Path) -> None:
+    """The target's own arm64 index records the served bytes already, so only the pinned amd64
+    record is new, while the transfer accepts either (#108)."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_dist_recording(src, "bookworm", _NEWER, amd64=_PINNED, arm64=_SERVED, held=_SERVED)
+    _write_dist_recording(tgt, "bullseye", _OLDER, amd64=_PINNED, arm64=_PINNED, held=_PINNED)
+    path = _write_dist_recording(
+        tgt, "bookworm", _OLDER, amd64=_SERVED, arm64=_SERVED, held=_UNRECORDED
+    )
+    source = _RecordingFS(str(src))
+
+    with pytest.raises(RepoSyncException, match="records other bytes"):
+        _fs_action(source, tgt, archs=("amd64", "arm64")).sync()
+
+    assert source.transferred == []
+    assert (tgt / path).read_bytes() == _UNRECORDED
+
+
 class _RecordingFS(StorageFS):
     """`StorageFS` that records every object a sync transfers out of it."""
 
