@@ -19,7 +19,7 @@ from txstore import (
 
 from debkit._escape import brief_error, quote_brief
 from debkit.repo import IndexTarget, Repo
-from debkit.repo.hashes import ChecksumException, has_sha, refuse_past_recorded_size
+from debkit.repo.hashes import ChecksumException, has_sha, parse_size, refuse_past_recorded_size
 from debkit.repo.log_cap import CappedLines, named_first
 from debkit.repo.packages import plain_form
 from debkit.repo.probe import is_refusal
@@ -433,9 +433,16 @@ class RepoSync(Repo):
         Returns:
             The held payloads every record of this repo gives another size -> their held sizes.
         """
+        # one record of the held size clears a payload, so only one whose first stanza names
+        # another, or whose record is the root Release's, is looked up in every index
+        suspects = self._listed_payloads(self.release, payloads).keys() | {
+            path
+            for package in self.get_packages()
+            if parse_size(package.fields.get("Size", "")) != held_sizes.get(path := str(package))
+        }
         return {
             path: held_sizes[path]
-            for path in payloads & held_sizes.keys()
+            for path in suspects & payloads & held_sizes.keys()
             if self.size_contradicted(path, held_sizes[path])
         }
 

@@ -453,6 +453,30 @@ def test_build_sync_lists_keeps_a_held_payload_whose_size_one_source_index_recor
     assert src.build_sync_lists(tgt).is_empty()
 
 
+def test_build_sync_lists_looks_up_no_held_payload_of_its_stanza_size(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The lookup asks every index, so a settled mirror must not cost one per payload."""
+    components = {
+        "main": {
+            arch: [make_package(f"{arch}{n}.deb", SHA256="same") for n in range(3)]
+            for arch in ("amd64", "arm64")
+        }
+    }
+    src, tgt = _two_repos(
+        src_components=components,
+        tgt_components=components,
+        tgt_list=[*(f"{arch}{n}.deb" for arch in ("amd64", "arm64") for n in range(3)), *INDICES],
+        same_hash=True,
+    )
+    lookup = MagicMock(return_value=False)
+    monkeypatch.setattr(src, "size_contradicted", lookup)
+
+    assert src.build_sync_lists(tgt).is_empty()
+
+    lookup.assert_not_called()
+
+
 def test_build_sync_lists_warns_once_about_a_changed_payload_of_another_size(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
