@@ -7,9 +7,9 @@ participant "Storage\n(source)" as SStor
 participant "Storage\n(target)" as TStor
 
 ActionSync -> Src: build_sync_lists(target, indices_only)
-Src -> Tgt: held_sizes()
-Tgt -> TStor: list_sizes()
-Tgt --> Src: existing objects and their sizes, or None\n[StorageNotSupportedException on http]
+Src -> Tgt: held_sizes(), or held_paths() with\n--indices-only or digests unchecked
+Tgt -> TStor: list_sizes(), or list()
+Tgt --> Src: existing objects, with their sizes from held_sizes(), or None\n[StorageNotSupportedException on http]
 
 Src -> Src: _get_indices()
 Src -> Src: _select()\n(select_from_release, then log drops once per repository)

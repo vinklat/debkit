@@ -2050,6 +2050,20 @@ def test_sync_refuses_a_held_payload_of_an_understated_size(tmp_path: Path) -> N
     assert _sync_copies(_fs_action(StorageFS(str(src)), tgt)) == []
 
 
+@pytest.mark.parametrize("mode", ["indices-only", "skip-verify"])
+def test_sync_reads_no_size_it_does_not_compare(tmp_path: Path, mode: str) -> None:
+    """A link whose target is too long for the filesystem lists, but has no readable size."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    for base in (src, tgt):
+        _write_tree(base, _NEWER, "3")
+    (tgt / "notes").symlink_to("a" * 300)
+    action = _fs_action(StorageFS(str(src)), tgt)
+    action.indices_only = mode == "indices-only"
+    action.source_repo.params.verify_digests = mode != "skip-verify"
+
+    assert payload_path("foo", "3") not in _sync_copies(action)
+
+
 def test_sync_refuses_a_payload_linked_out_of_the_root(tmp_path: Path) -> None:
     """Such a link is listed with size 0, and storage refuses to read its metadata
     -> VALIDATION.md#index-selection."""

@@ -145,10 +145,17 @@ class RepoSync(Repo):
             The paths to copy, the paths to delete, and the copied index paths no load or parse
             proved the source publishes.
         """
-        listed = target_repo.held_sizes()
+        # only a full pass that checks digests compares sizes; reading them costs a `stat` per file
+        # on `fs://`, and fails on a file `held_paths` merely lists
+        listed: Collection[str] | None
+        held_sizes: dict[str, int] = {}
+        if self.params.verify_digests and not indices_only:
+            listed = target_repo.held_sizes()
+            held_sizes = listed or {}
+        else:
+            listed = target_repo.held_paths()
         can_list = listed is not None
-        held_sizes = listed if listed is not None else {}
-        existing_files = set(held_sizes)
+        existing_files = set(listed or ())
 
         indices = self._get_indices()
         # an unlisted target proves nothing held, so its empty listing drops none; planned before
@@ -169,6 +176,7 @@ class RepoSync(Repo):
             copy_list, delete_list = self._plan_payloads(
                 diff,
                 target_repo,
+                existing_files,
                 held_sizes,
                 # a selected index the load did not parse, as a `binary-all` apt ignores, may be
                 # replaced
@@ -336,6 +344,7 @@ class RepoSync(Repo):
         self,
         diff: RepoDiff,
         target_repo: RepoRW,
+        existing_files: set[str],
         held_sizes: dict[str, int],
         settled_indices: set[str],
         *,
@@ -346,16 +355,16 @@ class RepoSync(Repo):
         Args:
             diff: This repo against the target.
             target_repo: The target repo to sync with.
-            held_sizes: Paths the target listing returned -> their sizes.
+            existing_files: Paths the target listing returned.
+            held_sizes: Those paths -> their sizes; empty with digest verification off.
             settled_indices: Index paths the sync selects or deletes.
-            can_list: Whether `held_sizes` is a real listing of the target.
+            can_list: Whether `existing_files` is a real listing of the target.
 
         Returns:
             Payloads to copy, repairs included, and those to delete; both sorted. A path the
             target's own indices do not name is never deleted
             -> [VALIDATION.md](VALIDATION.md#index-selection).
         """
-        existing_files = set(held_sizes)
         all_pkg_files = self._payload_files()
         listed = self._listed_payloads(self.release, all_pkg_files)
         # once the source's Release drops an entry, the stanza decides verification again
@@ -422,11 +431,8 @@ class RepoSync(Repo):
             held_sizes: Paths the target listing returned -> their sizes.
 
         Returns:
-            The held payloads every record of this repo gives another size -> their held sizes;
-            none with digest verification off.
+            The held payloads every record of this repo gives another size -> their held sizes.
         """
-        if not self.params.verify_digests:
-            return {}
         return {
             path: held_sizes[path]
             for path in payloads & held_sizes.keys()
