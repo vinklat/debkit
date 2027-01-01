@@ -418,8 +418,8 @@ class Repo:
     def _records(self, filename: str) -> list[dict[str, str]]:
         """Collect the records a file is checked against, each with its digests and `Size`.
 
-        `verify_checksum`, `max_recorded_size`, and `size_contradicted` read them, so a transfer
-        capped by the records is refused only when none of them could verify it.
+        The digest check and the size cap of a transfer share them, so a capped transfer is refused
+        only when none of them could verify it.
 
         Args:
             filename: The name of the file.

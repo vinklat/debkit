@@ -75,10 +75,11 @@ is in [examples.md](../guides/examples.md#mirror-a-repository).
   needs no read of a payload → [VALIDATION.md](../../VALIDATION.md#index-selection).
 - A payload that several source indices list with different digests is planned against the digests
   of the first package the diff copies for it (added before updated), or of its first source index
-  when the diff names none; when the root `Release` digest decides instead →
-  [VALIDATION.md](../../VALIDATION.md#index-selection). Planning warns once per payload in each pass
-  when the packages it reads disagree, which a payload the diff does not name never shows, capped at
-  `LINES_MAX` lines and then counted → [STYLE.md](../../STYLE.md#logging).
+  when the diff names none. The index selection rules say when the root `Release` digest decides
+  instead, and which source records a sync checks before it overwrites a held payload in a shared
+  root → [VALIDATION.md](../../VALIDATION.md#index-selection). Planning warns once per payload in
+  each pass when the packages it reads disagree, which a payload the diff does not name never shows,
+  capped at `LINES_MAX` lines and then counted → [STYLE.md](../../STYLE.md#logging).
 - Corrupted target indices reset the target, and the sync proceeds →
   [CRYPTO.md](../../CRYPTO.md#verification-failures).
 - A target with neither `Release` nor `InRelease` is synced as empty; any other read failure stops

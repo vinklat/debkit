@@ -70,41 +70,47 @@ class RepoSyncException(Exception):
 
 
 def _settle_overwrites(
-    shared: SharedRoot, replaced: dict[str, dict[str, str]], target_repo: RepoRW
+    shared: SharedRoot, replaced: dict[str, list[dict[str, str]]], target_repo: RepoRW
 ) -> set[str]:
     """Refuse a plan that overwrites a payload another dist of the shared root pins.
 
-    A refused payload whose held bytes are already the source's changes nothing, so its digests
-    are recorded and it needs no copy; skipping any other copy would leave the own Release
-    naming bytes the target does not hold -> [VALIDATION.md](VALIDATION.md#index-selection).
+    The transfer accepts bytes that any source record with a SHA digest verifies, so the other
+    dists have to agree with every such record. Of the payloads that fail this, one whose held
+    bytes match any of them has its digests recorded and needs no copy; skipping any other copy
+    would leave the own Release naming bytes the target does not hold
+    -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
         shared: The claims of the other dists, with the digests their indices record.
-        replaced: Each held payload the plan overwrites -> the digests the source records.
+        replaced: Each held payload the plan overwrites -> every source record of it.
         target_repo: The target repo, read back for a refused payload.
 
     Raises:
-        RepoSyncException: If a held payload whose bytes differ from the source's would be
-            overwritten while another dist records other bytes for it, records it without a
-            SHA digest, or did not load.
+        RepoSyncException: If the held bytes of a payload match no source record, while another
+            dist did not load, or lists it and does not agree by a SHA digest with every source
+            record that has one, or none has.
 
     Returns:
-        The refused payloads the target already holds unchanged.
+        The refused payloads whose held bytes are kept.
     """
     unchanged: set[str] = set()
     conflicting: list[str] = []
     for path in sorted(replaced):
-        if shared.replaceable(path, replaced[path]):
+        records = replaced[path]
+        # with no SHA digest in any record, each is checked and refuses a listed payload
+        verifying = [record for record in records if has_sha(record)] or records
+        if all(shared.replaceable(path, record) for record in verifying):
             continue
         held = target_repo.held_digests(path)
-        if held is not None and compare_digests(held, replaced[path]):
+        if held is not None and any(compare_digests(record, held) for record in records):
             target_repo.record_digests(path, held)
             unchanged.add(path)
         else:
             conflicting.append(path)
     if conflicting:
         cause = (
-            "another dist of the shared root records other bytes, or no SHA digest, for them"
+            "another dist of the shared root records other bytes for them than a source record, "
+            "or shares no SHA digest with it"
             if shared.complete
             else "another dist of the shared root did not load, so the bytes it records are unknown"
         )
@@ -397,7 +403,7 @@ class RepoSync(Repo):
             source_digests, copy_pkg_files, target_repo, existing_files, resized
         )
         # what a copy overwrites: a held payload whose stored digests or size disagree
-        replaced = {path: source_digests[path] for path in copy_pkg_files & existing_files}
+        replaced = {path: self._records(path) for path in copy_pkg_files & existing_files}
         # another dist sharing the root keeps its tree and the payloads it lists, and the bytes
         # its indices pin; reading those claims loads every other dist, so only a pass that
         # deletes or overwrites a held payload reads them
