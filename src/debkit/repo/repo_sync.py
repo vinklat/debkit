@@ -74,31 +74,32 @@ def _settle_overwrites(
 ) -> set[str]:
     """Refuse a plan that overwrites a payload another dist of the shared root pins.
 
-    A refused payload whose held bytes are already the source's changes nothing, so its digests
-    are recorded and it needs no copy; skipping any other copy would leave the own Release
-    naming bytes the target does not hold -> [VALIDATION.md](VALIDATION.md#index-selection).
-    The transfer accepts bytes any source record verifies, so an overwrite has to be safe for
-    every one of them, while held bytes need to match only one.
+    The transfer accepts bytes that any source record with a SHA digest verifies, so the other
+    dists have to agree with every such record. Of the payloads that fail this, one whose held
+    bytes match any of them has its digests recorded and needs no copy; skipping any other copy
+    would leave the own Release naming bytes the target does not hold
+    -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
         shared: The claims of the other dists, with the digests their indices record.
-        replaced: Each held payload the plan overwrites -> every source record that may verify
-            it.
+        replaced: Each held payload the plan overwrites -> every source record of it.
         target_repo: The target repo, read back for a refused payload.
 
     Raises:
-        RepoSyncException: If a held payload whose bytes differ from the source's would be
-            overwritten while another dist records other bytes for it, records it without a
-            SHA digest, or did not load.
+        RepoSyncException: If the held bytes of a payload match no source record, while another
+            dist did not load, or lists it and does not agree by a SHA digest with every source
+            record that has one, or none has.
 
     Returns:
-        The refused payloads the target already holds unchanged.
+        The refused payloads whose held bytes are kept.
     """
     unchanged: set[str] = set()
     conflicting: list[str] = []
     for path in sorted(replaced):
         records = replaced[path]
-        if all(shared.replaceable(path, record) for record in records):
+        # with no SHA digest in any record, each is checked and refuses a listed payload
+        verifying = [record for record in records if has_sha(record)] or records
+        if all(shared.replaceable(path, record) for record in verifying):
             continue
         held = target_repo.held_digests(path)
         if held is not None and any(compare_digests(record, held) for record in records):

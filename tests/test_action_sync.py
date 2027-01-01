@@ -2171,19 +2171,30 @@ _PINNED, _SERVED, _UNRECORDED = b"pinned bytes", b"served bytes", b"strays bytes
 
 
 def _write_dist_recording(
-    base: Path, dist: str, date: str, *, amd64: bytes, arm64: bytes, held: bytes
+    base: Path,
+    dist: str,
+    date: str,
+    *,
+    amd64: bytes,
+    arm64: bytes,
+    held: bytes,
+    md5_only: tuple[str, ...] = (),
 ) -> str:
     """Write a dist whose two indices record one payload by the given bytes, and hold `held`.
+
+    The index of each arch in `md5_only` records an MD5 in place of the SHA256.
 
     Returns:
         The payload path.
     """
     path = payload_path("foo", "3")
-    key, stanza = _packages_naming(path, amd64)
-    indices: dict[str, bytes | None] = {
-        key: gzip.compress(stanza, mtime=0),
-        key.replace("amd64", "arm64"): gzip.compress(_packages_naming(path, arm64)[1], mtime=0),
-    }
+    indices: dict[str, bytes | None] = {}
+    for arch, data in (("amd64", amd64), ("arm64", arm64)):
+        key, stanza = _packages_naming(path, data)
+        if arch in md5_only:
+            sha256, md5 = hashlib.sha256(data).hexdigest(), hashlib.md5(data).hexdigest()
+            stanza = stanza.replace(f"SHA256: {sha256}".encode(), f"MD5sum: {md5}".encode())
+        indices[key.replace("amd64", arch)] = gzip.compress(stanza, mtime=0)
     write_dist(base, dist, {"foo": "3"}, date=date, detached_signature=True, indices=indices)
     release = base / f"dists/{dist}/Release"
     release.write_bytes(release.read_bytes().replace(b"s: amd64\n", b"s: amd64 arm64\n", 1))
@@ -2248,6 +2259,46 @@ def test_sync_overwrites_a_pinned_payload_every_source_record_agrees_on(tmp_path
     _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "arm64")).sync()
 
     assert (tgt / path).read_bytes() == _SERVED
+
+
+@pytest.mark.parametrize("md5_only", ["amd64", "arm64"])
+def test_sync_overwrites_a_pinned_payload_beside_an_md5_only_source_record(
+    tmp_path: Path, md5_only: str
+) -> None:
+    """Such a record verifies no transfer, so it does not hold back a copy that is safe by the
+    other one, whichever index comes first."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_dist_recording(
+        src, "bookworm", _NEWER, amd64=_SERVED, arm64=_SERVED, held=_SERVED, md5_only=(md5_only,)
+    )
+    path = _write_dist_recording(
+        tgt, "bullseye", _OLDER, amd64=_SERVED, arm64=_SERVED, held=_UNRECORDED
+    )
+
+    _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "arm64")).sync()
+
+    assert (tgt / path).read_bytes() == _SERVED
+
+
+def test_sync_refuses_to_overwrite_a_pinned_payload_the_source_records_by_md5_alone(
+    tmp_path: Path,
+) -> None:
+    """Without a SHA digest no record shows that the source serves the pinned bytes."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    both = ("amd64", "arm64")
+    _write_dist_recording(
+        src, "bookworm", _NEWER, amd64=_SERVED, arm64=_SERVED, held=_SERVED, md5_only=both
+    )
+    path = _write_dist_recording(
+        tgt, "bullseye", _OLDER, amd64=_SERVED, arm64=_SERVED, held=_UNRECORDED
+    )
+    source = _RecordingFS(str(src))
+
+    with pytest.raises(RepoSyncException, match="no SHA digest"):
+        _fs_action(source, tgt, archs=both).sync()
+
+    assert source.transferred == []
+    assert (tgt / path).read_bytes() == _UNRECORDED
 
 
 def test_sync_checks_a_source_record_the_package_diff_does_not_name(tmp_path: Path) -> None:
