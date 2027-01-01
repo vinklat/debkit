@@ -2109,10 +2109,13 @@ def test_sync_overwrites_a_held_payload_another_dist_records_alike(tmp_path: Pat
     _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     _write_other_dist(tmp_path / "tgt", "bullseye", {"foo": "3"})
     other_release = (tmp_path / "tgt" / "dists/bullseye/Release").read_bytes()
+    held = tmp_path / "tgt" / "pool/main/f/foo/foo_3_amd64.deb"
+    # neither dist's bytes, and as long, so only a copy gives the asserted ones
+    held.write_bytes(b"old 3")
 
     _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt").sync()
 
-    assert (tmp_path / "tgt" / "pool/main/f/foo/foo_3_amd64.deb").read_bytes() == b"deb 3"
+    assert held.read_bytes() == b"deb 3"
     assert (tmp_path / "tgt" / "dists/bookworm/Release").read_bytes() == (
         tmp_path / "src" / "dists/bookworm/Release"
     ).read_bytes()
@@ -2232,6 +2235,19 @@ def test_sync_refuses_to_overwrite_a_pinned_payload_when_source_records_differ(
 
     assert source.transferred == []
     assert (tgt / path).read_bytes() == _UNRECORDED
+
+
+def test_sync_overwrites_a_pinned_payload_every_source_record_agrees_on(tmp_path: Path) -> None:
+    """An `all` package is listed by every arch index, so several agreeing records are the rule."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_dist_recording(src, "bookworm", _NEWER, amd64=_SERVED, arm64=_SERVED, held=_SERVED)
+    path = _write_dist_recording(
+        tgt, "bullseye", _OLDER, amd64=_SERVED, arm64=_SERVED, held=_UNRECORDED
+    )
+
+    _fs_action(StorageFS(str(src)), tgt, archs=("amd64", "arm64")).sync()
+
+    assert (tgt / path).read_bytes() == _SERVED
 
 
 def test_sync_checks_a_source_record_the_package_diff_does_not_name(tmp_path: Path) -> None:
