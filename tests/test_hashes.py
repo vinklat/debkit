@@ -8,6 +8,7 @@ from txstore import StorageException, StorageTooLargeException, calc_digests
 from debkit.repo.hashes import (
     ChecksumException,
     HexDigests,
+    contradicts_size,
     has_sha,
     largest_recorded_size,
     parse_hash_block,
@@ -147,3 +148,23 @@ def test_refuse_past_recorded_size_lets_a_storage_failure_through() -> None:
     """A transport failure stays retryable; only the cap contradicts the record."""
     with pytest.raises(StorageException, match="down"), refuse_past_recorded_size("p.deb", 7):
         raise StorageException("down")
+
+
+@pytest.mark.parametrize(
+    ("sizes", "contradicted"),
+    [
+        (["5"], False),
+        (["6"], True),
+        (["6", "5"], False),
+        (["6", "7"], True),
+        (["6", "x"], False),
+        ([None], False),
+        ([], False),
+    ],
+    ids=["match", "other", "one-matches", "none-matches", "malformed", "absent", "no-record"],
+)
+def test_contradicts_size_needs_every_record_to_name_another_size(
+    sizes: list[str | None], contradicted: bool
+) -> None:
+    records = [{} if size is None else {"Size": size} for size in sizes]
+    assert contradicts_size(records, 5) is contradicted

@@ -430,9 +430,20 @@ repository's owner, since one of the files may have been changed after signing.
 Checks every existing target package before syncing and fixes corrupted files →
 [CRYPTO.md](../../CRYPTO.md#verification-failures). This reads every package, so it is far more data
 intensive than a plain sync. With `--indices-only` it reports corrupted files and leaves them in
-place. After a `sync --indices-only`, run it once in place of the next plain `sync`: that one does
-not replace a package whose content the source changed under the same file name, and apt refuses the
-old copy → [VALIDATION.md](../../VALIDATION.md#index-selection).
+place.
+
+A plain `sync` already replaces a package whose size differs from the one the source records, with a
+warning, unless you pass `--skip-verify`; when it keeps the package or fails instead →
+[VALIDATION.md](../../VALIDATION.md#index-selection). If it fails because a package the mirror holds
+is larger than its recorded size, the source records a wrong size. apt refuses that package from the
+source too, so tell the repository's owner. Until the record is corrected, one
+`sync --verify-existing` lets later syncs pass only if the mirror already holds the source's file
+and its indices list it; with an older file or older indices, it keeps failing.
+
+A plain `sync` can miss other content of the same size. So after a `sync --indices-only`, which
+leaves old copies of packages the source changed under the same file name, run
+`sync --verify-existing` once in place of the next plain `sync`: apt refuses the old copies →
+[VALIDATION.md](../../VALIDATION.md#index-selection).
 
 ```bash
 debkit sync --verify-existing

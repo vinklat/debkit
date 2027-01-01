@@ -354,6 +354,9 @@ def test_build_sync_lists_existing_target_pkg_with_matching_digest_is_skipped() 
         verify_digests=True,
     )
 
+    # the terminated sync that recorded the digests wrote the source's bytes
+    _mock_storage(tgt).list_sizes.return_value["p1.deb"] = 2
+
     copy_list, _, _ = src.build_sync_lists(tgt)
 
     assert "p1.deb" not in copy_list
@@ -362,8 +365,8 @@ def test_build_sync_lists_existing_target_pkg_with_matching_digest_is_skipped() 
 def test_build_sync_lists_existing_target_pkg_with_bad_digest_is_kept_and_warns(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    src_pkg = make_package("p1.deb", size=2, SHA256="hash-new")
-    tgt_pkg = make_package("p1.deb", size=1, SHA256="hash-old")
+    src_pkg = make_package("p1.deb", SHA256="hash-new")
+    tgt_pkg = make_package("p1.deb", SHA256="hash-old")
     src, tgt = _two_repos(
         src_components={"main": {"amd64": [src_pkg]}},
         tgt_components={"main": {"amd64": [tgt_pkg]}},
@@ -396,6 +399,118 @@ def test_build_sync_lists_existing_target_pkg_dropped_without_metadata_when_veri
 
     assert "p1.deb" not in copy_list
     _mock_storage(tgt).get_metadata.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("size", "verify_digests", "indices_only", "copied"),
+    [
+        ("2", True, False, True),
+        ("1", True, False, False),
+        ("", True, False, False),
+        ("2", False, False, False),
+        ("2", True, True, False),
+    ],
+    ids=["other-size", "same-size", "no-usable-size", "skip-verify", "indices-only"],
+)
+def test_build_sync_lists_copies_a_held_payload_of_another_size(
+    size: str, verify_digests: bool, indices_only: bool, copied: bool
+) -> None:
+    """Digest metadata that does not record the held size excuses nothing, and no index is copied
+    for it (#52)."""
+    pkg = make_package("p1.deb", size=size, SHA256="same")
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [pkg]}},
+        tgt_components={"main": {"amd64": [pkg]}},
+        tgt_list=["p1.deb", *INDICES],
+        tgt_metadata={"SHA256": "same"},
+        same_hash=True,
+        verify_digests=verify_digests,
+    )
+
+    plan = src.build_sync_lists(tgt, indices_only=indices_only)
+
+    assert ("p1.deb" in plan.copy) is copied
+    if not indices_only:
+        assert set(plan.copy) <= {"p1.deb"}
+    assert plan.delete == []
+
+
+def test_build_sync_lists_keeps_a_held_payload_whose_size_one_source_index_records() -> None:
+    """Any record may verify a payload, so one matching size is enough."""
+    components = {
+        "main": {
+            "amd64": [make_package("p1.deb", size=2, SHA256="other")],
+            "arm64": [make_package("p1.deb", size=1, SHA256="same")],
+        }
+    }
+    src, tgt = _two_repos(
+        src_components=components,
+        tgt_components=components,
+        tgt_list=["p1.deb", *INDICES],
+        same_hash=True,
+    )
+
+    assert src.build_sync_lists(tgt).is_empty()
+
+
+def test_build_sync_lists_looks_up_no_held_payload_of_its_stanza_size(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The lookup asks every index, so a settled mirror must not cost one per payload."""
+    components = {
+        "main": {
+            arch: [make_package(f"{arch}{n}.deb", SHA256="same") for n in range(3)]
+            for arch in ("amd64", "arm64")
+        }
+    }
+    src, tgt = _two_repos(
+        src_components=components,
+        tgt_components=components,
+        tgt_list=[*(f"{arch}{n}.deb" for arch in ("amd64", "arm64") for n in range(3)), *INDICES],
+        same_hash=True,
+    )
+    lookup = MagicMock(return_value=False)
+    monkeypatch.setattr(src, "size_contradicted", lookup)
+
+    assert src.build_sync_lists(tgt).is_empty()
+
+    lookup.assert_not_called()
+
+
+def test_build_sync_lists_warns_once_about_a_changed_payload_of_another_size(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": [make_package("p1.deb", size=2, SHA256="new")]}},
+        tgt_components={"main": {"amd64": [make_package("p1.deb", SHA256="old")]}},
+        tgt_list=["p1.deb", *INDICES],
+        tgt_metadata={"SHA256": "old"},
+    )
+
+    with caplog.at_level(logging.WARNING):
+        assert "p1.deb" in src.build_sync_lists(tgt).copy
+
+    assert [line for line in caplog.messages if "in target repo" in line] == [
+        "'p1.deb' has another size in target repo."
+    ]
+
+
+def test_build_sync_lists_warns_about_every_payload_of_another_size(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    pkgs = [make_package(f"p{n:02}.deb", size=2, SHA256="same") for n in range(LINES_MAX + 3)]
+    src, tgt = _two_repos(
+        src_components={"main": {"amd64": pkgs}},
+        tgt_components={"main": {"amd64": pkgs}},
+        tgt_list=[*map(str, pkgs), *INDICES],
+        same_hash=True,
+    )
+
+    with caplog.at_level(logging.WARNING):
+        assert src.build_sync_lists(tgt).copy == [str(pkg) for pkg in pkgs]
+
+    # never capped: each line is the only record of why its payload is copied again
+    assert sum("has another size" in line for line in caplog.messages) == len(pkgs)
 
 
 def test_build_sync_lists_non_listable_target_skips_repair_and_index_deletion() -> None:
@@ -2030,10 +2145,11 @@ def test_build_sync_lists_keeps_source_payloads_already_on_the_target() -> None:
         src_archs=["amd64", "source"],
         same_hash=True,
     )
+    _mock_storage(tgt).list_sizes.return_value |= {
+        str(pkg): int(pkg.fields["Size"]) for pkg in sources
+    }
 
-    _, delete_list, _ = src.build_sync_lists(tgt)
-
-    assert delete_list == []
+    assert src.build_sync_lists(tgt).is_empty()
 
 
 def test_build_sync_lists_drops_contents_source_when_the_release_omits_source() -> None:

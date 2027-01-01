@@ -804,6 +804,27 @@ def test_sync_reads_no_held_package_whose_flat_release_records_agree(
     assert foo not in asked
 
 
+@pytest.mark.parametrize(
+    ("held", "copied"), [("10", False), ("1", True)], ids=["release-size", "stanza-size"]
+)
+def test_sync_takes_a_held_package_size_from_the_flat_release_listing_it(
+    tmp_path: Path, held: str, copied: bool
+) -> None:
+    """The root `Release` entry alone may verify the package, so its stanza's `Size` neither
+    forces nor excuses a copy (#52)."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    foo = "foo_1_amd64.deb"
+    # the stanza of `write_flat` records the bytes of version 1, of another size
+    for base in (src, tgt):
+        write_flat(base, date=_NEWER, indices={foo: payload_bytes("10")})
+    (tgt / foo).write_bytes(payload_bytes(held))
+
+    assert _sync_copies(_flat_fs_action(src, tgt, "/")) == ([foo] if copied else [])
+
+    assert (tgt / foo).read_bytes() == payload_bytes("10")
+    assert _sync_copies(_flat_fs_action(src, tgt, "/")) == []
+
+
 @pytest.mark.parametrize("separator", [b"\n\n\n", b"\r\n\r\n"], ids=["blank-run", "crlf-blank"])
 def test_sync_keeps_the_target_when_a_blank_line_hid_the_source_architectures(
     tmp_path: Path, separator: bytes
@@ -1493,10 +1514,12 @@ def test_sync_updates_a_held_package_whose_root_release_digest_changed(tmp_path:
     _write_release_listed_package(src, "main/pool", date=_OLDER)
     _fs_action(StorageFS(str(src)), tgt).sync()
 
-    path = _write_release_listed_package(src, "main/pool", listed=b"new", served=b"new")
+    # as long as the held bytes, whose size would tell too
+    new = payload_bytes("2")
+    path = _write_release_listed_package(src, "main/pool", listed=new, served=new)
     _fs_action(StorageFS(str(src)), tgt).sync()
 
-    assert (tgt / path).read_bytes() == b"new"
+    assert (tgt / path).read_bytes() == new
     assert _check_action(StorageFS(str(tgt))).check() is True
 
 
@@ -1797,14 +1820,23 @@ def test_sync_with_indices_only_deletes_dropped_indices_and_no_payload(
     assert "Shared root" not in caplog.text
 
 
-@pytest.mark.parametrize("indices_only", [False, True], ids=["full", "indices-only"])
+@pytest.mark.parametrize(
+    ("indices_only", "old", "after_plain"),
+    [
+        (False, b"old one", b"rebuilt"),
+        (True, b"old one", b"old one"),
+        (True, b"old build", b"rebuilt"),
+    ],
+    ids=["full", "indices-only-same-size", "indices-only-other-size"],
+)
 def test_sync_leaves_a_payload_whose_replacement_an_indices_only_sync_skipped(
-    tmp_path: Path, indices_only: bool
+    tmp_path: Path, indices_only: bool, old: bytes, after_plain: bytes
 ) -> None:
-    """The indices then record the new digests, so only `--verify-existing` finds the old bytes."""
+    """The indices then record the new digests, so a plain sync finds the old bytes only by their
+    size, and `--verify-existing` alone finds those of the same size."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     path = f"{_PREFIX}/{_OWN_TREE_DEB}"
-    for base, date, data in ((tgt, _OLDER, b"old build"), (src, _NEWER, b"rebuilt")):
+    for base, date, data in ((tgt, _OLDER, old), (src, _NEWER, b"rebuilt")):
         index_key, stanza = _packages_naming(path, data)
         index = gzip.compress(stanza, mtime=0)
         write_dist(base, date=date, detached_signature=True, indices={index_key: index})
@@ -1814,8 +1846,10 @@ def test_sync_leaves_a_payload_whose_replacement_an_indices_only_sync_skipped(
     verifying.verify_existing = True
 
     first.sync()
+    assert (tgt / path).read_bytes() == (old if indices_only else b"rebuilt")
+
     plain.sync()
-    assert (tgt / path).read_bytes() == (b"old build" if indices_only else b"rebuilt")
+    assert (tgt / path).read_bytes() == after_plain
 
     verifying.sync()
     assert (tgt / path).read_bytes() == b"rebuilt"
@@ -1879,7 +1913,8 @@ def test_sync_refuses_to_overwrite_a_payload_another_dist_pins(
     _write_tree(tmp_path / "src", "Thu, 01 Oct 2026 00:00:00 UTC", "3")
     _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     with monkeypatch.context() as m:
-        m.setattr(trees, "payload_bytes", lambda version: f"local rebuild {version}".encode())
+        # as long as the source's bytes, so the size does not tell them apart
+        m.setattr(trees, "payload_bytes", lambda version: f"own {version}".encode())
         _write_other_dist(tmp_path / "tgt", "bullseye", {"foo": "3"})
     damage(tmp_path / "tgt")
     pinned = tmp_path / "tgt" / "pool/main/f/foo/foo_3_amd64.deb"
@@ -1891,9 +1926,181 @@ def test_sync_refuses_to_overwrite_a_payload_another_dist_pins(
         _fs_action(source, tmp_path / "tgt").sync()
 
     assert source.transferred == []
-    assert pinned.read_bytes() == b"local rebuild 3"
+    assert pinned.read_bytes() == b"own 3"
     assert own_release.read_bytes() == release_before
     assert (tmp_path / "tgt" / "pool/main/f/foo/foo_2_amd64.deb").exists()
+
+
+def test_sync_replaces_a_held_payload_whose_size_contradicts_the_indices(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Regression (#52): current indices left the package diff empty, so every sync kept the old
+    payload under the same `Filename` and exited 0, while apt refused it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    for base in (src, tgt):
+        _write_tree(base, _NEWER, "3")
+    path = payload_path("foo", "3")
+    (tgt / path).write_bytes(b"an older build")
+    repairing, settled = (_RecordingFS(str(src)) for _ in range(2))
+
+    with caplog.at_level(logging.WARNING):
+        _fs_action(repairing, tgt).sync()
+
+    assert repairing.transferred == [path]
+    assert (tgt / path).read_bytes() == trees.payload_bytes("3")
+    assert f"'{path}' has another size in target repo." in caplog.messages
+
+    _fs_action(settled, tgt).sync()
+    assert settled.transferred == []
+
+
+@pytest.mark.parametrize(
+    ("damage", "cause"),
+    [(lambda base: None, "records other bytes"), (_corrupt_index, "did not load")],
+    ids=["pins-other-bytes", "does-not-load"],
+)
+def test_sync_refuses_to_replace_a_payload_of_another_size_another_dist_pins(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    damage: Callable[[Path], None],
+    cause: str,
+) -> None:
+    """The own indices are current, so only the size (#52) puts the payload in the plan."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    for base in (src, tgt):
+        _write_tree(base, _NEWER, "3")
+    with monkeypatch.context() as m:
+        m.setattr(trees, "payload_bytes", lambda version: f"local rebuild {version}".encode())
+        _write_other_dist(tgt, "bullseye", {"foo": "3"})
+    damage(tgt)
+    source = _RecordingFS(str(src))
+
+    with pytest.raises(RepoSyncException, match=cause):
+        _fs_action(source, tgt).sync()
+
+    assert source.transferred == []
+    assert (tgt / payload_path("foo", "3")).read_bytes() == b"local rebuild 3"
+
+
+def _write_tree_of_wrong_size(base: Path, size: int) -> str:
+    """Write `foo` 3 with `size` as its recorded `Size`, and return its payload path."""
+    path, data = payload_path("foo", "3"), payload_bytes("3")
+    key, stanza = _packages_naming(path, data)
+    stanza = stanza.replace(f"Size: {len(data)}\n".encode(), f"Size: {size}\n".encode())
+    index = gzip.compress(stanza, mtime=0)
+    write_dist(
+        base, packages={"foo": "3"}, date=_NEWER, detached_signature=True, indices={key: index}
+    )
+    return path
+
+
+@pytest.mark.parametrize("off_by", [1, -1], ids=["overstated", "understated"])
+def test_sync_keeps_a_mirrored_payload_whose_source_size_turns_wrong(
+    tmp_path: Path, off_by: int
+) -> None:
+    """The digests recorded with the held size prove the bytes, so a wrong `Size` at the source
+    neither fails the run nor copies them again -> VALIDATION.md#index-selection."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_tree(src, _OLDER, "3")
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    path = _write_tree_of_wrong_size(src, len(payload_bytes("3")) + off_by)
+
+    assert path not in _sync_copies(_fs_action(StorageFS(str(src)), tgt))
+
+    assert _sync_copies(_fs_action(StorageFS(str(src)), tgt)) == []
+    assert (tgt / path).read_bytes() == payload_bytes("3")
+
+
+def test_sync_copies_a_held_payload_of_an_overstated_size_once(tmp_path: Path) -> None:
+    """Nothing proves the held bytes until the copy records its digests and size."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    for base in (src, tgt):
+        path = _write_tree_of_wrong_size(base, len(payload_bytes("3")) + 1)
+
+    assert _sync_copies(_fs_action(StorageFS(str(src)), tgt)) == [path]
+    assert _sync_copies(_fs_action(StorageFS(str(src)), tgt)) == []
+
+
+def test_sync_replaces_a_mirrored_payload_rewritten_in_place(tmp_path: Path) -> None:
+    """The rewrite keeps the metadata, whose digests are still the source's; its size tells."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_tree(src, _NEWER, "3")
+    _fs_action(StorageFS(str(src)), tgt).sync()
+    path = payload_path("foo", "3")
+    (tgt / path).write_bytes(b"truncated or grown")
+
+    assert _sync_copies(_fs_action(StorageFS(str(src)), tgt)) == [path]
+    assert (tgt / path).read_bytes() == payload_bytes("3")
+
+
+def test_sync_refuses_a_held_payload_of_an_understated_size(tmp_path: Path) -> None:
+    """Current indices beside the source's own file no longer hide the wrong `Size` (#52); the
+    refused copy leaves the held file -> VALIDATION.md#object-sizes. Reading the file back once
+    records the digests that prove it."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    size = len(payload_bytes("3")) - 1
+    for base in (src, tgt):
+        path = _write_tree_of_wrong_size(base, size)
+
+    with pytest.raises(ChecksumException, match=f"larger than the {size} bytes recorded"):
+        _fs_action(StorageFS(str(src)), tgt).sync()
+
+    assert (tgt / path).read_bytes() == payload_bytes("3")
+
+    verifying = _fs_action(StorageFS(str(src)), tgt)
+    verifying.verify_existing = True
+    verifying.sync()
+    assert _sync_copies(_fs_action(StorageFS(str(src)), tgt)) == []
+
+
+def test_sync_verify_existing_cannot_settle_an_older_payload_of_an_understated_size(
+    tmp_path: Path,
+) -> None:
+    """The older bytes fail verification, and the source's own exceed the recorded `Size`."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    for base in (src, tgt):
+        path = _write_tree_of_wrong_size(base, len(payload_bytes("3")) - 1)
+    (tgt / path).write_bytes(b"an older build")
+    action = _fs_action(StorageFS(str(src)), tgt)
+    action.verify_existing = True
+
+    with pytest.raises(ChecksumException, match="bytes recorded"):
+        action.sync()
+
+    assert (tgt / path).read_bytes() == b"an older build"
+
+
+@pytest.mark.parametrize("mode", ["indices-only", "skip-verify"])
+def test_sync_reads_no_size_it_does_not_compare(tmp_path: Path, mode: str) -> None:
+    """A link whose target is too long for the filesystem lists, but has no readable size."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    for base in (src, tgt):
+        _write_tree(base, _NEWER, "3")
+    (tgt / "notes").symlink_to("a" * 300)
+    action = _fs_action(StorageFS(str(src)), tgt)
+    action.indices_only = mode == "indices-only"
+    action.source_repo.params.verify_digests = mode != "skip-verify"
+
+    assert payload_path("foo", "3") not in _sync_copies(action)
+
+
+def test_sync_refuses_a_payload_linked_out_of_the_root(tmp_path: Path) -> None:
+    """Such a link is listed with size 0, and storage refuses to read its metadata
+    -> VALIDATION.md#index-selection."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    for base in (src, tgt):
+        _write_tree(base, _NEWER, "3")
+    held, outside = tgt / payload_path("foo", "3"), tmp_path / "outside.deb"
+    held.rename(outside)
+    held.symlink_to(outside)
+    source = _RecordingFS(str(src))
+
+    with pytest.raises(StorageException):
+        _fs_action(source, tgt).sync()
+
+    assert source.transferred == []
+    assert held.is_symlink()
+    assert outside.read_bytes() == payload_bytes("3")
 
 
 def test_sync_overwrites_a_held_payload_another_dist_records_alike(tmp_path: Path) -> None:
@@ -1934,6 +2141,27 @@ def test_sync_keeps_a_held_payload_already_holding_the_source_bytes(tmp_path: Pa
     assert (tmp_path / "tgt" / "dists/bookworm/Release").read_bytes() == (
         tmp_path / "src" / "dists/bookworm/Release"
     ).read_bytes()
+
+
+@pytest.mark.parametrize("off_by", [1, -1], ids=["overstated", "understated"])
+def test_sync_keeps_a_held_payload_of_a_wrong_size_already_holding_the_source_bytes(
+    tmp_path: Path, off_by: int
+) -> None:
+    """The overwrite a neighbour dist blocks is settled by the held bytes, whatever `Size` the
+    source records -> VALIDATION.md#index-selection."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    for base in (src, tgt):
+        path = _write_tree_of_wrong_size(base, len(payload_bytes("3")) + off_by)
+    _write_other_dist(tgt, "bullseye", {"bar": "1"})
+    _corrupt_index(tgt)
+    source = _RecordingFS(str(src))
+
+    _fs_action(source, tgt).sync()
+
+    assert source.transferred == []
+    assert (tgt / path).read_bytes() == payload_bytes("3")
+    metadata = StorageFS(str(tgt)).get_metadata(path)
+    assert metadata["SHA256"] == hashlib.sha256(payload_bytes("3")).hexdigest()
 
 
 class _RecordingFS(StorageFS):
@@ -2812,7 +3040,8 @@ def test_sync_verify_existing_replaces_a_corrupt_payload_in_one_transaction(
     _write_tree(tmp_path / "src", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     _write_tree(tmp_path / "tgt", "Tue, 01 Sep 2026 00:00:00 UTC", "2")
     deb = tmp_path / "tgt" / "pool/main/f/foo/foo_2_amd64.deb"
-    deb.write_bytes(b"corrupt")
+    # as long as the package, so a plain sync would not replace it by size
+    deb.write_bytes(b"wrong")
     action = _fs_action(StorageFS(str(tmp_path / "src")), tmp_path / "tgt")
     action.verify_existing = True
 

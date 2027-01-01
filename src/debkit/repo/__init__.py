@@ -14,7 +14,7 @@ from txstore import StorageException, compare_digests, is_unsafe_path
 
 from debkit._escape import quote_brief
 from debkit.repo.component import Component, IndexLoad
-from debkit.repo.hashes import largest_recorded_size, parse_size
+from debkit.repo.hashes import contradicts_size, largest_recorded_size, parse_size
 from debkit.repo.index_selection import ComponentNames, IndexSelection
 from debkit.repo.log_cap import CappedLines
 from debkit.repo.package import PackageException
@@ -418,8 +418,8 @@ class Repo:
     def _records(self, filename: str) -> list[dict[str, str]]:
         """Collect the records a file is checked against, each with its digests and `Size`.
 
-        `verify_checksum` and `max_recorded_size` both read them, so a transfer capped by the
-        records is refused only when none of them could verify it.
+        `verify_checksum`, `max_recorded_size`, and `size_contradicted` read them, so a transfer
+        capped by the records is refused only when none of them could verify it.
 
         Args:
             filename: The name of the file.
@@ -488,6 +488,19 @@ class Repo:
             well-formed size -> [VALIDATION.md](VALIDATION.md#object-sizes).
         """
         return largest_recorded_size(self._records(filename))
+
+    def size_contradicted(self, filename: str, size: int) -> bool:
+        """Report whether a file of `size` bytes can match no record `verify_checksum` checks.
+
+        Args:
+            filename: The name of the file.
+            size: Its size in bytes.
+
+        Returns:
+            True when every record of the file names another size; False when no record lists it or
+            one lists no well-formed size.
+        """
+        return contradicts_size(self._records(filename), size)
 
     def _get_indices(self) -> dict[str, IndexTarget]:
         """Get every repository index file to mirror, with its expected digests.

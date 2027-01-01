@@ -267,11 +267,26 @@ def test_held_paths_is_none_only_when_the_storage_cannot_list(
     assert RepoRW(storage, make_params()).held_paths() == expected
 
 
-def test_held_paths_propagates_a_programming_not_implemented_error() -> None:
+@pytest.mark.parametrize(
+    ("list_raises", "expected"),
+    [(None, {"pool/a.deb": 7}), (StorageNotSupportedException("list_sizes"), None)],
+    ids=["listed", "unlistable"],
+)
+def test_held_sizes_is_none_only_when_the_storage_cannot_list(
+    list_raises: BaseException | None, expected: dict[str, int] | None
+) -> None:
+    storage = make_storage_mock(sizes={"pool/a.deb": 7}, list_raises=list_raises)
+    assert RepoRW(storage, make_params()).held_sizes() == expected
+
+
+@pytest.mark.parametrize("listing", [RepoRW.held_paths, RepoRW.held_sizes])
+def test_held_listing_propagates_a_programming_not_implemented_error(
+    listing: Callable[[RepoRW], object],
+) -> None:
     """Only txstore's capability stub means "cannot list"; a bare one is a bug, not a listing."""
     storage = make_storage_mock(list_raises=NotImplementedError())
     with pytest.raises(NotImplementedError):
-        RepoRW(storage, make_params()).held_paths()
+        listing(RepoRW(storage, make_params()))
 
 
 def test_remove_pkg_propagates_a_delete_failure() -> None:
@@ -1725,6 +1740,27 @@ def test_metadata_agrees_reads_only_the_stored_metadata(
     storage.get_metadata.assert_called_once_with(_FOO)
     storage.get.assert_not_called()
     storage.get_stream.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [
+        ({"SHA256": "aa", "Size": "5"}, True),
+        ({"sha256": "aa", "size": "5"}, True),
+        ({"SHA256": "aa", "Size": "4"}, False),
+        ({"SHA256": "aa"}, False),
+        ({"SHA256": "bb", "Size": "5"}, False),
+    ],
+    ids=["match", "s3-lowercase", "other-size", "no-size", "other-digest"],
+)
+def test_metadata_agrees_requires_the_recorded_size_when_given_one(
+    stored: dict[str, str], expected: bool
+) -> None:
+    storage = make_storage_mock()
+    storage.get_metadata.return_value = stored
+    repo = RepoRW(storage, make_params())
+
+    assert repo.metadata_agrees(_FOO, {"SHA256": "aa"}, size=5) is expected
 
 
 def test_record_digests_writes_them_as_object_metadata() -> None:

@@ -7,9 +7,9 @@ participant "Storage\n(source)" as SStor
 participant "Storage\n(target)" as TStor
 
 ActionSync -> Src: build_sync_lists(target, indices_only)
-Src -> Tgt: held_paths()
-Tgt -> TStor: list()
-Tgt --> Src: existing objects, or None\n[StorageNotSupportedException on http]
+Src -> Tgt: held_sizes(), or held_paths() with\n--indices-only or digests unchecked
+Tgt -> TStor: list_sizes(), or list()
+Tgt --> Src: existing objects, with their sizes from held_sizes(), or None\n[StorageNotSupportedException on http]
 
 Src -> Src: _get_indices()
 Src -> Src: _select()\n(select_from_release, then log drops once per repository)
@@ -30,7 +30,7 @@ opt a held unselected index not dropped yet, which the source's Release lists wi
   Tgt -> TStor: exists(path), get_digests(path)
 end
 
-Src -> Src: _plan_payloads: copy the payloads the package diff or, with\ndigests checked, a root Release changes, repair missing ones,\ndelete those the diff drops (skipped with --indices-only)
+Src -> Src: _plan_payloads: copy the payloads the package diff or, with\ndigests checked, a root Release changes, repair missing ones\nand, with digests checked, held ones of another size,\ndelete those the diff drops (skipped with --indices-only)
 Src -> Tgt: shared_root(listing): load every other dists/<dist>/ unverified
 note right: a payload removal keeps what another dist claims;\none that does not load limits deletion to the own dists/<dist>/;\na payload another dist pins is overwritten only with the bytes it holds
 

@@ -19,7 +19,7 @@ from txstore import (
 
 from debkit._escape import brief_error, quote_brief
 from debkit.repo import IndexTarget, Repo
-from debkit.repo.hashes import ChecksumException, has_sha, refuse_past_recorded_size
+from debkit.repo.hashes import ChecksumException, has_sha, parse_size, refuse_past_recorded_size
 from debkit.repo.log_cap import CappedLines, named_first
 from debkit.repo.packages import plain_form
 from debkit.repo.probe import is_refusal
@@ -145,9 +145,17 @@ class RepoSync(Repo):
             The paths to copy, the paths to delete, and the copied index paths no load or parse
             proved the source publishes.
         """
-        listed = target_repo.held_paths()
+        # only a full pass that checks digests compares sizes; reading them costs a `stat` per file
+        # on `fs://`, and fails on a file `held_paths` merely lists
+        listed: Collection[str] | None
+        held_sizes: dict[str, int] = {}
+        if self.params.verify_digests and not indices_only:
+            listed = target_repo.held_sizes()
+            held_sizes = listed or {}
+        else:
+            listed = target_repo.held_paths()
         can_list = listed is not None
-        existing_files = listed if listed is not None else set()
+        existing_files = set(listed or ())
 
         indices = self._get_indices()
         # an unlisted target proves nothing held, so its empty listing drops none; planned before
@@ -169,6 +177,7 @@ class RepoSync(Repo):
                 diff,
                 target_repo,
                 existing_files,
+                held_sizes,
                 # a selected index the load did not parse, as a `binary-all` apt ignores, may be
                 # replaced
                 dropped_indices | indices.keys(),
@@ -336,6 +345,7 @@ class RepoSync(Repo):
         diff: RepoDiff,
         target_repo: RepoRW,
         existing_files: set[str],
+        held_sizes: dict[str, int],
         settled_indices: set[str],
         *,
         can_list: bool,
@@ -346,6 +356,7 @@ class RepoSync(Repo):
             diff: This repo against the target.
             target_repo: The target repo to sync with.
             existing_files: Paths the target listing returned.
+            held_sizes: Those paths -> their sizes; empty with digest verification off.
             settled_indices: Index paths the sync selects or deletes.
             can_list: Whether `existing_files` is a real listing of the target.
 
@@ -358,10 +369,13 @@ class RepoSync(Repo):
         listed = self._listed_payloads(self.release, all_pkg_files)
         # once the source's Release drops an entry, the stanza decides verification again
         delisted = self._listed_payloads(target_repo.release, all_pkg_files).keys() - listed.keys()
-        delisted_pkgs = (
-            [pkg for pkg in self.get_packages() if str(pkg) in delisted] if delisted else []
+        resized = self._resized_payloads(all_pkg_files, held_sizes)
+        # payloads the diff need not name, whose source digests the plan reads too
+        undiffed = delisted | resized.keys()
+        undiffed_pkgs = (
+            [pkg for pkg in self.get_packages() if str(pkg) in undiffed] if undiffed else []
         )
-        source_digests = self._source_digests(diff.get_pkgs_to_copy() + delisted_pkgs) | listed
+        source_digests = self._source_digests(diff.get_pkgs_to_copy() + undiffed_pkgs) | listed
         copy_pkg_files = diff.get_filenames_to_copy() & all_pkg_files
         # its stanza can stay the same while either Release records other bytes
         copy_pkg_files |= {
@@ -369,6 +383,7 @@ class RepoSync(Repo):
             for path in listed.keys() | delisted
             if not target_repo.release_agrees(path, source_digests[path])
         }
+        copy_pkg_files |= resized.keys()
         # a vanished stanza naming an index must not delete what the index set keeps, and a
         # payload dropped from one arch index stays while another source index lists it
         # -> [VALIDATION.md](VALIDATION.md#index-selection)
@@ -379,9 +394,9 @@ class RepoSync(Repo):
         # missing packages a previous failed sync left; an unlisted target proves none
         repair_files = all_pkg_files - copy_pkg_files - existing_files if can_list else set()
         copy_pkg_files = self._reduce_copies(
-            source_digests, copy_pkg_files, target_repo, existing_files
+            source_digests, copy_pkg_files, target_repo, existing_files, resized
         )
-        # what a copy overwrites: a held payload whose stored digests disagree
+        # what a copy overwrites: a held payload whose stored digests or size disagree
         replaced = {path: source_digests[path] for path in copy_pkg_files & existing_files}
         # another dist sharing the root keeps its tree and the payloads it lists, and the bytes
         # its indices pin; reading those claims loads every other dist, so only a pass that
@@ -404,6 +419,32 @@ class RepoSync(Repo):
         logger.info("   to repair: %d objects (corrupted or missing)", len(repair_files))
 
         return sorted(copy_pkg_files | repair_files), sorted(remove_pkg_files)
+
+    def _resized_payloads(self, payloads: set[str], held_sizes: dict[str, int]) -> dict[str, int]:
+        """Collect the held payloads of a size the source does not record.
+
+        No package diff names one when the target's indices are current already, as when another
+        tool wrote the payload -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Args:
+            payloads: Every payload path of this repo.
+            held_sizes: Paths the target listing returned -> their sizes.
+
+        Returns:
+            The held payloads every record of this repo gives another size -> their held sizes.
+        """
+        # one record of the held size clears a payload, so only one whose first stanza names
+        # another, or whose record is the root Release's, is looked up in every index
+        suspects = self._listed_payloads(self.release, payloads).keys() | {
+            path
+            for package in self.get_packages()
+            if parse_size(package.fields.get("Size", "")) != held_sizes.get(path := str(package))
+        }
+        return {
+            path: held_sizes[path]
+            for path in suspects & payloads & held_sizes.keys()
+            if self.size_contradicted(path, held_sizes[path])
+        }
 
     @staticmethod
     def _listed_payloads(release: Release, payloads: set[str]) -> dict[str, dict[str, str]]:
@@ -428,8 +469,8 @@ class RepoSync(Repo):
         """Map each payload a sync may copy to the digests its source stanzas record.
 
         Args:
-            packages: Packages the diff copies, one per index naming them, then those only the
-                target's Release lists.
+            packages: Packages the diff copies, one per index naming them, then one for each
+                payload only the target's Release lists or whose held size the source contradicts.
 
         Returns:
             Payload path -> the digests of its first-seen package; differing digests from
@@ -458,6 +499,7 @@ class RepoSync(Repo):
         copy_files: set[str],
         target_repo: RepoRW,
         existing_files: set[str],
+        resized: dict[str, int],
     ) -> set[str]:
         """Drop the payloads the target already holds unchanged, as a terminated sync leaves them.
 
@@ -466,6 +508,8 @@ class RepoSync(Repo):
             copy_files: Payload paths to copy.
             target_repo: The target repo to sync with.
             existing_files: Paths the target listing returned.
+            resized: Held payloads of a size the source does not record -> that size, which their
+                stored metadata must record too: bytes rewritten in place keep the old metadata.
 
         Returns:
             `copy_files` without the payloads the target already holds.
@@ -475,8 +519,12 @@ class RepoSync(Repo):
             return copy_files - held
         ret = set(copy_files)
         for path in sorted(held):
-            if target_repo.metadata_agrees(path, source_digests[path]):
+            if target_repo.metadata_agrees(path, source_digests[path], size=resized.get(path)):
+                # of another size too, when the source records a wrong one for these bytes
                 ret.discard(path)
+            elif path in resized:
+                # another dist may still refuse the copy, so the line promises none
+                logger.warning("%s has another size in target repo.", quote_brief(path))
             else:
                 logger.warning(
                     "%s have not valid checksums in target repo. It will be copied again.",
