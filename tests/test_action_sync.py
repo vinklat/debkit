@@ -2197,7 +2197,9 @@ def _write_dist_recording(
         indices[key.replace("amd64", arch)] = gzip.compress(stanza, mtime=0)
     write_dist(base, dist, {"foo": "3"}, date=date, detached_signature=True, indices=indices)
     release = base / f"dists/{dist}/Release"
-    release.write_bytes(release.read_bytes().replace(b"s: amd64\n", b"s: amd64 arm64\n", 1))
+    release.write_bytes(
+        release.read_bytes().replace(b"Architectures: amd64\n", b"Architectures: amd64 arm64\n")
+    )
     (base / path).write_bytes(held)
     return path
 
