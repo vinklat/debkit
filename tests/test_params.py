@@ -314,6 +314,7 @@ def test_is_package_file_refuses_any_other_name(path: str) -> None:
         ("Sources.lz4", True),
         ("Components-amd64.yml", True),
         ("icons-64x64.tar", True),
+        ("Release", False),
         ("Packages.gpg", False),
         ("Packages.old", False),
         ("Packages.gz.asc", False),
@@ -518,3 +519,43 @@ def test_pool_path_follows_the_debian_source_pool_layout(
 )
 def test_remove_prefix_from_path_strips_only_the_prefix_directory(path: str, expected: str) -> None:
     assert remove_prefix_from_path(path, "dists/bookworm") == expected
+
+
+@pytest.mark.parametrize(
+    ("dist", "is_flat", "expected"),
+    [
+        ("bookworm", False, {"dists/bookworm/main/x", "pool/old.deb"}),
+        ("stable", True, {"stable/notes.txt", "stable/sub/old.deb"}),
+        ("/", True, {"old.deb", "Packages.zst"}),
+        ("foo-bar", True, {"old.deb", "Packages.zst"}),
+    ],
+    ids=["componented", "flat", "rootless", "flat-dist-naming-no-directory"],
+)
+def test_in_purge_scope_keeps_to_the_directories_of_the_layout(
+    dist: str, is_flat: bool, expected: set[str]
+) -> None:
+    held = {
+        "dists/bookworm/main/x",
+        "dists/bookworm2/Release",
+        "pool/old.deb",
+        "pool2/old.deb",
+        "stable/notes.txt",
+        "stable/sub/old.deb",
+        "stable2/Release",
+        "debs/old.deb",
+        "old.deb",
+        "old_1.dsc",
+        "old_1.tar.gz",
+        "backup.tar.gz",
+        "icons-foo_1.tar.gz",
+        "Packages.zst",
+        "archive.key",
+        "InRelease",
+        "Release.gpg",
+        "foo_1_amd64.changes",
+        "foo_1_amd64.buildinfo",
+    }
+    params = RepoParams(dist=dist)
+    params.is_flat = is_flat
+
+    assert {path for path in held if params.in_purge_scope(path)} == expected

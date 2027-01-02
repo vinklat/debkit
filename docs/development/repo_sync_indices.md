@@ -5,6 +5,7 @@ and a `check` expects, and why that set is now read from the signed root `Releas
 rebuilt by name. Rules are owned by [CONFIG.md](../../CONFIG.md#sync) (flags),
 [VALIDATION.md](../../VALIDATION.md#repository-index-paths) (index paths),
 [VALIDATION.md](../../VALIDATION.md#index-selection) (selection and skip rules),
+[VALIDATION.md](../../VALIDATION.md#purge-scope) (which unclaimed files a `check` may delete),
 [VALIDATION.md](../../VALIDATION.md#architectures) (which architectures load, `binary-all`
 included), [VALIDATION.md](../../VALIDATION.md#index-loading) (which listed files load),
 [VALIDATION.md](../../VALIDATION.md#field-names) (index field names),
@@ -28,6 +29,7 @@ names, own-tree payloads kept), [STYLE.md](../../STYLE.md#logging) (capped warni
 | Source payloads | `repo/sources.py` | `Sources` expands each stanza into one package per payload file |
 | Payload paths | `repo/__init__.py`, `repo/params.py` | `Repo.only_payloads()` filters binary and source stanza paths → [VALIDATION.md](../../VALIDATION.md#index-selection), with `is_package_file()` for the name → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Index keys | `repo/params.py`, `repo/__init__.py`, `repo/release.py` | `RepoParams.is_index_key()` reports whether a listed key can be an index of the layout; `Repo._get_indices()`, `Repo.only_payloads()`, and `Release.listed_indices()` apply it → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
+| Purge scope | `repo/params.py`, `repo/repo_rw.py` | `RepoParams.in_purge_scope()` filters the unclaimed paths `RepoRW.consistency_lists()` finds; for a flat layout at the storage root it applies `BINARY_PACKAGE_SUFFIXES` and `is_index_key()`, so widening either widens what `check --fix` deletes, and keeps an index name that `is_package_file()` reads as a source package file → [VALIDATION.md](../../VALIDATION.md#purge-scope) |
 | Index tree payloads | `repo/params.py`, `repo/packages.py`, `repo/sources.py` | `RepoParams.is_index_tree_key()` reports a key under `dists/`: `Packages` drops and logs the stanza unless `RepoParams.is_own_tree_payload()` exempts it, `Sources` refuses its `Directory` → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 | Manifest | `repo/release.py` | `IndexEntry`, `Release.listed_files()` over the digest block, and `Release.listed_indices()`, the index keys alone; `select_from_release()` → `ReleaseSelection`: the selected components and archs, the root Release `declared` tokens, and the `listed` index-path architectures → [VALIDATION.md](../../VALIDATION.md#architectures); it logs nothing → [STYLE.md](../../STYLE.md#logging) |
 | Selection | `repo/index_selection.py` | `IndexSelection.selects()` applies the selection rules to one key; `ComponentNames` splits it into its component and the rest, which the structural rules read → [VALIDATION.md](../../VALIDATION.md#index-selection) |
@@ -279,11 +281,12 @@ mirrored, stays when held, and is an orphan to `check`; `tests/test_params.py` c
 no package, and `tests/test_action_sync.py` the sync that keeps such a file, unrelated files, and
 neighbours, the one that deletes a parsed index with its payloads, the one that deletes a stale
 index, the ones that keep or delete a dropped payload an unselected index lists, `--indices-only`,
-and the orphans only `check --fix` purges; `tests/test_repo_rw.py` covers which payloads
-`kept_payloads` returns, past an index that does not load; `tests/test_release.py` covers when apt
-reads `binary-all`, `tests/test_repo.py` which components load it and when `all` is selected alone,
-and `tests/test_action_sync.py` the syncs that copy, delete, or leave out the packages only it lists
-→ [TESTING.md](../../TESTING.md#required-coverage).
+the orphans only `check --fix` purges, and the neighbours and files outside the purge scope it
+keeps; `tests/test_params.py` covers the scope of each layout; `tests/test_repo_rw.py` covers which
+payloads `kept_payloads` returns, past an index that does not load; `tests/test_release.py` covers
+when apt reads `binary-all`, `tests/test_repo.py` which components load it and when `all` is
+selected alone, and `tests/test_action_sync.py` the syncs that copy, delete, or leave out the
+packages only it lists → [TESTING.md](../../TESTING.md#required-coverage).
 
 ## Related contracts
 
@@ -291,6 +294,7 @@ and `tests/test_action_sync.py` the syncs that copy, delete, or leave out the pa
   [VALIDATION.md](../../VALIDATION.md#repository-index-paths),
   [VALIDATION.md](../../VALIDATION.md#filename-safety),
   [VALIDATION.md](../../VALIDATION.md#index-selection),
+  [VALIDATION.md](../../VALIDATION.md#purge-scope),
   [VALIDATION.md](../../VALIDATION.md#architectures),
   [VALIDATION.md](../../VALIDATION.md#index-loading),
   [VALIDATION.md](../../VALIDATION.md#field-names),

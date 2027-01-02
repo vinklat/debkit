@@ -361,6 +361,8 @@ class RepoParams:
         storage root every other repository, so listing a file does not make it an index
         -> [VALIDATION.md](VALIDATION.md#filename-safety).
 
+        `in_purge_scope()` applies the flat rule too: a wider one lets `check --fix` delete more.
+
         Args:
             key: Path as the Release lists it, relative to the layout prefix.
 
@@ -412,6 +414,32 @@ class RepoParams:
             and path.startswith(f"{prefix}/")
             and path.endswith(BINARY_PACKAGE_SUFFIXES)
         )
+
+    def in_purge_scope(self, path: str) -> bool:
+        """Report whether a held path no index claims can be an orphan of this layout.
+
+        The storage root may hold other repositories and files, so a path outside the layout's
+        own directories may be anyone's -> [VALIDATION.md](VALIDATION.md#purge-scope).
+
+        Args:
+            path: Storage path.
+
+        Returns:
+            In a componented layout, True under `dists/<dist>/` or `pool/`; in a flat one, True
+            under its directory, or, for one at the storage root, True for a binary package or an
+            index name that is no source package name, with no `/`.
+        """
+        if not self.is_flat:
+            return path.startswith((f"{self.indices_prefix}/", "pool/"))
+        if self._flat_dir:
+            return path.startswith(f"{self._flat_dir}/")
+        if "/" in path:
+            return False
+        if path.endswith(BINARY_PACKAGE_SUFFIXES):
+            return True
+        # no `Sources` index debkit reads can list a source package file at the root, and
+        # `icons-*.tar.gz` can name one
+        return self.is_index_key(path) and not is_package_file(path)
 
     @property
     def _flat_dir(self) -> str | None:

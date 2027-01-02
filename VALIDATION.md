@@ -1,8 +1,8 @@
 # Validation contract
 
 Owns: input constraints at the CLI, environment, storage-URL, and `RepoParams` boundaries,
-path-safety rules, and the sync index selection, including which selected entries a sync copies,
-skips, or recopies, and which held paths it deletes. Routing →
+path-safety rules, the sync index selection, including which selected entries a sync copies, skips,
+or recopies, and which held paths it deletes, and the purge scope of a check. Routing →
 [AGENTS.md](AGENTS.md#canonical-sources).
 
 ## Principles
@@ -150,8 +150,8 @@ is settled per entry by its transfer; the source is never probed.
 | Stale index check under `--skip-verify` | The check runs there too, since a later load without the flag, and apt, still verify the digest | — |
 | Stale index without a SHA digest | An index the source lists without a SHA digest matches no held bytes, so a held copy the run does not select is deleted unread, even when current → [CRYPTO.md](CRYPTO.md#checksums) | — |
 | Parsed or stale index with an unsafe key | A key the `RepoSync` index set row refuses names no parsed index form and no stale index, so a held file at its path is kept → [Filename safety](#filename-safety) | — |
-| Sync orphans | A sync keeps every other held path: one no index names, or one named only by an index that is outside the selection, was skipped as unreadable, or belongs to a target that did not load; `check --fix` alone purges orphans → [CONFIG.md](CONFIG.md#check) | — |
-| Skipped payload deletion | A dropped payload a sync does not delete, under `--indices-only` or the shared root unknown row, becomes an orphan: the new indices no longer name it, so no later sync deletes it | — |
+| Sync orphans | A sync keeps every other held path: one no index names, or one named only by an index that is outside the selection, was skipped as unreadable, or belongs to a target that did not load; which of them `check --fix` purges → [Purge scope](#purge-scope) | — |
+| Skipped payload deletion | A dropped payload a sync does not delete, under `--indices-only` or the shared root unknown row, stays: the new indices no longer name it, so no later sync deletes it; whether a check does → [Purge scope](#purge-scope) | — |
 | Skipped payload replacement | A held payload the source changed under the same path keeps its old bytes under `--indices-only`, and the copied indices already record the new digests, so later syncs follow the held payload of another size and held payload of the same size rows | — |
 | Payload shared by indices | Under the sync deletion row, a payload dropped from one source index stays while another selected one lists it, as an `all` payload removed from one architecture | — |
 | Payload an unselected index lists | In a componented layout, a dropped payload also stays while it is listed by a held binary or source index that the run does not select, the source's root Release lists, and the sync does not delete | — |
@@ -170,7 +170,8 @@ is settled per entry by its transfer; the source is never probed.
 | Shared root payload replace | A sync overwrites a held payload whose stored digests or size differ from the source only when every index of every other dist that lists it agrees by a SHA digest with every source record that may verify it and carries one → [CRYPTO.md](CRYPTO.md#verification-order) | Another dist records other bytes, shares no SHA digest, as when no source record carries one, or did not load → `RepoSyncException` (Sync), before any transfer; skipping the copy would leave the own Release naming bytes the target lacks |
 | Shared root held bytes | A held payload the replace rule refuses is read back first: bytes that match any source record that may verify it have their digests recorded and are kept without a copy, so a neighbour that does not load blocks only a real change | — |
 | Shared root corrupt payload | `check --fix` deletes a payload whose bytes fail the own indices unless a record of it in any index of another dist matches those bytes or carries no SHA digest, which cannot tell; bytes no index records serve no dist, so a later sync or insert places the payload again | — |
-| Shared root claims | Each other dist loads exactly the binary and source indices its root Release lists, without signature or digest checks, since its claims and the digests each of its indices records only keep paths; a flat layout has no `dists/` tree, so the shared root rules do not apply | — |
+| Shared root claims | Each other dist loads exactly the binary and source indices its root Release lists, without signature or digest checks, since its claims and the digests each of its indices records only keep paths | — |
+| Shared root flat layout | A flat layout has no `dists/` tree, so it neither follows the shared root rules nor claims a payload | — |
 | Shared root invalid directory | An index another dist lists under an invalid architecture directory claims nothing while the target holds no file directly in that directory, since a sync leaves it out; a held one must load like any other | — |
 | Shared root components | An index key claims with its head before `binary-<arch>/` or `source/` as the component, so a component may hold `/`, as `updates/main`; the `Components` field is not read | — |
 | Shared root unselected heads | Every listed head of another dist claims, selected or not | — |
@@ -210,6 +211,22 @@ is settled per entry by its transfer; the source is never probed.
 | Payload spelled like an index key | A stanza `Filename` outside the layout that only reads like a listed key, as `main/dep11/icons-64x64.tar.gz` at the storage root, is a payload | — |
 | Payload naming a root Release file | A stanza `Filename` naming the root `Release`, `InRelease`, or `Release.gpg`, as a flat repository's can, names no package file → [Filename safety](#filename-safety); the root Release file rows above decide its copy and deletion | — |
 | Remove of a non-package path | `remove` drops a stanza that names an index, under the payload naming an index row, or no package file → [Filename safety](#filename-safety), and keeps the file | Logged |
+
+## Purge scope
+
+An orphan is a held path inside the scope of the checked layout that is no payload of a loaded index
+→ [Filename safety](#filename-safety), no selected index, and no own root Release file, and that the
+shared root rules let a check delete → [Index selection](#index-selection). `check` reports orphans
+and `check --fix` deletes them. The scope is implemented by `RepoParams.in_purge_scope()` in
+`repo/params.py`.
+
+| Rule | Constraint | Failure |
+| -- | -- | -- |
+| Outside the scope | Never an orphan: not reported, not counted as an error, not deleted, since the storage root may hold other repositories and files | — |
+| Componented scope | The own `dists/<dist>/` and `pool/` | — |
+| Flat scope | The own `<dist>/` | — |
+| Rootless flat scope | Only a key with no `/` that is a binary package or a flat index name → [Filename safety](#filename-safety); never a source package file name, as `icons-foo_1.tar.gz`, since no `Sources` stanza can list one there → [Sources stanzas](#sources-stanzas) | — |
+| Payload outside the scope | A listed payload may lie outside, as `debs/x.deb`, or `pool/x.deb` in a flat layout: it is verified like any other, and no check reports or purges it once no index lists it | — |
 
 ## Index exclude globs
 
@@ -361,15 +378,15 @@ checks below constrain both; unsafe names fail before any storage mutation.
 | `Packages.remove()` | Matched package filename passes the unsafe-key rule. | → `PackagesException` (Read) |
 | `RepoSync` index set | Release-listed index key and path pass the unsafe-key rule. | Entry dropped from the index set and logged |
 | Package key | In a componented layout, a key the root Release lists is an index unless it ends like a binary package under the payload file name row; `RepoParams.is_index_key()`. | Entry dropped from the index set and logged |
-| Package key effect | A file whose key that rule refuses is a payload only under the own-tree payload row, else an orphan. | — |
+| Package key effect | A file whose key that rule refuses is a payload only under the own-tree payload row, else an orphan → [Purge scope](#purge-scope). | — |
 | Flat index name | In a flat layout, a key the root Release lists is an index only when it holds no `/` and is `Packages`, `Sources`, `Contents-*`, `Translation-*`, `Commands-*`, `Components-*.yml`, or `icons-*.tar`, where `*` holds no `.`, plain or compressed; `RepoParams.is_index_key()`. | Entry dropped from the index set and logged |
 | Flat index suffix | Compressed means one of `.gz`, `.bz2`, `.xz`, `.lzma`, `.lz4`, or `.zst` after that name, whether or not debkit reads the form; any other suffix, as in `Packages.gpg`, names no index. | As the flat index name row |
 | Flat index name effect | A key that rule refuses is never copied or deleted as an index, since the flat directory may hold other content, at the storage root every other repository; a package file a stanza names there is a payload. | — |
-| Flat listed orphan | A held file whose key that rule refuses, and that is no payload, is an orphan even when the own root Release lists it → [Index selection](#index-selection). | — |
+| Flat listed orphan | A held file whose key that rule refuses, and that is no payload, is an orphan inside the purge scope even when the own root Release lists it → [Purge scope](#purge-scope). | — |
 | `Packages` index parse | Stanza `Filename`, POSIX-normalized, passes `is_safe_name()`: not empty, not `.`, and the unsafe-key rule. | Stanza dropped from the container and logged |
 | Index tree | In a componented layout, a stanza `Filename` or `Directory` is not `dists` nor under `dists/`, where every dist sharing the root keeps its Release and indices; a `Packages` own-tree payload is exempt, a `Sources` `Directory` never is. | `Packages`: stanza dropped and logged; `Sources` → `PackagesException` (Read) |
 | Payload file name | A stanza path is a payload only when it ends, in exact case, like a binary package (`.deb`, `.udeb`, `.ddeb`) or a source package file (`.dsc`, `.diff.gz`, `.tar` with a suffix of the flat index suffix row, `.asc` after that suffix, `.git`, `.gitshallow`); `is_package_file()`. | Dropped from the package set and logged |
-| Payload file name effect | A path that rule refuses is never copied, verified, counted missing, or deleted as a payload; its stanza stays in the index, and `check --fix` still reads a held file no index claims as an orphan. It may be anyone's file in a shared root. | — |
+| Payload file name effect | A path that rule refuses is never copied, verified, counted missing, or deleted as a payload; its stanza stays in the index, and a held file inside the purge scope is still an orphan → [Purge scope](#purge-scope). It may be anyone's file in a shared root. | — |
 | Own-tree payload | A `Packages` stanza `Filename` under the exact own `dists/<dist>/`, compared in exact case, that ends like a binary package under the payload file name row is a payload, as Docker, MongoDB, pgAdmin, and Proxmox place them; `RepoParams.is_own_tree_payload()`. | — |
 | Own-tree payload suffix | Assumed, not checked: Debian names no index, Release, signature, or `by-hash` key with an own-tree payload suffix; a `Filename` the root Release lists follows the package key row. | — |
 | `Sources` payload | Stanza `Directory`, each listed file name, and the joined payload key → [Sources stanzas](#sources-stanzas). | → `PackagesException` (Read) |

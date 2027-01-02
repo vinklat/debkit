@@ -507,6 +507,6 @@ class ActionCheck(Action):
             "--fix",
             action="store_true",
             dest="fix",
-            help="delete corrupted files from storage",
+            help="delete corrupted and orphan files from storage",
             default=False,
         )

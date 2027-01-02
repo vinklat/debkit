@@ -1146,24 +1146,32 @@ def test_remove_pkg_keeps_a_file_a_stanza_names_that_is_no_package(tmp_path: Pat
 
 
 @pytest.mark.parametrize("held", [True, False], ids=["held", "absent"])
+@pytest.mark.parametrize(
+    ("dist", "path", "in_scope"),
+    [("stable", "stable/archive-key.gpg", True), ("/", "archive-key.gpg", False)],
+    ids=["in-a-directory", "at-the-root"],
+)
 def test_check_neither_verifies_nor_misses_a_file_a_stanza_names_that_is_no_package(
-    tmp_path: Path, held: bool
+    tmp_path: Path, dist: str, path: str, in_scope: bool, held: bool
 ) -> None:
     """Regression (#90): the file failed its checksum, or counted as a missing package."""
-    write_flat(tmp_path, stanza_path="archive-key.gpg")
+    write_flat(tmp_path, dist, stanza_path=path)
     if held:
-        (tmp_path / "archive-key.gpg").write_bytes(b"unrelated")
-    repo = RepoRW(StorageFS(str(tmp_path)), _flat_params(tmp_path, ["amd64"]))
+        (tmp_path / path).write_bytes(b"unrelated")
+    repo = RepoRW(StorageFS(str(tmp_path)), _flat_params(tmp_path, ["amd64"], dist))
     repo.load()
 
-    # no index claims a held one, so it is an orphan
-    assert repo.check() == CheckReport([], ["archive-key.gpg"] if held else [], 0, 0)
+    # its stanza claims nothing, so a held one inside the purge scope is an orphan
+    assert repo.check() == CheckReport([], [path] if held and in_scope else [], 0, 0)
 
 
-@pytest.mark.parametrize("dist", ["bookworm", "/"], ids=["in-a-directory", "at-the-root"])
-def test_check_fix_deletes_a_file_the_own_flat_release_lists_that_is_no_index(
-    tmp_path: Path, dist: str
+@pytest.mark.parametrize(
+    ("dist", "deleted"), [("bookworm", True), ("/", False)], ids=["in-a-directory", "at-the-root"]
+)
+def test_check_fix_deletes_a_listed_file_that_is_no_index_only_in_a_flat_directory(
+    tmp_path: Path, dist: str, deleted: bool
 ) -> None:
+    """The storage root may hold anyone's file."""
     write_flat(tmp_path, dist, indices={"archive.key": b"key", "Contents-amd64.gz": b"contents"})
     base = tmp_path / dist.strip("/")
     held = set(base.iterdir())
@@ -1172,8 +1180,9 @@ def test_check_fix_deletes_a_file_the_own_flat_release_lists_that_is_no_index(
 
     report = repo.check(fix=True)
 
-    assert report.orphans == [str((base / "archive.key").relative_to(tmp_path))]
-    assert set(base.iterdir()) == held - {base / "archive.key"}
+    purged = {base / "archive.key"} if deleted else set()
+    assert report.orphans == [str(path.relative_to(tmp_path)) for path in purged]
+    assert set(base.iterdir()) == held - purged
 
 
 def test_own_index_paths_names_every_root_file_and_the_selected_indices(tmp_path: Path) -> None:
@@ -1285,6 +1294,21 @@ def test_check_counts_a_corrupt_payload_and_deletes_it_only_with_fix(
     assert f"Checksum verify failed: {_FOO!r}" in caplog.messages
     assert (tmp_path / _FOO).exists() is not fix
     assert (tmp_path / _BAR).exists()
+
+
+@pytest.mark.parametrize("fix", [False, True])
+def test_check_treats_a_corrupt_payload_outside_the_purge_scope_like_any_other(
+    tmp_path: Path, fix: bool
+) -> None:
+    path = payload_path("bar", "1")
+    write_flat(tmp_path, "stable", stanza_path=path)
+    (tmp_path / path).parent.mkdir(parents=True)
+    (tmp_path / path).write_bytes(b"corrupt")
+    repo = RepoRW(StorageFS(str(tmp_path)), _flat_params(tmp_path, ["amd64"], "stable"))
+    repo.load()
+
+    assert repo.check(fix=fix) == CheckReport([], [], 1, 1 if fix else 0)
+    assert (tmp_path / path).exists() is not fix
 
 
 def test_check_fix_keeps_a_corrupt_payload_whose_bytes_another_dist_records(

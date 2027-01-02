@@ -51,7 +51,7 @@ class ConsistencyLists(NamedTuple):
 
     Attributes:
         missing: Payloads and parsed component indices the listing lacks, sorted.
-        orphans: Listed paths that no index and no other dist claims, sorted.
+        orphans: Listed paths in the purge scope that no index and no other dist claims, sorted.
         shared: What the other dists sharing the root claim, from the same listing.
     """
 
@@ -65,7 +65,7 @@ class CheckReport(NamedTuple):
 
     Attributes:
         missing: Payloads and parsed component indices the listing lacks, sorted.
-        orphans: Listed paths that no index claims, sorted.
+        orphans: Listed paths in the purge scope that no index and no other dist claims, sorted.
         failed: Payloads that failed verification or could not be read.
         fixed: Payloads and orphans deleted.
     """
@@ -533,9 +533,9 @@ class RepoRW(Repo):
 
         Missing are the payloads and the parsed component indices the listing lacks:
         the root Release files were just read and nothing is probed, so a listing that
-        disagrees with a read cannot make them missing. Orphans are listed paths that
-        neither the package set nor the index set holds, and no other dist sharing the root
-        claims -> [CONFIG.md](CONFIG.md#check).
+        disagrees with a read cannot make them missing. Orphans are listed paths in the purge
+        scope that neither the package set nor the index set holds, and no other dist sharing
+        the root claims -> [VALIDATION.md](VALIDATION.md#purge-scope).
 
         Args:
             payloads: The payload paths the indices list, from `_payload_files()`.
@@ -554,7 +554,9 @@ class RepoRW(Repo):
         missing = payloads - existing_files
         orphans = existing_files - payloads - indices.keys()
         shared = self.shared_root(existing_files, with_digests=with_digests)
-        orphans = {file for file in orphans if shared.deletable(file)}
+        orphans = {
+            file for file in orphans if self.params.in_purge_scope(file) and shared.deletable(file)
+        }
         parsed = {
             path for component in self.components.values() for path in component.get_indices_paths()
         }
@@ -567,8 +569,8 @@ class RepoRW(Repo):
 
         With `fix`, every orphan is deleted after the payload verify, which deletes the corrupt
         payloads -> [CONFIG.md](CONFIG.md#check). An index the load skipped claims nothing, so its
-        payloads are orphans too: with `fix`, a caller loads with `IndexLoad.PURGE` first
-        -> [VALIDATION.md](VALIDATION.md#index-loading).
+        payloads in the purge scope are orphans too: with `fix`, a caller loads with
+        `IndexLoad.PURGE` first -> [VALIDATION.md](VALIDATION.md#index-loading).
 
         Args:
             fix: Delete corrupt payloads and orphans, and record each valid payload's
@@ -639,7 +641,7 @@ class RepoRW(Repo):
         """Delete each orphan, logging the ones the backend refuses.
 
         Args:
-            orphans: Listed paths no index claims and no other dist sharing the root claims.
+            orphans: The orphans `consistency_lists` found.
 
         Returns:
             How many orphans were deleted.
