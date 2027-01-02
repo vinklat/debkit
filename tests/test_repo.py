@@ -514,15 +514,16 @@ def test_load_drops_a_component_the_reloaded_release_no_longer_lists(
     assert list(repo.components) == ["main"]
 
 
-def test_load_strict_refuses_a_release_selecting_no_architecture(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("mode", [IndexLoad.STRICT, IndexLoad.PURGE])
+def test_load_before_a_delete_refuses_a_release_selecting_no_architecture(
+    monkeypatch: pytest.MonkeyPatch, mode: IndexLoad
 ) -> None:
-    """A strict source load of nothing would let a sync plan every target object away."""
+    """A load of nothing would let a sync or a purge delete every target object."""
     repo = _repo(RepoParams("bookworm", ["main"], None))
     monkeypatch.setattr(repo.release, "load", lambda: True)
 
     with pytest.raises(RepoReadException, match="selects no architecture; name the architectures"):
-        repo.load(IndexLoad.STRICT)
+        repo.load(mode)
 
 
 def test_load_resolves_the_architectures_once(

@@ -278,8 +278,8 @@ class Repo:
                 that saves would replace it -> [VALIDATION.md](VALIDATION.md#index-loading).
 
         Raises:
-            RepoReadException: The root Release storage fails to read, or a strict load
-                selects no architecture.
+            RepoReadException: The root Release storage fails to read, or a strict or purge
+                load selects no architecture.
             ReleaseReadException: The root Release is missing, too large, unsigned while
                 signatures are checked, or a Release holds an unreadable line.
             GPGVerifyException: A signature present does not verify, `InRelease` is malformed, or
@@ -298,9 +298,9 @@ class Repo:
         # one selection per Release read: the lines logged name what the load uses
         selection = self._select()
         archs = selection.archs
-        # a strict load that selects no architecture loads nothing, and a sync would plan
-        # every target index and payload away -> [VALIDATION.md](VALIDATION.md#architectures)
-        if mode is IndexLoad.STRICT and not archs:
+        # a load that selects no architecture loads nothing, and a sync or a purge would delete
+        # every target payload -> [VALIDATION.md](VALIDATION.md#architectures)
+        if mode in (IndexLoad.STRICT, IndexLoad.PURGE) and not archs:
             raise RepoReadException(
                 "Release selects no architecture; name the architectures to load."
             )

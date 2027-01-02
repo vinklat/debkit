@@ -519,7 +519,7 @@ path.
 | `all` index apt ignores | Where apt does not read it, `binary-all` is loaded only when `all` is selected; whether it is mirrored → [Index selection](#index-selection). | — |
 | `all` index and `remove` | `remove` drops a package from a loaded `binary-all` index as from any other. | — |
 | No Release token | A root Release with neither `Architectures` nor a valid `Architecture` token selects the empty arch in a flat repo; a componented one selects each arch its digest block lists `<component>/binary-<arch>/Packages*` for, under the token rule, `all` skipped. | Bad token dropped and logged |
-| No architecture | A strict load, the `sync` source, that selects no architecture loads nothing, so a sync would delete every package the target lists. | → `RepoReadException` (Read) |
+| No architecture | A load of the `sync` source or for `check --fix` that selects no architecture is refused, in a flat layout too: it loads nothing, so the sync or the fix would delete every package the target lists. | → `RepoReadException` (Read) |
 | Upload token | Every `.changes` `Architecture` token and the `.deb` control `Architecture` follow the token rule, checked before the transfer. | → `ActionException` (Generic) |
 | Index slot | `Component.insert_pkg` refuses an arch that is neither empty nor a token, whatever its caller checked. | → `ComponentException` (Read) |
 | Insert target | A `.deb` goes to its control `Architecture` alone; an `all` or missing one goes to every root Release architecture but `source` and `all`. The `.changes` field and its file order play no part. | — |

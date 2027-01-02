@@ -4118,6 +4118,27 @@ def test_check_fix_stops_on_an_undecodable_index(tmp_path: Path) -> None:
     assert (tmp_path / "pool/main/f/foo/foo_2_amd64.deb").exists()
 
 
+@pytest.mark.parametrize("fix", [False, True], ids=["check", "check-fix"])
+def test_check_deletes_nothing_when_no_architecture_is_selected(tmp_path: Path, fix: bool) -> None:
+    """Regression: with an empty `--architectures` and no valid token in the Release, no index was
+    loaded, so `--fix` deleted every package as an orphan and reported success."""
+    write_dist(tmp_path, detached_signature=True)
+    release = tmp_path / _PREFIX / "Release"
+    release.write_bytes(
+        release.read_bytes().replace(b"Architectures: amd64\n", b"Architectures: x86_64\n")
+    )
+    held = _objects(tmp_path)
+    action = _check_action(StorageFS(str(tmp_path)), fix=fix, archs=())
+
+    if fix:
+        with pytest.raises(RepoReadException, match="selects no architecture"):
+            action.check()
+    else:
+        assert action.check() is False
+
+    assert _objects(tmp_path) == held
+
+
 @pytest.mark.parametrize("fix", [False, True])
 def test_check_never_deletes_what_an_index_in_an_unsupported_form_lists(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, fix: bool
