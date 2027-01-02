@@ -3,7 +3,8 @@ title Repo._get_indices
 start
 :selection = Repo._select()
 (logs dropped Release tokens once per repository);
-:arch universe = selected archs + declared.kept,
+:arch universe = selected archs + declared.kept
++ archs of listed Packages indices,
 component names = selected + nested;
 :indices = {};
 :add release.get_indices_paths() with digests = None

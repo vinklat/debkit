@@ -3481,10 +3481,13 @@ def test_only_check_fix_purges_an_index_the_selection_leaves_out(
 
 _UNDECLARED_INDEX = "main/binary-i386/Packages.gz"
 _UNDECLARED_PAYLOAD = "pool/main/b/bar/bar_1_i386.deb"
+# files nothing parses, which follow the architecture of the index
+_UNDECLARED_LISTINGS = ("main/Contents-i386.gz", "main/dep11/Components-i386.yml.gz")
 
 
 def _write_undeclared_arch(base: Path) -> None:
-    """Write bookworm with `foo` for amd64 and `bar` in an i386 index `Architectures` omits."""
+    """Write bookworm with `foo` for amd64, and `bar` and other i386 indices though `Architectures`
+    omits i386."""
     data = payload_bytes("1")
     stanza = (
         f"Package: bar\nVersion: 1\nArchitecture: i386\nFilename: {_UNDECLARED_PAYLOAD}\n"
@@ -3493,7 +3496,12 @@ def _write_undeclared_arch(base: Path) -> None:
     write_dist(
         base,
         detached_signature=True,
-        indices={_UNDECLARED_INDEX: gzip.compress(stanza, mtime=0)},
+        indices={
+            _UNDECLARED_INDEX: gzip.compress(stanza, mtime=0),
+            "main/Contents-amd64.gz": b"contents",
+            "main/dep11/icons-64x64.tar.gz": b"icons",
+            **dict.fromkeys(_UNDECLARED_LISTINGS, b"listing"),
+        },
     )
     (base / _UNDECLARED_PAYLOAD).parent.mkdir(parents=True)
     (base / _UNDECLARED_PAYLOAD).write_bytes(data)
@@ -3505,12 +3513,13 @@ def test_an_undeclared_architecture_keeps_its_index_and_payloads_together(
     tmp_path: Path, command: str, archs: tuple[str, ...]
 ) -> None:
     """Regression (#70): a sync copied the index without its payloads, and `check --fix` kept the
-    index and deleted them, both reporting success."""
+    index and deleted them, both reporting success; both kept its `Contents` and dep11 files."""
     src, tgt = tmp_path / "src", tmp_path / "tgt"
     _write_undeclared_arch(src)
     expected = set(_objects(src))
     if "i386" not in archs:
-        expected -= {f"{_PREFIX}/{_UNDECLARED_INDEX}", _UNDECLARED_PAYLOAD}
+        expected -= {_UNDECLARED_PAYLOAD}
+        expected -= {f"{_PREFIX}/{key}" for key in (_UNDECLARED_INDEX, *_UNDECLARED_LISTINGS)}
 
     if command == "sync":
         _fs_action(StorageFS(str(src)), tgt, archs=archs).sync()

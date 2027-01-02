@@ -522,13 +522,15 @@ class Repo:
         """
         ret: dict[str, IndexTarget] = {}
 
-        # one selection: the root Release tokens join the selected archs to name the known ones
+        # one selection: the root Release tokens and listed indices join the selected archs to name
+        # the known ones, so the `Contents-<arch>` of an undeclared one goes with its index
         selection = self._select()
         archs = frozenset(selection.archs)
+        listed = self.release.listed_arch_tokens(selection.components).kept
         index_selection = IndexSelection(
             components=self._component_names(selection.components),
             archs=archs,
-            arch_universe=archs | frozenset(selection.declared.kept),
+            arch_universe=archs.union(selection.declared.kept, listed),
             excludes=tuple(self.params.indices_exclude or ()),
         )
 

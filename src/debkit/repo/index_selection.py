@@ -425,8 +425,8 @@ class IndexSelection:
         """Report whether a Release key is below a `binary-<name>/` the selection does not load.
 
         The whole name is compared with the selected architectures, not with the known ones: a
-        name the Release does not declare, or no architecture can have, is not known, so the
-        token rule never sees it, and mirroring its index would leave the payloads behind
+        name no architecture can have is never known, so the token rule does not see it, and
+        mirroring an index no load parses would leave its payloads behind
         -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
