@@ -21,7 +21,6 @@ from debkit.repo.params import (
     SOURCE_ARCH,
     SOURCE_INDEX_NAME,
     RepoParams,
-    is_valid_arch,
 )
 
 logger = logging.getLogger(__name__)
@@ -299,26 +298,6 @@ def _is_source_index(key: str) -> bool:
     return any(stem in SOURCE_INDEX_NAMES or stem.endswith(f"-{SOURCE_ARCH}") for stem in stems)
 
 
-def _is_below_invalid_arch_dir(key: str) -> bool:
-    """Report whether a Release key is below a `binary-<name>/` no architecture can name.
-
-    `--architectures` can never select such a name, and the token rule keeps it out of the
-    known architectures, so the architecture token rule never sees it
-    -> [VALIDATION.md](VALIDATION.md#index-selection).
-
-    Args:
-        key: Release key below its component segment -> `ComponentNames.split`.
-
-    Returns:
-        True when a directory of the key is `binary-<name>` with an invalid architecture name.
-    """
-    return any(
-        part.startswith(BINARY_DIR_PREFIX)
-        and not is_valid_arch(part.removeprefix(BINARY_DIR_PREFIX))
-        for part in key.split("/")[:-1]
-    )
-
-
 @dataclass(frozen=True, kw_only=True)
 class IndexSelection:
     """Which Release-listed indices a mirror carries.
@@ -365,12 +344,12 @@ class IndexSelection:
 
         An entry is dropped when an exclude glob matches it, when its component is not selected,
         when it is a source index and `source` is not selected, when nothing parses the index it
-        names, when it is below a `binary-<name>/` directory whose name is no architecture name,
-        or when its name carries an architecture token the repository knows but has not
-        selected. A nested component below a selected one is not selected, so `main/debug` stays
-        out when only `main` is. A key with no `/` belongs to no component and passes. Within
-        this selection one split feeds both the component membership test and the structural
-        rules, so they never judge different tails of the key.
+        names, when it is below a `binary-<name>/` directory and `<name>` is neither a selected
+        architecture nor `all`, or when its name carries an architecture token the repository
+        knows but has not selected. A nested component below a selected one is not selected, so
+        `main/debug` stays out when only `main` is. A key with no `/` belongs to no component
+        and passes. Within this selection one split feeds both the component membership test and
+        the structural rules, so they never judge different tails of the key.
         Rules -> [VALIDATION.md](VALIDATION.md#index-selection).
 
         Args:
@@ -398,9 +377,9 @@ class IndexSelection:
             logger.debug("%s is an index nothing parses. Skipped.", quote_brief(key))
             return False
 
-        if _is_below_invalid_arch_dir(below):
+        if self._is_below_unselected_arch_dir(below):
             logger.debug(
-                "%s is below a binary directory naming no valid architecture. Skipped.",
+                "%s is below a binary directory of no selected architecture. Skipped.",
                 quote_brief(key),
             )
             return False
@@ -440,6 +419,28 @@ class IndexSelection:
             return True
         return any(
             part.partition(".")[0].startswith(UNPARSED_INDEX_NAME_PREFIXES) for part in parts
+        )
+
+    def _is_below_unselected_arch_dir(self, key: str) -> bool:
+        """Report whether a Release key is below a `binary-<name>/` the selection does not load.
+
+        The whole name is compared with the selected architectures, not with the known ones: a
+        name the Release does not declare, or no architecture can have, is not known, so the
+        token rule never sees it, and mirroring its index would leave the payloads behind
+        -> [VALIDATION.md](VALIDATION.md#index-selection).
+
+        Args:
+            key: Release key below its component segment -> `ComponentNames.split`.
+
+        Returns:
+            True when a directory of the key is `binary-<name>` and `<name>` is neither selected
+            nor `all`.
+        """
+        return any(
+            part.startswith(BINARY_DIR_PREFIX)
+            and (arch := part.removeprefix(BINARY_DIR_PREFIX)) != ARCH_ANY
+            and arch not in self.archs
+            for part in key.split("/")[:-1]
         )
 
     def _unselected_arch(self, key: str) -> str | None:

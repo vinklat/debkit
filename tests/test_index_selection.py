@@ -119,7 +119,7 @@ def test_index_selection_keeps_every_key_when_no_architecture_is_known() -> None
             archs=frozenset(),
             arch_universe=frozenset(),
             excludes=(),
-        ).selects("main/binary-amd64/Packages.xz")
+        ).selects("main/Contents-amd64.gz")
         is True
     )
 
@@ -158,18 +158,21 @@ def test_index_selection_component_name_is_not_read_as_a_token(key: str, wanted:
         ("main/binary-/Packages.gz", False),
         ("main/binary-amd64/Packages.gz", True),
         ("main/binary-all/Packages.gz", True),
-        # an architecture name the Release does not declare is not known, so no rule reads it
-        ("main/binary-armhf/Packages.gz", True),
+        # a valid name the Release does not declare is not known either (#70)
+        ("main/binary-armhf/Packages.gz", False),
+        ("main/binary-armhf/Release", False),
+        # the whole name counts, not the selected one it ends in
+        ("main/binary-kfreebsd-amd64/Packages.gz", False),
         # only a directory below the component names an architecture
         ("main/binary-x86_64", True),
         ("binary-x86_64/binary-amd64/Packages.gz", True),
     ],
 )
-def test_index_selection_drops_a_binary_directory_no_architecture_can_name(
+def test_index_selection_drops_a_binary_directory_of_no_selected_architecture(
     key: str, wanted: bool
 ) -> None:
-    """Regression: the token rule keeps `x86_64` out of the known architectures, so no rule
-    dropped its indices, though `--architectures` can never select it (#50)."""
+    """Regression: neither `x86_64`, which fails the token rule (#50), nor an undeclared `armhf`
+    (#70) is a known architecture, so no rule dropped the indices no load parses."""
     assert (
         IndexSelection(
             components=ComponentNames(frozenset({"main", "binary-x86_64"})),
@@ -701,7 +704,7 @@ def test_index_selection_logs_a_skipped_key_cut_to_the_brief_limit(
     assert key not in caplog.text
 
 
-def test_index_selection_logs_an_invalid_architecture_directory_as_its_own_rule(
+def test_index_selection_logs_a_binary_directory_as_its_own_rule(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Regression: the line called `x86_64` an unselected architecture, though
@@ -714,6 +717,6 @@ def test_index_selection_logs_an_invalid_architecture_directory_as_its_own_rule(
             excludes=(),
         ).selects("main/binary-x86_64/Packages.gz")
     assert caplog.messages == [
-        "'main/binary-x86_64/Packages.gz' is below a binary directory naming no valid "
+        "'main/binary-x86_64/Packages.gz' is below a binary directory of no selected "
         "architecture. Skipped."
     ]

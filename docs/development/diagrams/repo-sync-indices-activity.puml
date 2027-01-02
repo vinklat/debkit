@@ -44,11 +44,12 @@ partition "release.listed_files()" {
           debian-installer/, installer-<arch>/
           for a known arch, Contents-udeb*
         end note
-      elseif (below binary-<name>/ with an invalid name?) then (yes)
+      elseif (below binary-<name>/ not selected, nor all?) then (yes)
         :skip;
         note right
-          --architectures can never select
-          it, as binary-x86_64/
+          declared or not: no load
+          parses it, so its payloads
+          would be missing
         end note
       elseif (architecture token not selected?) then (yes)
         :skip;

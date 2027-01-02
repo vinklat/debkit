@@ -188,8 +188,9 @@ def _claims_of(
 
     Exactly the indices its root Release lists are loaded, and each must load: one skipped
     would leave its payloads unclaimed, so they would read as orphans. Only an index under an
-    invalid architecture directory the root does not hold is passed over: a sync leaves it
-    out, so its absence is no damage -> [VALIDATION.md](VALIDATION.md#index-selection).
+    invalid architecture directory the root does not hold is passed over: no sync can ever
+    bring it, while an absent one of a valid architecture may be damage
+    -> [VALIDATION.md](VALIDATION.md#index-selection).
 
     Args:
         storage: The target storage.

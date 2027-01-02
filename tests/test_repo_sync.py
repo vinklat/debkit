@@ -997,7 +997,7 @@ _LISTED_ONLY = "main/dep11/Components-amd64.yml.gz"
 
 def _self_check_repo(listing: list[str]) -> RepoRW:
     """A repo whose own storage lists `listing`: one payload, one parsed and one listed index."""
-    params = RepoParams(dist="bookworm", components=["main"], verify_gpg=False)
+    params = RepoParams(dist="bookworm", components=["main"], archs=["amd64"], verify_gpg=False)
     storage = make_storage_mock(list_result=listing)
     return make_repo_rw(
         storage=storage,

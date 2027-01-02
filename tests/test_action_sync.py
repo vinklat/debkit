@@ -3448,6 +3448,7 @@ def test_check_treats_a_nested_component_index_as_an_orphan(
         "main/source/Sources.gz",
         "main/debian-installer/binary-amd64/Packages.gz",
         "main/binary-x86_64/Packages.gz",
+        "main/binary-i386/Packages.gz",
         _NESTED_INDEX,
     ],
     ids=[
@@ -3455,6 +3456,7 @@ def test_check_treats_a_nested_component_index_as_an_orphan(
         "unselected-source",
         "debian-installer",
         "invalid-arch-directory",
+        "undeclared-arch",
         "nested-component",
     ],
 )
@@ -3475,6 +3477,49 @@ def test_only_check_fix_purges_an_index_the_selection_leaves_out(
     held = _objects(tgt).keys()
     assert check.check() is True
     assert held - _objects(tgt).keys() == {f"{_PREFIX}/{key}"}
+
+
+_UNDECLARED_INDEX = "main/binary-i386/Packages.gz"
+_UNDECLARED_PAYLOAD = "pool/main/b/bar/bar_1_i386.deb"
+
+
+def _write_undeclared_arch(base: Path) -> None:
+    """Write bookworm with `foo` for amd64 and `bar` in an i386 index `Architectures` omits."""
+    data = payload_bytes("1")
+    stanza = (
+        f"Package: bar\nVersion: 1\nArchitecture: i386\nFilename: {_UNDECLARED_PAYLOAD}\n"
+        f"Size: {len(data)}\nSHA256: {hashlib.sha256(data).hexdigest()}\n"
+    ).encode()
+    write_dist(
+        base,
+        detached_signature=True,
+        indices={_UNDECLARED_INDEX: gzip.compress(stanza, mtime=0)},
+    )
+    (base / _UNDECLARED_PAYLOAD).parent.mkdir(parents=True)
+    (base / _UNDECLARED_PAYLOAD).write_bytes(data)
+
+
+@pytest.mark.parametrize("archs", [("amd64",), ("amd64", "i386")], ids=["unselected", "selected"])
+@pytest.mark.parametrize("command", ["sync", "check-fix"])
+def test_an_undeclared_architecture_keeps_its_index_and_payloads_together(
+    tmp_path: Path, command: str, archs: tuple[str, ...]
+) -> None:
+    """Regression (#70): a sync copied the index without its payloads, and `check --fix` kept the
+    index and deleted them, both reporting success."""
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    _write_undeclared_arch(src)
+    expected = set(_objects(src))
+    if "i386" not in archs:
+        expected -= {f"{_PREFIX}/{_UNDECLARED_INDEX}", _UNDECLARED_PAYLOAD}
+
+    if command == "sync":
+        _fs_action(StorageFS(str(src)), tgt, archs=archs).sync()
+    else:
+        _write_undeclared_arch(tgt)
+        assert _check_action(StorageFS(str(tgt)), fix=True, archs=archs).check() is True
+
+    assert set(_objects(tgt)) == expected
+    assert _check_action(StorageFS(str(tgt)), archs=archs).check() is True
 
 
 def _write_two_archs(base: Path, version: str, date: str) -> None:
