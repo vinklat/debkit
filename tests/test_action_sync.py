@@ -979,7 +979,13 @@ def test_sync_deletes_a_payload_the_source_drops_from_its_own_dists_tree(tmp_pat
 
 
 def _write_unrelated_files(tgt: Path) -> None:
-    for path in ("archive-key.gpg", "db_1.tar.gz", "index.html", "other-project/data.bin"):
+    for path in (
+        "archive-key.gpg",
+        "db_1.tar.gz",
+        "icons-foo_1.tar.gz",
+        "index.html",
+        "other-project/data.bin",
+    ):
         (tgt / path).parent.mkdir(parents=True, exist_ok=True)
         (tgt / path).write_bytes(b"unrelated")
 

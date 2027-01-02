@@ -477,7 +477,7 @@ the storage root it is neither reported nor deleted →
 | -- | -- |
 | With components, as `… bookworm main` | `dists/bookworm/` and `pool/` |
 | Flat in a directory, as `… stable` | `stable/` |
-| Flat at the storage root, as `… /`, or any name that is not only letters and digits, as `… stable/` or `… jammy-updates` → [VALIDATION.md](../../VALIDATION.md#distribution-names) | No directory; directly in the storage root, binary packages and files named like an index, as `Packages.gz`, `Contents-amd64.gz`, or `icons-64x64.tar.gz` → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
+| Flat at the storage root, as `… /`, or any name that is not only letters and digits, as `… stable/` or `… jammy-updates` → [VALIDATION.md](../../VALIDATION.md#distribution-names) | No directory; directly in the storage root, binary packages and files named like an index, as `Packages.gz` or `Contents-amd64.gz`, but no compressed tarball → [VALIDATION.md](../../VALIDATION.md#filename-safety) |
 
 Do not run it when one of these places also holds something else:
 
@@ -496,8 +496,8 @@ index nor a listed package, as an `archive.key` →
 [VALIDATION.md](../../VALIDATION.md#filename-safety).
 
 Delete by hand an old package anywhere else, as one in the `pool/` of a flat repository or in
-`debs/`, and an old source package file directly in the storage root: no check reports them →
-[VALIDATION.md](../../VALIDATION.md#purge-scope).
+`debs/`, and an old source package file or `icons-*` tarball directly in the storage root: no check
+reports them → [VALIDATION.md](../../VALIDATION.md#purge-scope).
 
 After you stop mirroring a component, an architecture, or an index, a `sync` leaves its packages in
 place, and its index files until the source changes them, so run this then. An `all` package is

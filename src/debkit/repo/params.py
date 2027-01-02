@@ -427,7 +427,7 @@ class RepoParams:
         Returns:
             In a componented layout, True under `dists/<dist>/` or `pool/`; in a flat one, True
             under its directory, or, for one at the storage root, True for a binary package or an
-            index name, with no `/`.
+            index name that is no source package name, with no `/`.
         """
         if not self.is_flat:
             return path.startswith((f"{self.indices_prefix}/", "pool/"))
@@ -435,8 +435,11 @@ class RepoParams:
             return path.startswith(f"{self._flat_dir}/")
         if "/" in path:
             return False
-        # no source package file: no `Sources` index debkit reads can list one at the root
-        return path.endswith(BINARY_PACKAGE_SUFFIXES) or self.is_index_key(path)
+        if path.endswith(BINARY_PACKAGE_SUFFIXES):
+            return True
+        # no `Sources` index debkit reads can list a source package file at the root, and
+        # `icons-*.tar.gz` can name one
+        return self.is_index_key(path) and not is_package_file(path)
 
     @property
     def _flat_dir(self) -> str | None:

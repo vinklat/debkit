@@ -547,6 +547,7 @@ def test_in_purge_scope_keeps_to_the_directories_of_the_layout(
         "old_1.dsc",
         "old_1.tar.gz",
         "backup.tar.gz",
+        "icons-foo_1.tar.gz",
         "Packages.zst",
         "archive.key",
         "InRelease",

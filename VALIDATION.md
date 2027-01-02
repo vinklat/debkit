@@ -223,7 +223,7 @@ scope is implemented by `RepoParams.in_purge_scope()` in `repo/params.py`.
 | Outside the scope | Never an orphan: not reported, not counted as an error, not deleted, since the storage root may hold other repositories and files | — |
 | Componented scope | The own `dists/<dist>/` and `pool/` | — |
 | Flat scope | The own `<dist>/` | — |
-| Rootless flat scope | Only a key with no `/` that is a binary package or a flat index name → [Filename safety](#filename-safety); no source package file, since no `Sources` stanza can list one there → [Sources stanzas](#sources-stanzas) | — |
+| Rootless flat scope | Only a key with no `/` that is a binary package or a flat index name → [Filename safety](#filename-safety); never a source package file name, as `icons-foo_1.tar.gz`, since no `Sources` stanza can list one there → [Sources stanzas](#sources-stanzas) | — |
 | Payload outside the scope | A listed payload may lie outside, as `debs/x.deb`, or `pool/x.deb` in a flat layout: it is verified like any other, and no check reports or purges it once no index lists it | — |
 
 ## Index exclude globs
